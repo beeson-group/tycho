@@ -568,8 +568,8 @@ export class Board {
       this.sketchEvent(g.pid, 'edit', true, g.sketch);
     } else if (g.samples.length >= 6) {
       const px = pixels(p, g.samples);
-      // a stroke grows by a few samples per frame, hence the search starts one control point below the last fit
-      refit(g.sketch, p, px, g.sketch.points.length / 2 - 1);
+      // a stroke grows by a few samples per frame, hence the search starts at the number of control points of the last fit, which passes in most frames
+      refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
       g.ring = closure(px)?.radius ?? null;
       this.sketchEvent(g.pid, 'add', true, g.sketch);

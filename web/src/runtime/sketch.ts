@@ -6,7 +6,7 @@ export const DEGREE = 3;
 /** The largest distance in px that a fitted spline may have from the samples of its stroke. */
 export const TOLERANCE = 4;
 /** The largest number of control points of a fitted spline. */
-export const MAX_CONTROL_POINTS = 64;
+export const MAX_CONTROL_POINTS = 128;
 /** The least distance in px between two samples that are kept. */
 export const SPACING = 2;
 /** The length in px below which a stroke is never closed. */
@@ -167,16 +167,42 @@ export function fitSpline(samples: ArrayLike<number>, closed: boolean, count: nu
 }
 
 /**
- * Fits a spline to the samples of a stroke, with the fewest control points from `from` on that keep it within the tolerance.
- * A spline has four control points at least, and at most half as many as the stroke has samples, up to the largest number.
+ * The fewest number from `from` to `most` that passes, for a test that every number passes from some number on. The search goes up from
+ * `from` in steps that double, and then halves the range between the last number that fails and the first that passes. It hence tests
+ * 14 numbers at most from 4 to 128, where a search that adds one at a time tests up to 125. It returns `most` when no number passes.
+ */
+export function fewest(from: number, most: number, passes: (n: number) => boolean): number {
+  let lo = from;
+  let hi = from;
+  let ok = passes(hi);
+  for (let step = 1; !ok && hi < most; step *= 2) {
+    lo = hi;
+    hi = Math.min(lo + step, most);
+    ok = passes(hi);
+  }
+  if (!ok) return most;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (passes(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Fits a spline to the samples of a stroke, with the fewest control points from `from` on that keep it within the tolerance, as
+ * `fewest` finds them. A spline has four control points at least, and at most half as many as the stroke has samples, up to the largest number.
  */
 export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MIN_CONTROL_POINTS): Fit {
   const most = Math.max(MIN_CONTROL_POINTS, Math.min(MAX_CONTROL_POINTS, samples.length >> 2));
   const t = chordFractions(samples, closed);
-  for (let n = Math.min(Math.max(from, MIN_CONTROL_POINTS), most); ; n++) {
+  const fits = new Map<number, Fit>();
+  const count = fewest(Math.min(Math.max(from, MIN_CONTROL_POINTS), most), most, (n) => {
     const fit = fitAt(samples, t, closed, n);
-    if (fit.error <= TOLERANCE || n >= most) return fit;
-  }
+    fits.set(n, fit);
+    return fit.error <= TOLERANCE;
+  });
+  return fits.get(count)!;
 }
 
 /** The largest distance of a sample from the point of a spline at the parameter of the sample. */

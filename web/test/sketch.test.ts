@@ -6,6 +6,7 @@ import {
   closure,
   deviation,
   ends,
+  fewest,
   fitSpline,
   fitStroke,
   knots,
@@ -84,7 +85,55 @@ describe('the fit of a spline with a given number of control points', () => {
   });
 });
 
+describe('the search for the fewest control points', () => {
+  /** The number that the search returns for a test that passes from `threshold` on, and how many numbers the search tested. */
+  const search = (from: number, most: number, threshold: number): [number, number] => {
+    let tests = 0;
+    const found = fewest(from, most, (n) => {
+      tests++;
+      return n >= threshold;
+    });
+    return [found, tests];
+  };
+  it('finds the first number that passes, from 4 to 128, with 14 tests at most', () => {
+    let worst = 0;
+    for (let threshold = 4; threshold <= 128; threshold++) {
+      const [found, tests] = search(4, 128, threshold);
+      expect(found).toBe(threshold);
+      worst = Math.max(worst, tests);
+    }
+    expect(worst).toBeLessThanOrEqual(14);
+    // a number that passes with one test is found with one test, and the next number with two
+    expect(search(4, 128, 1)).toEqual([4, 1]);
+    expect(search(4, 128, 5)).toEqual([5, 2]);
+  });
+  it('returns the largest number when no number passes, after 8 tests from 4 to 128', () => {
+    expect(search(4, 128, 129)).toEqual([128, 8]);
+    expect(search(4, 4, 9)).toEqual([4, 1]);
+    expect(search(4, 37, 99)[0]).toBe(37);
+  });
+  it('starts at a given number, and does not look below it', () => {
+    expect(search(20, 128, 5)).toEqual([20, 1]);
+    expect(search(20, 128, 21)).toEqual([21, 2]);
+    expect(search(20, 128, 26)[0]).toBe(26);
+  });
+});
+
 describe('the fit of a stroke', () => {
+  it('has the number of control points of a search that adds one at a time, for strokes whose error falls with the number', () => {
+    const strokes: [number[], boolean][] = [
+      [arc(300, 300, 180, 0.2, 5.2, 400, 1.2), false],
+      [arc(300, 300, 150, 0, 2 * Math.PI * (1 - 1 / 300), 300, 1.2), true],
+      [Array.from({ length: 600 }, (_, i) => [i, 40 * Math.sin(i / 9)]).flat(), false],
+    ];
+    for (const [stroke, closed] of strokes) {
+      let count = 4;
+      while (fitSpline(stroke, closed, count).error > TOLERANCE) count++;
+      const fit = fitStroke(stroke, closed);
+      expect(fit.points.length / 2).toBe(count);
+      expect([...fit.points]).toEqual([...fitSpline(stroke, closed, count).points]);
+    }
+  });
   it('adds control points until a wobbly open stroke is within the tolerance, with far fewer of them than samples', () => {
     const stroke = arc(300, 300, 180, 0.2, 5.2, 400, 1.2);
     const fit = fitStroke(stroke, false);
@@ -109,13 +158,23 @@ describe('the fit of a stroke', () => {
     expect([...fitStroke(stroke, false, count).points]).toEqual([...cold.points]);
     expect(fitStroke(stroke, false, count + 3).points.length / 2).toBe(count + 3);
   });
-  it('stops at the largest number of control points, and returns the error that is left', () => {
+  it('stops at the largest number of control points, which is 128, and returns the error that is left', () => {
     const rnd = noise(3);
     const stroke: number[] = [];
     for (let i = 0; i < 600; i++) stroke.push(400 * rnd(), 400 * rnd());
     const fit = fitStroke(stroke, false);
+    expect(MAX_CONTROL_POINTS).toBe(128);
     expect(fit.points.length / 2).toBe(MAX_CONTROL_POINTS);
     expect(fit.error).toBeGreaterThan(TOLERANCE);
+  });
+  it('fits a long stroke of many turns with more than 64 control points, within the tolerance', () => {
+    // a wave of 25 periods over 4000 px, which a spline of 64 control points does not follow
+    const stroke = Array.from({ length: 2000 }, (_, i) => [2 * i, 30 * Math.sin((2 * Math.PI * i) / 80)]).flat();
+    expect(fitSpline(stroke, false, 64).error).toBeGreaterThan(TOLERANCE);
+    const fit = fitStroke(stroke, false);
+    expect(fit.points.length / 2).toBe(79);
+    expect(fit.error).toBeLessThanOrEqual(TOLERANCE);
+    expect(fitSpline(stroke, false, fit.points.length / 2 - 1).error).toBeGreaterThan(TOLERANCE);
   });
   it('uses four control points at least, and half as many as the samples of a short stroke at most', () => {
     expect(fitStroke([0, 0, 9, 3, 20, 3, 31, 12, 40, 30, 43, 55], false).points.length / 2).toBe(4);

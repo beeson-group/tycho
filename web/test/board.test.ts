@@ -479,6 +479,9 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // every event but the last is sent during the drag, with the open sketch, and no two of them in one animation frame
     expect(log.slice(0, -1).every((e) => e.live && e.join === null && !e.sketch!.closed)).toBe(true);
     expect(new Set(log.slice(0, -1).map((e) => e.frameNo)).size).toBe(log.length - 1);
+    // the number of control points does not fall while the stroke is drawn
+    const counts = log.slice(0, -1).map((e) => e.sketch!.controlPoints.length / 3);
+    expect(counts).toEqual([...counts].sort((x, y) => x - y));
     expect(last).toMatchObject({ live: false, join: { how: 'gap' }, sketch: { closed: true, degree: 3 } });
     // the ends of the stroke are 31.3 px apart, and 8 % of its length are 42.7 px
     expect(last.join!.gap).toBeCloseTo(180 * Math.sin(0.175), 0);

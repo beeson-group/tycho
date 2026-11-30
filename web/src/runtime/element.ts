@@ -640,6 +640,9 @@ function controlsKey(scene: Scene): string {
   return JSON.stringify({ ...scene, trajectory_sets: null, panels });
 }
 
+/** The distinct warnings of `loadArrays` that a viewer writes to the console. A page may give a scene with another warning at every frame. */
+const WARNINGS = 100;
+
 /** What `read` returns. An error of `read` that is not a TychoError is thrown as one of rule `scene`, so that every rejection has a rule. */
 function checked<T>(read: () => T): T {
   try {
@@ -678,7 +681,7 @@ export class TychoViewerElement extends Base {
   private loading = false;
   /** Counts the loads begun, so that a load that a later one overtook drops its result. */
   private loads = 0;
-  /** The warnings that `loadArrays` wrote to the console, each of which is written once. */
+  /** The warnings that `loadArrays` wrote to the console, each of which is written once. It holds `WARNINGS` texts at most. */
   private readonly warned = new Set<string>();
   /** The per-panel choice that a panel's header chip shows. */
   private choice: { id: string; def: Choice; label: string } | null = null;
@@ -933,7 +936,7 @@ export class TychoViewerElement extends Base {
       // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
       const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
       for (const w of validate(next, data)) {
-        if (this.warned.has(w)) continue;
+        if (this.warned.has(w) || this.warned.size >= WARNINGS) continue;
         this.warned.add(w);
         console.warn(`TyCHO: ${w}`);
       }

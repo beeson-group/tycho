@@ -341,6 +341,18 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     ]);
   });
 
+  it('writes at most 100 distinct warnings to the console, however many scenes it is shown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { v } = await shown();
+    for (let k = 0; k < 130; k++) await v.loadArrays({ ...scene(), [`extra${k}`]: 1 } as never, arrays());
+    expect(warn).toHaveBeenCalledTimes(100);
+    expect(v.warned.size).toBe(100);
+    // a warning that was written is not written again, and the scene of a warning that is not written is still shown
+    await v.loadArrays({ ...scene(), extra0: 1 } as never, arrays());
+    expect(warn).toHaveBeenCalledTimes(100);
+    expect(v.scene.extra0).toBe(1);
+  });
+
   it('takes precedence over a load that is still read, unless it is rejected', async () => {
     const v = viewer();
     const first = v.load(JSON.stringify(scene({ title: 'loaded' })), tyd());

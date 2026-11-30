@@ -48,12 +48,12 @@ function segments(points: ArrayLike<number>, closed: boolean): [number, number][
 
 describe('the knots of a sketch', () => {
   it('are clamped at both ends of an open spline, and uniform between', () => {
-    expect(knots(4, false)).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
-    expect(knots(6, false)).toEqual([0, 0, 0, 0, 1, 2, 3, 3, 3, 3]);
+    expect([...knots(4, false)]).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+    expect([...knots(6, false)]).toEqual([0, 0, 0, 0, 1, 2, 3, 3, 3, 3]);
   });
   it('are uniform for a closed spline, which repeats its first three control points at its end', () => {
     // five control points become eight, and a cubic spline of eight control points has twelve knots
-    expect(knots(5, true)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect([...knots(5, true)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 });
 

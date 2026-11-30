@@ -213,8 +213,11 @@ A sketch is an object `{id, closed, degree, controlPoints, knots}`.
 | `id` | a positive integer that no other sketch of the viewer has |
 | `closed` | whether the spline is a closed curve |
 | `degree` | 3 |
-| `controlPoints` | x, y, and z of each control point in the display frame of the panel, in one flat array. The coordinate along the normal of the display plane is 0. A closed sketch lists each control point once |
-| `knots` | the knots of the spline, laid out as described below |
+| `controlPoints` | a `Float64Array` with x, y, and z of each control point in the display frame of the panel. The coordinate along the normal of the display plane is 0. A closed sketch lists each control point once |
+| `knots` | a `Float64Array` with the knots of the spline, laid out as described below |
+
+Every sketch that the page gets has its own two arrays, in `sketches`, in the return value of a method, and in an event.
+A page that writes into them hence does not change the sketch of the board.
 
 An open sketch of n control points has n + 4 knots, namely 0 four times, then 1, 2, and so on up to n − 4, and then n − 3 four times.
 These are the knots of a clamped uniform spline, which starts on the first control point at the parameter 0 and ends on the last one at the parameter n − 3.

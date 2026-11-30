@@ -19,24 +19,28 @@ const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the board test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
 type Logged<T> = T & { type: string; frameNo: number };
-type SketchEvent = Logged<SketchDetail>;
+/** A sketch as a Chrome test reads it. A value comes from the page as JSON, hence the page turns the typed arrays into arrays. */
+type Read = Omit<Sketch, 'controlPoints' | 'knots'> & { controlPoints: number[]; knots: number[] };
+type SketchEvent = Logged<Omit<SketchDetail, 'sketch'> & { sketch: Read | null }>;
 type PullEvent = Logged<PullDetail>;
 
 /**
  * The point of a sketch at the parameter `u`, by the algorithm of de Boor on the data that the page reads. The knots of a closed sketch
  * are those of the spline whose control points are followed by the first three again, hence the index of a control point wraps.
  */
-function splineAt(s: Sketch, u: number): [number, number, number] {
+function splineAt(s: Sketch | Read, u: number): [number, number, number] {
   const p = s.degree;
-  const n = s.controlPoints.length / 3;
-  const count = s.knots.length - p - 1;
+  const points = Array.from(s.controlPoints);
+  const knots = Array.from(s.knots);
+  const n = points.length / 3;
+  const count = knots.length - p - 1;
   let k = p;
-  while (k < count - 1 && s.knots[k + 1]! <= u) k++;
-  const d = Array.from({ length: p + 1 }, (_, j) => s.controlPoints.slice(3 * ((k - p + j) % n), 3 * ((k - p + j) % n) + 3));
+  while (k < count - 1 && knots[k + 1]! <= u) k++;
+  const d = Array.from({ length: p + 1 }, (_, j) => points.slice(3 * ((k - p + j) % n), 3 * ((k - p + j) % n) + 3));
   for (let r = 1; r <= p; r++) {
     for (let j = p; j >= r; j--) {
-      const lo = s.knots[k - p + j]!;
-      const alpha = (u - lo) / (s.knots[k + 1 + j - r]! - lo);
+      const lo = knots[k - p + j]!;
+      const alpha = (u - lo) / (knots[k + 1 + j - r]! - lo);
       d[j] = d[j]!.map((v, e) => (1 - alpha) * d[j - 1]![e]! + alpha * v);
     }
   }
@@ -128,7 +132,7 @@ describe('the calls of the board', () => {
     const count = sketch.controlPoints.length / 3;
     expect(count).toBeGreaterThanOrEqual(4);
     // the knots are clamped, and the spline runs from the first point to the last
-    expect(sketch.knots).toEqual([0, 0, 0, ...Array.from({ length: count - 2 }, (_, i) => i), count - 3, count - 3, count - 3]);
+    expect([...sketch.knots]).toEqual([0, 0, 0, ...Array.from({ length: count - 2 }, (_, i) => i), count - 3, count - 3, count - 3]);
     expect(splineAt(sketch, 0)[0]).toBeCloseTo(0.5, 3);
     expect(splineAt(sketch, count - 3)[0]).toBeCloseTo(0.5 * Math.cos(3), 3);
     // at 200 px per unit, 4 px are 0.02 units
@@ -138,6 +142,30 @@ describe('the calls of the board', () => {
       expect(z).toBe(0);
     }
     expect(board.sketches).toEqual({ flat: [sketch], side: [] });
+  });
+
+  it('give the control points and the knots of a sketch as Float64Arrays, which are new at every read', () => {
+    const { board, events } = fake(panels());
+    const returned = board.add('flat', circle(0.5, 3));
+    const all = [returned, events[0]!.sketch!, board.sketches.flat![0]!, board.sketches.flat![0]!];
+    for (const s of all) {
+      expect(s.controlPoints).toBeInstanceOf(Float64Array);
+      expect(s.knots).toBeInstanceOf(Float64Array);
+    }
+    expect(new Set(all.map((s) => s.controlPoints.buffer)).size).toBe(4);
+    expect(new Set(all.map((s) => s.knots.buffer)).size).toBe(4);
+    // a page that writes into what it read does not change what the board keeps
+    const before = [...returned.controlPoints];
+    for (const s of all) {
+      s.controlPoints.fill(9);
+      s.knots.fill(9);
+    }
+    const kept = board.sketches.flat![0]!;
+    expect([...kept.controlPoints]).toEqual(before);
+    expect([...kept.knots.slice(0, 5)]).toEqual([0, 0, 0, 0, 1]);
+    board.undo('flat');
+    expect([...events[1]!.sketch!.controlPoints]).toEqual(before);
+    expect(events[1]!.sketch!.knots).toBeInstanceOf(Float64Array);
   });
 
   it('close a sketch by the closing rule, by the option, and by a call, and leave it open when the option says so', () => {
@@ -156,7 +184,7 @@ describe('the calls of the board', () => {
     // a closed sketch lists each control point once, and its knots are uniform
     expect(count).toBeGreaterThanOrEqual(4);
     expect(ruled.controlPoints.slice(-3)).not.toEqual(ruled.controlPoints.slice(0, 3));
-    expect(ruled.knots).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
+    expect([...ruled.knots]).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
     expect(splineAt(ruled, 3)).toEqual(splineAt(ruled, count + 3).map((v) => expect.closeTo(v, 9)));
     for (let i = 0; i <= 40; i++) {
       const [x, y] = splineAt(ruled, 3 + (count * i) / 40);
@@ -194,7 +222,7 @@ describe('the calls of the board', () => {
     const drawn = fake(panels()).board.add('flat', circle(0.5, 3));
     const { board, events } = fake(panels(), () => null);
     const given = board.add('flat', circle(0.5, 3), { pixelsPerUnit: [200, 200] });
-    expect(given.controlPoints).toEqual(drawn.controlPoints.map((v) => expect.closeTo(v, 9)));
+    expect([...given.controlPoints]).toEqual([...drawn.controlPoints].map((v) => expect.closeTo(v, 9)));
     expect(board.add('flat', circle(0.5, 3), { pixelsPerUnit: 200 }).controlPoints).toEqual(given.controlPoints);
     // a wobble of 1 px at 200 px per unit is one of 20 px at 4000 px per unit along y
     const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
@@ -230,7 +258,7 @@ describe('the calls of the board', () => {
     for (let i = 0; i < sketch.controlPoints.length; i += 3) expect(sketch.controlPoints[i + 1]).toBe(0);
     // y of the points was the second coordinate of the plane xy, and z, which is 7, is the second coordinate of the plane xz
     expect(sketch.controlPoints[2]).toBeCloseTo(7, 6);
-    expect(new Set(sketch.controlPoints.filter((_, i) => i % 3 === 0).map((v) => v.toFixed(3))).size).toBeGreaterThan(1);
+    expect(new Set([...sketch.controlPoints].filter((_, i) => i % 3 === 0).map((v) => v.toFixed(3))).size).toBeGreaterThan(1);
   });
 
   it('remove the active sketch with undo, and every sketch with clear', () => {
@@ -345,14 +373,20 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       window.frameNo = 0;
       const count = () => { window.frameNo++; requestAnimationFrame(count); };
       requestAnimationFrame(count);
-      for (const type of ['tycho-sketch', 'tycho-pull']) document.addEventListener(type, (e) => log.push({ type, frameNo, ...e.detail }));
+      // a value is read from the page as JSON, in which a typed array is not an array
+      window.plain = (value) => JSON.parse(JSON.stringify(value, (key, x) => (ArrayBuffer.isView(x) ? Array.from(x) : x)));
+      window.typed = (s) => s.controlPoints instanceof Float64Array && s.knots instanceof Float64Array;
+      window.untyped = 0;
+      document.addEventListener('tycho-sketch', (e) => { if (e.detail.sketch !== null && !typed(e.detail.sketch)) untyped++; });
+      for (const type of ['tycho-sketch', 'tycho-pull']) document.addEventListener(type, (e) => log.push(plain({ type, frameNo, ...e.detail })));
       document.addEventListener('pointerdown', (e) => { window.pressed = { target: e.composedPath()[0], pointerId: e.pointerId, pointerType: e.pointerType }; }, true);
       while (v.panelView('p1') === null) await new Promise((r) => requestAnimationFrame(r));
     })()`);
     await frames();
   }
 
-  const call = <T>(expression: string): Promise<T> => chrome.evaluate<T>(`(() => { const out = (${expression}); return out === undefined ? null : out; })()`);
+  const call = <T>(expression: string): Promise<T> =>
+    chrome.evaluate<T>(`(() => { const out = (${expression}); return out === undefined ? null : plain(out); })()`);
   const events = <T>(): Promise<T[]> => chrome.evaluate<T[]>('log.splice(0)');
   /** What a panel shows, with its rectangle from the top left corner of the page. */
   const view = (panel = 'p1'): Promise<PanelView> =>
@@ -436,6 +470,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       expect(z).toBe(0);
     }
     expect(await call(`v.sketches`)).toEqual({ p1: [s], p2: [] });
+    // the page reads typed arrays, in the events and in the property, and each read has its own
+    expect(await call(`[untyped, v.sketches.p1.every(typed), v.sketches.p1[0].controlPoints === v.sketches.p1[0].controlPoints]`)).toEqual([0, true, false]);
   }, 60000);
 
   it('cuts both tails of a stroke that crosses its start, and leaves a stroke open whose ends are far apart', async () => {
@@ -459,7 +495,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await events<SketchEvent>()).toMatchObject([
       { change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } },
     ]);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1!.map((s) => s.closed)).toEqual([true, true]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1!.map((s) => s.closed)).toEqual([true, true]);
   }, 60000);
 
   it('removes a stroke of fewer than three samples on release', async () => {
@@ -469,7 +505,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await drag([at, [at[0] + 1, at[1]]]);
     const log = await events<SketchEvent>();
     expect(log).toMatchObject([{ change: 'remove', live: false, join: null, sketch: { closed: false } }]);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('drags a control point that is pressed within reach, which changes this control point alone', async () => {
@@ -549,7 +585,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await call(`v.setBoardMode('p1', 'off')`);
     await frames();
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toHaveLength(1);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toHaveLength(1);
     await double();
     const fitted = await view();
     expect(fitted.x1 - fitted.x0).toBeCloseTo(p.x1 - p.x0, 9);
@@ -593,7 +629,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(moves[moves.length - 1]!.vector).toEqual(end.vector);
     // the band is removed after the end, and a pull does not leave a sketch
     expect((await pixel([cx - 40, cy + 25]))[3]).toBe(0);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('sends one event for all the moves of the pointer within an animation frame', async () => {
@@ -672,7 +708,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await call(`v.setBoardMode('p1', 'sketch')`);
     const [cx, cy] = center(fitted);
     await drag(arc(cx, cy, 80, 3.6, 5.8));
-    const sketches = await call<Record<string, Sketch[]>>(`v.sketches`);
+    const sketches = await call<Record<string, Read[]>>(`v.sketches`);
     const zoom = async (): Promise<PanelView> => {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx - 60, y: cy + 30, deltaX: 0, deltaY: -300 });
       await frames();
@@ -769,7 +805,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const zoomed = await view();
     expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.8 * (p.x1 - p.x0));
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toHaveLength(1);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toHaveLength(1);
     // a pull is canceled in the same way
     await call(`v.setBoardMode('p1', 'pull')`);
     await touch('touchStart', [a]);
@@ -839,7 +875,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       ['p1', 'remove', false, live[0]!.sketch!.id],
       ['p1', 'clear', false, null],
     ]);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toBeUndefined();
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toBeUndefined();
     await mouse('mouseReleased', [cx - 28, cy + 84]);
     await frames();
     expect(await events()).toEqual([]);
@@ -884,7 +920,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // the drag pans the camera by its 80 px, and nothing is drawn
     expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(80, 0);
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('does not draw and does not take the pointer on a kiosk viewer', async () => {

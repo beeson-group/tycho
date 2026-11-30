@@ -36,12 +36,12 @@ export interface Sketch {
   closed: boolean;
   degree: number;
   /** x, y, and z of each control point. A closed sketch lists each control point once. */
-  controlPoints: number[];
+  controlPoints: Float64Array;
   /**
    * For an open sketch of n control points, the n + 4 knots of a clamped uniform spline. For a closed sketch, the n + 7 knots from 0 to
    * n + 6 of the spline whose control points are followed by the first three again, which runs once around from the knot 3 to n + 3.
    */
-  knots: number[];
+  knots: Float64Array;
 }
 
 /** The detail of the event `tycho-sketch`. */
@@ -722,17 +722,18 @@ function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): voi
   s.error = fit.error;
 }
 
-/** A sketch as the page reads it, with its control points in the three coordinates of the display frame. */
+/**
+ * A sketch as the page reads it, with its control points in the three coordinates of the display frame.
+ * Every call makes new arrays, hence a page cannot write into what the board keeps.
+ */
 function publish(axes: [number, number], s: Stored): Sketch {
   const n = s.points.length / 2;
-  const controlPoints: number[] = [];
+  const controlPoints = new Float64Array(3 * n);
   for (let i = 0; i < n; i++) {
-    const point = [0, 0, 0];
-    point[axes[0]] = s.points[2 * i]!;
-    point[axes[1]] = s.points[2 * i + 1]!;
-    controlPoints.push(...point);
+    controlPoints[3 * i + axes[0]] = s.points[2 * i]!;
+    controlPoints[3 * i + axes[1]] = s.points[2 * i + 1]!;
   }
-  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : [] };
+  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
 /**

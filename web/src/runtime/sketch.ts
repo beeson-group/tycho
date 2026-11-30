@@ -42,10 +42,9 @@ const knot = (i: number, count: number, closed: boolean): number => (closed ? i 
  * The knots of a spline of `count` control points. A closed spline repeats its first three control points at its end,
  * hence it has three knots more. The domain runs from the knot at the index of the degree to the knot at the number of control points.
  */
-export function knots(count: number, closed: boolean): number[] {
-  const out: number[] = [];
-  const length = count + DEGREE + 1 + (closed ? DEGREE : 0);
-  for (let i = 0; i < length; i++) out.push(knot(i, count, closed));
+export function knots(count: number, closed: boolean): Float64Array {
+  const out = new Float64Array(count + DEGREE + 1 + (closed ? DEGREE : 0));
+  for (let i = 0; i < out.length; i++) out[i] = knot(i, count, closed);
   return out;
 }
 

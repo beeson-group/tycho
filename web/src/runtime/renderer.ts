@@ -821,6 +821,25 @@ export interface PlaneView {
   stepY: number;
 }
 
+/** A rectangle of the display plane along the right and up axes of a 2d camera, in display-frame units. */
+export interface PlaneWindow {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** What a panel of a 2d camera showed at its last frame. */
+export interface PanelPlane {
+  view: PlaneView;
+  /** The part of the panel area that the camera draws into, in CSS pixels. */
+  rect: Rect;
+  /** The id of the display frame. */
+  frame: string;
+  /** Whether the keyframes of the camera gave the view. */
+  keyed: boolean;
+}
+
 /** What an orthographic camera under a 2d camera shows, with a tick about every 110 pixels across and 70 up. */
 export function planeView(camera: THREE.OrthographicCamera, cam: Camera & { kind: '2d' }, w: number, h: number): PlaneView {
   const { right, up } = cameraBasis(cam);
@@ -2688,6 +2707,10 @@ class PanelRender {
   turned = 0;
   /** What a 2d camera showed at the last frame, or null under a 3d camera. */
   view: PlaneView | null = null;
+  /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
+  board = false;
+  /** The part of the display plane that a 2d camera shows from the next frame on, in place of its fit, or null. */
+  pending: PlaneWindow | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -2943,8 +2966,9 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;
-      c.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-      c.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+      // the controls follow every pointer from its press on, hence two fingers pan and zoom also when one finger does not
+      c.mouseButtons = { LEFT: p.board ? null : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      c.touches = { ONE: p.board ? null : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
     c.addEventListener('change', () => {
       if (p.fitting) return;
@@ -2954,6 +2978,28 @@ export class PanelAreaRenderer implements ContextHolder {
       this.onChange();
     });
     p.controls = c;
+  }
+
+  /** Leaves the left mouse button and one finger on a panel of a 2d camera to the board of the viewer, or gives them back to the camera. */
+  setBoard(pid: string, on: boolean): void {
+    const p = this.panel(pid);
+    p.board = on;
+    if (p.controls === null || p.cameraSpec.kind !== '2d') return;
+    p.controls.mouseButtons.LEFT = on ? null : THREE.MOUSE.PAN;
+    p.controls.touches.ONE = on ? null : THREE.TOUCH.PAN;
+  }
+
+  /** What the 2d camera of a panel showed at the last frame, or null for a 3d camera and for a panel that is not drawn yet. */
+  plane(pid: string): PanelPlane | null {
+    const p = this.panels.get(pid);
+    if (p === undefined || p.plan === null || p.view === null || p.rect.w < 1 || p.rect.h < 1) return null;
+    return { view: p.view, rect: p.rect, frame: p.plan.display, keyed: p.window !== null };
+  }
+
+  /** Shows a part of the display plane on a panel of a 2d camera from the next frame on, as if the viewer had moved the camera there. */
+  setView(pid: string, view: PlaneWindow): void {
+    this.panel(pid).pending = view;
+    this.onChange();
   }
 
   private setCamera(p: PanelRender, spec: Camera): void {
@@ -3350,6 +3396,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.advance(p, state, q);
       if (p.needsFit || (resized && !p.userMoved)) this.fit(p);
       else if (resized) this.aspect(p);
+      if (p.pending !== null) this.restore(p);
       this.keyed(p, state, q);
       this.keyed3d(p, q);
       this.autoRotate(p, q);
@@ -3522,14 +3569,16 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     p.window = win;
     p.atWindow = true;
-    const cam = p.camera;
-    const { right, up, normal } = cameraBasis(spec);
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     const hw = win.width / 2;
-    const hh = win.height !== null ? win.height / 2 : hw / aspect;
-    // the camera keeps its depth along the normal, and moves in the plane to the window's center
+    this.moveTo(p, p.camera, win.center, hw, win.height !== null ? win.height / 2 : hw / aspect);
+  }
+
+  /** Moves a 2d camera in its plane to `center`, where it shows `hw` to each side and `hh` up and down. The camera keeps its depth along the normal. */
+  private moveTo(p: PanelRender, cam: THREE.OrthographicCamera, center2: readonly [number, number], hw: number, hh: number): void {
+    const { right, up, normal } = cameraBasis(p.cameraSpec);
     const depth = cam.position.dot(normal);
-    const center = right.clone().multiplyScalar(win.center[0]).addScaledVector(up, win.center[1]);
+    const center = right.clone().multiplyScalar(center2[0]).addScaledVector(up, center2[1]);
     const target = center.clone().addScaledVector(normal, p.target.dot(normal));
     p.fitting = true;
     p.halfWidth = hw;
@@ -3549,6 +3598,21 @@ export class PanelAreaRenderer implements ContextHolder {
       p.controls.update();
     }
     p.fitting = false;
+  }
+
+  /**
+   * Moves a 2d camera to the view that the viewer asked for with `setView`, after which the camera counts as moved by the viewer.
+   * The height of the view is kept, and its width under a free aspect. Otherwise the aspect ratio of the panel gives the width.
+   */
+  private restore(p: PanelRender): void {
+    const v = p.pending;
+    p.pending = null;
+    if (v === null || p.cameraSpec.kind !== '2d' || !(p.camera instanceof THREE.OrthographicCamera)) return;
+    const hh = (v.y1 - v.y0) / 2;
+    const hw = freeAspect(p.cameraSpec) ? (v.x1 - v.x0) / 2 : (hh * p.rect.w) / Math.max(1, p.rect.h);
+    this.moveTo(p, p.camera, [(v.x0 + v.x1) / 2, (v.y0 + v.y1) / 2], hw, hh);
+    p.userMoved = true;
+    p.atWindow = false;
   }
 
   /**

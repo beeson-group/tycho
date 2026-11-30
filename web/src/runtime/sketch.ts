@@ -125,8 +125,9 @@ function solve(A: Float64Array, bx: Float64Array, by: Float64Array, n: number): 
 /**
  * The least-squares fit of `count` control points to samples at the chord fractions `t`. The ends of an open stroke are weighted
  * so that the spline ends at them. A light penalty on the second differences of the control points keeps spans with few samples well posed.
+ * The error is measured as `deviation` does it with `limit`.
  */
-function fitAt(samples: ArrayLike<number>, t: Float64Array, closed: boolean, count: number): Fit {
+function fitAt(samples: ArrayLike<number>, t: Float64Array, closed: boolean, count: number, limit?: number): Fit {
   const m = t.length;
   const n = count;
   const spans = spanCount(n, closed);
@@ -160,7 +161,7 @@ function fitAt(samples: ArrayLike<number>, t: Float64Array, closed: boolean, cou
     points[2 * i] = bx[i];
     points[2 * i + 1] = by[i];
   }
-  return { points, params, error: deviation(points, closed, samples, params) };
+  return { points, params, error: deviation(points, closed, samples, params, limit) };
 }
 
 /** Fits a spline of `count` control points to the samples of a stroke. Each sample has a chord-length parameter. */
@@ -201,18 +202,24 @@ export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MI
   const t = chordFractions(samples, closed);
   const fits = new Map<number, Fit>();
   const count = fewest(Math.min(Math.max(from, MIN_CONTROL_POINTS), most), most, (n) => {
-    const fit = fitAt(samples, t, closed, n);
+    const fit = fitAt(samples, t, closed, n, TOLERANCE);
     fits.set(n, fit);
     return fit.error <= TOLERANCE;
   });
-  return fits.get(count)!;
+  const fit = fits.get(count)!;
+  // a fit that fails was measured up to its first sample beyond the tolerance
+  if (fit.error > TOLERANCE) fit.error = deviation(fit.points, closed, samples, fit.params);
+  return fit;
 }
 
-/** The largest distance of a sample from the point of a spline at the parameter of the sample. */
-export function deviation(points: ArrayLike<number>, closed: boolean, samples: ArrayLike<number>, params: ArrayLike<number>): number {
+/**
+ * The largest distance of a sample from the point of a spline at the parameter of the sample. The samples are measured in their order, up
+ * to the first that is further than `limit`.
+ */
+export function deviation(points: ArrayLike<number>, closed: boolean, samples: ArrayLike<number>, params: ArrayLike<number>, limit = Infinity): number {
   const n = points.length >> 1;
   let worst = 0;
-  for (let i = 0; i < params.length; i++) {
+  for (let i = 0; i < params.length && worst <= limit; i++) {
     const k = basis(params[i], n, closed);
     let x = 0;
     let y = 0;

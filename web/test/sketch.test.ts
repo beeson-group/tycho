@@ -229,6 +229,11 @@ describe('the fit of a stroke', () => {
     expect(MAX_CONTROL_POINTS).toBe(128);
     expect(fit.points.length / 2).toBe(MAX_CONTROL_POINTS);
     expect(fit.error).toBeGreaterThan(TOLERANCE);
+    expect(fit.error).toBe(fitSpline(stroke, false, MAX_CONTROL_POINTS).error);
+    // a shorter stroke stops at half as many control points as it has samples
+    const short = fitStroke(stroke.slice(0, 200), false);
+    expect(short.points.length / 2).toBe(50);
+    expect(short.error).toBe(fitSpline(stroke.slice(0, 200), false, 50).error);
   });
   it('fits a long stroke of many turns with more than 64 control points, within the tolerance', () => {
     // a wave of 25 periods over 4000 px, which a spline of 64 control points does not follow
@@ -303,6 +308,15 @@ describe('the curve of a sketch', () => {
     const moved = Float64Array.from(open.points);
     moved[2 * 5]! += 40;
     expect(deviation(moved, false, stroke, open.params)).toBeGreaterThan(10);
+  });
+  it('is measured up to the first sample that is further from it than a given limit', () => {
+    const moved = Float64Array.from(open.points);
+    moved[2 * 5]! += 40;
+    const whole = deviation(moved, false, stroke, open.params);
+    const first = deviation(moved, false, stroke, open.params, 10);
+    expect(first).toBeGreaterThan(10);
+    expect(first).toBeLessThan(whole);
+    expect(deviation(moved, false, stroke, open.params, whole)).toBe(whole);
   });
 });
 

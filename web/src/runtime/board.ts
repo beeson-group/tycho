@@ -1,0 +1,733 @@
+// The board of a viewer: sketches and pulls that are drawn with a pointer on the panels of a 2d camera, sent to the page as events,
+// and painted over the panel area. The state of a board is kept by the key of its shown panel, outside of what a load builds again.
+import { ACCENT, mixHex, type Theme } from './colors.js';
+import { rgba } from './paint.js';
+import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
+import { beziers, closingRadius, closure, DEGREE, deviation, fitStroke, knots, samplePoints, SPACING, thin } from './sketch.js';
+
+/** What a press on a panel of a 2d camera does: it moves the camera, draws a sketch, or draws a pull. */
+export type BoardMode = 'off' | 'sketch' | 'pull';
+
+/** How a sketch was closed, or null for an open sketch. */
+export type SketchJoin = 'crossing' | 'gap' | 'button' | null;
+
+/** A sketch as the page reads it, i.e. a uniform cubic B-spline in the display frame of its panel. */
+export interface Sketch {
+  /** A positive integer that no other sketch of the viewer has. */
+  id: number;
+  closed: boolean;
+  degree: number;
+  /** x, y, and z of each control point. A closed sketch repeats its first three control points at its end. */
+  controlPoints: number[];
+  /** One knot more than the control points and the degree together. The spline runs from the knot at the index of the degree to the knot at the number of control points. */
+  knots: number[];
+}
+
+/** The detail of the event `tycho-sketch`. */
+export interface SketchDetail {
+  panel: string;
+  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo';
+  /** True during a drag, and false on release and after a call. */
+  live: boolean;
+  /** The sketch that changed, or null when all sketches of the panel were removed. */
+  sketch: Sketch | null;
+  join: SketchJoin;
+  /** The largest distance in px between the stroke and the spline, at the scale of the panel. */
+  error: number;
+}
+
+/** The detail of the event `tycho-pull`. */
+export interface PullDetail {
+  panel: string;
+  phase: 'start' | 'move' | 'end' | 'cancel';
+  /** x, y, and z of the origin in the display frame of the panel. */
+  origin: [number, number, number];
+  /** From the origin to the pointer, in the display frame. */
+  vector: [number, number, number];
+  /** The id of the display frame. */
+  frame: string;
+  /** `mouse`, `touch`, or `pen`. */
+  pointerType: string;
+  /** The px per unit of the display frame, across and up the panel. */
+  pixelsPerUnit: [number, number];
+}
+
+/** The part of the display plane that a panel of a 2d camera shows, and the rectangle of its drawing in CSS px from the top left corner of the viewer. */
+export interface PanelView {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** What the board asks of its viewer. */
+export interface BoardHost {
+  renderer(): PanelAreaRenderer | null;
+  /** The keys of the shown panels. */
+  panels(): string[];
+  /** The declared panel that a key shows, with the indices of the two axes of its plane, which are null under a 3d camera. Null when no panel has the key. */
+  shown(pid: string): { declared: string; axes: [number, number] | null } | null;
+  /** Whether the viewer is a kiosk, on which the board does not draw and does not take the pointer. */
+  inert(): boolean;
+  invalidate(): void;
+  emit(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void;
+}
+
+/** A sketch as the board keeps it, along the right and up axes of the camera, in units of the display frame. */
+interface Stored {
+  id: number;
+  closed: boolean;
+  join: SketchJoin;
+  /** The control points as flat pairs. A closed sketch lists each once. */
+  points: Float64Array;
+  /** The samples of the stroke as flat pairs, and the parameter of each on the spline. */
+  stroke: ArrayLike<number>;
+  params: Float64Array;
+  error: number;
+}
+
+interface PanelBoard {
+  declared: string;
+  mode: BoardMode;
+  sketches: Stored[];
+  /** The id of the sketch that was pressed or drawn last. */
+  active: number | null;
+  /** What the panel showed at its last frame while its mode was not `off`. The panel shows it again after a load. */
+  plane: PanelPlane | null;
+}
+
+interface Stroke {
+  kind: 'stroke';
+  pid: string;
+  pointer: number;
+  sketch: Stored;
+  /** The samples as flat pairs in the display frame. */
+  samples: number[];
+  /** The last kept sample on the screen. */
+  x: number;
+  y: number;
+  /** The radius in px of the ring at the start while a release would close the stroke, or null. */
+  ring: number | null;
+  dirty: boolean;
+}
+
+interface Drag {
+  kind: 'drag';
+  pid: string;
+  pointer: number;
+  sketch: Stored;
+  index: number;
+  /** From the pointer to the control point when it was pressed, in px. */
+  grab: [number, number];
+  /** Where the pointer was pressed, and where it is now, in px of the panel area. */
+  from: [number, number];
+  at: [number, number];
+  /** The control points before the drag. */
+  before: Float64Array;
+  moved: boolean;
+  sent: boolean;
+  dirty: boolean;
+}
+
+interface Pull {
+  kind: 'pull';
+  pid: string;
+  pointer: number;
+  pointerType: string;
+  /** The origin and the pointer, along the axes of the camera in the display frame. */
+  origin: [number, number];
+  at: [number, number];
+  dirty: boolean;
+}
+
+/** The distance in px from a control point within which a press drags it, for a mouse and for a finger or a pen. */
+const REACH = { mouse: 12, coarse: 22 } as const;
+/** The distance in px that the pointer moves from a pressed control point before the control point follows it. */
+const SLACK = 4;
+/** The samples on each knot span of an open sketch that it is fitted to again when it is closed. */
+const PER_SPAN = 8;
+
+/** Points of the display plane on the panel area, in CSS px. */
+function pixels(p: PanelPlane, pairs: ArrayLike<number>): Float64Array {
+  const sx = p.rect.w / (p.view.x1 - p.view.x0);
+  const sy = p.rect.h / (p.view.y1 - p.view.y0);
+  const out = new Float64Array(pairs.length);
+  for (let i = 0; i < pairs.length; i += 2) {
+    out[i] = p.rect.x + (pairs[i]! - p.view.x0) * sx;
+    out[i + 1] = p.rect.y + (p.view.y1 - pairs[i + 1]!) * sy;
+  }
+  return out;
+}
+
+/** Points of the panel area on the display plane. */
+function planar(p: PanelPlane, px: ArrayLike<number>): Float64Array {
+  const sx = (p.view.x1 - p.view.x0) / p.rect.w;
+  const sy = (p.view.y1 - p.view.y0) / p.rect.h;
+  const out = new Float64Array(px.length);
+  for (let i = 0; i < px.length; i += 2) {
+    out[i] = p.view.x0 + (px[i]! - p.rect.x) * sx;
+    out[i + 1] = p.view.y1 - (px[i + 1]! - p.rect.y) * sy;
+  }
+  return out;
+}
+
+function pathLength(px: ArrayLike<number>): number {
+  let length = 0;
+  for (let i = 2; i < px.length; i += 2) length += Math.hypot(px[i]! - px[i - 2]!, px[i + 1]! - px[i - 1]!);
+  return length;
+}
+
+export class Board {
+  private readonly host: BoardHost;
+  private readonly boards = new Map<string, PanelBoard>();
+  private readonly bodies = new Map<string, HTMLElement>();
+  private root: HTMLElement | null = null;
+  private gesture: Stroke | Drag | Pull | null = null;
+  private nextId = 1;
+
+  constructor(host: BoardHost) {
+    this.host = host;
+  }
+
+  /** Listens for the pointer on the element that holds the panels. A press reaches it after the camera controls of its panel. */
+  listen(root: HTMLElement): void {
+    this.root = root;
+    root.addEventListener('pointerdown', (ev) => this.down(ev));
+    root.addEventListener('pointermove', (ev) => this.move(ev));
+    root.addEventListener('pointerup', (ev) => this.up(ev));
+    root.addEventListener('pointercancel', (ev) => {
+      if (ev.pointerId === this.gesture?.pointer) this.cancel();
+    });
+  }
+
+  // the panels of the viewer
+
+  /** Takes the element of a panel that was made. A panel whose mode is not `off` shows again what it showed before a load. */
+  attach(pid: string, body: HTMLElement): void {
+    this.bodies.set(pid, body);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
+    this.apply(pid, b);
+    if (b.mode !== 'off' && b.plane !== null && !b.plane.keyed) this.host.renderer()?.setView(pid, b.plane.view);
+  }
+
+  /** Forgets the element of a panel that is removed. A gesture on it goes on, with its pointer captured by the element that holds the panels. */
+  detach(pid: string): void {
+    this.bodies.delete(pid);
+    if (this.gesture?.pid !== pid) return;
+    try {
+      this.root?.setPointerCapture(this.gesture.pointer);
+    } catch {
+      // the pointer was released already
+    }
+  }
+
+  /** Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera now. */
+  keep(): void {
+    for (const [pid, b] of this.boards) {
+      const shown = this.host.shown(pid);
+      if (shown !== null && shown.axes !== null && shown.declared === b.declared) continue;
+      if (this.gesture?.pid === pid) this.cancel();
+      this.boards.delete(pid);
+    }
+  }
+
+  /** The axes of the plane of a shown panel with a 2d camera. Any other panel is an error of the caller. */
+  private axes(pid: string): [number, number] {
+    const shown = this.host.shown(pid);
+    if (shown === null) throw new RangeError(`the viewer does not show a panel "${pid}"`);
+    if (shown.axes === null) throw new RangeError(`the panel "${pid}" has a 3d camera, and a board needs a 2d camera`);
+    return shown.axes;
+  }
+
+  private board(pid: string): PanelBoard {
+    let b = this.boards.get(pid);
+    if (b === undefined) {
+      b = { declared: this.host.shown(pid)!.declared, mode: 'off', sketches: [], active: null, plane: null };
+      this.boards.set(pid, b);
+    }
+    return b;
+  }
+
+  /** What a panel showed at its last frame, or before a load when it has not been drawn since. */
+  private plane(pid: string): PanelPlane | null {
+    return this.host.renderer()?.plane(pid) ?? this.boards.get(pid)?.plane ?? null;
+  }
+
+  /** The plane of a panel at whose scale a sketch is fitted. A panel that has not been drawn does not have a scale yet. */
+  private scale(pid: string): PanelPlane {
+    const p = this.plane(pid);
+    if (p === null) throw new Error(`the panel "${pid}" has not been drawn yet, hence a sketch cannot be fitted at its scale`);
+    return p;
+  }
+
+  private apply(pid: string, b: PanelBoard): void {
+    const on = b.mode !== 'off' && !this.host.inert();
+    this.host.renderer()?.setBoard(pid, on);
+    this.bodies.get(pid)?.classList.toggle('board', on);
+  }
+
+  // the interface of the viewer
+
+  mode(pid: string): BoardMode {
+    return this.host.inert() ? 'off' : (this.boards.get(pid)?.mode ?? 'off');
+  }
+
+  setMode(pid: string, mode: BoardMode): void {
+    this.axes(pid);
+    if (mode !== 'off' && mode !== 'sketch' && mode !== 'pull') throw new RangeError(`a board mode is "off", "sketch", or "pull", and not "${String(mode)}"`);
+    const b = this.board(pid);
+    if (b.mode === mode) return;
+    if (this.gesture?.pid === pid) this.cancel();
+    b.mode = mode;
+    if (mode === 'off') b.plane = null;
+    this.apply(pid, b);
+    this.host.invalidate();
+  }
+
+  /** The sketches of every shown panel with a 2d camera, by the key of the panel. */
+  get sketches(): Record<string, Sketch[]> {
+    const out: Record<string, Sketch[]> = {};
+    for (const pid of this.host.panels()) {
+      const axes = this.host.shown(pid)?.axes ?? null;
+      if (axes !== null) out[pid] = (this.boards.get(pid)?.sketches ?? []).map((s) => publish(axes, s));
+    }
+    return out;
+  }
+
+  add(pid: string, points: ArrayLike<number>, closed: boolean | undefined): Sketch {
+    const axes = this.axes(pid);
+    if (points.length < 6 || points.length % 3 !== 0) throw new RangeError('the points of a sketch are x, y, and z of two points or more');
+    const pairs = new Float64Array((points.length / 3) * 2);
+    for (let i = 0; i < points.length / 3; i++) {
+      pairs[2 * i] = points[3 * i + axes[0]]!;
+      pairs[2 * i + 1] = points[3 * i + axes[1]]!;
+    }
+    if (!pairs.every((v) => Number.isFinite(v))) throw new RangeError('the points of a sketch are finite numbers');
+    const p = this.scale(pid);
+    const px = thin(pixels(p, pairs));
+    const rule = closed === false ? null : closure(px);
+    const s: Stored = { id: this.nextId++, closed: rule !== null || closed === true, join: rule?.join ?? (closed === true ? 'button' : null), ...EMPTY };
+    refit(s, p, rule?.samples ?? px);
+    const b = this.board(pid);
+    b.sketches.push(s);
+    b.active = s.id;
+    this.host.invalidate();
+    this.sketchEvent(pid, 'add', false, s);
+    return publish(axes, s);
+  }
+
+  close(pid: string, id: number): void {
+    this.axes(pid);
+    const s = this.boards.get(pid)?.sketches.find((x) => x.id === id);
+    if (s === undefined) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
+    if (s.closed) return;
+    const p = this.scale(pid);
+    this.cancelDrag(pid);
+    s.closed = true;
+    s.join = 'button';
+    refit(s, p, samplePoints(pixels(p, s.points), false, PER_SPAN));
+    this.host.invalidate();
+    this.sketchEvent(pid, 'edit', false, s);
+  }
+
+  undo(pid: string): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined || b.sketches.length === 0) return;
+    this.cancelDrag(pid);
+    const active = b.sketches.findIndex((x) => x.id === b.active);
+    const [s] = b.sketches.splice(active < 0 ? b.sketches.length - 1 : active, 1);
+    b.active = b.sketches[b.sketches.length - 1]?.id ?? null;
+    this.host.invalidate();
+    this.sketchEvent(pid, 'undo', false, s!);
+  }
+
+  clear(pid: string): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined || b.sketches.length === 0) return;
+    this.cancelDrag(pid);
+    b.sketches = [];
+    b.active = null;
+    this.host.invalidate();
+    this.sketchEvent(pid, 'clear', false, null);
+  }
+
+  setPullOrigin(pid: string, point: ArrayLike<number>): void {
+    const axes = this.axes(pid);
+    const origin: [number, number] = [point[axes[0]]!, point[axes[1]]!];
+    if (point.length !== 3 || !origin.every((v) => Number.isFinite(v))) throw new RangeError('the origin of a pull is x, y, and z of one point');
+    const g = this.gesture;
+    if (g === null || g.kind !== 'pull' || g.pid !== pid) return;
+    g.origin = origin;
+    this.host.invalidate();
+  }
+
+  /** What a shown panel shows, or null for a 3d camera and for a panel that has not been drawn yet. */
+  view(pid: string): PanelPlane | null {
+    const shown = this.host.shown(pid);
+    if (shown === null) throw new RangeError(`the viewer does not show a panel "${pid}"`);
+    return shown.axes === null ? null : this.plane(pid);
+  }
+
+  // the pointer
+
+  /** Where a pointer is on the panel area, in CSS px of the viewer, also when the page scales the viewer. */
+  private where(ev: PointerEvent): [number, number] {
+    const root = this.root!;
+    const r = root.getBoundingClientRect();
+    const k = r.width > 0 ? root.offsetWidth / r.width : 1;
+    return [(ev.clientX - r.left) * k, (ev.clientY - r.top) * k];
+  }
+
+  private down(ev: PointerEvent): void {
+    if (this.gesture !== null) {
+      // a second finger ends the gesture, and the camera controls then have both fingers
+      const other = ev.pointerId !== this.gesture.pointer;
+      this.cancel();
+      if (other) return;
+    }
+    if (ev.button !== 0 || !ev.isPrimary || this.host.inert()) return;
+    const body = (ev.target as Element | null)?.closest?.('.pbody') ?? null;
+    const pid = (body?.parentElement as HTMLElement | null | undefined)?.dataset.id;
+    const b = pid === undefined ? undefined : this.boards.get(pid);
+    if (pid === undefined || b === undefined || b.mode === 'off') return;
+    const p = this.host.renderer()?.plane(pid) ?? null;
+    if (p === null) return;
+    const [x, y] = this.where(ev);
+    if (x < p.rect.x || x > p.rect.x + p.rect.w || y < p.rect.y || y > p.rect.y + p.rect.h) return;
+    const [a, c] = planar(p, [x, y]);
+    if (b.mode === 'pull') {
+      this.gesture = { kind: 'pull', pid, pointer: ev.pointerId, pointerType: ev.pointerType, origin: [a!, c!], at: [a!, c!], dirty: false };
+      this.host.invalidate();
+      this.pullEvent(this.gesture, 'start');
+      return;
+    }
+    const reach = ev.pointerType === 'mouse' ? REACH.mouse : REACH.coarse;
+    let hit: { sketch: Stored; index: number; px: number; py: number } | null = null;
+    let nearest = Infinity;
+    for (const s of b.sketches) {
+      const px = pixels(p, s.points);
+      for (let i = 0; i < px.length; i += 2) {
+        const d = Math.hypot(px[i]! - x, px[i + 1]! - y);
+        // of two control points within reach, the one of the active sketch is taken unless the other is clearly nearer
+        const rank = d - (s.id === b.active ? 2 : 0);
+        if (d > reach || rank >= nearest) continue;
+        nearest = rank;
+        hit = { sketch: s, index: i / 2, px: px[i]!, py: px[i + 1]! };
+      }
+    }
+    if (hit !== null) {
+      b.active = hit.sketch.id;
+      this.gesture = {
+        kind: 'drag',
+        pid,
+        pointer: ev.pointerId,
+        sketch: hit.sketch,
+        index: hit.index,
+        grab: [hit.px - x, hit.py - y],
+        from: [x, y],
+        at: [x, y],
+        before: hit.sketch.points.slice(),
+        moved: false,
+        sent: false,
+        dirty: false,
+      };
+    } else {
+      const sketch: Stored = { id: this.nextId++, closed: false, join: null, ...EMPTY };
+      this.gesture = { kind: 'stroke', pid, pointer: ev.pointerId, sketch, samples: [a!, c!], x, y, ring: null, dirty: false };
+    }
+    this.host.invalidate();
+  }
+
+  private move(ev: PointerEvent): void {
+    const g = this.gesture;
+    if (g === null || ev.pointerId !== g.pointer) return;
+    const p = this.plane(g.pid);
+    if (p === null) return;
+    if (g.kind === 'stroke') {
+      const coalesced = ev.getCoalescedEvents?.() ?? [];
+      for (const e of coalesced.length > 0 ? coalesced : [ev]) this.sample(g, p, e);
+    } else {
+      const [x, y] = this.where(ev);
+      if (g.kind === 'drag') {
+        g.at = [x, y];
+        if (!g.moved && Math.hypot(x - g.from[0], y - g.from[1]) < SLACK) return;
+        g.moved = true;
+      } else {
+        const [a, c] = planar(p, [x, y]);
+        g.at = [a!, c!];
+      }
+      g.dirty = true;
+    }
+    if (g.dirty) this.host.invalidate();
+  }
+
+  /** Keeps the position of a pointer as a sample of a stroke when it is far enough from the last one kept. */
+  private sample(g: Stroke, p: PanelPlane, ev: PointerEvent): void {
+    const [x, y] = this.where(ev);
+    if (Math.hypot(x - g.x, y - g.y) < SPACING) return;
+    const [a, c] = planar(p, [x, y]);
+    g.samples.push(a!, c!);
+    g.x = x;
+    g.y = y;
+    g.dirty = true;
+  }
+
+  private up(ev: PointerEvent): void {
+    const g = this.gesture;
+    if (g === null || ev.pointerId !== g.pointer) return;
+    const p = this.plane(g.pid);
+    if (p === null) {
+      this.cancel();
+      return;
+    }
+    this.move(ev);
+    this.gesture = null;
+    this.host.invalidate();
+    if (g.kind === 'pull') {
+      this.pullEvent(g, 'end');
+      return;
+    }
+    if (g.kind === 'drag') {
+      if (!g.moved) return;
+      this.place(g, p);
+      this.sketchEvent(g.pid, 'edit', false, g.sketch);
+      return;
+    }
+    if (g.samples.length < 6) {
+      this.discard(g, p);
+      return;
+    }
+    const s = g.sketch;
+    const px = pixels(p, g.samples);
+    const rule = closure(px);
+    s.closed = rule !== null;
+    s.join = rule?.join ?? null;
+    refit(s, p, rule?.samples ?? px);
+    const b = this.boards.get(g.pid)!;
+    b.sketches.push(s);
+    b.active = s.id;
+    this.sketchEvent(g.pid, 'add', false, s);
+  }
+
+  /** Once per animation frame in which the pointer moved, fits the stroke again or moves the control point, and tells the page. */
+  flush(): void {
+    const g = this.gesture;
+    if (g === null || !g.dirty) return;
+    g.dirty = false;
+    const p = this.plane(g.pid);
+    if (p === null) return;
+    if (g.kind === 'pull') {
+      this.pullEvent(g, 'move');
+    } else if (g.kind === 'drag') {
+      this.place(g, p);
+      g.sent = true;
+      this.sketchEvent(g.pid, 'edit', true, g.sketch);
+    } else if (g.samples.length >= 6) {
+      const px = pixels(p, g.samples);
+      // a stroke grows by a few samples per frame, hence the search starts one control point below the last fit
+      refit(g.sketch, p, px, g.sketch.points.length / 2 - 1);
+      g.sketch.stroke = g.samples;
+      g.ring = closure(px) === null ? null : closingRadius(pathLength(px));
+      this.sketchEvent(g.pid, 'add', true, g.sketch);
+    }
+  }
+
+  /** Puts the dragged control point where the pointer holds it, and measures the spline against its stroke. */
+  private place(g: Drag, p: PanelPlane): void {
+    const s = g.sketch;
+    const [a, c] = planar(p, [g.at[0] + g.grab[0], g.at[1] + g.grab[1]]);
+    s.points[2 * g.index] = a!;
+    s.points[2 * g.index + 1] = c!;
+    s.error = deviation(pixels(p, s.points), s.closed, pixels(p, s.stroke), s.params);
+  }
+
+  /** Removes the stroke under way, and tells the page. A stroke without a fit yet is sent as the spline of its samples. */
+  private discard(g: Stroke, p: PanelPlane | null): void {
+    const s = g.sketch;
+    if (p !== null && s.points.length === 0) {
+      const px = pixels(p, g.samples);
+      refit(s, p, px.length === 2 ? [px[0]!, px[1]!, px[0]!, px[1]!] : px);
+    }
+    this.sketchEvent(g.pid, 'remove', false, s);
+  }
+
+  /** Ends the gesture under way without its result, as a second finger and a change of the mode do. */
+  private cancel(): void {
+    const g = this.gesture;
+    if (g === null) return;
+    this.gesture = null;
+    this.host.invalidate();
+    if (g.kind === 'pull') {
+      this.pullEvent(g, 'cancel');
+    } else if (g.kind === 'stroke') {
+      this.discard(g, this.plane(g.pid));
+    } else if (g.moved) {
+      g.sketch.points.set(g.before);
+      const p = this.plane(g.pid);
+      if (p !== null) g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
+      if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch);
+    }
+  }
+
+  /** Ends the drag of a control point on a panel whose sketches a call is about to change. */
+  private cancelDrag(pid: string): void {
+    if (this.gesture?.kind === 'drag' && this.gesture.pid === pid) this.cancel();
+  }
+
+  private sketchEvent(pid: string, change: SketchDetail['change'], live: boolean, s: Stored | null): void {
+    const axes = this.host.shown(pid)?.axes ?? null;
+    if (axes === null) return;
+    const sketch = s === null ? null : publish(axes, s);
+    this.host.emit('tycho-sketch', { panel: pid, change, live, sketch, join: s?.join ?? null, error: s?.error ?? 0 });
+  }
+
+  private pullEvent(g: Pull, phase: PullDetail['phase']): void {
+    const axes = this.host.shown(g.pid)?.axes ?? null;
+    const p = this.plane(g.pid);
+    if (axes === null || p === null) return;
+    const lift = (a: number, c: number): [number, number, number] => {
+      const out: [number, number, number] = [0, 0, 0];
+      out[axes[0]] = a;
+      out[axes[1]] = c;
+      return out;
+    };
+    this.host.emit('tycho-pull', {
+      panel: g.pid,
+      phase,
+      origin: lift(g.origin[0], g.origin[1]),
+      vector: lift(g.at[0] - g.origin[0], g.at[1] - g.origin[1]),
+      frame: p.frame,
+      pointerType: g.pointerType,
+      pixelsPerUnit: [p.rect.w / (p.view.x1 - p.view.x0), p.rect.h / (p.view.y1 - p.view.y0)],
+    });
+  }
+
+  // the drawing
+
+  /** Paints the sketches of the panels in the mode `sketch` and the band of a pull over the panel area, whose px are the units of `g`. */
+  paint(g: CanvasRenderingContext2D, theme: Theme): void {
+    if (this.host.inert()) return;
+    const muted = mixHex(theme.foreground, theme.background, 0.45);
+    for (const [pid, b] of this.boards) {
+      if (b.mode === 'off') continue;
+      const p = this.host.renderer()?.plane(pid) ?? null;
+      if (p === null) continue;
+      b.plane = p;
+      const gesture = this.gesture?.pid === pid ? this.gesture : null;
+      g.save();
+      g.beginPath();
+      g.rect(p.rect.x, p.rect.y, p.rect.w, p.rect.h);
+      g.clip();
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      if (b.mode === 'sketch') {
+        const drawn = gesture?.kind === 'stroke' ? gesture : null;
+        const active = drawn === null ? b.active : drawn.sketch.id;
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, false, theme, muted);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, true, theme, muted);
+        if (drawn !== null && drawn.ring !== null) {
+          const [x, y] = pixels(p, drawn.samples.slice(0, 2));
+          g.beginPath();
+          g.arc(x!, y!, drawn.ring, 0, 2 * Math.PI);
+          g.strokeStyle = rgba(ACCENT.accent, 0.8);
+          g.lineWidth = 2;
+          g.stroke();
+        }
+      } else if (gesture?.kind === 'pull') {
+        const [x0, y0, x1, y1] = pixels(p, [...gesture.origin, ...gesture.at]);
+        const line = (color: string, width: number): void => {
+          g.beginPath();
+          g.moveTo(x0!, y0!);
+          g.lineTo(x1!, y1!);
+          g.strokeStyle = color;
+          g.lineWidth = width;
+          g.stroke();
+        };
+        line(rgba(theme.background, 0.7), 5);
+        line(ACCENT.accent, 2.5);
+        g.beginPath();
+        g.arc(x0!, y0!, 3.5, 0, 2 * Math.PI);
+        g.fillStyle = ACCENT.accent;
+        g.fill();
+        g.beginPath();
+        g.arc(x1!, y1!, 7, 0, 2 * Math.PI);
+        g.fillStyle = rgba(theme.background, 0.7);
+        g.fill();
+        g.strokeStyle = ACCENT.accent;
+        g.lineWidth = 2;
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+}
+
+const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
+
+/** Fits the spline of a sketch to samples in px at the scale of a panel, and keeps the samples as its stroke. */
+function refit(s: Stored, p: PanelPlane, px: ArrayLike<number>, from?: number): void {
+  const fit = fitStroke(px, s.closed, from);
+  s.points = planar(p, fit.points);
+  s.stroke = planar(p, px);
+  s.params = fit.params;
+  s.error = fit.error;
+}
+
+/** A sketch as the page reads it, with its control points in the three coordinates of the display frame. */
+function publish(axes: [number, number], s: Stored): Sketch {
+  const n = s.points.length / 2;
+  const controlPoints: number[] = [];
+  for (let i = 0; i < (s.closed ? n + DEGREE : n); i++) {
+    const point = [0, 0, 0];
+    point[axes[0]] = s.points[2 * (i % n)]!;
+    point[axes[1]] = s.points[2 * (i % n) + 1]!;
+    controlPoints.push(...point);
+  }
+  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : [] };
+}
+
+/** Paints the curve of a sketch, its control polygon, and its control points. The active sketch is drawn stronger. */
+function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, active: boolean, theme: Theme, muted: string): void {
+  const px = pixels(p, s.points);
+  if (px.length < 2 * (DEGREE + 1)) return;
+  const b = beziers(px, s.closed);
+  const color = active ? ACCENT.accent : mixHex(ACCENT.accent, theme.background, 0.3);
+  const width = active ? 2.75 : 2;
+  g.beginPath();
+  g.moveTo(px[0]!, px[1]!);
+  for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
+  if (s.closed) g.closePath();
+  g.setLineDash([3, 4]);
+  g.strokeStyle = muted;
+  g.lineWidth = 1;
+  g.stroke();
+  g.setLineDash([]);
+  g.beginPath();
+  g.moveTo(b[0]!, b[1]!);
+  for (let i = 2; i < b.length; i += 6) g.bezierCurveTo(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!);
+  if (s.closed) g.closePath();
+  // a casing in the background keeps the curve apart from the trajectories under it
+  g.strokeStyle = rgba(theme.background, 0.7);
+  g.lineWidth = width + 2.5;
+  g.stroke();
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.stroke();
+  for (let i = 0; i < px.length; i += 2) {
+    g.beginPath();
+    g.arc(px[i]!, px[i + 1]!, active ? 5.5 : 4, 0, 2 * Math.PI);
+    // the filled control point is the start of an open sketch
+    g.fillStyle = i === 0 && !s.closed ? color : theme.background;
+    g.fill();
+    g.strokeStyle = active ? theme.foreground : muted;
+    g.lineWidth = 1.5;
+    g.stroke();
+  }
+}

@@ -44,6 +44,7 @@ import { TychoError } from '../errors.js';
 import { inputDef, type PanelScope } from '../evaluate/resolve.js';
 import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
 import { validate } from '../validate.js';
+import { Board, type BoardMode, type PanelView, type Sketch } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -87,7 +88,7 @@ import { GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { rasterize } from './raster.js';
-import { loopSeconds as timelineSeconds } from '../evaluate/timeline.js';
+import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
 import {
   chipMenu,
   repair,
@@ -222,6 +223,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
 .pbody { position: absolute; inset: 0; }
+.root:not(.dragging) .pbody.board { cursor: crosshair !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   padding: 3px 3px 3px 6px; background: var(--header); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
   font-size: 12px; white-space: nowrap; min-width: 0; }
@@ -643,6 +645,15 @@ export class TychoViewerElement extends Base {
   private geometry: GeometryCache | null = null;
   private store: Store | null = null;
   private renderer: PanelAreaRenderer | null = null;
+  /** The sketches and the pulls of the panels, which are kept when a scene is loaded. */
+  private readonly board = new Board({
+    renderer: () => this.renderer,
+    panels: () => Object.keys(this.store?.state.panels ?? {}),
+    shown: (pid) => this.shownPanel(pid),
+    inert: () => this.kiosk,
+    invalidate: () => this.invalidate(),
+    emit: (type, detail) => this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })),
+  });
   /** The colors in use, or null before a scene loads. */
   private theme: Theme | null = null;
   private kiosk = false;
@@ -795,6 +806,7 @@ export class TychoViewerElement extends Base {
     this.panelsEl = el('div', 'panels');
     this.statusEl = el('div', 'status', 'loading…');
     this.panelArea.append(this.panelsEl, this.statusEl);
+    this.board.listen(this.panelsEl);
     this.statsEl = el('div', 'stats');
     this.footer = el('footer');
     this.root.append(this.header, this.panelArea, this.statsEl, this.footer);
@@ -1064,6 +1076,79 @@ export class TychoViewerElement extends Base {
     return this.store?.state ?? null;
   }
 
+  // the board, i.e. sketches and pulls on the panels of a 2d camera. The page `docs/api/javascript.md` describes each member.
+
+  /** The declared panel that a key shows and the two axes of its plane, which are null under a 3d camera, or null when no panel has the key. */
+  private shownPanel(pid: string): { declared: string; axes: [number, number] | null } | null {
+    const panels = this.store?.state.panels;
+    if (panels === undefined || !Object.hasOwn(panels, pid)) return null;
+    const declared = panels[pid]!.panel;
+    const camera = this.scene?.panels[declared]?.camera;
+    return { declared, axes: camera?.kind === '3d' ? null : planeAxes(camera ?? {}) };
+  }
+
+  /** Sets what a press on a shown panel with a 2d camera does: `off` moves the camera, `sketch` draws a sketch, and `pull` draws a pull. */
+  setBoardMode(panel: string, mode: BoardMode): void {
+    this.board.setMode(panel, mode);
+  }
+
+  /** The sketches of every shown panel with a 2d camera, by the key of the panel. */
+  get sketches(): Record<string, Sketch[]> {
+    return this.board.sketches;
+  }
+
+  /**
+   * Fits a sketch to points of the display frame, given as x, y, and z of each, as if they were drawn at the scale that the panel has now.
+   * With `closed` true the sketch is closed, with false it stays open, and otherwise the closing rule decides.
+   */
+  addSketch(panel: string, points: ArrayLike<number>, options: { closed?: boolean } = {}): Sketch {
+    return this.board.add(panel, points, options.closed);
+  }
+
+  /** Closes an open sketch. */
+  closeSketch(panel: string, id: number): void {
+    this.board.close(panel, id);
+  }
+
+  /** Removes the active sketch of a panel. */
+  undoSketch(panel: string): void {
+    this.board.undo(panel);
+  }
+
+  /** Removes every sketch of a panel. */
+  clearSketches(panel: string): void {
+    this.board.clear(panel);
+  }
+
+  /** Moves the origin of the pull under way on a panel to a point of the display frame, e.g. to a marker near it. */
+  setPullOrigin(panel: string, point: ArrayLike<number>): void {
+    this.board.setPullOrigin(panel, point);
+  }
+
+  /**
+   * The part of the display plane that a panel with a 2d camera shows, along the right and up axes of the camera, and the rectangle of
+   * its drawing in CSS px from the top left corner of the viewer. Null for a 3d camera and for a panel that has not been drawn yet.
+   */
+  panelView(panel: string): PanelView | null {
+    const plane = this.board.view(panel);
+    if (plane === null) return null;
+    const area = this.panelArea.getBoundingClientRect();
+    const box = this.getBoundingClientRect();
+    // a page may scale the viewer, and the rectangle is in the px of the viewer
+    const k = box.width > 0 ? this.offsetWidth / box.width : 1;
+    const { x0, x1, y0, y1 } = plane.view;
+    return {
+      x0,
+      x1,
+      y0,
+      y1,
+      left: (area.left - box.left) * k + plane.rect.x,
+      top: (area.top - box.top) * k + plane.rect.y,
+      width: plane.rect.w,
+      height: plane.rect.h,
+    };
+  }
+
   private onChange(change: 'state' | 'frame' | 'playing'): void {
     const store = this.store!;
     if (change === 'state') {
@@ -1144,6 +1229,7 @@ export class TychoViewerElement extends Base {
    */
   private tick(now: number): void {
     this.raf = 0;
+    this.board.flush();
     const store = this.store!;
     const clock = this.scene!.clock;
     if (store.playing) {
@@ -1269,6 +1355,7 @@ export class TychoViewerElement extends Base {
       const r = this.pieces(pid, parts, q);
       return 'error' in r ? [] : r;
     });
+    if (this.twin === null) this.board.paint(g, this.theme);
   }
 
   private pieces(pid: string, parts: Readout['parts'], q: number): string[] | { error: string } {
@@ -2261,6 +2348,7 @@ export class TychoViewerElement extends Base {
 
   private syncPanels(): void {
     const st = this.store!.state;
+    this.board.keep();
     for (const pid of [...this.panelDom.keys()]) if (!Object.hasOwn(st.panels, pid)) this.removePanelDom(pid);
     for (const pid of Object.keys(st.panels)) {
       const dom = this.panelDom.get(pid);
@@ -2298,7 +2386,9 @@ export class TychoViewerElement extends Base {
     body.addEventListener('pointerleave', () => {
       if (this.hovered === pid) this.hovered = null;
     });
-    body.addEventListener('dblclick', () => this.fitPanel(pid));
+    body.addEventListener('dblclick', () => {
+      if (this.board.mode(pid) === 'off') this.fitPanel(pid);
+    });
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = this.choice;
@@ -2356,6 +2446,7 @@ export class TychoViewerElement extends Base {
       panel: panel.panel,
     });
     this.renderer?.bind(pid, body);
+    this.board.attach(pid, body);
     this.observeOverlay(this.panelDom.get(pid)!);
   }
 
@@ -2386,6 +2477,7 @@ export class TychoViewerElement extends Base {
     const dom = this.panelDom.get(pid);
     if (!dom) return;
     this.renderer?.bind(pid, null);
+    this.board.detach(pid);
     this.overlayObserver?.unobserve(dom.header);
     this.overlayObserver?.unobserve(dom.bars);
     dom.host.remove();

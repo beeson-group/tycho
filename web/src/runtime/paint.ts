@@ -15,7 +15,7 @@ export const TICK_SIZE = 12;
 
 type G = CanvasRenderingContext2D;
 
-const rgba = (hex: string, a: number): string => {
+export const rgba = (hex: string, a: number): string => {
   const [r, g, b] = hexRgb(hex).map((c) => Math.round(255 * c));
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 };

@@ -202,8 +202,14 @@ describe('the calls of the board', () => {
       radius: expect.closeTo(0.08 * 79 * 200 * Math.sin(1.5 / 79), 9),
     });
     const open = board.add('flat', circle(0.5, 3));
-    board.close('flat', open.id);
+    const closed = board.close('flat', open.id);
     expect(events[5]).toMatchObject({ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open.id, closed: true } });
+    // the call returns the closed sketch, in arrays of its own
+    expect(closed).toEqual(events[5]!.sketch);
+    expect(closed).toEqual(board.sketches.flat!.at(-1));
+    expect(closed.controlPoints).toBeInstanceOf(Float64Array);
+    expect(closed.controlPoints.buffer).not.toBe(events[5]!.sketch!.controlPoints.buffer);
+    expect([...closed.knots]).toEqual(Array.from({ length: closed.controlPoints.length / 3 + 7 }, (_, i) => i));
     // the gap of a sketch that a call closes is the one between the ends of its spline
     expect(events[5]!.join!.gap).toBeCloseTo(200 * Math.sin(1.5), 0);
     expect(events[5]!.join!.radius).toBeCloseTo(24, 0);
@@ -213,8 +219,10 @@ describe('the calls of the board', () => {
     expect(events[6]!.join!.gap).toBeGreaterThan(190);
     board.add('flat', circle(0.5, 3), { closed: true });
     expect(() => board.close('flat', open.id)).toThrow(RangeError);
+    // a sketch that is closed already is returned as it is, without an event
     const again = board.sketches.flat!.at(-1)!;
-    board.close('flat', again.id);
+    expect(board.close('flat', again.id)).toEqual(again);
+    expect(board.sketches.flat!.at(-1)).toEqual(again);
     expect(events).toHaveLength(8);
   });
 
@@ -491,11 +499,15 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(open_).toMatchObject({ change: 'add', live: false, join: null, sketch: { closed: false } });
     expect(open_.sketch!.id).toBeGreaterThan(crossed.sketch!.id);
     expect(open_.sketch!.knots.slice(0, 4)).toEqual([0, 0, 0, 0]);
-    await call(`v.closeSketch('p1', ${open_.sketch!.id})`);
-    expect(await events<SketchEvent>()).toMatchObject([
-      { change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } },
-    ]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1!.map((s) => s.closed)).toEqual([true, true]);
+    const closed = await call<Read>(`v.closeSketch('p1', ${open_.sketch!.id})`);
+    const edits = await events<SketchEvent>();
+    expect(edits).toMatchObject([{ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } }]);
+    // the call returns the closed sketch, and a second call returns the same sketch without an event
+    expect(closed).toEqual(edits[0]!.sketch);
+    expect(await call(`typed(v.closeSketch('p1', ${open_.sketch!.id}))`)).toBe(true);
+    expect(await call<Read>(`v.closeSketch('p1', ${open_.sketch!.id})`)).toEqual(closed);
+    expect(await events<SketchEvent>()).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([crossed.sketch, closed]);
   }, 60000);
 
   it('removes a stroke of fewer than three samples on release', async () => {

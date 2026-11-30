@@ -363,11 +363,11 @@ export class Board {
     return publish(axes, s);
   }
 
-  close(pid: string, id: number): void {
-    this.axes(pid);
+  close(pid: string, id: number): Sketch {
+    const axes = this.axes(pid);
     const s = this.boards.get(pid)?.sketches.find((x) => x.id === id);
     if (s === undefined) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
-    if (s.closed) return;
+    if (s.closed) return publish(axes, s);
     const p = this.scale(pid);
     this.cancelDrag(pid);
     const px = samplePoints(pixels(p, s.points), false, PER_SPAN);
@@ -376,6 +376,7 @@ export class Board {
     refit(s, p, px);
     this.host.invalidate();
     this.sketchEvent(pid, 'edit', false, s);
+    return publish(axes, s);
   }
 
   undo(pid: string): void {

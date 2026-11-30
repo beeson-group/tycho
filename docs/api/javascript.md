@@ -156,7 +156,7 @@ A program in the page, such as a trajectory optimizer or a propagator, takes its
 | `setBoardMode(panel, mode)` | sets what a press on a panel does. In the mode `'off'`, in which every panel starts, a press moves the camera. In the mode `'sketch'`, a press draws a sketch or drags a control point. In the mode `'pull'`, a press draws a pull. Here and below, `panel` is a key of `state.panels` |
 | `sketches` | the sketches of every shown panel with a 2d camera, as an object that holds an array of sketches under the key of each panel. Every read returns a copy |
 | `addSketch(panel, points, {closed, pixelsPerUnit})` | fits a sketch to points that the page gives, as if they were the samples of a stroke, and returns the sketch. `points` holds x, y, and z of each point in the display frame of the panel, in one flat array. The two options are described below |
-| `closeSketch(panel, id)` | closes the open sketch with this id, and does not do anything to a closed sketch |
+| `closeSketch(panel, id)` | closes the open sketch with this id, and returns the closed sketch. A sketch that is closed already is returned as it is, without an event |
 | `undoSketch(panel)` | removes the active sketch of a panel |
 | `clearSketches(panel)` | removes every sketch of a panel |
 | `setPullOrigin(panel, point)` | moves the origin of the pull that is under way on a panel to `point`, given as x, y, and z in the display frame. It does not do anything while no pull is under way |

@@ -1105,9 +1105,9 @@ export class TychoViewerElement extends Base {
     return this.board.add(panel, points, options);
   }
 
-  /** Closes an open sketch. */
-  closeSketch(panel: string, id: number): void {
-    this.board.close(panel, id);
+  /** Closes an open sketch, and returns the closed sketch. A sketch that is closed already is returned as it is. */
+  closeSketch(panel: string, id: number): Sketch {
+    return this.board.close(panel, id);
   }
 
   /** Removes the active sketch of a panel. */

@@ -492,7 +492,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await events<SketchEvent>()).toMatchObject([{ change: 'remove' }]);
   }, 60000);
 
-  it('paints the sketches while the mode is sketch, and leaves the camera to a double click in the mode off alone', async () => {
+  it('paints the sketches in every mode, with their control points in the mode sketch alone, and leaves the camera to a double click in the mode off alone', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -502,6 +502,20 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
     // the first control point of an open sketch is filled with the orange of the curve
     expect(await pixel(first)).toEqual(ORANGE);
+    // the control point that is farthest from the curve, and the middle of the curve
+    const count = s.controlPoints.length / 3;
+    const curve = Array.from({ length: 201 }, (_, i) => splineAt(s, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
+    const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
+    const handle = Array.from({ length: count }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!)).sort(
+      (a, b) => away(b) - away(a),
+    )[0]!;
+    expect(away(handle)).toBeGreaterThan(6);
+    for (const mode of ['sketch', 'pull', 'off', 'sketch']) {
+      await call(`v.setBoardMode('p1', '${mode}')`);
+      await frames();
+      expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
+      expect((await pixel(handle))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
+    }
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
     // the wheel zooms the camera on a board, and a double click does not fit it again
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });
@@ -519,7 +533,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await view()).toEqual(zoomed);
     await call(`v.setBoardMode('p1', 'off')`);
     await frames();
-    expect((await pixel(first))[3]).toBe(0);
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
     expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toHaveLength(1);
     await double();

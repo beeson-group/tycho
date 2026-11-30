@@ -252,15 +252,27 @@ describe('the calls of the board', () => {
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera', () => {
     const shown = panels();
-    const { board } = fake(shown);
+    const { board, events } = fake(shown);
     board.add('flat', circle(0.5, 3));
     board.add('side', circle(0.5, 3));
     board.keep();
     expect([board.sketches.flat!.length, board.sketches.side!.length]).toEqual([1, 1]);
+    events.length = 0;
     shown.flat = { declared: 'other', axes: [0, 1] };
     delete shown.side;
     board.keep();
     expect(board.sketches).toEqual({ flat: [] });
+    // the page is told that the sketches of a board that is not kept are gone
+    const gone = { change: 'clear', live: false, sketch: null, join: null, error: 0 };
+    expect(events).toEqual([
+      { panel: 'flat', ...gone },
+      { panel: 'side', ...gone },
+    ]);
+    board.setMode('flat', 'sketch');
+    shown.flat = { declared: 'v', axes: [0, 1] };
+    board.keep();
+    expect(board.mode('flat')).toBe('off');
+    expect(events).toHaveLength(2);
   });
 });
 
@@ -785,6 +797,53 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', [cx, cy]);
     await frames();
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'end']);
+  }, 60000);
+
+  it('ends the gesture on a board that a loaded scene does not keep, and tells the page that its sketches are gone', async () => {
+    // the scene of the page with a 3d camera on its declared panel, hence without a board
+    const solid = `((text, data) => {
+      const scene = JSON.parse(text);
+      scene.panels.v.camera = { kind: '3d' };
+      return v.load(JSON.stringify(scene), data);
+    })(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
+      tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    await events();
+    await mouse('mousePressed', [cx - 100, cy + 60]);
+    for (let i = 1; i <= 12; i++) await mouse('mouseMoved', [cx - 100 + 6 * i, cy + 60 + 2 * i]);
+    await frames();
+    await chrome.evaluate(solid);
+    await frames(3);
+    const log = await events<SketchEvent>();
+    const live = log.filter((e) => e.live);
+    expect(live.length).toBeGreaterThan(0);
+    // the stroke under way is removed, and then every sketch of the board
+    expect(log.slice(live.length).map((e) => [e.panel, e.change, e.live, e.sketch?.id ?? null])).toEqual([
+      ['p1', 'remove', false, live[0]!.sketch!.id],
+      ['p1', 'clear', false, null],
+    ]);
+    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toBeUndefined();
+    await mouse('mouseReleased', [cx - 28, cy + 84]);
+    await frames();
+    expect(await events()).toEqual([]);
+
+    await open();
+    await call(`v.setBoardMode('p1', 'pull')`);
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseMoved', [cx + 30, cy - 20]);
+    await frames();
+    await chrome.evaluate(solid);
+    await frames(3);
+    const pulls = await events<PullEvent>();
+    expect(pulls.map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
+    // the cancel has the vector and the scale of the panel on which the pull was drawn
+    expect(pulls[2]).toMatchObject({ panel: 'p1', vector: pulls[1]!.vector, pixelsPerUnit: pulls[1]!.pixelsPerUnit, frame: pulls[1]!.frame });
+    await mouse('mouseReleased', [cx + 30, cy - 20]);
+    await frames();
+    expect(await events()).toEqual([]);
   }, 60000);
 
   it('does not draw and does not take the pointer on a kiosk viewer', async () => {

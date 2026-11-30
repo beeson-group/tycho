@@ -114,6 +114,8 @@ interface Stored {
 
 interface PanelBoard {
   declared: string;
+  /** The axes of the plane of the panel, which the last events of a board that is dropped still need. */
+  axes: [number, number];
   mode: BoardMode;
   sketches: Stored[];
   /** The id of the sketch that was pressed or drawn last. */
@@ -254,13 +256,20 @@ export class Board {
     }
   }
 
-  /** Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera now. */
+  /**
+   * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera now.
+   * The page is told that the gesture under way is canceled and that the sketches are gone.
+   */
   keep(): void {
     for (const [pid, b] of this.boards) {
       const shown = this.host.shown(pid);
-      if (shown !== null && shown.axes !== null && shown.declared === b.declared) continue;
+      if (shown !== null && shown.axes !== null && shown.declared === b.declared) {
+        b.axes = shown.axes;
+        continue;
+      }
       if (this.gesture?.pid === pid) this.cancel();
       this.boards.delete(pid);
+      if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b.axes);
     }
   }
 
@@ -275,7 +284,7 @@ export class Board {
   private board(pid: string): PanelBoard {
     let b = this.boards.get(pid);
     if (b === undefined) {
-      b = { declared: this.host.shown(pid)!.declared, mode: 'off', sketches: [], active: null, plane: null };
+      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null, plane: null };
       this.boards.set(pid, b);
     }
     return b;
@@ -436,6 +445,8 @@ export class Board {
     if (p === null) return;
     const [x, y] = this.where(ev);
     if (x < p.rect.x || x > p.rect.x + p.rect.w || y < p.rect.y || y > p.rect.y + p.rect.h) return;
+    // the last event of the gesture is sent at this scale when the panel is gone by then
+    b.plane = p;
     const [a, c] = planar(p, [x, y]);
     if (b.mode === 'pull') {
       this.gesture = { kind: 'pull', pid, pointer: ev.pointerId, pointerType: ev.pointerType, origin: [a!, c!], at: [a!, c!], dirty: false };
@@ -616,8 +627,8 @@ export class Board {
     if (this.gesture?.kind === 'drag' && this.gesture.pid === pid) this.cancel();
   }
 
-  private sketchEvent(pid: string, change: SketchDetail['change'], live: boolean, s: Stored | null): void {
-    const axes = this.host.shown(pid)?.axes ?? null;
+  private sketchEvent(pid: string, change: SketchDetail['change'], live: boolean, s: Stored | null, kept = this.boards.get(pid)?.axes): void {
+    const axes = this.host.shown(pid)?.axes ?? kept ?? null;
     if (axes === null) return;
     const sketch = s === null ? null : publish(axes, s);
     const join = s === null || s.join === null ? null : { ...s.join };
@@ -625,7 +636,7 @@ export class Board {
   }
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
-    const axes = this.host.shown(g.pid)?.axes ?? null;
+    const axes = this.host.shown(g.pid)?.axes ?? this.boards.get(g.pid)?.axes ?? null;
     const p = this.plane(g.pid);
     if (axes === null || p === null) return;
     const lift = (a: number, c: number): [number, number, number] => {

@@ -175,6 +175,8 @@ The boards are neither drawn nor given the pointer on a viewer with the attribut
 The modes, the sketches, and the views of the boards are kept when `load` shows another scene.
 A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.
 Its view is kept when its mode is not `'off'` and its camera does not have keyframes, and the camera then counts as moved by the person at the page.
+Any other board is dropped, also when the person at the page removes its panel.
+The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
 The boards are not part of `state`, and a reload of the page starts without them.
 A sketch is kept as points of the display plane of its panel, hence it stays at the same coordinates when the person at the page changes the display frame of the panel.
 
@@ -224,7 +226,7 @@ The event bubbles out of a shadow root, as `tycho-step` does.
 | Key | Value |
 |---|---|
 | `panel` | the key of the panel |
-| `change` | `'add'` for a sketch that is drawn or added, `'edit'` for a sketch of which a control point is dragged and for a sketch that is closed, `'remove'` for a stroke that does not become a sketch, `'undo'` for the sketch that `undoSketch` removed, and `'clear'` when `clearSketches` removed every sketch |
+| `change` | `'add'` for a sketch that is drawn or added, `'edit'` for a sketch of which a control point is dragged and for a sketch that is closed, `'remove'` for a stroke that does not become a sketch, `'undo'` for the sketch that `undoSketch` removed, and `'clear'` when `clearSketches` removed every sketch or when the board was dropped with its sketches |
 | `live` | `true` during a drag, and `false` on release and after a call |
 | `sketch` | the sketch after the change, or the sketch that was removed. It is `null` with `'clear'` |
 | `join` | `null` for an open sketch, and `{how, gap, radius}` for a closed one |
@@ -235,6 +237,7 @@ On release it sends one `'add'` with `live: false`, with the sketch as the closi
 The drag of a control point sends `'edit'` in the same way.
 A stroke is in `sketches` from its release on.
 A stroke that is canceled, or that is removed for its fewer than three samples, sends `'remove'` in place of the last `'add'`.
+A stroke or a drag that sent an event with `live: true` hence ends with one event with `live: false`, as a pull that sent `'start'` ends with `'end'` or `'cancel'`.
 The methods send their events with `live: false`, and a call that does not change anything does not send an event.
 
 In `join`, `how` tells how the sketch was closed.
@@ -273,7 +276,7 @@ The viewer sends the event `tycho-pull` with `detail: {panel, phase, origin, vec
 | Key | Value |
 |---|---|
 | `panel` | the key of the panel |
-| `phase` | `'start'` at the press, `'move'` at most once per animation frame in which the pointer moved, `'end'` at the release, and `'cancel'` when the pull is canceled, e.g. by a second finger or by `setBoardMode` |
+| `phase` | `'start'` at the press, `'move'` at most once per animation frame in which the pointer moved, `'end'` at the release, and `'cancel'` when the pull is canceled, e.g. by a second finger, by `setBoardMode`, or when its board is dropped |
 | `origin` | x, y, and z of the origin in the display frame |
 | `vector` | the vector from the origin to the pointer, in the display frame. It is zero at `'start'` |
 | `frame` | the id of the display frame of the panel |

@@ -267,6 +267,47 @@ describe('the calls of the board', () => {
     expect(() => board.add('flat', small)).toThrow(/has not been drawn yet/);
   });
 
+  it('take points as the control points of a sketch, without a fit and without the closing rule, so that a sketch that was read is restored to the last bit', () => {
+    const drawn = fake(panels()).board;
+    drawn.add('flat', circle(0.5, 3));
+    drawn.add('flat', circle(0.5, 2 * Math.PI - 0.3));
+    drawn.add(
+      'side',
+      circle(0.5, 2).map((v, i, all) => (i % 3 === 2 ? all[i - 1]! : v)),
+    );
+    const bits = (values: Float64Array): number[] => [...new Uint8Array(values.buffer, values.byteOffset, values.byteLength)];
+    // the panel has not been drawn, and a scale is not needed
+    const { board, events } = fake(panels(), () => null);
+    for (const [pid, read] of Object.entries(drawn.sketches).flatMap(([pid, list]) => list.map((sketch) => [pid, sketch] as const))) {
+      const back = board.add(pid, read.controlPoints, { controlPoints: true, closed: read.closed });
+      expect(back).toEqual({ ...read, id: expect.any(Number) });
+      expect(bits(back.controlPoints)).toEqual(bits(read.controlPoints));
+      expect(bits(board.sketches[pid]!.at(-1)!.controlPoints)).toEqual(bits(read.controlPoints));
+      expect(events.at(-1)).toEqual({
+        panel: pid,
+        change: 'add',
+        live: false,
+        sketch: back,
+        join: read.closed ? { how: 'forced', gap: 0, radius: 0 } : null,
+        error: 0,
+      });
+    }
+    expect(events.map((e) => e.sketch!.closed)).toEqual([false, true, false]);
+    // without the option closed the sketch is open, also when its control points would be joined by the closing rule
+    const ring = circle(0.5, 2 * Math.PI - 0.1, 8);
+    expect(board.add('flat', ring, { controlPoints: true })).toMatchObject({ closed: false, controlPoints: Float64Array.from(ring) });
+    expect([...board.add('flat', ring, { controlPoints: true, closed: true }).knots]).toEqual(Array.from({ length: 15 }, (_, i) => i));
+    // the px per unit are ignored
+    expect(board.add('flat', ring, { controlPoints: true, pixelsPerUnit: -1 }).controlPoints).toEqual(Float64Array.from(ring));
+    expect(() => board.add('flat', circle(0.5, 2, 3), { controlPoints: true })).toThrow(/four points or more/);
+    expect(() => board.add('flat', [...ring, 1], { controlPoints: true })).toThrow(RangeError);
+    expect(() => board.add('flat', [...ring.slice(0, 10), NaN, 0], { controlPoints: true })).toThrow(/finite numbers/);
+    expect(() => board.add('solid', ring, { controlPoints: true })).toThrow(RangeError);
+    // a sketch of four control points is closed by a call as any other, once its panel is drawn
+    const small = board.add('flat', circle(0.5, 3, 4), { controlPoints: true });
+    expect(() => board.close('flat', small.id)).toThrow(/has not been drawn yet/);
+  });
+
   it('fit a sketch at the scale of its panel, hence with more control points where a wobble is larger on the screen', () => {
     // a wobble of 1 px at 200 px per unit, and of 20 px at 4000 px per unit
     const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
@@ -589,6 +630,53 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       [at[0] + 61, at[1] + 60],
     ]);
     expect(await events<SketchEvent>()).toMatchObject([{ change: 'remove' }]);
+  }, 60000);
+
+  it('restores a sketch from its control points on the page, and a drag then moves one of them as in any sketch', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx, cy, 100, 3.6, 5.8));
+    await drag(arc(cx, cy, 60, 0, 2 * Math.PI - 0.3));
+    // the page reads its sketches, loses them, and gives their control points back
+    const same = await call<boolean[]>(`(() => {
+      const read = v.sketches.p1;
+      v.clearSketches('p1');
+      return read.map((s) => {
+        const back = v.addSketch('p1', s.controlPoints, { controlPoints: true, closed: s.closed });
+        const kept = v.sketches.p1.at(-1);
+        return back.id !== s.id && back.closed === s.closed && typed(back) && kept.controlPoints.length === s.controlPoints.length
+          && s.controlPoints.every((x, i) => Object.is(x, back.controlPoints[i]) && Object.is(x, kept.controlPoints[i]))
+          && s.knots.every((x, i) => x === back.knots[i]);
+      });
+    })()`);
+    expect(same).toEqual([true, true]);
+    const added = (await events<SketchEvent>()).slice(-2);
+    expect(added).toMatchObject([
+      { change: 'add', live: false, join: null, error: 0, sketch: { closed: false } },
+      { change: 'add', live: false, join: { how: 'forced', gap: 0, radius: 0 }, error: 0, sketch: { closed: true } },
+    ]);
+    // both are painted, and the one that was added last is the active sketch
+    const before = added[0]!.sketch!;
+    const at = onPage(p, before.controlPoints[6]!, before.controlPoints[7]!);
+    expect((await pixel(at))[3]).toBeGreaterThan(100);
+    await drag(
+      Array.from({ length: 11 }, (_, i) => [at[0] + 4 * i, at[1] - 3 * i]),
+      2,
+    );
+    const log = await events<SketchEvent>();
+    const last = log[log.length - 1]!;
+    expect(log.length).toBeGreaterThan(2);
+    expect(log.every((e) => e.change === 'edit' && e.sketch!.id === before.id)).toBe(true);
+    expect(log.map((e) => e.live)).toEqual([...log.slice(1).map(() => true), false]);
+    const after = last.sketch!.controlPoints;
+    const scale = p.width / (p.x1 - p.x0);
+    expect((after[6]! - before.controlPoints[6]!) * scale).toBeCloseTo(40, 6);
+    expect((after[7]! - before.controlPoints[7]!) * scale).toBeCloseTo(30, 6);
+    expect(after.filter((_, i) => i !== 6 && i !== 7)).toEqual(before.controlPoints.filter((_, i) => i !== 6 && i !== 7));
+    // a sketch that was not fitted does not have a stroke to be measured against
+    expect(log.every((e) => e.error === 0 && e.join === null)).toBe(true);
   }, 60000);
 
   it('paints the sketches of a panel in the mode sketch alone, keeps them in the other modes, and leaves the camera to a double click in the mode off alone', async () => {

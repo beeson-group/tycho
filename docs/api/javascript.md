@@ -155,7 +155,7 @@ A program in the page, such as a trajectory optimizer or a propagator, takes its
 |---|---|
 | `setBoardMode(panel, mode)` | sets what a press on a panel does. In the mode `'off'`, in which every panel starts, a press moves the camera. In the mode `'sketch'`, a press draws a sketch or drags a control point. In the mode `'pull'`, a press draws a pull. Here and below, `panel` is a key of `state.panels` |
 | `sketches` | the sketches of every shown panel with a 2d camera, as an object that holds an array of sketches under the key of each panel. Every read returns a copy |
-| `addSketch(panel, points, {closed, pixelsPerUnit})` | fits a sketch to points that the page gives, as if they were the samples of a stroke, and returns the sketch. `points` holds x, y, and z of each point in the display frame of the panel, in one flat array. The two options are described below |
+| `addSketch(panel, points, {closed, pixelsPerUnit, controlPoints})` | fits a sketch to points that the page gives, as if they were the samples of a stroke, and returns the sketch. `points` holds x, y, and z of each point in the display frame of the panel, in one flat array. With `controlPoints: true`, the points are the control points of the sketch, and nothing is fitted. The three options are described below |
 | `closeSketch(panel, id)` | closes the open sketch with this id, and returns the closed sketch. A sketch that is closed already is returned as it is, without an event |
 | `undoSketch(panel)` | removes the active sketch of a panel |
 | `clearSketches(panel)` | removes every sketch of a panel |
@@ -249,19 +249,32 @@ The methods send their events with `live: false`, and a call that does not chang
 
 In `join`, `how` tells how the sketch was closed.
 The values `'crossing'` and `'gap'` are the first and the second case of the closing rule.
-The value `'button'` is a call of `closeSketch`, and `'forced'` is a call of `addSketch` with `closed: true` for points whose ends the closing rule did not join.
+The value `'button'` is a call of `closeSketch`, and `'forced'` is a call of `addSketch` with `closed: true`, for points whose ends the closing rule did not join or for control points.
 `gap` is the distance in px from the end of the stroke to its start.
 It is measured after the tail is cut off in the second case of the closing rule, and before the tails are cut off at a crossing.
 `radius` is the closing radius of the whole stroke in px.
 Both are measured at the scale at which the sketch was closed.
 
-`addSketch` takes two options.
+`addSketch` takes three options.
 With `closed: true`, the closing rule is applied, and the sketch is closed also when the rule does not join its ends.
 With `closed: false`, the sketch stays open, and without `closed`, the closing rule decides.
 `pixelsPerUnit` is the scale at which the points are fitted and joined, in px per unit of the display frame, as one number or as an array of two for across and up the panel.
 Without it, the points are fitted at the scale that the panel has now, hence the panel must have been drawn.
 The 4 px of the fit and the closing radius are lengths on the screen, hence a page that adds recorded strokes again gives the scale at which each one was drawn.
 The points are thinned to at least 2 px apart at this scale, as the samples of a stroke are.
+With `controlPoints: true`, the points are taken as the control points of the sketch, without a fit and without the closing rule.
+Four points or more are needed.
+The sketch is open unless `closed` is true, and `pixelsPerUnit` is ignored, hence the panel need not have been drawn.
+The `error` of such a sketch is 0, since it does not have a stroke, and the `join` of a closed one is `{how: 'forced', gap: 0, radius: 0}`.
+A page restores its sketches in this way, e.g. after their board was dropped, as below.
+The control points that it read from `sketches` give the same sketches again, each under a new id.
+
+```js
+const kept = viewer.sketches.p1;
+viewer.clearSketches('p1');
+for (const s of kept) viewer.addSketch('p1', s.controlPoints, { controlPoints: true, closed: s.closed });
+```
+
 `closeSketch` fits a closed spline to the curve of the open sketch, at the scale that the panel has now.
 
 ```js
@@ -311,8 +324,9 @@ Every method of the board throws a `RangeError` for a `panel` that the viewer do
 Every method but `panelView` throws one for a panel with a 3d camera.
 `setBoardMode` throws a `RangeError` for an unknown mode, and `closeSketch` for an id that no sketch of the panel has.
 `addSketch` throws one for points that are not x, y, and z of two or more points in finite numbers, and for a `pixelsPerUnit` that is not positive.
+With `controlPoints: true`, it throws one for fewer than four points, and it does not check `pixelsPerUnit`.
 `setPullOrigin` throws one for a point that is not x, y, and z in finite numbers.
-`addSketch` without `pixelsPerUnit` and `closeSketch` throw an `Error` for a panel that has not been drawn yet, i.e. one for which `panelView` returns `null`.
+`addSketch` without `pixelsPerUnit` and without `controlPoints`, and `closeSketch`, throw an `Error` for a panel that has not been drawn yet, i.e. one for which `panelView` returns `null`.
 
 ## Video export
 

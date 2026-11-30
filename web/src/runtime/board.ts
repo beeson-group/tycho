@@ -27,6 +27,11 @@ export interface SketchOptions {
   closed?: boolean;
   /** The px per unit of the display frame at which the points are fitted and joined, as one number or as two for across and up the panel. */
   pixelsPerUnit?: number | [number, number];
+  /**
+   * True takes the points as the control points of the sketch, four or more, without a fit and without the closing rule. The sketch is then
+   * open unless `closed` is true, and `pixelsPerUnit` is ignored.
+   */
+  controlPoints?: boolean;
 }
 
 /** A sketch as the page reads it, i.e. a uniform cubic B-spline in the display frame of its panel. */
@@ -337,24 +342,33 @@ export class Board {
 
   add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     const axes = this.axes(pid);
-    const { closed, pixelsPerUnit: given } = options;
+    const { closed, pixelsPerUnit: given, controlPoints: taken = false } = options;
     const scale = typeof given === 'number' ? [given, given] : given;
-    if (scale !== undefined && !(Array.isArray(scale) && scale.length === 2 && scale.every((k) => Number.isFinite(k) && k > 0))) {
+    if (!taken && scale !== undefined && !(Array.isArray(scale) && scale.length === 2 && scale.every((k) => Number.isFinite(k) && k > 0))) {
       throw new RangeError('the px per unit of a sketch are one positive number, or two for across and up the panel');
     }
-    if (points.length < 6 || points.length % 3 !== 0) throw new RangeError('the points of a sketch are x, y, and z of two points or more');
+    const least = taken ? DEGREE + 1 : 2;
+    if (points.length < 3 * least || points.length % 3 !== 0) {
+      throw new RangeError(`the ${taken ? 'control points' : 'points'} of a sketch are x, y, and z of ${taken ? 'four' : 'two'} points or more`);
+    }
     const pairs = new Float64Array((points.length / 3) * 2);
     for (let i = 0; i < points.length / 3; i++) {
       pairs[2 * i] = points[3 * i + axes[0]]!;
       pairs[2 * i + 1] = points[3 * i + axes[1]]!;
     }
     if (!pairs.every((v) => Number.isFinite(v))) throw new RangeError('the points of a sketch are finite numbers');
-    const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
-    const px = thin(pixels(p, pairs));
-    const rule = closed === false ? null : closure(px);
-    const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
-    const s: Stored = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
-    refit(s, p, rule?.samples ?? px);
+    let s: Stored;
+    if (taken) {
+      // control points are kept as they are given, which does not need a scale, and a stroke that they would be measured against does not exist
+      s = { id: this.nextId++, closed: closed === true, join: closed === true ? { how: 'forced', gap: 0, radius: 0 } : null, ...EMPTY, points: pairs };
+    } else {
+      const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
+      const px = thin(pixels(p, pairs));
+      const rule = closed === false ? null : closure(px);
+      const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
+      s = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
+      refit(s, p, rule?.samples ?? px);
+    }
     const b = this.board(pid);
     b.sketches.push(s);
     b.active = s.id;

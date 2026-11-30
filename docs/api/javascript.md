@@ -233,7 +233,8 @@ The typed arrays of the eight dtypes of the data container are taken, and a `Uin
 
 The scene and the arrays are checked as `load` checks them.
 For a scene or arrays that break a rule, the promise is rejected with a `TychoError`, and the viewer shows the scene that it showed before.
-The warnings go to the console, each distinct warning once.
+For any other error of the check, e.g. JSON text that cannot be parsed, the promise is rejected with a `TychoError` of rule `scene`.
+The warnings go to the console, each distinct warning once, and at most 100 distinct warnings per viewer.
 
 The viewer keeps its WebGL context, its panels, and its state, i.e. the panels shown, their layout, the values of the inputs, the frame shown, and whether the clock runs.
 The state is repaired against the new scene as a stored state is, hence only the parts that do not fit the new scene are dropped.

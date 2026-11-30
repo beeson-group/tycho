@@ -649,14 +649,14 @@ export class Board {
   // the drawing
 
   /**
-   * Paints the sketches of the panels and the band of a pull over the panel area, whose px are the units of `g`.
-   * A sketch has its control points in the mode `sketch` alone.
+   * Paints the sketches of the panels in the mode `sketch` and the band of a pull over the panel area, whose px are the units of `g`.
+   * In the other modes, the sketches of a panel are kept and are not painted.
    */
   paint(g: CanvasRenderingContext2D, theme: Theme): void {
     if (this.host.inert()) return;
     const muted = mixHex(theme.foreground, theme.background, 0.45);
     for (const [pid, b] of this.boards) {
-      if (b.mode === 'off' && b.sketches.length === 0) continue;
+      if (b.mode === 'off') continue;
       const p = this.host.renderer()?.plane(pid) ?? null;
       if (p === null) continue;
       const gesture = this.gesture?.pid === pid ? this.gesture : null;
@@ -669,8 +669,8 @@ export class Board {
       if (b.mode === 'sketch') {
         const drawn = gesture?.kind === 'stroke' ? gesture : null;
         const active = drawn === null ? b.active : drawn.sketch.id;
-        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, 'idle', theme, muted);
-        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, 'active', theme, muted);
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, false, theme, muted);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, true, theme, muted);
         if (drawn !== null && drawn.ring !== null) {
           const [x, y] = pixels(p, drawn.samples.slice(0, 2));
           g.beginPath();
@@ -679,10 +679,7 @@ export class Board {
           g.lineWidth = 2;
           g.stroke();
         }
-      } else {
-        for (const s of b.sketches) paintSketch(g, p, s, 'curve', theme, muted);
-      }
-      if (gesture?.kind === 'pull') {
+      } else if (gesture?.kind === 'pull') {
         const [x0, y0, x1, y1] = pixels(p, [...gesture.origin, ...gesture.at]);
         const line = (color: string, width: number): void => {
           g.beginPath();
@@ -736,28 +733,22 @@ function publish(axes: [number, number], s: Stored): Sketch {
   return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
-/**
- * Paints a sketch. In the mode `sketch`, the sketch is drawn with its control polygon and its control points, and stronger when it is the active one.
- * In the other modes, it is drawn as its curve alone.
- */
-function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, look: 'active' | 'idle' | 'curve', theme: Theme, muted: string): void {
+/** Paints the curve of a sketch, its control polygon, and its control points. The active sketch is drawn stronger. */
+function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, active: boolean, theme: Theme, muted: string): void {
   const px = pixels(p, s.points);
   if (px.length < 2 * (DEGREE + 1)) return;
   const b = beziers(px, s.closed);
-  const active = look === 'active';
-  const color = look === 'idle' ? mixHex(ACCENT.accent, theme.background, 0.3) : ACCENT.accent;
+  const color = active ? ACCENT.accent : mixHex(ACCENT.accent, theme.background, 0.3);
   const width = active ? 2.75 : 2;
-  if (look !== 'curve') {
-    g.beginPath();
-    g.moveTo(px[0]!, px[1]!);
-    for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
-    if (s.closed) g.closePath();
-    g.setLineDash([3, 4]);
-    g.strokeStyle = muted;
-    g.lineWidth = 1;
-    g.stroke();
-    g.setLineDash([]);
-  }
+  g.beginPath();
+  g.moveTo(px[0]!, px[1]!);
+  for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
+  if (s.closed) g.closePath();
+  g.setLineDash([3, 4]);
+  g.strokeStyle = muted;
+  g.lineWidth = 1;
+  g.stroke();
+  g.setLineDash([]);
   g.beginPath();
   g.moveTo(b[0]!, b[1]!);
   for (let i = 2; i < b.length; i += 6) g.bezierCurveTo(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!);
@@ -769,7 +760,6 @@ function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, look
   g.strokeStyle = color;
   g.lineWidth = width;
   g.stroke();
-  if (look === 'curve') return;
   for (let i = 0; i < px.length; i += 2) {
     g.beginPath();
     g.arc(px[i]!, px[i + 1]!, active ? 5.5 : 4, 0, 2 * Math.PI);

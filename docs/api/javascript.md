@@ -200,10 +200,9 @@ On release, the closing rule decides whether the sketch is closed, where L is th
 
 While a release would close the stroke, a ring of the closing radius is drawn around its start.
 
-The sketches of a panel are drawn in every mode.
-In the mode `'sketch'`, each sketch is drawn with its curve, its control polygon, and its control points.
-In the modes `'off'` and `'pull'`, each sketch is drawn as its curve alone, and a press does not change it.
-In the mode `'sketch'`, a press within 12 px of a control point with a mouse, or within 22 px with a finger or a pen, drags this control point, and any other press starts a new stroke.
+The sketches of a panel are drawn while its mode is `'sketch'`, each with its curve, its control polygon, and its control points.
+In the modes `'off'` and `'pull'`, the sketches of a panel are kept and are not drawn.
+A press within 12 px of a control point with a mouse, or within 22 px with a finger or a pen, drags this control point, and any other press starts a new stroke.
 The sketch that was pressed or drawn last is the active sketch, which is drawn stronger.
 
 A sketch is an object `{id, closed, degree, controlPoints, knots}`.

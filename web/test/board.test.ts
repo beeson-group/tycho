@@ -543,7 +543,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await events<SketchEvent>()).toMatchObject([{ change: 'remove' }]);
   }, 60000);
 
-  it('paints the sketches in every mode, with their control points in the mode sketch alone, and leaves the camera to a double click in the mode off alone', async () => {
+  it('paints the sketches of a panel in the mode sketch alone, keeps them in the other modes, and leaves the camera to a double click in the mode off alone', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -564,9 +564,23 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     for (const mode of ['sketch', 'pull', 'off', 'sketch']) {
       await call(`v.setBoardMode('p1', '${mode}')`);
       await frames();
-      expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
+      if (mode === 'sketch') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
+      else expect((await pixel(curve[100]!))[3], mode).toBe(0);
       expect((await pixel(handle))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
+      expect((await call<Record<string, Read[]>>(`v.sketches`)).p1, mode).toEqual([s]);
     }
+    // a pull on a panel that keeps a sketch paints its band alone
+    await call(`v.setBoardMode('p1', 'pull')`);
+    await mouse('mousePressed', [cx + 150, cy + 100]);
+    await mouse('mouseMoved', [cx + 190, cy + 130]);
+    await frames();
+    expect(await pixel([cx + 150, cy + 100])).toEqual(ORANGE);
+    expect((await pixel(curve[100]!))[3]).toBe(0);
+    expect((await pixel(handle))[3]).toBe(0);
+    await mouse('mouseReleased', [cx + 190, cy + 130]);
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await frames();
+    expect((await pixel(curve[100]!))[3]).toBeGreaterThan(150);
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
     // the wheel zooms the camera on a board, and a double click does not fit it again
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });

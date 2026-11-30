@@ -161,7 +161,7 @@ const arrays = {
 };
 await viewer.loadArrays(scene, arrays);
 
-// later, e.g. at each animation frame while a person drags a handle, with other positions
+// later, e.g. at each animation frame of a drag, with the positions computed for it in the Float64Array `dragged`
 await viewer.updateArrays({ 'orbit/positions': { data: dragged, shape: [n, 3] } });
 ```
 

@@ -59,6 +59,12 @@ function countBuffers() {
   g.createBuffer = () => (buffers++, make());
   g.deleteBuffer = (b) => (buffers--, drop(b));
 }
+// what the camera of a shown panel shows in the plane of its 2d camera, how the camera is turned, and the direction in which it looks
+function pose(pid) {
+  const p = viewer.renderer.panels.get(pid);
+  const { x0, x1, y0, y1 } = p.view;
+  return { view: [x0, x1, y0, y1], quaternion: p.camera.quaternion.toArray(), toward: p.camera.getWorldDirection(p.camera.position.clone()).toArray() };
+}
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function settle() {
   for (let k = 0; k < 3; k++) await frame();
@@ -168,6 +174,40 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     const refitted = await after(`await viewer.loadArrays(scene('other'), whole())`);
     expect(await differ(refitted, longer), 'the panels are fitted to the whole circle').toBeGreaterThan(0.005);
     expect(await differ(refitted, fitted)).toBeGreaterThan(0.005);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('keeps the view of a 2d panel that a person panned and zoomed, and its camera along the normal of the plane, when the headers are built again', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    type Pose = { view: number[]; quaternion: number[]; toward: number[] };
+    const pose = () => chrome.evaluate<Pose>(`pose('p1')`);
+    const fitted = await pose();
+    const r = await chrome.evaluate<{ x: number; y: number; w: number; h: number }>(`(() => {
+      const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    })()`);
+    // a drag from the middle of the left panel pans it, and a turn of the wheel away from its middle zooms about the pointer
+    const [mx, my] = [r.x + r.w / 2, r.y + r.h / 2];
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'left', buttons: 1, clickCount: 1 });
+    for (const k of [1, 2, 3])
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 23 * k, y: my - 13 * k, button: 'left', buttons: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 69, y: my - 39, button: 'left', buttons: 0, clickCount: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x + 0.25 * r.w, y: r.y + 0.7 * r.h, deltaX: 0, deltaY: -240 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: W - 5, y: 5 });
+    await after('');
+    const moved = await pose();
+    const width = moved.view[1]! - moved.view[0]!;
+    expect(width, 'the wheel zoomed in').toBeLessThan(0.9 * (fitted.view[1]! - fitted.view[0]!));
+    expect(Math.abs(moved.view[0]! + moved.view[1]! - fitted.view[0]! - fitted.view[1]!), 'the panel was panned').toBeGreaterThan(0.1 * width);
+
+    // another title builds the top bar and the headers of the panels again, with new controls on the cameras that are kept
+    await after(`await viewer.loadArrays(scene('panned'), half(), { keepView: true })`);
+    expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('h1').textContent`)).toBe('panned');
+    const kept = await pose();
+    for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.view[k]! - moved.view[k]!), `edge ${k} of the view`).toBeLessThan(1e-12 * width);
+    for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.quaternion[k]! - moved.quaternion[k]!), `part ${k} of the quaternion`).toBeLessThan(1e-12);
+    // the camera of the plane xy looks down the z axis
+    expect(kept.toward.map((v, k) => Math.abs(v - [0, 0, -1][k]!) < 1e-12)).toEqual([true, true, true]);
     expect(await sameContext()).toBe(true);
   }, 120000);
 

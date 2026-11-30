@@ -270,6 +270,26 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect((e as TychoError).message).toMatch(/loadArrays/);
   });
 
+  it('rejects with a TychoError of rule scene when the arrays throw an error of another type', async () => {
+    const { v, renderer } = await shown();
+    const before = v.geometry;
+    const thrower = (): Record<string, ArrayInput> =>
+      Object.defineProperty({ ...arrays() }, 'pos', {
+        enumerable: true,
+        get: () => {
+          throw new RangeError('the memory is gone');
+        },
+      });
+    for (const call of [v.loadArrays(scene(), thrower()), v.updateArrays(thrower())]) {
+      const e = await rejection(call);
+      expect(e).toBeInstanceOf(TychoError);
+      expect((e as TychoError).rule).toBe('scene');
+      expect((e as TychoError).message).toMatch(/the memory is gone/);
+    }
+    expect(v.geometry).toBe(before);
+    expect(renderer.setScene).not.toHaveBeenCalled();
+  });
+
   it('keeps the state of a scene shown by load when loadArrays follows it, and shows the bytes of a later load', async () => {
     const v = viewer();
     await v.load(JSON.stringify(scene()), tyd());

@@ -640,6 +640,15 @@ function controlsKey(scene: Scene): string {
   return JSON.stringify({ ...scene, trajectory_sets: null, panels });
 }
 
+/** What `read` returns. An error of `read` that is not a TychoError is thrown as one of rule `scene`, so that every rejection has a rule. */
+function checked<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${(e as Error).message}`);
+  }
+}
+
 /** HTMLElement where there is one, so that importing this module under Node does not throw. */
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
@@ -918,21 +927,18 @@ export class TychoViewerElement extends Base {
    * is still read.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
-    let text: string;
-    let next: Scene;
-    let data: MemoryArrays;
-    try {
-      text = typeof scene === 'string' ? scene : JSON.stringify(scene);
-      data = new MemoryArrays(arrays);
+    const { text, next, data } = checked(() => {
+      const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
+      const data = new MemoryArrays(arrays);
       // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
-      next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
+      const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
       for (const w of validate(next, data)) {
-        if (!this.warned.has(w)) console.warn(`TyCHO: ${w}`);
+        if (this.warned.has(w)) continue;
         this.warned.add(w);
+        console.warn(`TyCHO: ${w}`);
       }
-    } catch (e) {
-      throw e instanceof TychoError ? e : new TychoError('scene', `the scene cannot be read: ${(e as Error).message}`);
-    }
+      return { text, next, data };
+    });
     this.swap(next, text, data, options.keepView === true);
   }
 
@@ -942,12 +948,15 @@ export class TychoViewerElement extends Base {
    * TychoError, and the viewer stays as it was, when a check fails or when the viewer does not show a scene of `loadArrays`.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
+    const scene = this.scene;
     const shown = this.memory;
-    if (this.scene === null || shown === null)
-      fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
-    const data = new MemoryArrays(arrays, shown);
-    validate(this.scene, data);
-    this.swap(this.scene, this.sceneText, data, true);
+    if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+    const data = checked(() => {
+      const data = new MemoryArrays(arrays, shown);
+      validate(scene, data);
+      return data;
+    });
+    this.swap(scene, this.sceneText, data, true);
   }
 
   /**

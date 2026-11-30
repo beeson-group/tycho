@@ -2,7 +2,7 @@
 // and painted over the panel area. The state of a board is kept by the key of its shown panel, outside of what a load builds again.
 import { ACCENT, mixHex, type Theme } from './colors.js';
 import { rgba } from './paint.js';
-import type { PanelAreaRenderer, PanelPlane, PlaneWindow } from './renderer.js';
+import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, samplePoints, SPACING, thin } from './sketch.js';
 
 /** What a press on a panel of a 2d camera does: it moves the camera, draws a sketch, or draws a pull. */
@@ -120,14 +120,19 @@ interface PanelBoard {
   sketches: Stored[];
   /** The id of the sketch that was pressed or drawn last. */
   active: number | null;
-  /** What the panel showed at its last frame while its mode was not `off`. The panel shows it again after a load. */
-  plane: PanelPlane | null;
 }
 
-interface Stroke {
-  kind: 'stroke';
+/** What every gesture keeps. */
+interface Held {
   pid: string;
   pointer: number;
+  /** What the panel showed when it was last drawn during the gesture. */
+  plane: PanelPlane;
+  dirty: boolean;
+}
+
+interface Stroke extends Held {
+  kind: 'stroke';
   sketch: Stored;
   /** The samples as flat pairs in the display frame. */
   samples: number[];
@@ -136,13 +141,10 @@ interface Stroke {
   y: number;
   /** The radius in px of the ring at the start while a release would close the stroke, or null. */
   ring: number | null;
-  dirty: boolean;
 }
 
-interface Drag {
+interface Drag extends Held {
   kind: 'drag';
-  pid: string;
-  pointer: number;
   sketch: Stored;
   index: number;
   /** From the pointer to the control point when it was pressed, in px. */
@@ -154,18 +156,14 @@ interface Drag {
   before: Float64Array;
   moved: boolean;
   sent: boolean;
-  dirty: boolean;
 }
 
-interface Pull {
+interface Pull extends Held {
   kind: 'pull';
-  pid: string;
-  pointer: number;
   pointerType: string;
   /** The origin and the pointer, along the axes of the camera in the display frame. */
   origin: [number, number];
   at: [number, number];
-  dirty: boolean;
 }
 
 /** The distance in px from a control point within which a press drags it, for a mouse and for a finger or a pen. */
@@ -177,7 +175,7 @@ const PER_SPAN = 8;
 
 /** Where the display plane is in px, which a panel gives by what it shows, and a page by a scale. */
 interface Mapping {
-  view: PlaneWindow;
+  view: Pick<PanelPlane['view'], 'x0' | 'x1' | 'y0' | 'y1'>;
   rect: PanelPlane['rect'];
 }
 
@@ -236,13 +234,11 @@ export class Board {
 
   // the panels of the viewer
 
-  /** Takes the element of a panel that was made. A panel whose mode is not `off` shows again what it showed before a load. */
+  /** Takes the element of a panel that was made. */
   attach(pid: string, body: HTMLElement): void {
     this.bodies.set(pid, body);
     const b = this.boards.get(pid);
-    if (b === undefined) return;
-    this.apply(pid, b);
-    if (b.mode !== 'off' && b.plane !== null && !b.plane.keyed) this.host.renderer()?.setView(pid, b.plane.view);
+    if (b !== undefined) this.apply(pid, b);
   }
 
   /** Forgets the element of a panel that is removed. A gesture on it goes on, with its pointer captured by the element that holds the panels. */
@@ -287,20 +283,21 @@ export class Board {
   private board(pid: string): PanelBoard {
     let b = this.boards.get(pid);
     if (b === undefined) {
-      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null, plane: null };
+      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null };
       this.boards.set(pid, b);
     }
     return b;
   }
 
-  /** What a panel showed at its last frame, or before a load when it has not been drawn since. */
-  private plane(pid: string): PanelPlane | null {
-    return this.host.renderer()?.plane(pid) ?? this.boards.get(pid)?.plane ?? null;
+  /** What the panel of a gesture shows. A panel that is gone, or that has not been drawn since a load, counts as showing what it showed last. */
+  private shows(g: Held): PanelPlane {
+    g.plane = this.host.renderer()?.plane(g.pid) ?? g.plane;
+    return g.plane;
   }
 
   /** The plane of a panel at whose scale a sketch is fitted. A panel that has not been drawn does not have a scale yet. */
   private scale(pid: string): PanelPlane {
-    const p = this.plane(pid);
+    const p = this.host.renderer()?.plane(pid) ?? null;
     if (p === null) throw new Error(`the panel "${pid}" has not been drawn yet, hence a sketch cannot be fitted at its scale`);
     return p;
   }
@@ -324,7 +321,6 @@ export class Board {
     if (b.mode === mode) return;
     if (this.gesture?.pid === pid) this.cancel();
     b.mode = mode;
-    if (mode === 'off') b.plane = null;
     this.apply(pid, b);
     this.host.invalidate();
   }
@@ -419,7 +415,7 @@ export class Board {
   view(pid: string): PanelPlane | null {
     const shown = this.host.shown(pid);
     if (shown === null) throw new RangeError(`the viewer does not show a panel "${pid}"`);
-    return shown.axes === null ? null : this.plane(pid);
+    return shown.axes === null ? null : (this.host.renderer()?.plane(pid) ?? null);
   }
 
   // the pointer
@@ -448,11 +444,10 @@ export class Board {
     if (p === null) return;
     const [x, y] = this.where(ev);
     if (x < p.rect.x || x > p.rect.x + p.rect.w || y < p.rect.y || y > p.rect.y + p.rect.h) return;
-    // the last event of the gesture is sent at this scale when the panel is gone by then
-    b.plane = p;
+    const held = { pid, pointer: ev.pointerId, plane: p, dirty: false };
     const [a, c] = planar(p, [x, y]);
     if (b.mode === 'pull') {
-      this.gesture = { kind: 'pull', pid, pointer: ev.pointerId, pointerType: ev.pointerType, origin: [a!, c!], at: [a!, c!], dirty: false };
+      this.gesture = { kind: 'pull', ...held, pointerType: ev.pointerType, origin: [a!, c!], at: [a!, c!] };
       this.host.invalidate();
       this.pullEvent(this.gesture, 'start');
       return;
@@ -475,8 +470,7 @@ export class Board {
       b.active = hit.sketch.id;
       this.gesture = {
         kind: 'drag',
-        pid,
-        pointer: ev.pointerId,
+        ...held,
         sketch: hit.sketch,
         index: hit.index,
         grab: [hit.px - x, hit.py - y],
@@ -485,11 +479,10 @@ export class Board {
         before: hit.sketch.points.slice(),
         moved: false,
         sent: false,
-        dirty: false,
       };
     } else {
       const sketch: Stored = { id: this.nextId++, closed: false, join: null, ...EMPTY };
-      this.gesture = { kind: 'stroke', pid, pointer: ev.pointerId, sketch, samples: [a!, c!], x, y, ring: null, dirty: false };
+      this.gesture = { kind: 'stroke', ...held, sketch, samples: [a!, c!], x, y, ring: null };
     }
     this.host.invalidate();
   }
@@ -497,8 +490,7 @@ export class Board {
   private move(ev: PointerEvent): void {
     const g = this.gesture;
     if (g === null || ev.pointerId !== g.pointer) return;
-    const p = this.plane(g.pid);
-    if (p === null) return;
+    const p = this.shows(g);
     if (g.kind === 'stroke') {
       const coalesced = ev.getCoalescedEvents?.() ?? [];
       for (const e of coalesced.length > 0 ? coalesced : [ev]) this.sample(g, p, e);
@@ -531,12 +523,8 @@ export class Board {
   private up(ev: PointerEvent): void {
     const g = this.gesture;
     if (g === null || ev.pointerId !== g.pointer) return;
-    const p = this.plane(g.pid);
-    if (p === null) {
-      this.cancel();
-      return;
-    }
     this.move(ev);
+    const p = this.shows(g);
     this.gesture = null;
     this.host.invalidate();
     if (g.kind === 'pull') {
@@ -570,8 +558,7 @@ export class Board {
     const g = this.gesture;
     if (g === null || !g.dirty) return;
     g.dirty = false;
-    const p = this.plane(g.pid);
-    if (p === null) return;
+    const p = this.shows(g);
     if (g.kind === 'pull') {
       this.pullEvent(g, 'move');
     } else if (g.kind === 'drag') {
@@ -598,9 +585,9 @@ export class Board {
   }
 
   /** Removes the stroke under way, and tells the page. A stroke without a fit yet is sent as the spline of its samples. */
-  private discard(g: Stroke, p: PanelPlane | null): void {
+  private discard(g: Stroke, p: PanelPlane): void {
     const s = g.sketch;
-    if (p !== null && s.points.length === 0) {
+    if (s.points.length === 0) {
       const px = pixels(p, g.samples);
       refit(s, p, px.length === 2 ? [px[0]!, px[1]!, px[0]!, px[1]!] : px);
     }
@@ -616,11 +603,11 @@ export class Board {
     if (g.kind === 'pull') {
       this.pullEvent(g, 'cancel');
     } else if (g.kind === 'stroke') {
-      this.discard(g, this.plane(g.pid));
+      this.discard(g, this.shows(g));
     } else if (g.moved) {
       g.sketch.points.set(g.before);
-      const p = this.plane(g.pid);
-      if (p !== null) g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
+      const p = this.shows(g);
+      g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
       if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch);
     }
   }
@@ -640,8 +627,8 @@ export class Board {
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
     const axes = this.host.shown(g.pid)?.axes ?? this.boards.get(g.pid)?.axes ?? null;
-    const p = this.plane(g.pid);
-    if (axes === null || p === null) return;
+    if (axes === null) return;
+    const p = this.shows(g);
     const lift = (a: number, c: number): [number, number, number] => {
       const out: [number, number, number] = [0, 0, 0];
       out[axes[0]] = a;
@@ -672,7 +659,6 @@ export class Board {
       if (b.mode === 'off' && b.sketches.length === 0) continue;
       const p = this.host.renderer()?.plane(pid) ?? null;
       if (p === null) continue;
-      if (b.mode !== 'off') b.plane = p;
       const gesture = this.gesture?.pid === pid ? this.gesture : null;
       g.save();
       g.beginPath();

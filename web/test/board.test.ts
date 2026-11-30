@@ -59,7 +59,6 @@ describe('the calls of the board', () => {
     view: { x0: -2, x1: 2, y0: -1, y1: 1, w: 800, h: 400, stepX: 1, stepY: 1 },
     rect: { x: 10, y: 20, w: 800, h: 400 },
     frame: 'root',
-    keyed: false,
   };
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
@@ -69,7 +68,6 @@ describe('the calls of the board', () => {
     const renderer = {
       plane: (pid: string) => (shown[pid]?.axes ? at() : null),
       setBoard: (pid: string, on: boolean) => drawn.set(pid, on),
-      setView: () => undefined,
     } as unknown as PanelAreaRenderer;
     const board = new Board({
       renderer: () => renderer,
@@ -668,30 +666,38 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect([end.vector[0] * scale, end.vector[1], end.vector[2] * scale]).toEqual([expect.closeTo(30, 6), 0, expect.closeTo(60, 6)]);
   }, 60000);
 
-  it('keeps the modes, the sketches, and the views of its panels when a scene is loaded, also during a pull', async () => {
+  it('keeps the modes and the sketches of its panels when a scene is loaded, and fits every camera again, also during a pull', async () => {
     await open();
+    const fitted = await view();
     await call(`v.setBoardMode('p1', 'sketch')`);
-    const [cx, cy] = center(await view());
+    const [cx, cy] = center(fitted);
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     const sketches = await call<Record<string, Sketch[]>>(`v.sketches`);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx - 60, y: cy + 30, deltaX: 0, deltaY: -300 });
-    await frames();
-    const zoomed = await view();
+    const zoom = async (): Promise<PanelView> => {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx - 60, y: cy + 30, deltaX: 0, deltaY: -300 });
+      await frames();
+      const zoomed = await view();
+      expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.9 * (fitted.x1 - fitted.x0));
+      return zoomed;
+    };
+    await zoom();
     const other = await view('p2');
     await events();
-    const load = `((text, data) => v.load(text, data))(
-      new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
+    const load = `(async (text, data) => {
+      await v.load(text, data);
+      return v.panelView('p1');
+    })(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
       tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
-    await chrome.evaluate(load);
-    // the view is the kept one before the first frame of the loaded scene, and after it
-    expect(await view()).toEqual(zoomed);
+    // a panel of the loaded scene does not have a view before its first frame
+    expect(await chrome.evaluate(load)).toBeNull();
     await frames(3);
-    const kept = await view();
-    near(kept, zoomed);
-    expect(await call(`v.sketches`)).toEqual(sketches);
-    // the panel whose mode is off is fitted again, as on a page without a board
+    // the camera of a board is fitted again, as the one of a panel whose mode is off
+    near(await view(), fitted);
     expect(await view('p2')).toEqual(other);
+    expect(await call(`v.sketches`)).toEqual(sketches);
+    expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
     await call(`v.setBoardMode('p1', 'pull')`);
+    const zoomed = await zoom();
     await mouse('mousePressed', [cx, cy]);
     await mouse('mouseMoved', [cx + 20, cy]);
     await frames();
@@ -702,9 +708,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await frames();
     const log = await events<PullEvent>();
     expect(log.map((e) => e.phase)).toEqual(['start', 'move', 'move', 'end']);
-    const scale = kept.width / (kept.x1 - kept.x0);
-    expect([log[3]!.vector[0] * scale, log[3]!.vector[1] * scale]).toEqual([expect.closeTo(80, 6), expect.closeTo(40, 6)]);
-    near(await view(), kept);
+    near(await view(), fitted);
+    // the pull keeps its origin, and its pointer is read on the fitted view
+    const from = onPlane(zoomed, cx, cy);
+    const to = onPlane(fitted, cx + 80, cy - 40);
+    expect(log[3]!.vector.slice(0, 2)).toEqual([expect.closeTo(to[0] - from[0], 6), expect.closeTo(to[1] - from[1], 6)]);
+    expect(log[3]!.pixelsPerUnit[0]).toBeCloseTo(fitted.width / (fitted.x1 - fitted.x0), 6);
   }, 60000);
 
   it('draws with one finger on a phone, and gives both fingers to the camera when a second one is pressed', async () => {

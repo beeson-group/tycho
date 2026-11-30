@@ -172,9 +172,11 @@ The wheel, the middle and the right mouse button, and two fingers still move the
 A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
 The boards are neither drawn nor given the pointer on a viewer with the attribute `kiosk`, and they are not drawn in a video export.
 
-The modes, the sketches, and the views of the boards are kept when `load` shows another scene.
+The modes and the sketches of the boards are kept when `load` shows another scene.
 A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.
-Its view is kept when its mode is not `'off'` and its camera does not have keyframes, and the camera then counts as moved by the person at the page.
+A board does not keep the view of its panel, and `load` fits the camera of every panel again.
+`panelView` returns `null` for a panel of the loaded scene until the panel is drawn.
+A stroke or a pull that is under way on a board that is kept goes on.
 Any other board is dropped, also when the person at the page removes its panel or shows another declared panel in it.
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
 A panel that stays shown without its board has the mode `'off'`.

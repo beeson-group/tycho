@@ -145,6 +145,64 @@ The class is exported as `TychoViewerElement`, for a type annotation or an `inst
 The function `define(tag = 'tycho-viewer')` registers the element under another name when the default name is taken.
 It does not do anything when an element of this name is already defined, or where custom elements do not exist.
 
+## Video export
+
+```js
+import { exportVideo } from '@beeson-group/tycho';
+
+const blob = await exportVideo(viewer, { size: '1080p', fps: 30, loops: 2 });
+```
+
+The function `exportVideo(element, options)`, the same as `element.exportVideo(options)`, freezes the current state and resolves to an MP4 blob of H.264 video.
+Freezing the state means that the state does not change during the recording.
+A blob is the bytes of a file held in memory.
+VP9 is not used in place of H.264, because QuickTime, the video player of every Mac, rejects VP9 in an MP4.
+
+The returned promise rejects with an `AbortError` when `options.signal` aborts, as it does when the caller cancels the export.
+It rejects with an error that gives the reason in three other cases.
+
+- The browser lacks a WebCodecs encoder.
+  WebCodecs is the browser API that encodes video frames.
+- The browser lacks an H.264 encoder that takes the size.
+- The export would pass `options.limits`, by default `EXPORT_LIMITS`, i.e. `{frames: 2000, seconds: 90}`.
+
+Each frame is the picture that the viewer shows on the page at the time of this frame, when the viewer is laid out at the size of the video in CSS pixels.
+The runtime lays out a hidden copy of the viewer at this size, inside the viewer, so that the copy inherits the fonts and the custom properties of the page, and it paints the copy's canvases and its text onto the frame.
+A kiosk export thus leaves out the caption, as the kiosk page does, and the export of any other viewer holds the caption under the panels.
+
+The options are an `ExportOptions` object, with the keys below.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `size` | `'720p'` | a `SizePreset`, i.e. `'720p'`, `'1080p'`, or `'panels'`, or an `ExportSize`, `{width, height, pixelRatio}`, with the width and the height in video pixels and the pixel ratio in video pixels per CSS pixel. The picture is laid out at a width of the width divided by the pixel ratio, in CSS pixels, hence with a higher ratio the same layout is drawn at a higher pixel density |
+| `fps` | 30 | frames per second |
+| `loops` | 1 | the number of loops of the clock that the video holds |
+| `speed` | the speed of the viewer | the playback speed. One loop of the clock lasts `clock.seconds` divided by the speed when the scene sets `seconds`, and otherwise 8 s per revolution (one traversal of a periodic trajectory, rule `revolutions`) divided by the speed |
+| `start` | 0 | the frame index of the first frame |
+| `bitrate` | 0.08 bits per pixel per frame, within 1 to 40 Mbit/s | the target bitrate in bits per second. The default is ample for lines on a plain background |
+| `kiosk` | the `kiosk` attribute of the viewer | whether the picture is that of a kiosk viewer, i.e. the panel area alone, which then fills the video, without the caption |
+| `limits` | `EXPORT_LIMITS` | an `ExportLimits`, `{frames, seconds}`, the longest export allowed. One loop of 72 s at 60 fps, 4320 frames, needs `{frames: 4320, seconds: 72}` or more |
+| `keyFrameInterval` | twice `fps`, i.e. a key frame every 2 s | the number of frames from one key frame to the next. `Infinity` gives a single key frame, the first, which suits a video that loops on a slide, since a software encoder makes the picture jump at each key frame |
+| `hardwareAcceleration` | `'no-preference'` | the `hardwareAcceleration` of the encoder configuration of WebCodecs, i.e. `'no-preference'`, `'prefer-hardware'`, or `'prefer-software'` |
+| `onConfig` | | a function called before the first frame with the encoder configuration that the browser accepted |
+| `onProgress` | | a function called after each frame with the number of frames done and the total |
+| `onFrame` | | a function called with each frame, a canvas, and its index, before the frame is encoded, e.g. to keep a still for a poster |
+| `signal` | | an `AbortSignal` that cancels the export |
+
+The video states its color in the MP4, as BT.709 primaries and matrix, the sRGB transfer function, and limited range, which are the values that the browser gives the frames of a canvas.
+
+The function `sizePreset(preset, panelArea, devicePixelRatio, fps)` returns the `ExportSize` that a preset gives, which an export dialog you build can show before the export starts.
+The three presets give the following sizes.
+
+- The preset `720p` is 1280 by 720 at a pixel ratio of 1.
+- The preset `1080p` is the same layout at 1920 by 1080 and a pixel ratio of 1.5, i.e. the picture of 720p drawn at 1.5 times the pixel density.
+- The preset `panels` follows the panel area, i.e. the part of the viewer in which the panels are laid out, in three steps.
+  1. It takes the size `{w, h}` of the panel area in CSS pixels, given as `panelArea` and 1280 by 720 by default, and rounds it down to even pixels, since H.264 requires both sides even.
+  2. It then scales the size by the whole pixel ratio nearest `devicePixelRatio` (the number of physical pixels per CSS pixel of the screen), at most 2.
+  3. It lowers this ratio in eighths until H.264 holds the size at `fps`, 30 by default, i.e. until a level of H.264 up to 5.2 takes the size and the rate and neither side exceeds 4096 pixels.
+
+When the viewer exports a video, it passes the size of its panel area to `sizePreset`.
+
 ## Arrays in memory
 
 A page that computes what it shows, e.g. with a propagator compiled to WebAssembly, gives its arrays to the viewer as typed arrays, without a `data.tyd`.
@@ -203,64 +261,6 @@ The image of a body is decoded once per typed array that holds its file, hence a
 The state of a scene that `loadArrays` showed is neither restored from the local storage nor stored there.
 A call of either method takes precedence over a `load` that is still decoding.
 The video export works for such a scene as for any other.
-
-## Video export
-
-```js
-import { exportVideo } from '@beeson-group/tycho';
-
-const blob = await exportVideo(viewer, { size: '1080p', fps: 30, loops: 2 });
-```
-
-The function `exportVideo(element, options)`, the same as `element.exportVideo(options)`, freezes the current state and resolves to an MP4 blob of H.264 video.
-Freezing the state means that the state does not change during the recording.
-A blob is the bytes of a file held in memory.
-VP9 is not used in place of H.264, because QuickTime, the video player of every Mac, rejects VP9 in an MP4.
-
-The returned promise rejects with an `AbortError` when `options.signal` aborts, as it does when the caller cancels the export.
-It rejects with an error that gives the reason in three other cases.
-
-- The browser lacks a WebCodecs encoder.
-  WebCodecs is the browser API that encodes video frames.
-- The browser lacks an H.264 encoder that takes the size.
-- The export would pass `options.limits`, by default `EXPORT_LIMITS`, i.e. `{frames: 2000, seconds: 90}`.
-
-Each frame is the picture that the viewer shows on the page at the time of this frame, when the viewer is laid out at the size of the video in CSS pixels.
-The runtime lays out a hidden copy of the viewer at this size, inside the viewer, so that the copy inherits the fonts and the custom properties of the page, and it paints the copy's canvases and its text onto the frame.
-A kiosk export thus leaves out the caption, as the kiosk page does, and the export of any other viewer holds the caption under the panels.
-
-The options are an `ExportOptions` object, with the keys below.
-
-| Option | Default | Meaning |
-|---|---|---|
-| `size` | `'720p'` | a `SizePreset`, i.e. `'720p'`, `'1080p'`, or `'panels'`, or an `ExportSize`, `{width, height, pixelRatio}`, with the width and the height in video pixels and the pixel ratio in video pixels per CSS pixel. The picture is laid out at a width of the width divided by the pixel ratio, in CSS pixels, hence with a higher ratio the same layout is drawn at a higher pixel density |
-| `fps` | 30 | frames per second |
-| `loops` | 1 | the number of loops of the clock that the video holds |
-| `speed` | the speed of the viewer | the playback speed. One loop of the clock lasts `clock.seconds` divided by the speed when the scene sets `seconds`, and otherwise 8 s per revolution (one traversal of a periodic trajectory, rule `revolutions`) divided by the speed |
-| `start` | 0 | the frame index of the first frame |
-| `bitrate` | 0.08 bits per pixel per frame, within 1 to 40 Mbit/s | the target bitrate in bits per second. The default is ample for lines on a plain background |
-| `kiosk` | the `kiosk` attribute of the viewer | whether the picture is that of a kiosk viewer, i.e. the panel area alone, which then fills the video, without the caption |
-| `limits` | `EXPORT_LIMITS` | an `ExportLimits`, `{frames, seconds}`, the longest export allowed. One loop of 72 s at 60 fps, 4320 frames, needs `{frames: 4320, seconds: 72}` or more |
-| `keyFrameInterval` | twice `fps`, i.e. a key frame every 2 s | the number of frames from one key frame to the next. `Infinity` gives a single key frame, the first, which suits a video that loops on a slide, since a software encoder makes the picture jump at each key frame |
-| `hardwareAcceleration` | `'no-preference'` | the `hardwareAcceleration` of the encoder configuration of WebCodecs, i.e. `'no-preference'`, `'prefer-hardware'`, or `'prefer-software'` |
-| `onConfig` | | a function called before the first frame with the encoder configuration that the browser accepted |
-| `onProgress` | | a function called after each frame with the number of frames done and the total |
-| `onFrame` | | a function called with each frame, a canvas, and its index, before the frame is encoded, e.g. to keep a still for a poster |
-| `signal` | | an `AbortSignal` that cancels the export |
-
-The video states its color in the MP4, as BT.709 primaries and matrix, the sRGB transfer function, and limited range, which are the values that the browser gives the frames of a canvas.
-
-The function `sizePreset(preset, panelArea, devicePixelRatio, fps)` returns the `ExportSize` that a preset gives, which an export dialog you build can show before the export starts.
-The three presets give the following sizes.
-
-- The preset `720p` is 1280 by 720 at a pixel ratio of 1.
-- The preset `1080p` is the same layout at 1920 by 1080 and a pixel ratio of 1.5, i.e. the picture of 720p drawn at 1.5 times the pixel density.
-- The preset `panels` follows the panel area, i.e. the part of the viewer in which the panels are laid out, in three steps.
-  1. It takes the size `{w, h}` of the panel area in CSS pixels, given as `panelArea` and 1280 by 720 by default, and rounds it down to even pixels, since H.264 requires both sides even.
-  2. It then scales the size by the whole pixel ratio nearest `devicePixelRatio` (the number of physical pixels per CSS pixel of the screen), at most 2.
-  3. It lowers this ratio in eighths until H.264 holds the size at `fps`, 30 by default, i.e. until a level of H.264 up to 5.2 takes the size and the rate and neither side exceeds 4096 pixels.
-
-When the viewer exports a video, it passes the size of its panel area to `sizePreset`.
 
 ## Reading and evaluating
 

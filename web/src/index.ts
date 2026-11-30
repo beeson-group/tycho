@@ -12,7 +12,7 @@ export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
-export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin } from './runtime/board.js';
+export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';

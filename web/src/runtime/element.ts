@@ -44,7 +44,7 @@ import { TychoError } from '../errors.js';
 import { inputDef, type PanelScope } from '../evaluate/resolve.js';
 import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type PanelView, type Sketch } from './board.js';
+import { Board, type BoardMode, type PanelView, type Sketch, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -1098,11 +1098,11 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Fits a sketch to points of the display frame, given as x, y, and z of each, as if they were drawn at the scale that the panel has now.
-   * With `closed` true the sketch is closed, with false it stays open, and otherwise the closing rule decides.
+   * Fits a sketch to points of the display frame, given as x, y, and z of each, as if they were drawn at the scale that the panel has now,
+   * or at the scale `pixelsPerUnit`. With `closed` true the sketch is closed, with false it stays open, and otherwise the closing rule decides.
    */
-  addSketch(panel: string, points: ArrayLike<number>, options: { closed?: boolean } = {}): Sketch {
-    return this.board.add(panel, points, options.closed);
+  addSketch(panel: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    return this.board.add(panel, points, options);
   }
 
   /** Closes an open sketch. */

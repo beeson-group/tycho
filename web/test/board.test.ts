@@ -22,13 +22,17 @@ type Logged<T> = T & { type: string; frameNo: number };
 type SketchEvent = Logged<SketchDetail>;
 type PullEvent = Logged<PullDetail>;
 
-/** The point of a sketch at the parameter `u`, by the algorithm of de Boor on the data that the page reads. */
+/**
+ * The point of a sketch at the parameter `u`, by the algorithm of de Boor on the data that the page reads. The knots of a closed sketch
+ * are those of the spline whose control points are followed by the first three again, hence the index of a control point wraps.
+ */
 function splineAt(s: Sketch, u: number): [number, number, number] {
   const p = s.degree;
-  const count = s.controlPoints.length / 3;
+  const n = s.controlPoints.length / 3;
+  const count = s.knots.length - p - 1;
   let k = p;
   while (k < count - 1 && s.knots[k + 1]! <= u) k++;
-  const d = Array.from({ length: p + 1 }, (_, j) => s.controlPoints.slice(3 * (k - p + j), 3 * (k - p + j) + 3));
+  const d = Array.from({ length: p + 1 }, (_, j) => s.controlPoints.slice(3 * ((k - p + j) % n), 3 * ((k - p + j) % n) + 3));
   for (let r = 1; r <= p; r++) {
     for (let j = p; j >= r; j--) {
       const lo = s.knots[k - p + j]!;
@@ -86,7 +90,7 @@ describe('the calls of the board', () => {
     const { board, events } = fake(panels());
     for (const pid of ['nope', 'solid']) {
       expect(() => board.setMode(pid, 'sketch')).toThrow(RangeError);
-      expect(() => board.add(pid, circle(0.5, 3), undefined)).toThrow(RangeError);
+      expect(() => board.add(pid, circle(0.5, 3))).toThrow(RangeError);
       expect(() => board.close(pid, 1)).toThrow(RangeError);
       expect(() => board.undo(pid)).toThrow(RangeError);
       expect(() => board.clear(pid)).toThrow(RangeError);
@@ -96,9 +100,9 @@ describe('the calls of the board', () => {
     expect(board.view('solid')).toBeNull();
     expect(() => board.setMode('flat', 'draw' as 'sketch')).toThrow(/"off", "sketch", or "pull"/);
     expect(() => board.close('flat', 7)).toThrow(/does not have a sketch 7/);
-    expect(() => board.add('flat', [0, 0, 0, 1, 1], undefined)).toThrow(RangeError);
-    expect(() => board.add('flat', [0, 0, 0], undefined)).toThrow(RangeError);
-    expect(() => board.add('flat', [0, 0, 0, NaN, 1, 0], undefined)).toThrow(RangeError);
+    expect(() => board.add('flat', [0, 0, 0, 1, 1])).toThrow(RangeError);
+    expect(() => board.add('flat', [0, 0, 0])).toThrow(RangeError);
+    expect(() => board.add('flat', [0, 0, 0, NaN, 1, 0])).toThrow(RangeError);
     expect(() => board.setPullOrigin('flat', [0, 0])).toThrow(RangeError);
     expect(events).toEqual([]);
   });
@@ -107,7 +111,7 @@ describe('the calls of the board', () => {
     const { board } = fake(panels(), () => null);
     let thrown: unknown;
     try {
-      board.add('flat', circle(0.5, 3), undefined);
+      board.add('flat', circle(0.5, 3));
     } catch (e) {
       thrown = e;
     }
@@ -118,7 +122,7 @@ describe('the calls of the board', () => {
 
   it('fit an open sketch to points, send it as an event, and list it under the key of its panel', () => {
     const { board, events } = fake(panels());
-    const sketch = board.add('flat', circle(0.5, 3), undefined);
+    const sketch = board.add('flat', circle(0.5, 3));
     expect(events).toEqual([{ panel: 'flat', change: 'add', live: false, sketch, join: null, error: expect.any(Number) }]);
     expect(events[0]!.error).toBeLessThanOrEqual(4);
     expect(sketch).toMatchObject({ id: 1, closed: false, degree: 3 });
@@ -140,37 +144,82 @@ describe('the calls of the board', () => {
   it('close a sketch by the closing rule, by the option, and by a call, and leave it open when the option says so', () => {
     const { board, events } = fake(panels());
     const nearly = circle(0.5, 2 * Math.PI - 0.3);
-    const ruled = board.add('flat', nearly, undefined);
-    expect([ruled.closed, events[0]!.join]).toEqual([true, 'gap']);
-    const count = ruled.controlPoints.length / 3 - 3;
-    // a closed sketch repeats its first three control points, and its knots are uniform
-    expect(ruled.controlPoints.slice(-9)).toEqual(ruled.controlPoints.slice(0, 9));
+    const ruled = board.add('flat', nearly);
+    // the ends of the stroke are 29.9 px apart at 200 px per unit, and 8 % of its length are 47.9 px
+    const step = (2 * Math.PI - 0.3) / 79;
+    expect(ruled.closed).toBe(true);
+    expect(events[0]!.join).toEqual({
+      how: 'gap',
+      gap: expect.closeTo(200 * Math.sin(0.15), 9),
+      radius: expect.closeTo(0.08 * 79 * 200 * Math.sin(step / 2), 9),
+    });
+    const count = ruled.controlPoints.length / 3;
+    // a closed sketch lists each control point once, and its knots are uniform
+    expect(count).toBeGreaterThanOrEqual(4);
+    expect(ruled.controlPoints.slice(-3)).not.toEqual(ruled.controlPoints.slice(0, 3));
     expect(ruled.knots).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
     expect(splineAt(ruled, 3)).toEqual(splineAt(ruled, count + 3).map((v) => expect.closeTo(v, 9)));
     for (let i = 0; i <= 40; i++) {
       const [x, y] = splineAt(ruled, 3 + (count * i) / 40);
       expect(Math.abs(Math.hypot(x, y) - 0.5)).toBeLessThan(0.03);
     }
-    expect(board.add('flat', nearly, false).closed).toBe(false);
+    expect(board.add('flat', nearly, { closed: false }).closed).toBe(false);
     expect(events[1]!.join).toBeNull();
-    expect(board.add('flat', nearly, true).closed).toBe(true);
-    expect(events[2]!.join).toBe('gap');
-    // half a circle does not close by the rule
-    expect(board.add('flat', circle(0.5, 3), true).closed).toBe(true);
-    expect(events[3]!.join).toBe('button');
-    const open = board.add('flat', circle(0.5, 3), undefined);
+    expect(board.add('flat', nearly, { closed: true }).closed).toBe(true);
+    expect(events[2]!.join).toEqual(events[0]!.join);
+    // half a circle does not close by the rule, since its ends are 199.5 px apart
+    expect(board.add('flat', circle(0.5, 3), { closed: true }).closed).toBe(true);
+    expect(events[3]!.join).toEqual({
+      how: 'forced',
+      gap: expect.closeTo(200 * Math.sin(1.5), 9),
+      radius: expect.closeTo(0.08 * 79 * 200 * Math.sin(1.5 / 79), 9),
+    });
+    const open = board.add('flat', circle(0.5, 3));
     board.close('flat', open.id);
-    expect(events[5]).toMatchObject({ change: 'edit', live: false, join: 'button', sketch: { id: open.id, closed: true } });
-    board.close('flat', open.id);
-    expect(events).toHaveLength(6);
+    expect(events[5]).toMatchObject({ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open.id, closed: true } });
+    // the gap of a sketch that a call closes is the one between the ends of its spline
+    expect(events[5]!.join!.gap).toBeCloseTo(200 * Math.sin(1.5), 0);
+    expect(events[5]!.join!.radius).toBeCloseTo(24, 0);
+    // the page cannot change what the board keeps
+    events[5]!.join!.gap = 0;
+    board.undo('flat');
+    expect(events[6]!.join!.gap).toBeGreaterThan(190);
+    board.add('flat', circle(0.5, 3), { closed: true });
+    expect(() => board.close('flat', open.id)).toThrow(RangeError);
+    const again = board.sketches.flat!.at(-1)!;
+    board.close('flat', again.id);
+    expect(events).toHaveLength(8);
+  });
+
+  it('fit a sketch at the scale that the page gives, also on a panel that has not been drawn yet', () => {
+    const drawn = fake(panels()).board.add('flat', circle(0.5, 3));
+    const { board, events } = fake(panels(), () => null);
+    const given = board.add('flat', circle(0.5, 3), { pixelsPerUnit: [200, 200] });
+    expect(given.controlPoints).toEqual(drawn.controlPoints.map((v) => expect.closeTo(v, 9)));
+    expect(board.add('flat', circle(0.5, 3), { pixelsPerUnit: 200 }).controlPoints).toEqual(given.controlPoints);
+    // a wobble of 1 px at 200 px per unit is one of 20 px at 4000 px per unit along y
+    const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
+    expect(board.add('flat', wobbly, { pixelsPerUnit: 200 }).controlPoints.length / 3).toBe(4);
+    expect(board.add('flat', wobbly, { pixelsPerUnit: [200, 4000] }).controlPoints.length / 3).toBeGreaterThan(12);
+    // a stroke of 59 px is not closed, and the same points are a stroke of 590 px at ten times the scale, which is closed
+    const small = circle(0.05, 2 * Math.PI - 0.3);
+    events.length = 0;
+    expect(board.add('flat', small, { pixelsPerUnit: 200 }).closed).toBe(false);
+    expect(board.add('flat', small, { pixelsPerUnit: 2000 }).closed).toBe(true);
+    expect(events.map((e) => e.join)).toEqual([null, { how: 'gap', gap: expect.closeTo(200 * Math.sin(0.15), 9), radius: expect.any(Number) }]);
+    for (const bad of [0, -200, NaN, Infinity, [200], [200, 0], [200, 200, 200], '200']) {
+      expect(() => board.add('flat', small, { pixelsPerUnit: bad as number })).toThrow(RangeError);
+    }
+    // without a scale, the panel has to be drawn
+    expect(() => board.add('flat', small)).toThrow(/has not been drawn yet/);
   });
 
   it('fit a sketch at the scale of its panel, hence with more control points where a wobble is larger on the screen', () => {
     // a wobble of 1 px at 200 px per unit, and of 20 px at 4000 px per unit
     const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
     const near: PanelPlane = { ...plane, view: { ...plane.view, x0: -2, x1: 2, y0: -0.05, y1: 0.05 } };
-    const far = fake(panels()).board.add('flat', wobbly, undefined);
-    const close = fake(panels(), () => near).board.add('flat', wobbly, undefined);
+    const far = fake(panels()).board.add('flat', wobbly);
+    const close = fake(panels(), () => near).board.add('flat', wobbly);
     expect(far.controlPoints.length / 3).toBe(4);
     expect(close.controlPoints.length / 3).toBeGreaterThan(12);
   });
@@ -178,7 +227,7 @@ describe('the calls of the board', () => {
   it('move the two coordinates of the plane of the panel, and leave the third at 0', () => {
     const { board } = fake(panels());
     const points = circle(0.5, 3).map((v, i) => (i % 3 === 2 ? 7 : v));
-    const sketch = board.add('side', points, undefined);
+    const sketch = board.add('side', points);
     for (let i = 0; i < sketch.controlPoints.length; i += 3) expect(sketch.controlPoints[i + 1]).toBe(0);
     // y of the points was the second coordinate of the plane xy, and z, which is 7, is the second coordinate of the plane xz
     expect(sketch.controlPoints[2]).toBeCloseTo(7, 6);
@@ -187,12 +236,12 @@ describe('the calls of the board', () => {
 
   it('remove the active sketch with undo, and every sketch with clear', () => {
     const { board, events } = fake(panels());
-    const first = board.add('flat', circle(0.5, 3), undefined);
-    const second = board.add('flat', circle(0.7, 2), undefined);
+    const first = board.add('flat', circle(0.5, 3));
+    const second = board.add('flat', circle(0.7, 2));
     board.undo('flat');
     expect(events[2]).toMatchObject({ change: 'undo', live: false, sketch: second });
     expect(board.sketches.flat).toEqual([first]);
-    board.add('flat', circle(0.3, 2), undefined);
+    board.add('flat', circle(0.3, 2));
     board.clear('flat');
     expect(events[4]).toEqual({ panel: 'flat', change: 'clear', live: false, sketch: null, join: null, error: 0 });
     expect(board.sketches.flat).toEqual([]);
@@ -204,8 +253,8 @@ describe('the calls of the board', () => {
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera', () => {
     const shown = panels();
     const { board } = fake(shown);
-    board.add('flat', circle(0.5, 3), undefined);
-    board.add('side', circle(0.5, 3), undefined);
+    board.add('flat', circle(0.5, 3));
+    board.add('side', circle(0.5, 3));
     board.keep();
     expect([board.sketches.flat!.length, board.sketches.side!.length]).toEqual([1, 1]);
     shown.flat = { declared: 'other', axes: [0, 1] };
@@ -333,6 +382,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         pressed.target.dispatchEvent(new PointerEvent('pointermove', { ...at, bubbles: true, composed: true }));
       }
     })()`);
+  /** The red, green, blue, and alpha of what the board painted at a point of the page. */
+  const pixel = ([x, y]: [number, number]): Promise<number[]> =>
+    call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${x} - a.left) * c.width / a.width), Math.round((${y} - a.top) * c.height / a.height), 1, 1).data])
+      (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
+  const ORANGE = [240, 160, 80, 255];
   const near = (a: PanelView, b: PanelView): void => {
     for (const key of ['x0', 'x1', 'y0', 'y1', 'left', 'top', 'width', 'height'] as const) expect(a[key], key).toBeCloseTo(b[key], 9);
   };
@@ -350,12 +404,14 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // every event but the last is sent during the drag, with the open sketch, and no two of them in one animation frame
     expect(log.slice(0, -1).every((e) => e.live && e.join === null && !e.sketch!.closed)).toBe(true);
     expect(new Set(log.slice(0, -1).map((e) => e.frameNo)).size).toBe(log.length - 1);
-    expect(last).toMatchObject({ live: false, join: 'gap', sketch: { closed: true, degree: 3 } });
+    expect(last).toMatchObject({ live: false, join: { how: 'gap' }, sketch: { closed: true, degree: 3 } });
+    // the ends of the stroke are 31.3 px apart, and 8 % of its length are 42.7 px
+    expect(last.join!.gap).toBeCloseTo(180 * Math.sin(0.175), 0);
+    expect(last.join!.radius).toBeCloseTo(0.08 * 90 * (2 * Math.PI - 0.35), 0);
     expect(last.error).toBeLessThanOrEqual(4);
     const s = last.sketch!;
-    const count = s.controlPoints.length / 3 - 3;
-    expect(s.knots).toHaveLength(s.controlPoints.length / 3 + 4);
-    expect(s.controlPoints.slice(-9)).toEqual(s.controlPoints.slice(0, 9));
+    const count = s.controlPoints.length / 3;
+    expect(s.knots).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
     // the spline is the circle that was drawn, in the units of the display frame
     const [ox, oy] = onPlane(p, cx, cy);
     const scale = p.width / (p.x1 - p.x0);
@@ -375,14 +431,19 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const radius = (a: number) => (a < 2 * Math.PI - 0.5 ? 90 : a < 2 * Math.PI ? 90 - 20 * (a - 2 * Math.PI + 0.5) : 80 + 40 * (a - 2 * Math.PI));
     await drag(arc(cx, cy, radius, 0, 2 * Math.PI + 0.5));
     const crossed = (await events<SketchEvent>()).pop()!;
-    expect(crossed).toMatchObject({ change: 'add', live: false, join: 'crossing', sketch: { closed: true } });
+    expect(crossed).toMatchObject({ change: 'add', live: false, join: { how: 'crossing' }, sketch: { closed: true } });
+    // the stroke ends at the radius 100 half a radian past its start, 48 px from it, which is more than half of its closing radius
+    expect(crossed.join!.gap).toBeCloseTo(Math.hypot(100 * Math.cos(0.5) - 90, 100 * Math.sin(0.5)), 0);
+    expect(crossed.join!.radius).toBeGreaterThan(40);
     await drag(arc(cx, cy, 60, 0.2, 3));
     const open_ = (await events<SketchEvent>()).pop()!;
     expect(open_).toMatchObject({ change: 'add', live: false, join: null, sketch: { closed: false } });
     expect(open_.sketch!.id).toBeGreaterThan(crossed.sketch!.id);
     expect(open_.sketch!.knots.slice(0, 4)).toEqual([0, 0, 0, 0]);
     await call(`v.closeSketch('p1', ${open_.sketch!.id})`);
-    expect(await events<SketchEvent>()).toMatchObject([{ change: 'edit', live: false, join: 'button', sketch: { id: open_.sketch!.id, closed: true } }]);
+    expect(await events<SketchEvent>()).toMatchObject([
+      { change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } },
+    ]);
     expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1!.map((s) => s.closed)).toEqual([true, true]);
   }, 60000);
 
@@ -440,10 +501,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const s = (await events<SketchEvent>()).pop()!.sketch!;
     const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
     // the first control point of an open sketch is filled with the orange of the curve
-    const pixel = (): Promise<number[]> =>
-      call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${first[0]} - a.left) * c.width / a.width), Math.round((${first[1]} - a.top) * c.height / a.height), 1, 1).data])
-        (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
-    expect(await pixel()).toEqual([240, 160, 80, 255]);
+    expect(await pixel(first)).toEqual(ORANGE);
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
     // the wheel zooms the camera on a board, and a double click does not fit it again
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });
@@ -461,7 +519,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await view()).toEqual(zoomed);
     await call(`v.setBoardMode('p1', 'off')`);
     await frames();
-    expect((await pixel())[3]).toBe(0);
+    expect((await pixel(first))[3]).toBe(0);
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
     expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toHaveLength(1);
     await double();
@@ -469,7 +527,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(fitted.x1 - fitted.x0).toBeCloseTo(p.x1 - p.x0, 9);
   }, 60000);
 
-  it('sends a pull from its origin to the pointer, with the origin that the page sets, at most once per animation frame', async () => {
+  it('sends a pull from its origin to the pointer, and moves the origin when a listener of its start sets it', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'pull')`);
     const p = await view();
@@ -479,6 +537,14 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mousePressed', [cx, cy]);
     for (let i = 1; i <= 10; i++) await mouse('mouseMoved', [cx + 12 * i, cy - 8 * i]);
     await frames();
+    // the band starts with a dot at the origin that the listener set, and ends in a ring around the pointer
+    expect(await pixel([cx - 40, cy + 25])).toEqual(ORANGE);
+    const ring = await pixel([cx + 120 + 7, cy - 80]);
+    expect(ring.slice(0, 3).map((c, i) => Math.abs(c - ORANGE[i]!) <= 2)).toEqual([true, true, true]);
+    expect(ring[3]).toBeGreaterThan(60);
+    // halfway along the band
+    expect((await pixel([cx + 40, cy - 27.5]))[3]).toBeGreaterThan(200);
+    expect((await pixel([cx - 40, cy - 25]))[3]).toBe(0);
     await mouse('mouseMoved', [cx + 130, cy - 90]);
     await mouse('mouseReleased', [cx + 130, cy - 90]);
     await frames();
@@ -497,7 +563,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const end = log[log.length - 1]!;
     expect([end.vector[0] * scale[0], end.vector[1] * scale[1], end.vector[2]]).toEqual([expect.closeTo(170, 6), expect.closeTo(115, 6), 0]);
     expect(moves[moves.length - 1]!.vector).toEqual(end.vector);
-    // a pull does not leave a sketch
+    // the band is removed after the end, and a pull does not leave a sketch
+    expect((await pixel([cx - 40, cy + 25]))[3]).toBe(0);
     expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 

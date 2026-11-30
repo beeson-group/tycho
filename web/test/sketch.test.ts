@@ -5,6 +5,7 @@ import {
   closingRadius,
   closure,
   deviation,
+  ends,
   fitSpline,
   fitStroke,
   knots,
@@ -189,10 +190,15 @@ describe('the closing rule', () => {
     expect(closingRadius(200)).toBe(16);
     expect(closingRadius(1000)).toBe(80);
   });
+  it('measures how far the end of a stroke is from its start, next to its closing radius', () => {
+    // three sides of a rectangle, 1000 px long, whose ends are 200 px apart
+    expect(ends([0, 0, 400, 0, 400, 200, 0, 200])).toEqual({ gap: 200, radius: 80 });
+    expect(ends([0, 0, 30, 40])).toEqual({ gap: 50, radius: 16 });
+  });
   it('cuts both tails where the last quarter of a stroke crosses its first quarter', () => {
     // the stroke runs right along y = 0, up, back to the left, and then down across its first segment at (50, 0)
     const cut = closure([0, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300, 50, -50])!;
-    expect(cut.join).toBe('crossing');
+    expect(cut.how).toBe('crossing');
     expect([...cut.samples]).toEqual([50, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300]);
   });
   it('cuts a loop that is drawn past its start and across it, at a point on its start', () => {
@@ -205,7 +211,7 @@ describe('the closing rule', () => {
       stroke.push(300 + r * Math.cos(a), 300 + r * Math.sin(a));
     }
     const cut = closure(stroke)!;
-    expect(cut.join).toBe('crossing');
+    expect(cut.how).toBe('crossing');
     // the stroke is at the radius 150 again a quarter of a radian past its start
     expect(distance(point(cut.samples, 0), [300 + 150 * Math.cos(0.25), 300 + 150 * Math.sin(0.25)])).toBeLessThan(1);
     const kept = cut.samples.length / 2;
@@ -216,7 +222,7 @@ describe('the closing rule', () => {
   it('cuts at the first crossing along the last quarter when the tails cross more than once', () => {
     // the end of the stroke comes down in a zigzag across y = 0, at x = 53.3, 80, 120, and 160
     const cut = closure([0, 0, 100, 0, 200, 0, 300, 0, 300, 300, 0, 300, 20, 100, 60, -20, 100, 20, 140, -20, 180, 20])!;
-    expect(cut.join).toBe('crossing');
+    expect(cut.how).toBe('crossing');
     expect(point(cut.samples, 0)[0]).toBeCloseTo(20 + (40 * 100) / 120, 9);
     expect(point(cut.samples, 0)[1]).toBeCloseTo(0, 9);
     expect([...cut.samples.slice(2)]).toEqual([100, 0, 200, 0, 300, 0, 300, 300, 0, 300, 20, 100]);
@@ -225,12 +231,12 @@ describe('the closing rule', () => {
     // the length is about 941 px, hence the radius is about 75 px, and the ends are about 64 px apart
     const big = arc(500, 500, 160, 0, 2 * Math.PI - 0.4, 200);
     const c = closure(big)!;
-    expect(c.join).toBe('gap');
+    expect(c.how).toBe('gap');
     expect([...c.samples]).toEqual(big);
     // the ends are about 95 px apart
     expect(closure(arc(500, 500, 160, 0, 2 * Math.PI - 0.6, 200))).toBeNull();
     // a stroke of about 100 px has the radius of 16 px, and its ends are about 14 px and 17 px apart
-    expect(closure(arc(100, 100, 18, 0, 2 * Math.PI - 0.8, 60))!.join).toBe('gap');
+    expect(closure(arc(100, 100, 18, 0, 2 * Math.PI - 0.8, 60))!.how).toBe('gap');
     expect(closure(arc(100, 100, 18, 0, 2 * Math.PI - 1.0, 60))).toBeNull();
   });
   it('leaves a stroke open whose ends are far apart, also when it crosses itself in its middle', () => {

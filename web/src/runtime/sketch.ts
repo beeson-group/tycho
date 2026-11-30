@@ -29,7 +29,7 @@ export interface Fit {
 /** A stroke that the closing rule closes. */
 export interface Closure {
   /** Whether the stroke crosses itself or ends near its start. */
-  join: 'crossing' | 'gap';
+  how: 'crossing' | 'gap';
   /** The samples of the closed stroke. After a crossing they start at the crossing, and the tails are left out. */
   samples: Float64Array;
 }
@@ -249,6 +249,14 @@ export function closingRadius(length: number): number {
   return Math.max(16, 0.08 * length);
 }
 
+/** The distance in px from the end of a stroke to its start, and the closing radius of the stroke. */
+export function ends(samples: ArrayLike<number>): { gap: number; radius: number } {
+  const n = samples.length;
+  let length = 0;
+  for (let i = 2; i < n; i += 2) length += Math.hypot(samples[i]! - samples[i - 2]!, samples[i + 1]! - samples[i - 1]!);
+  return { gap: Math.hypot(samples[n - 2]! - samples[0]!, samples[n - 1]! - samples[1]!), radius: closingRadius(length) };
+}
+
 /**
  * Applies the closing rule to the samples of a stroke, and returns null for a stroke that stays open. A stroke is closed where its
  * last quarter first crosses its first quarter, and both tails are cut at the crossing. Otherwise it is closed when it ends within the
@@ -308,10 +316,10 @@ export function closure(samples: ArrayLike<number>): Closure | null {
       out[2 * (i - at)] = samples[2 * i];
       out[2 * (i - at) + 1] = samples[2 * i + 1];
     }
-    return { join: 'crossing', samples: out };
+    return { how: 'crossing', samples: out };
   }
   if (Math.hypot(samples[2 * m - 2] - samples[0], samples[2 * m - 1] - samples[1]) > closingRadius(length)) return null;
-  return { join: 'gap', samples: Float64Array.from(samples) };
+  return { how: 'gap', samples: Float64Array.from(samples) };
 }
 
 /** Keeps the first point and every point that is at least 2 px from the last one kept. The last point is kept when the first would be alone. */

@@ -2,14 +2,32 @@
 // and painted over the panel area. The state of a board is kept by the key of its shown panel, outside of what a load builds again.
 import { ACCENT, mixHex, type Theme } from './colors.js';
 import { rgba } from './paint.js';
-import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
-import { beziers, closingRadius, closure, DEGREE, deviation, fitStroke, knots, samplePoints, SPACING, thin } from './sketch.js';
+import type { PanelAreaRenderer, PanelPlane, PlaneWindow } from './renderer.js';
+import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, samplePoints, SPACING, thin } from './sketch.js';
 
 /** What a press on a panel of a 2d camera does: it moves the camera, draws a sketch, or draws a pull. */
 export type BoardMode = 'off' | 'sketch' | 'pull';
 
-/** How a sketch was closed, or null for an open sketch. */
-export type SketchJoin = 'crossing' | 'gap' | 'button' | null;
+/** How the ends of a closed sketch were joined. */
+export interface SketchJoin {
+  /**
+   * `crossing` and `gap` are the two cases of the closing rule. `button` is a call of `closeSketch`. `forced` is a call of `addSketch`
+   * with `closed: true` for points whose ends the closing rule did not join.
+   */
+  how: 'crossing' | 'gap' | 'button' | 'forced';
+  /** The distance in px from the end of the stroke to its start, at the scale at which the sketch was closed. */
+  gap: number;
+  /** The closing radius of the stroke in px. */
+  radius: number;
+}
+
+/** The options of `addSketch`. */
+export interface SketchOptions {
+  /** True closes the sketch, and false leaves it open. Without it, the closing rule decides. */
+  closed?: boolean;
+  /** The px per unit of the display frame at which the points are fitted and joined, as one number or as two for across and up the panel. */
+  pixelsPerUnit?: number | [number, number];
+}
 
 /** A sketch as the page reads it, i.e. a uniform cubic B-spline in the display frame of its panel. */
 export interface Sketch {
@@ -17,9 +35,12 @@ export interface Sketch {
   id: number;
   closed: boolean;
   degree: number;
-  /** x, y, and z of each control point. A closed sketch repeats its first three control points at its end. */
+  /** x, y, and z of each control point. A closed sketch lists each control point once. */
   controlPoints: number[];
-  /** One knot more than the control points and the degree together. The spline runs from the knot at the index of the degree to the knot at the number of control points. */
+  /**
+   * For an open sketch of n control points, the n + 4 knots of a clamped uniform spline. For a closed sketch, the n + 7 knots from 0 to
+   * n + 6 of the spline whose control points are followed by the first three again, which runs once around from the knot 3 to n + 3.
+   */
   knots: number[];
 }
 
@@ -31,7 +52,8 @@ export interface SketchDetail {
   live: boolean;
   /** The sketch that changed, or null when all sketches of the panel were removed. */
   sketch: Sketch | null;
-  join: SketchJoin;
+  /** How the sketch was closed, or null for an open sketch and when all sketches were removed. */
+  join: SketchJoin | null;
   /** The largest distance in px between the stroke and the spline, at the scale of the panel. */
   error: number;
 }
@@ -81,7 +103,7 @@ export interface BoardHost {
 interface Stored {
   id: number;
   closed: boolean;
-  join: SketchJoin;
+  join: SketchJoin | null;
   /** The control points as flat pairs. A closed sketch lists each once. */
   points: Float64Array;
   /** The samples of the stroke as flat pairs, and the parameter of each on the spline. */
@@ -151,8 +173,17 @@ const SLACK = 4;
 /** The samples on each knot span of an open sketch that it is fitted to again when it is closed. */
 const PER_SPAN = 8;
 
+/** Where the display plane is in px, which a panel gives by what it shows, and a page by a scale. */
+interface Mapping {
+  view: PlaneWindow;
+  rect: PanelPlane['rect'];
+}
+
+/** The mapping in which one unit of the display plane is `sx` px across and `sy` px up. */
+const atScale = (sx: number, sy: number): Mapping => ({ view: { x0: 0, x1: 1, y0: 0, y1: 1 }, rect: { x: 0, y: 0, w: sx, h: sy } });
+
 /** Points of the display plane on the panel area, in CSS px. */
-function pixels(p: PanelPlane, pairs: ArrayLike<number>): Float64Array {
+function pixels(p: Mapping, pairs: ArrayLike<number>): Float64Array {
   const sx = p.rect.w / (p.view.x1 - p.view.x0);
   const sy = p.rect.h / (p.view.y1 - p.view.y0);
   const out = new Float64Array(pairs.length);
@@ -164,7 +195,7 @@ function pixels(p: PanelPlane, pairs: ArrayLike<number>): Float64Array {
 }
 
 /** Points of the panel area on the display plane. */
-function planar(p: PanelPlane, px: ArrayLike<number>): Float64Array {
+function planar(p: Mapping, px: ArrayLike<number>): Float64Array {
   const sx = (p.view.x1 - p.view.x0) / p.rect.w;
   const sy = (p.view.y1 - p.view.y0) / p.rect.h;
   const out = new Float64Array(px.length);
@@ -173,12 +204,6 @@ function planar(p: PanelPlane, px: ArrayLike<number>): Float64Array {
     out[i + 1] = p.view.y1 - (px[i + 1]! - p.rect.y) * sy;
   }
   return out;
-}
-
-function pathLength(px: ArrayLike<number>): number {
-  let length = 0;
-  for (let i = 2; i < px.length; i += 2) length += Math.hypot(px[i]! - px[i - 2]!, px[i + 1]! - px[i - 1]!);
-  return length;
 }
 
 export class Board {
@@ -299,8 +324,13 @@ export class Board {
     return out;
   }
 
-  add(pid: string, points: ArrayLike<number>, closed: boolean | undefined): Sketch {
+  add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     const axes = this.axes(pid);
+    const { closed, pixelsPerUnit: given } = options;
+    const scale = typeof given === 'number' ? [given, given] : given;
+    if (scale !== undefined && !(Array.isArray(scale) && scale.length === 2 && scale.every((k) => Number.isFinite(k) && k > 0))) {
+      throw new RangeError('the px per unit of a sketch are one positive number, or two for across and up the panel');
+    }
     if (points.length < 6 || points.length % 3 !== 0) throw new RangeError('the points of a sketch are x, y, and z of two points or more');
     const pairs = new Float64Array((points.length / 3) * 2);
     for (let i = 0; i < points.length / 3; i++) {
@@ -308,10 +338,11 @@ export class Board {
       pairs[2 * i + 1] = points[3 * i + axes[1]]!;
     }
     if (!pairs.every((v) => Number.isFinite(v))) throw new RangeError('the points of a sketch are finite numbers');
-    const p = this.scale(pid);
+    const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
     const px = thin(pixels(p, pairs));
     const rule = closed === false ? null : closure(px);
-    const s: Stored = { id: this.nextId++, closed: rule !== null || closed === true, join: rule?.join ?? (closed === true ? 'button' : null), ...EMPTY };
+    const how = rule?.how ?? (closed === true ? 'forced' : null);
+    const s: Stored = { id: this.nextId++, closed: how !== null, join: how === null ? null : { how, ...ends(px) }, ...EMPTY };
     refit(s, p, rule?.samples ?? px);
     const b = this.board(pid);
     b.sketches.push(s);
@@ -328,9 +359,10 @@ export class Board {
     if (s.closed) return;
     const p = this.scale(pid);
     this.cancelDrag(pid);
+    const px = samplePoints(pixels(p, s.points), false, PER_SPAN);
     s.closed = true;
-    s.join = 'button';
-    refit(s, p, samplePoints(pixels(p, s.points), false, PER_SPAN));
+    s.join = { how: 'button', ...ends(px) };
+    refit(s, p, px);
     this.host.invalidate();
     this.sketchEvent(pid, 'edit', false, s);
   }
@@ -508,7 +540,7 @@ export class Board {
     const px = pixels(p, g.samples);
     const rule = closure(px);
     s.closed = rule !== null;
-    s.join = rule?.join ?? null;
+    s.join = rule === null ? null : { how: rule.how, ...ends(px) };
     refit(s, p, rule?.samples ?? px);
     const b = this.boards.get(g.pid)!;
     b.sketches.push(s);
@@ -534,7 +566,7 @@ export class Board {
       // a stroke grows by a few samples per frame, hence the search starts one control point below the last fit
       refit(g.sketch, p, px, g.sketch.points.length / 2 - 1);
       g.sketch.stroke = g.samples;
-      g.ring = closure(px) === null ? null : closingRadius(pathLength(px));
+      g.ring = closure(px) === null ? null : ends(px).radius;
       this.sketchEvent(g.pid, 'add', true, g.sketch);
     }
   }
@@ -585,7 +617,8 @@ export class Board {
     const axes = this.host.shown(pid)?.axes ?? null;
     if (axes === null) return;
     const sketch = s === null ? null : publish(axes, s);
-    this.host.emit('tycho-sketch', { panel: pid, change, live, sketch, join: s?.join ?? null, error: s?.error ?? 0 });
+    const join = s === null || s.join === null ? null : { ...s.join };
+    this.host.emit('tycho-sketch', { panel: pid, change, live, sketch, join, error: s?.error ?? 0 });
   }
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
@@ -672,7 +705,7 @@ export class Board {
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
 
 /** Fits the spline of a sketch to samples in px at the scale of a panel, and keeps the samples as its stroke. */
-function refit(s: Stored, p: PanelPlane, px: ArrayLike<number>, from?: number): void {
+function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): void {
   const fit = fitStroke(px, s.closed, from);
   s.points = planar(p, fit.points);
   s.stroke = planar(p, px);
@@ -684,10 +717,10 @@ function refit(s: Stored, p: PanelPlane, px: ArrayLike<number>, from?: number): 
 function publish(axes: [number, number], s: Stored): Sketch {
   const n = s.points.length / 2;
   const controlPoints: number[] = [];
-  for (let i = 0; i < (s.closed ? n + DEGREE : n); i++) {
+  for (let i = 0; i < n; i++) {
     const point = [0, 0, 0];
-    point[axes[0]] = s.points[2 * (i % n)]!;
-    point[axes[1]] = s.points[2 * (i % n) + 1]!;
+    point[axes[0]] = s.points[2 * i]!;
+    point[axes[1]] = s.points[2 * i + 1]!;
     controlPoints.push(...point);
   }
   return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : [] };

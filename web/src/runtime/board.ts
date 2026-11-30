@@ -670,6 +670,7 @@ export class Board {
   paint(g: CanvasRenderingContext2D, theme: Theme): void {
     if (this.host.inert()) return;
     const muted = mixHex(theme.foreground, theme.background, 0.45);
+    const color = theme.sketch ?? ACCENT.accent;
     for (const [pid, b] of this.boards) {
       if (b.mode === 'off') continue;
       const p = this.host.renderer()?.plane(pid) ?? null;
@@ -684,13 +685,13 @@ export class Board {
       if (b.mode === 'sketch') {
         const drawn = gesture?.kind === 'stroke' ? gesture : null;
         const active = drawn === null ? b.active : drawn.sketch.id;
-        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, false, theme, muted);
-        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, true, theme, muted);
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, theme, muted);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, theme, muted);
         if (drawn !== null && drawn.ring !== null) {
           const [x, y] = pixels(p, drawn.samples.slice(0, 2));
           g.beginPath();
           g.arc(x!, y!, drawn.ring, 0, 2 * Math.PI);
-          g.strokeStyle = rgba(ACCENT.accent, 0.8);
+          g.strokeStyle = rgba(color, 0.8);
           g.lineWidth = 2;
           g.stroke();
         }
@@ -705,16 +706,16 @@ export class Board {
           g.stroke();
         };
         line(rgba(theme.background, 0.7), 5);
-        line(ACCENT.accent, 2.5);
+        line(color, 2.5);
         g.beginPath();
         g.arc(x0!, y0!, 3.5, 0, 2 * Math.PI);
-        g.fillStyle = ACCENT.accent;
+        g.fillStyle = color;
         g.fill();
         g.beginPath();
         g.arc(x1!, y1!, 7, 0, 2 * Math.PI);
         g.fillStyle = rgba(theme.background, 0.7);
         g.fill();
-        g.strokeStyle = ACCENT.accent;
+        g.strokeStyle = color;
         g.lineWidth = 2;
         g.stroke();
       }
@@ -748,12 +749,11 @@ function publish(axes: [number, number], s: Stored): Sketch {
   return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
-/** Paints the curve of a sketch, its control polygon, and its control points. The active sketch is drawn stronger. */
-function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, active: boolean, theme: Theme, muted: string): void {
+/** Paints the curve of a sketch in a color, its control polygon, and its control points. The active sketch is drawn stronger. */
+function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, theme: Theme, muted: string): void {
   const px = pixels(p, s.points);
   if (px.length < 2 * (DEGREE + 1)) return;
   const b = beziers(px, s.closed);
-  const color = active ? ACCENT.accent : mixHex(ACCENT.accent, theme.background, 0.3);
   const width = active ? 2.75 : 2;
   g.beginPath();
   g.moveTo(px[0]!, px[1]!);

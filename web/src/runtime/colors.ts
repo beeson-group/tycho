@@ -20,6 +20,8 @@ export interface Theme {
   /** The foreground and the background of the scene's own theme, which the colors equal to them follow. */
   sceneForeground?: string;
   sceneBackground?: string;
+  /** The color in which a board paints sketches and pulls, by default the accent color of the controls. */
+  sketch?: string;
 }
 
 /**
@@ -84,7 +86,8 @@ export function cssColorHex(value: string): string | null {
 
 /**
  * The theme that a viewer draws with. `base` is the scene's theme, a `name` of a palette replaces it, and a color read from one of
- * the custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` takes precedence over both.
+ * the custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` takes precedence over both. The color of the
+ * custom property `--tycho-sketch` is the one of sketches and pulls.
  */
 export function hostTheme(base: Theme, name: string | null, read: (property: string) => string): Theme {
   const palette = name === 'dark' || name === 'light';
@@ -96,6 +99,8 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   };
   const font = read('--tycho-font') || base.font;
   if (font) out.font = font;
+  const sketch = cssColorHex(read('--tycho-sketch'));
+  if (sketch !== null) out.sketch = sketch;
   out.sceneForeground = base.foreground;
   out.sceneBackground = base.background;
   // a gutter in the scene's background follows the background of a palette

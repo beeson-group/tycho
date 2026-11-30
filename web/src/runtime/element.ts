@@ -23,6 +23,7 @@
  * step at or before it. The event `tycho-step` fires with `detail: { id, index, at }` when playback reaches a step.
  *
  * The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
+ * The custom property `--tycho-sketch` of the host is the color in which a board paints sketches and pulls.
  * Text in HTML inherits the font of the host, and text drawn on a canvas is set in `--tycho-font` when it is set. The clock runs only
  * while the element intersects the viewport and the page is visible, and it resumes from where it stopped. Keys act only while the
  * element or a descendant has focus, and a key that the viewer uses does not reach the page.

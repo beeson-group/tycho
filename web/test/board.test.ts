@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Container } from '../src/container';
 import { Board, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
+import { mixHex, PALETTES } from '../src/runtime/colors';
 import type { PanelAreaRenderer, PanelPlane } from '../src/runtime/renderer';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -410,6 +411,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     page('xz.html', '', (scene) => (scene.panels.v!.camera = { kind: '2d', plane: 'xz' }));
     page('two.html', '', (scene) => (scene.panels.w = structuredClone(scene.panels.v!)));
     page('kiosk.html', 'kiosk', () => undefined);
+    page('color.html', 'style="--tycho-sketch: #0af"', () => undefined);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -780,6 +782,50 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // the band is removed after the end, and a pull does not leave a sketch
     expect((await pixel([cx - 40, cy + 25]))[3]).toBe(0);
     expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+  }, 60000);
+
+  it('paints sketches, the ring of the closing radius, and the band of a pull in the color of the custom property --tycho-sketch of the host', async () => {
+    await open('color.html');
+    const BLUE = [0, 170, 255];
+    const blue = (rgba: number[]): boolean => rgba.slice(0, 3).every((c, i) => Math.abs(c - BLUE[i]!) <= 2);
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx - 150, cy, 60, 3.6, 5.8));
+    const s = (await events<SketchEvent>()).pop()!.sketch!;
+    const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
+    // the first control point of an open sketch is filled with the color of its curve
+    expect(await pixel(first)).toEqual([...BLUE, 255]);
+    // the curve is 2.75 px wide, hence it covers one px at least of a block of 5 by 5 px around its middle
+    const [mx, my] = splineAt(s, (s.controlPoints.length / 3 - 3) / 2);
+    const [ax, ay] = onPage(p, mx, my);
+    const block = await Promise.all(Array.from({ length: 25 }, (_, i) => pixel([ax + (i % 5) - 2, ay + Math.floor(i / 5) - 2])));
+    expect(block).toContainEqual([...BLUE, 255]);
+    // a stroke that comes back to its start has the ring of its closing radius around the start, which is 26 px here
+    const loop = arc(cx + 100, cy, 55, 0, 2 * Math.PI - 0.3);
+    await mouse('mousePressed', loop[0]!);
+    for (const at of loop.slice(1)) await mouse('mouseMoved', at);
+    await frames();
+    const ray = await Promise.all(Array.from({ length: 30 }, (_, i) => pixel([loop[0]![0] + 14 + i, cy])));
+    const ring = ray.filter((rgba) => rgba[3]! > 100);
+    expect(ring.length).toBeGreaterThan(0);
+    expect(ring.every(blue)).toBe(true);
+    // the sketch that is drawn is the active one, and the other sketch is painted in the color mixed with 30 % of the background
+    const mixed = mixHex('#00aaff', PALETTES.dark.background, 0.3);
+    expect(await pixel(first)).toEqual([...[1, 3, 5].map((i) => parseInt(mixed.slice(i, i + 2), 16)), 255]);
+    await mouse('mouseReleased', loop[loop.length - 1]!);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    await mouse('mousePressed', [cx, cy + 100]);
+    await mouse('mouseMoved', [cx + 120, cy + 100]);
+    await frames();
+    // the dot at the origin of the band, the band of 2.5 px, which covers one px of a column at least, and the ring around the pointer
+    expect(await pixel([cx, cy + 100])).toEqual([...BLUE, 255]);
+    const across = await Promise.all([-2, -1, 0, 1, 2].map((dy) => pixel([cx + 60, cy + 100 + dy])));
+    expect(across).toContainEqual([...BLUE, 255]);
+    const around = await pixel([cx + 120 + 7, cy + 100]);
+    expect(blue(around)).toBe(true);
+    expect(around[3]).toBeGreaterThan(60);
+    await mouse('mouseReleased', [cx + 120, cy + 100]);
   }, 60000);
 
   it('sends one event for all the moves of the pointer within an animation frame', async () => {

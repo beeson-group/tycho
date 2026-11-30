@@ -85,6 +85,9 @@ Since the viewer fills its CSS box (the rectangle that the layout of the page gi
 The pages written by pytycho give it one with `tycho-viewer { display: block; width: 100%; height: 100%; }`.
 
 The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
+The custom property `--tycho-sketch` of the host is the color in which [a board](#the-board) paints sketches and pulls.
+Without it, they are painted in the orange accent color of the controls.
+A page that draws its own trajectories in this orange sets the property to another color.
 Text in HTML inherits the font of the host, and text that the viewer draws on a canvas is set in `--tycho-font` when this property is set.
 A video export uses the same fonts as the page.
 The clock runs only while the element intersects the viewport and the page is visible, and it resumes from where it paused.
@@ -171,6 +174,7 @@ On a board, the left mouse button and one finger draw.
 The wheel, the middle and the right mouse button, and two fingers still move the camera, and a double click does not fit the camera again.
 A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
 The boards are neither drawn nor given the pointer on a viewer with the attribute `kiosk`, and they are not drawn in a video export.
+A page sets the color of sketches and pulls with the custom property `--tycho-sketch`, as described under [the element](#the-element).
 
 The modes and the sketches of the boards are kept when `load` shows another scene.
 A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.

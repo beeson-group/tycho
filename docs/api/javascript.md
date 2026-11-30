@@ -182,6 +182,8 @@ The state is repaired against the new scene as a stored state is, hence only the
 The top bar, the footer, and the headers of the panels are also kept when the new scene differs from the scene shown only in its trajectory sets and in the layers of its panels.
 For any other difference they are built again, which closes an open menu.
 A call with the text of the scene shown is the cheapest, since the scene is then not parsed again.
+Two scenes are compared as their JSON text, in which the order of the keys counts.
+A page that gives the scene as an object hence builds it with its keys in the same order at each call.
 
 Without options, each panel is fitted to what it draws, as after `load`.
 With `{keepView: true}`, the camera of each panel stays where it is.

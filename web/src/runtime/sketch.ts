@@ -13,6 +13,8 @@ export const SPACING = 2;
 export const MIN_CLOSED_LENGTH = 64;
 
 const MIN_CONTROL_POINTS = DEGREE + 1;
+/** The search for the number of control points tests every number up to this one, and hence finds the fewest that fit. */
+const ONE_AT_A_TIME = 64;
 const END_WEIGHT = 1e3;
 const SMOOTHING = 1e-4;
 
@@ -167,17 +169,18 @@ export function fitSpline(samples: ArrayLike<number>, closed: boolean, count: nu
 }
 
 /**
- * The fewest number from `from` to `most` that passes, for a test that every number passes from some number on. The search goes up from
- * `from` in steps that double, and then halves the range between the last number that fails and the first that passes. It hence tests
- * 14 numbers at most from 4 to 128, where a search that adds one at a time tests up to 125. It returns `most` when no number passes.
+ * The first number from `from` to `most` that passes, of the numbers that are tested. Every number is tested up to `ONE_AT_A_TIME`, since a
+ * fit with one control point more may be further from its stroke. Above it each step is as long as the range that was tested, and the
+ * search then halves the range between the last number that fails and the first that passes. It hence may skip a number that passes there,
+ * and a search from 4 to 128 tests 7 numbers at most above 64. It returns `most` when no tested number passes.
  */
 export function fewest(from: number, most: number, passes: (n: number) => boolean): number {
-  let lo = from;
-  let hi = from;
-  let ok = passes(hi);
-  for (let step = 1; !ok && hi < most; step *= 2) {
+  let lo = from - 1;
+  let hi = lo;
+  let ok = false;
+  while (!ok && hi < most) {
     lo = hi;
-    hi = Math.min(lo + step, most);
+    hi = Math.min(lo + (lo < ONE_AT_A_TIME ? 1 : Math.max(1, lo - from + 1)), most);
     ok = passes(hi);
   }
   if (!ok) return most;
@@ -190,8 +193,8 @@ export function fewest(from: number, most: number, passes: (n: number) => boolea
 }
 
 /**
- * Fits a spline to the samples of a stroke, with the fewest control points from `from` on that keep it within the tolerance, as
- * `fewest` finds them. A spline has four control points at least, and at most half as many as the stroke has samples, up to the largest number.
+ * Fits a spline to the samples of a stroke, with the first number of control points from `from` on that keeps it within the tolerance, as
+ * `fewest` finds it. A spline has four control points at least, and at most half as many as the stroke has samples, up to the largest number.
  */
 export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MIN_CONTROL_POINTS): Fit {
   const most = Math.max(MIN_CONTROL_POINTS, Math.min(MAX_CONTROL_POINTS, samples.length >> 2));

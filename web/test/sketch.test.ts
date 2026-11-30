@@ -36,6 +36,30 @@ function arc(cx: number, cy: number, radius: number, a0: number, a1: number, cou
   return out;
 }
 
+/** A stroke as a hand draws it: a path of four harmonics that drifts sideways, with samples at whole px that are 3 to 7 px apart. */
+function drawn(seed: number): number[] {
+  const rnd = noise(1000003 * seed);
+  const terms = Array.from({ length: 4 }, (_, k) => ({ ax: (160 * rnd()) / (k + 1), ay: (160 * rnd()) / (k + 1), px: 6 * rnd(), py: 6 * rnd() }));
+  const turns = 1 + (rnd() + 0.5) * 5;
+  const drift = 300 * rnd();
+  const spacing = 5 + 4 * rnd();
+  const out: number[] = [];
+  let last: [number, number] | null = null;
+  for (let i = 0; i <= 4000; i++) {
+    const s = (turns * i) / 4000;
+    let x = 300 + drift * (i / 4000 - 0.5);
+    let y = 300;
+    terms.forEach((t, k) => {
+      x += t.ax * Math.cos((k + 1) * s + t.px);
+      y += t.ay * Math.sin((k + 1) * s + t.py);
+    });
+    if (last !== null && Math.hypot(x - last[0], y - last[1]) < spacing) continue;
+    last = [x, y];
+    out.push(Math.round(x + rnd()), Math.round(y + rnd()));
+  }
+  return out;
+}
+
 const point = (flat: ArrayLike<number>, i: number): [number, number] => [flat[2 * i]!, flat[2 * i + 1]!];
 const distance = (a: [number, number], b: [number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -86,53 +110,92 @@ describe('the fit of a spline with a given number of control points', () => {
 });
 
 describe('the search for the fewest control points', () => {
-  /** The number that the search returns for a test that passes from `threshold` on, and how many numbers the search tested. */
-  const search = (from: number, most: number, threshold: number): [number, number] => {
+  /** The number that the search returns, and how many numbers it tested. */
+  const search = (from: number, most: number, passes: (n: number) => boolean): [number, number] => {
     let tests = 0;
     const found = fewest(from, most, (n) => {
       tests++;
-      return n >= threshold;
+      return passes(n);
     });
     return [found, tests];
   };
-  it('finds the first number that passes, from 4 to 128, with 14 tests at most', () => {
-    let worst = 0;
-    for (let threshold = 4; threshold <= 128; threshold++) {
-      const [found, tests] = search(4, 128, threshold);
-      expect(found).toBe(threshold);
-      worst = Math.max(worst, tests);
-    }
-    expect(worst).toBeLessThanOrEqual(14);
-    // a number that passes with one test is found with one test, and the next number with two
-    expect(search(4, 128, 1)).toEqual([4, 1]);
-    expect(search(4, 128, 5)).toEqual([5, 2]);
+  it('tests every number up to 64, and hence returns the first that passes, also when numbers above it fail', () => {
+    // of the numbers from `first` on, every second one passes
+    for (let first = 4; first <= 64; first++) expect(search(4, 128, (n) => n >= first && (n - first) % 2 === 0)).toEqual([first, first - 3]);
+    expect(search(4, 128, (n) => n === 12 || n === 14 || n >= 16)).toEqual([12, 9]);
   });
-  it('returns the largest number when no number passes, after 8 tests from 4 to 128', () => {
-    expect(search(4, 128, 129)).toEqual([128, 8]);
-    expect(search(4, 4, 9)).toEqual([4, 1]);
-    expect(search(4, 37, 99)[0]).toBe(37);
+  it('goes up above 64 in steps as long as the range that it has tested, and then halves the range, with 7 tests at most from 65 to 128', () => {
+    let worst = 0;
+    for (let threshold = 65; threshold <= 128; threshold++) {
+      const [found, tests] = search(4, 128, (n) => n >= threshold);
+      expect(found).toBe(threshold);
+      worst = Math.max(worst, tests - 61);
+    }
+    expect(worst).toBe(7);
+    // after 4 to 64, the search tests 125, 94, 79, 71, 67, and 65
+    expect(search(4, 128, (n) => n >= 65)).toEqual([65, 67]);
+  });
+  it('returns the largest number when no number passes', () => {
+    // after 4 to 64, the search tests 125 and 128
+    expect(search(4, 128, () => false)).toEqual([128, 63]);
+    expect(search(4, 4, () => false)).toEqual([4, 1]);
+    expect(search(4, 37, () => false)).toEqual([37, 34]);
+    expect(search(4, 64, () => false)).toEqual([64, 61]);
+    expect(search(4, 65, () => false)).toEqual([65, 62]);
   });
   it('starts at a given number, and does not look below it', () => {
-    expect(search(20, 128, 5)).toEqual([20, 1]);
-    expect(search(20, 128, 21)).toEqual([21, 2]);
-    expect(search(20, 128, 26)[0]).toBe(26);
+    expect(search(20, 128, (n) => n >= 5)).toEqual([20, 1]);
+    expect(search(20, 128, (n) => n >= 21)).toEqual([21, 2]);
+    expect(search(20, 128, (n) => n >= 26)).toEqual([26, 7]);
+    expect(search(80, 128, (n) => n >= 5)).toEqual([80, 1]);
+    expect(search(80, 128, (n) => n >= 81)).toEqual([81, 2]);
+    // the search tests 80, 81, 83, and 87, and then 85 and 84
+    expect(search(80, 128, (n) => n >= 84)).toEqual([84, 6]);
+    // the search tests 60 to 64, 69, and 79, and then 74, 71, and 70
+    expect(search(60, 128, (n) => n >= 70)).toEqual([70, 10]);
   });
 });
 
 describe('the fit of a stroke', () => {
-  it('has the number of control points of a search that adds one at a time, for strokes whose error falls with the number', () => {
-    const strokes: [number[], boolean][] = [
-      [arc(300, 300, 180, 0.2, 5.2, 400, 1.2), false],
-      [arc(300, 300, 150, 0, 2 * Math.PI * (1 - 1 / 300), 300, 1.2), true],
-      [Array.from({ length: 600 }, (_, i) => [i, 40 * Math.sin(i / 9)]).flat(), false],
+  it('has the fewest control points that fit, also for a stroke whose error rises again with one control point more', () => {
+    // 40 samples of a stroke that turns back twice, at whole px
+    const stroke = [
+      328, 252, 332, 257, 333, 264, 333, 270, 332, 277, 329, 283, 327, 289, 324, 295, 320, 300, 316, 304, 311, 309, 307, 313, 301, 317, 296, 321, 290, 324, 284,
+      326, 279, 329, 272, 330, 265, 329, 267, 323, 272, 319, 277, 316, 283, 312, 288, 308, 294, 305, 300, 302, 304, 298, 306, 291, 302, 286, 297, 282, 291, 280,
+      284, 277, 278, 276, 272, 275, 266, 276, 265, 283, 269, 288, 272, 292, 275, 299, 268, 298,
     ];
-    for (const [stroke, closed] of strokes) {
+    const fits = (n: number): boolean => fitSpline(stroke, false, n).error <= TOLERANCE;
+    for (let n = 4; n < 12; n++) expect(fits(n)).toBe(false);
+    expect([12, 13, 14, 15, 16].map(fits)).toEqual([true, false, true, false, true]);
+    const fit = fitStroke(stroke, false);
+    expect(fit.points.length / 2).toBe(12);
+    expect([...fit.points]).toEqual([...fitSpline(stroke, false, 12).points]);
+  });
+  it('has the number of control points of a search that adds one at a time up to 64, for 300 generated strokes, open and closed', () => {
+    let compared = 0;
+    let rises = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const stroke = drawn(seed);
+      const closed = seed % 3 === 0;
+      const most = Math.max(4, Math.min(64, stroke.length >> 2));
       let count = 4;
-      while (fitSpline(stroke, closed, count).error > TOLERANCE) count++;
+      while (count < most && fitSpline(stroke, closed, count).error > TOLERANCE) count++;
+      const plain = fitSpline(stroke, closed, count);
+      // a stroke that does not fit with 64 control points and may have more is searched further, and is not compared
+      if (plain.error > TOLERANCE && stroke.length >> 2 > 64) continue;
+      compared++;
       const fit = fitStroke(stroke, closed);
-      expect(fit.points.length / 2).toBe(count);
-      expect([...fit.points]).toEqual([...fitSpline(stroke, closed, count).points]);
+      expect(fit.points.length / 2, `the stroke of seed ${seed}`).toBe(count);
+      expect([...fit.points]).toEqual([...plain.points]);
+      for (let n = count + 1; n <= most; n++) {
+        if (fitSpline(stroke, closed, n).error <= TOLERANCE) continue;
+        rises++;
+        break;
+      }
     }
+    expect(compared).toBe(300);
+    // for many of the strokes, a number of control points above the fewest does not fit
+    expect(rises).toBeGreaterThan(100);
   });
   it('adds control points until a wobbly open stroke is within the tolerance, with far fewer of them than samples', () => {
     const stroke = arc(300, 300, 180, 0.2, 5.2, 400, 1.2);

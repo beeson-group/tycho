@@ -193,7 +193,8 @@ In the mode `'sketch'`, a drag draws a stroke, i.e. the path of the pointer from
 The viewer keeps a sample of the stroke wherever the pointer is at least 2 px from the last sample, and it reads the positions that the browser coalesced into one event where the browser offers them.
 A uniform cubic B-spline is fitted to the samples, with the fewest control points that bring the spline within 4 px of every sample.
 A sketch has 4 control points at least, and at most 128 or half as many as its stroke has samples, hence a long stroke with many turns may be fitted less closely.
-The viewer searches the number of control points in steps that double and then by halving, i.e. it takes the spline to come closer to the samples with every control point more.
+The viewer fits a spline with every number of control points from 4 to 64 in turn and takes the first that is within 4 px, since a spline with one control point more may be further from the samples.
+Above 64 it tests fewer numbers, hence a sketch of more than 64 control points may have a few more than the fewest.
 The spline is fitted again in every animation frame in which the stroke grew, and once more on release.
 While a stroke is drawn, the search starts at the number of control points of the frame before, hence the spline of a live event may have a few control points more than the spline of the release.
 A stroke of fewer than three samples is removed on release.

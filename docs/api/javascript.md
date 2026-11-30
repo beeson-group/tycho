@@ -143,6 +143,164 @@ The class is exported as `TychoViewerElement`, for a type annotation or an `inst
 The function `define(tag = 'tycho-viewer')` registers the element under another name when the default name is taken.
 It does not do anything when an element of this name is already defined, or where custom elements do not exist.
 
+## The board
+
+A page can let the person at the page draw on a panel with a 2d camera, and read what was drawn.
+Such a panel is a board.
+On a board, the pointer draws in the display plane of the panel in place of moving the camera, and the viewer sends each drawing to the page as an event.
+The viewer draws the input and does not compute anything from it.
+A program in the page, such as a trajectory optimizer or a propagator, takes its input from the events.
+
+| Member | What it does |
+|---|---|
+| `setBoardMode(panel, mode)` | sets what a press on a panel does. In the mode `'off'`, in which every panel starts, a press moves the camera. In the mode `'sketch'`, a press draws a sketch or drags a control point. In the mode `'pull'`, a press draws a pull. Here and below, `panel` is a key of `state.panels` |
+| `sketches` | the sketches of every shown panel with a 2d camera, as an object that holds an array of sketches under the key of each panel. Every read returns a copy |
+| `addSketch(panel, points, {closed, pixelsPerUnit})` | fits a sketch to points that the page gives, as if they were the samples of a stroke, and returns the sketch. `points` holds x, y, and z of each point in the display frame of the panel, in one flat array. The two options are described below |
+| `closeSketch(panel, id)` | closes the open sketch with this id, and does not do anything to a closed sketch |
+| `undoSketch(panel)` | removes the active sketch of a panel |
+| `clearSketches(panel)` | removes every sketch of a panel |
+| `setPullOrigin(panel, point)` | moves the origin of the pull that is under way on a panel to `point`, given as x, y, and z in the display frame. It does not do anything while no pull is under way |
+| `panelView(panel)` | the view of a panel, as `{x0, x1, y0, y1, left, top, width, height}`, or `null` for a panel with a 3d camera and for a panel that has not been drawn yet |
+
+In the result of `panelView`, the first four values are the part of the display plane that the panel shows, from `x0` to `x1` along the right axis of the camera and from `y0` to `y1` along its up axis.
+The last four values are the rectangle of this drawing in CSS px, measured from the top left corner of the viewer element.
+With these eight values, a page converts between a point of the display frame and a point of the page, e.g. to lay its own marker over a panel.
+The TypeScript types of the board are exported as `BoardMode`, `Sketch`, `SketchOptions`, `SketchJoin`, `SketchDetail`, `PullDetail`, and `PanelView`.
+
+On a board, the left mouse button and one finger draw.
+The wheel, the middle and the right mouse button, and two fingers still move the camera, and a double click does not fit the camera again.
+A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
+The boards are neither drawn nor given the pointer on a viewer with the attribute `kiosk`, and they are not drawn in a video export.
+
+The modes, the sketches, and the views of the boards are kept when `load` shows another scene.
+A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.
+Its view is kept when its mode is not `'off'` and its camera does not have keyframes, and the camera then counts as moved by the person at the page.
+The boards are not part of `state`, and a reload of the page starts without them.
+A sketch is kept as points of the display plane of its panel, hence it stays at the same coordinates when the person at the page changes the display frame of the panel.
+
+### Sketches
+
+In the mode `'sketch'`, a drag draws a stroke, i.e. the path of the pointer from its press to its release.
+The viewer keeps a sample of the stroke wherever the pointer is at least 2 px from the last sample, and it reads the positions that the browser coalesced into one event where the browser offers them.
+A uniform cubic B-spline is fitted to the samples, with the fewest control points that bring the spline within 4 px of every sample.
+A sketch has 4 control points at least, and at most 64 or half as many as its stroke has samples, hence a long stroke with many turns may be fitted less closely.
+The spline is fitted again in every animation frame in which the stroke grew, and once more on release.
+A stroke of fewer than three samples is removed on release.
+
+On release, the closing rule decides whether the sketch is closed, where L is the length of the stroke on the screen.
+
+1. A stroke whose last quarter crosses its first quarter is closed at the crossing, and the two tails beyond the crossing are cut off. Where the quarters cross more than once, the first crossing along the last quarter is taken.
+2. Otherwise, a stroke that ends within the closing radius of its start is closed. The closing radius is 8 % of L, and 16 px at least.
+3. Any other stroke stays open, and so does every stroke with L below 64 px.
+
+While a release would close the stroke, a ring of the closing radius is drawn around its start.
+
+The sketches of a panel are drawn while its mode is `'sketch'`, each with its curve, its control polygon, and its control points.
+A press within 12 px of a control point with a mouse, or within 22 px with a finger or a pen, drags this control point, and any other press starts a new stroke.
+The sketch that was pressed or drawn last is the active sketch, which is drawn stronger.
+
+A sketch is an object `{id, closed, degree, controlPoints, knots}`.
+
+| Key | Value |
+|---|---|
+| `id` | a positive integer that no other sketch of the viewer has |
+| `closed` | whether the spline is a closed curve |
+| `degree` | 3 |
+| `controlPoints` | x, y, and z of each control point in the display frame of the panel, in one flat array. The coordinate along the normal of the display plane is 0. A closed sketch lists each control point once |
+| `knots` | the knots of the spline, laid out as described below |
+
+An open sketch of n control points has n + 4 knots, namely 0 four times, then 1, 2, and so on up to n − 4, and then n − 3 four times.
+These are the knots of a clamped uniform spline, which starts on the first control point at the parameter 0 and ends on the last one at the parameter n − 3.
+A closed sketch of n control points has n + 7 knots, namely the integers from 0 to n + 6.
+These are the knots of the spline whose control points are the n control points of the sketch followed by the first three of them again.
+This spline runs once around the closed curve from the parameter 3 to the parameter n + 3, and it is as smooth where its end meets its start as anywhere else.
+A B-spline evaluator of another library hence takes the knots as they are, and the control points of a closed sketch with the first three appended.
+
+The viewer sends the event `tycho-sketch` when a sketch changes, with `detail: {panel, change, live, sketch, join, error}`.
+The event bubbles out of a shadow root, as `tycho-step` does.
+
+| Key | Value |
+|---|---|
+| `panel` | the key of the panel |
+| `change` | `'add'` for a sketch that is drawn or added, `'edit'` for a sketch of which a control point is dragged and for a sketch that is closed, `'remove'` for a stroke that does not become a sketch, `'undo'` for the sketch that `undoSketch` removed, and `'clear'` when `clearSketches` removed every sketch |
+| `live` | `true` during a drag, and `false` on release and after a call |
+| `sketch` | the sketch after the change, or the sketch that was removed. It is `null` with `'clear'` |
+| `join` | `null` for an open sketch, and `{how, gap, radius}` for a closed one |
+| `error` | the largest distance in px between a sample of the stroke and the spline, at the scale of the panel. It grows when a control point is dragged away from the stroke |
+
+A stroke sends `'add'` with `live: true` while it is drawn, at most once per animation frame, each time with the open spline that fits the stroke so far.
+On release it sends one `'add'` with `live: false`, with the sketch as the closing rule left it.
+The drag of a control point sends `'edit'` in the same way.
+A stroke is in `sketches` from its release on.
+A stroke that is canceled, or that is removed for its fewer than three samples, sends `'remove'` in place of the last `'add'`.
+The methods send their events with `live: false`, and a call that does not change anything does not send an event.
+
+In `join`, `how` tells how the sketch was closed.
+The values `'crossing'` and `'gap'` are the first and the second case of the closing rule.
+The value `'button'` is a call of `closeSketch`, and `'forced'` is a call of `addSketch` with `closed: true` for points whose ends the closing rule did not join.
+`gap` is the distance in px from the end of the stroke to its start, measured before the tails are cut off at a crossing.
+`radius` is the closing radius in px.
+Both are measured at the scale at which the sketch was closed.
+
+`addSketch` takes two options.
+With `closed: true`, the closing rule is applied, and the sketch is closed also when the rule does not join its ends.
+With `closed: false`, the sketch stays open, and without `closed`, the closing rule decides.
+`pixelsPerUnit` is the scale at which the points are fitted and joined, in px per unit of the display frame, as one number or as an array of two for across and up the panel.
+Without it, the points are fitted at the scale that the panel has now, hence the panel must have been drawn.
+The 4 px of the fit and the closing radius are lengths on the screen, hence a page that adds recorded strokes again gives the scale at which each one was drawn.
+The points are thinned to at least 2 px apart at this scale, as the samples of a stroke are.
+`closeSketch` fits a closed spline to the curve of the open sketch, at the scale that the panel has now.
+
+```js
+const viewer = document.querySelector('tycho-viewer');
+viewer.setBoardMode('p1', 'sketch');
+viewer.addEventListener('tycho-sketch', (ev) => {
+  const { change, live, sketch } = ev.detail;
+  if (change === 'add' && !live) console.log(`sketch ${sketch.id} has ${sketch.controlPoints.length / 3} control points`);
+});
+```
+
+### Pulls
+
+In the mode `'pull'`, a drag draws a pull, i.e. a vector from an origin to the pointer.
+A band is drawn from the origin to the pointer, with a ring around the pointer, and it is removed when the pull ends.
+The viewer does not keep anything of a pull.
+
+The viewer sends the event `tycho-pull` with `detail: {panel, phase, origin, vector, frame, pointerType, pixelsPerUnit}`, and this event bubbles out of a shadow root as well.
+
+| Key | Value |
+|---|---|
+| `panel` | the key of the panel |
+| `phase` | `'start'` at the press, `'move'` at most once per animation frame in which the pointer moved, `'end'` at the release, and `'cancel'` when the pull is canceled, e.g. by a second finger or by `setBoardMode` |
+| `origin` | x, y, and z of the origin in the display frame |
+| `vector` | the vector from the origin to the pointer, in the display frame. It is zero at `'start'` |
+| `frame` | the id of the display frame of the panel |
+| `pointerType` | `'mouse'`, `'touch'`, or `'pen'` |
+| `pixelsPerUnit` | the px per unit of the display frame across and up the panel, as an array of two |
+
+The origin is the point of the press until the page moves it with `setPullOrigin`.
+The band then starts at the new origin, and every later event of this pull has it.
+A pull counts as under way while its `'start'` event is sent.
+A listener of this event can hence move the origin, e.g. to a marker near the press, as below, where `nearestMarker` and `propagate` are functions of the page.
+
+```js
+viewer.setBoardMode('p1', 'pull');
+viewer.addEventListener('tycho-pull', (ev) => {
+  const { panel, phase, origin, vector } = ev.detail;
+  if (phase === 'start') viewer.setPullOrigin(panel, nearestMarker(origin));
+  if (phase === 'end') propagate(origin, vector);
+});
+```
+
+### Errors
+
+Every method of the board throws a `RangeError` for a `panel` that the viewer does not show.
+Every method but `panelView` throws one for a panel with a 3d camera.
+`setBoardMode` throws a `RangeError` for an unknown mode, and `closeSketch` for an id that no sketch of the panel has.
+`addSketch` throws one for points that are not x, y, and z of two or more points in finite numbers, and for a `pixelsPerUnit` that is not positive.
+`setPullOrigin` throws one for a point that is not x, y, and z in finite numbers.
+`addSketch` without `pixelsPerUnit` and `closeSketch` throw an `Error` for a panel that has not been drawn yet, i.e. one for which `panelView` returns `null`.
+
 ## Video export
 
 ```js

@@ -758,6 +758,35 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(pull.every((e) => e.pointerType === 'touch')).toBe(true);
   }, 60000);
 
+  it('goes on with a stroke and a pull that leave the panel area, and ends them where the pointer is released', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    // a point of the bar with the controls, under the panels
+    const below = (await call<number>(`v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().bottom`)) + 20;
+    expect(below).toBeGreaterThan(p.top + p.height + 10);
+    await drag(Array.from({ length: 41 }, (_, i): [number, number] => [cx - 60 + i, cy + ((below - cy) * i) / 40]));
+    const drawn = (await events<SketchEvent>()).pop()!;
+    expect(drawn).toMatchObject({ panel: 'p1', change: 'add', live: false });
+    const count = drawn.sketch!.controlPoints.length / 3;
+    expect(onPage(p, drawn.sketch!.controlPoints[3 * count - 3]!, drawn.sketch!.controlPoints[3 * count - 2]!)[1]).toBeCloseTo(below, 0);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    await mouse('mousePressed', [cx, cy]);
+    for (let i = 1; i <= 10; i++) await mouse('mouseMoved', [cx + i, cy + ((below - cy) * i) / 10]);
+    await frames();
+    await mouse('mouseReleased', [cx + 10, below]);
+    await frames();
+    const log = await events<PullEvent>();
+    expect([log[0]!.phase, log[log.length - 1]!.phase]).toEqual(['start', 'end']);
+    expect(log[log.length - 1]!.vector[1] * (p.height / (p.y1 - p.y0))).toBeCloseTo(cy - below, 3);
+    // the next press starts a pull, since the one before has ended
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseReleased', [cx, cy]);
+    await frames();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'end']);
+  }, 60000);
+
   it('does not draw and does not take the pointer on a kiosk viewer', async () => {
     await open('kiosk.html');
     await call(`(v.pause(), v.setBoardMode('p1', 'sketch'))`);

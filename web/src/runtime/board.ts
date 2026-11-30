@@ -218,7 +218,10 @@ export class Board {
     this.host = host;
   }
 
-  /** Listens for the pointer on the element that holds the panels. A press reaches it after the camera controls of its panel. */
+  /**
+   * Listens for the pointer on the element that holds the panels. A press reaches it after the camera controls of its panel.
+   * The controls capture the pointer of every press on the element of their panel, hence a gesture goes on outside of the panel area.
+   */
   listen(root: HTMLElement): void {
     this.root = root;
     root.addEventListener('pointerdown', (ev) => this.down(ev));

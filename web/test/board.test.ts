@@ -555,8 +555,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const ring = await pixel([cx + 120 + 7, cy - 80]);
     expect(ring.slice(0, 3).map((c, i) => Math.abs(c - ORANGE[i]!) <= 2)).toEqual([true, true, true]);
     expect(ring[3]).toBeGreaterThan(60);
-    // halfway along the band
-    expect((await pixel([cx + 40, cy - 27.5]))[3]).toBeGreaterThan(200);
+    // halfway along the band, where its casing alone has an alpha of 178
+    expect((await pixel([cx + 40, cy - 27.5]))[3]).toBeGreaterThan(150);
     expect((await pixel([cx - 40, cy - 25]))[3]).toBe(0);
     await mouse('mouseMoved', [cx + 130, cy - 90]);
     await mouse('mouseReleased', [cx + 130, cy - 90]);

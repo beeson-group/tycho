@@ -2049,17 +2049,16 @@ class LabelDraw implements Draw {
 
 // body layers
 
-/** The textures of body images, decoded once per array of the data container and kept for the page's life. */
-const images = new WeakMap<GeometryCache, Map<string, Promise<THREE.Texture>>>();
+/** The textures of body images. A file is decoded once per typed array that holds its bytes, and its texture is kept for the page's life. */
+const images = new WeakMap<Uint8Array, Promise<THREE.Texture>>();
+/** The textures of `images` that are decoded, which a draw shows from its first frame. */
+const decoded = new WeakMap<Uint8Array, THREE.Texture>();
 
 /** Decodes the image file held by an array of `uint8` bytes (section 2.11) into a texture. */
-function imageTexture(geometry: GeometryCache, array: string): Promise<THREE.Texture> {
-  let byArray = images.get(geometry);
-  if (byArray === undefined) images.set(geometry, (byArray = new Map()));
-  let t = byArray.get(array);
+function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
+  let t = images.get(bytes);
   if (t === undefined) {
     t = (async () => {
-      const bytes = geometry.bytes(array);
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
       const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
@@ -2071,9 +2070,10 @@ function imageTexture(geometry: GeometryCache, array: string): Promise<THREE.Tex
       texture.flipY = false;
       texture.colorSpace = THREE.NoColorSpace;
       texture.needsUpdate = true;
+      decoded.set(bytes, texture);
       return texture;
     })();
-    byArray.set(array, t);
+    images.set(bytes, t);
   }
   return t;
 }
@@ -2128,20 +2128,22 @@ class BodyDraw implements Draw {
       const m = this.point.material as THREE.PointsMaterial;
       m.color.setRGB(1, 1, 1);
       m.alphaTest = 0.01;
-      m.map = null;
-      this.point.visible = false;
-      this.ready = imageTexture(ctx.geometry, image).then(
-        (t) => {
-          m.map = t;
-          m.needsUpdate = true;
-          onImage();
-        },
-        (e: unknown) => {
-          const decoded = `body ${layer.body} has image ${image}, which cannot be decoded as a PNG, JPEG, or WebP file`;
-          this.imageError = e instanceof TychoError ? e : new TychoError('timeline', decoded);
-          onImage();
-        },
-      );
+      const bytes = ctx.geometry.bytes(image);
+      m.map = decoded.get(bytes) ?? null;
+      if (m.map === null) {
+        this.point.visible = false;
+        this.ready = imageTexture(bytes).then(
+          (t) => {
+            m.map = t;
+            m.needsUpdate = true;
+            onImage();
+          },
+          () => {
+            this.imageError = new TychoError('timeline', `body ${layer.body} has image ${image}, which cannot be decoded as a PNG, JPEG, or WebP file`);
+            onImage();
+          },
+        );
+      }
     }
     this.trail = new THREE.Line(
       new THREE.BufferGeometry(),

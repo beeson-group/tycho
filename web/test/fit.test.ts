@@ -1,6 +1,7 @@
 // Tests the camera fit, the lazy per-trajectory geometry, and the per-trajectory buffers under Node, which do not need WebGL.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryArrays } from '../src/container';
 import { TychoError } from '../src/errors';
 import { progress } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
@@ -887,6 +888,38 @@ describe('a body with an image (section 2.11)', () => {
       expect(p.error).toMatch(/\[timeline\] body moon has image bodies\/moon\/image, which cannot be decoded/);
       // the page draws again once the decoding failed, so that the error is shown without a further frame
       expect(onChange).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows its image from the first frame of a scene whose arrays hold the bytes that an earlier scene decoded', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve({}));
+    try {
+      const scene = baseScene({ version: '0.4', bodies: { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } } });
+      scene.panels.main!.layers.push({ kind: 'body', body: 'moon' });
+      const moon = Uint8Array.of(0x89, 0x50, 0x4e, 0x47);
+      const arrays = (): MemoryArrays =>
+        new MemoryArrays({ off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(0, 0, 0, 10, 1, 1), shape: [2, 3] }, time: Float64Array.of(0, 1), moon });
+      const ctx = { scene, geometry: new GeometryCache(scene, arrays()), shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
+      const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), lastState: null, onChange: vi.fn(), retired: [] });
+      const p = stage.panel('p1');
+      p.rect = { x: 0, y: 0, w: 400, h: 400 };
+      const point = (): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> => [...p.draws.values()].find((d) => 'point' in d).point;
+      stage.replan(p, scene.initial);
+      stage.advance(p, scene.initial, 0);
+      expect(point().visible).toBe(false);
+      await stage.ready();
+      stage.advance(p, scene.initial, 0);
+      const texture = point().material.map;
+      expect([point().visible, texture instanceof THREE.Texture]).toEqual([true, true]);
+
+      stage.setScene(scene, new GeometryCache(scene, arrays()), true);
+      stage.replan(p, scene.initial);
+      stage.advance(p, scene.initial, 0);
+      expect(point().visible).toBe(true);
+      expect(point().material.map).toBe(texture);
+      expect(p.error).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

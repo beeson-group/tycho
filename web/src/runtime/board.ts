@@ -259,6 +259,7 @@ export class Board {
   /**
    * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera now.
    * The page is told that the gesture under way is canceled and that the sketches are gone.
+   * The camera of a panel that stays shown gets the left mouse button and one finger back.
    */
   keep(): void {
     for (const [pid, b] of this.boards) {
@@ -269,6 +270,8 @@ export class Board {
       }
       if (this.gesture?.pid === pid) this.cancel();
       this.boards.delete(pid);
+      this.host.renderer()?.setBoard(pid, false);
+      this.bodies.get(pid)?.classList.remove('board');
       if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b.axes);
     }
   }

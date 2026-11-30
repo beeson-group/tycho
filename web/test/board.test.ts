@@ -65,9 +65,10 @@ describe('the calls of the board', () => {
 
   function fake(shown: Shown, at: () => PanelPlane | null = () => plane) {
     const events: (SketchDetail | PullDetail)[] = [];
+    const drawn = new Map<string, boolean>();
     const renderer = {
       plane: (pid: string) => (shown[pid]?.axes ? at() : null),
-      setBoard: () => undefined,
+      setBoard: (pid: string, on: boolean) => drawn.set(pid, on),
       setView: () => undefined,
     } as unknown as PanelAreaRenderer;
     const board = new Board({
@@ -78,7 +79,7 @@ describe('the calls of the board', () => {
       invalidate: () => undefined,
       emit: (_type, detail) => events.push(detail),
     });
-    return { board, events: events as SketchDetail[] };
+    return { board, events: events as SketchDetail[], drawn };
   }
 
   const panels = (): Shown => ({ flat: { declared: 'v', axes: [0, 1] }, side: { declared: 'w', axes: [0, 2] }, solid: { declared: 'u', axes: null } });
@@ -252,7 +253,7 @@ describe('the calls of the board', () => {
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera', () => {
     const shown = panels();
-    const { board, events } = fake(shown);
+    const { board, events, drawn } = fake(shown);
     board.add('flat', circle(0.5, 3));
     board.add('side', circle(0.5, 3));
     board.keep();
@@ -269,9 +270,12 @@ describe('the calls of the board', () => {
       { panel: 'side', ...gone },
     ]);
     board.setMode('flat', 'sketch');
+    expect(drawn.get('flat')).toBe(true);
     shown.flat = { declared: 'v', axes: [0, 1] };
     board.keep();
     expect(board.mode('flat')).toBe('off');
+    // the camera of the panel has the left mouse button and one finger again
+    expect(drawn.get('flat')).toBe(false);
     expect(events).toHaveLength(2);
   });
 });
@@ -311,6 +315,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     };
     page('page.html', '', () => undefined);
     page('xz.html', '', (scene) => (scene.panels.v!.camera = { kind: '2d', plane: 'xz' }));
+    page('two.html', '', (scene) => (scene.panels.w = structuredClone(scene.panels.v!)));
     page('kiosk.html', 'kiosk', () => undefined);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -844,6 +849,33 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', [cx + 30, cy - 20]);
     await frames();
     expect(await events()).toEqual([]);
+  }, 60000);
+
+  it('gives the left mouse button back to the camera of a panel that stays shown without its board', async () => {
+    await open('two.html');
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    await events();
+    // the key p1 shows another declared panel, as after a pick in the header of its panel
+    await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' } } }))`);
+    await frames(4);
+    expect((await events<SketchEvent>()).map((e) => [e.panel, e.change])).toEqual([['p1', 'clear']]);
+    expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
+    const before = await view();
+    await drag(
+      [
+        [cx, cy],
+        [cx + 40, cy + 10],
+        [cx + 80, cy + 20],
+      ],
+      1,
+    );
+    const after = await view();
+    // the drag pans the camera by its 80 px, and nothing is drawn
+    expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(80, 0);
+    expect(await events()).toEqual([]);
+    expect((await call<Record<string, Sketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('does not draw and does not take the pointer on a kiosk viewer', async () => {

@@ -175,8 +175,9 @@ The boards are neither drawn nor given the pointer on a viewer with the attribut
 The modes, the sketches, and the views of the boards are kept when `load` shows another scene.
 A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.
 Its view is kept when its mode is not `'off'` and its camera does not have keyframes, and the camera then counts as moved by the person at the page.
-Any other board is dropped, also when the person at the page removes its panel.
+Any other board is dropped, also when the person at the page removes its panel or shows another declared panel in it.
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
+A panel that stays shown without its board has the mode `'off'`.
 The boards are not part of `state`, and a reload of the page starts without them.
 A sketch is kept as points of the display plane of its panel, hence it stays at the same coordinates when the person at the page changes the display frame of the panel.
 

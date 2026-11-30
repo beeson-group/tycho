@@ -66,6 +66,7 @@ type TypedArrayConstructor = {
   new (buffer: ArrayBufferLike, byteOffset: number, length: number): TypedArray;
   new (length: number): TypedArray;
   readonly BYTES_PER_ELEMENT: number;
+  readonly name: string;
 };
 
 const CONSTRUCTORS: Record<Dtype, TypedArrayConstructor> = {
@@ -337,6 +338,58 @@ export class Container implements DataStore {
         : copyLittleEndian(this.bytes, this.payloadStart + info.offset, count, info.dtype);
     const array: DataArray = { name, dtype: info.dtype, shape: [...info.shape], data };
     this.cache.set(name, array);
+    return array;
+  }
+}
+
+/** An array given in memory, either as a typed array, which is an array of one dimension, or as its elements in C order with its shape. */
+export type ArrayInput = TypedArray | { readonly data: TypedArray; readonly shape: readonly number[] };
+
+const DTYPE_OF = new Map(Object.entries(CONSTRUCTORS).map(([dtype, c]) => [c.name, dtype as Dtype]));
+
+/** The dtype of a typed array of this or of another realm, or undefined for any other value. */
+function dtypeOf(v: unknown): Dtype | undefined {
+  return ArrayBuffer.isView(v) ? DTYPE_OF.get((v as unknown as Record<symbol, string>)[Symbol.toStringTag] ?? '') : undefined;
+}
+
+/**
+ * Arrays held in memory, which a page gives in place of a data.tyd. The typed arrays are read where they are, without a copy,
+ * hence a reader sees what the page writes into them later.
+ */
+export class MemoryArrays implements DataStore {
+  private readonly arrays: Map<string, DataArray>;
+
+  /** Takes the arrays of `arrays` over those of `base`. Throws a TychoError for a value that is not an array of rules `array-dtype` and `array-keys`. */
+  constructor(arrays: Readonly<Record<string, ArrayInput>>, base?: MemoryArrays) {
+    if (!isObject(arrays)) fail('container', 'the arrays are not an object that maps names to arrays');
+    this.arrays = new Map(base?.arrays);
+    for (const [name, v] of Object.entries(arrays)) {
+      const bare = ArrayBuffer.isView(v);
+      const data = bare ? v : (v as { data?: unknown } | null)?.data;
+      const dtype = dtypeOf(data);
+      if (dtype === undefined) fail('array-dtype', `array ${name} is not a typed array of one of ${Object.keys(CONSTRUCTORS).join(', ')}`);
+      const length = (data as TypedArray).length;
+      const shape = bare ? [length] : (v as { shape?: unknown }).shape;
+      if (!Array.isArray(shape) || shape.length === 0 || !shape.every(isCount)) {
+        fail('array-keys', `array ${name} has shape ${JSON.stringify(shape)}, not a nonempty list of counts`);
+      }
+      const size = shape.reduce((a: number, b: number) => a * b, 1);
+      if (size !== length) fail('array-keys', `array ${name} has ${length} elements, while shape [${shape.join(', ')}] takes ${size}`);
+      this.arrays.set(name, { name, dtype, shape: [...shape], data: data as TypedArray });
+    }
+  }
+
+  has(name: string): boolean {
+    return this.arrays.has(name);
+  }
+
+  names(): string[] {
+    return [...this.arrays.keys()];
+  }
+
+  array(name: string): DataArray {
+    const array = this.arrays.get(name);
+    if (array === undefined) fail('trajectory-set', `the arrays lack array ${JSON.stringify(name)}`);
     return array;
   }
 }

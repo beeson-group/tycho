@@ -30,8 +30,15 @@ export interface Fit {
 export interface Closure {
   /** Whether the stroke crosses itself or ends near its start. */
   how: 'crossing' | 'gap';
-  /** The samples of the closed stroke. After a crossing they start at the crossing, and the tails are left out. */
+  /**
+   * The samples of the closed stroke. After a crossing they start at the crossing, and the tails are left out. A stroke that ends near
+   * its start is cut after the sample of its last quarter that is nearest to the start.
+   */
   samples: Float64Array;
+  /** The distance in px from the end of the stroke to its start. A stroke that ends near its start is measured after its cut, and a crossing before it. */
+  gap: number;
+  /** The closing radius of the whole stroke in px. */
+  radius: number;
 }
 
 const spanCount = (count: number, closed: boolean): number => (closed ? count : count - DEGREE);
@@ -259,7 +266,8 @@ export function ends(samples: ArrayLike<number>): { gap: number; radius: number 
 /**
  * Applies the closing rule to the samples of a stroke, and returns null for a stroke that stays open. A stroke is closed where its
  * last quarter first crosses its first quarter, and both tails are cut at the crossing. Otherwise it is closed when it ends within the
- * closing radius of its start. The quarters are measured along the stroke.
+ * closing radius of its start, and its tail is cut after the sample of its last quarter that is nearest to the start, so that a stroke
+ * which runs on beside its start is not doubled there. The quarters are measured along the stroke.
  */
 export function closure(samples: ArrayLike<number>): Closure | null {
   const m = samples.length >> 1;
@@ -268,6 +276,8 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   for (let i = 1; i < m; i++) s[i] = s[i - 1] + Math.hypot(samples[2 * i] - samples[2 * i - 2], samples[2 * i + 1] - samples[2 * i - 1]);
   const length = s[m - 1];
   if (length < MIN_CLOSED_LENGTH) return null;
+  const from = (i: number): number => Math.hypot(samples[2 * i] - samples[0], samples[2 * i + 1] - samples[1]);
+  const radius = closingRadius(length);
   // The segment i runs from the sample i to the sample i + 1. Head segments start in the first quarter, and tail segments end in the last.
   let head = 0;
   while (head + 1 < m - 1 && s[head + 1] < length / 4) head++;
@@ -315,10 +325,12 @@ export function closure(samples: ArrayLike<number>): Closure | null {
       out[2 * (i - at)] = samples[2 * i];
       out[2 * (i - at) + 1] = samples[2 * i + 1];
     }
-    return { how: 'crossing', samples: out };
+    return { how: 'crossing', samples: out, gap: from(m - 1), radius };
   }
-  if (Math.hypot(samples[2 * m - 2] - samples[0], samples[2 * m - 1] - samples[1]) > closingRadius(length)) return null;
-  return { how: 'gap', samples: Float64Array.from(samples) };
+  if (from(m - 1) > radius) return null;
+  let last = m - 1;
+  for (let i = m - 2; i > tail; i--) if (from(i) <= from(last)) last = i;
+  return { how: 'gap', samples: Float64Array.from(samples).subarray(0, 2 * last + 2), gap: from(last), radius };
 }
 
 /** Keeps the first point and every point that is at least 2 px from the last one kept. The last point is kept when the first would be alone. */

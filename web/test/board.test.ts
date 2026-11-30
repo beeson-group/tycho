@@ -226,6 +226,24 @@ describe('the calls of the board', () => {
     expect(events).toHaveLength(8);
   });
 
+  it('cut the tail of points that run on beside their start, and give the gap of a closed sketch from the cut', () => {
+    const { board, events } = fake(panels());
+    // a loop that winds inward by 2 px per turn at 200 px per unit, as `turns` turns
+    const inward = (turns: number): number[] =>
+      Array.from({ length: Math.round(300 * turns) + 1 }, (_, i) => {
+        const r = 0.75 - (0.01 * i) / 300;
+        return [r * Math.cos((2 * Math.PI * i) / 300), r * Math.sin((2 * Math.PI * i) / 300), 0];
+      }).flat();
+    const loop = board.add('flat', inward(1));
+    const over = board.add('flat', inward(1.06));
+    expect(over.closed).toBe(true);
+    expect([...over.controlPoints]).toEqual([...loop.controlPoints]);
+    expect(over.controlPoints.length / 3).toBeLessThan(8);
+    expect(events[1]!.join).toMatchObject({ how: 'gap', gap: expect.closeTo(2, 9) });
+    // the closing radius is the one of the whole stroke
+    expect(events[1]!.join!.radius).toBeCloseTo(1.06 * events[0]!.join!.radius, 0);
+  });
+
   it('fit a sketch at the scale that the page gives, also on a panel that has not been drawn yet', () => {
     const drawn = fake(panels()).board.add('flat', circle(0.5, 3));
     const { board, events } = fake(panels(), () => null);
@@ -480,6 +498,21 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await call(`v.sketches`)).toEqual({ p1: [s], p2: [] });
     // the page reads typed arrays, in the events and in the property, and each read has its own
     expect(await call(`[untyped, v.sketches.p1.every(typed), v.sketches.p1[0].controlPoints === v.sketches.p1[0].controlPoints]`)).toEqual([0, true, false]);
+    // a stroke that runs on for 6 % of a turn beside its start, 3 px inside of it, is cut where it is nearest to the start
+    const inward = (a: number) => 90 - (1.5 * a) / Math.PI;
+    const drawn = async (turns: number): Promise<SketchEvent> => {
+      await call(`v.clearSketches('p1')`);
+      await events();
+      await drag(arc(cx, cy, inward, 0, 2 * Math.PI * turns));
+      return (await events<SketchEvent>()).pop()!;
+    };
+    const loop = await drawn(1);
+    const over = await drawn(1.06);
+    expect(over).toMatchObject({ change: 'add', live: false, join: { how: 'gap' }, sketch: { closed: true } });
+    expect(over.join!.gap).toBeLessThan(5);
+    expect(over.join!.radius).toBeCloseTo(1.06 * loop.join!.radius, 0);
+    expect(over.sketch!.controlPoints.length / 3).toBeLessThanOrEqual(loop.sketch!.controlPoints.length / 3 + 1);
+    expect(over.sketch!.controlPoints.length / 3).toBeLessThan(8);
   }, 60000);
 
   it('cuts both tails of a stroke that crosses its start, and leaves a stroke open whose ends are far apart', async () => {

@@ -195,7 +195,7 @@ A stroke of fewer than three samples is removed on release.
 On release, the closing rule decides whether the sketch is closed, where L is the length of the stroke on the screen.
 
 1. A stroke whose last quarter crosses its first quarter is closed at the crossing, and the two tails beyond the crossing are cut off. Where the quarters cross more than once, the first crossing along the last quarter is taken.
-2. Otherwise, a stroke that ends within the closing radius of its start is closed. The closing radius is 8 % of L, and 16 px at least.
+2. Otherwise, a stroke that ends within the closing radius of its start is closed. The closing radius is 8 % of L, and 16 px at least. The tail of the stroke is cut off after the sample of its last quarter that is nearest to the start, so that a stroke which runs on beside its start is not doubled there.
 3. Any other stroke stays open, and so does every stroke with L below 64 px.
 
 While a release would close the stroke, a ring of the closing radius is drawn around its start.
@@ -248,8 +248,9 @@ The methods send their events with `live: false`, and a call that does not chang
 In `join`, `how` tells how the sketch was closed.
 The values `'crossing'` and `'gap'` are the first and the second case of the closing rule.
 The value `'button'` is a call of `closeSketch`, and `'forced'` is a call of `addSketch` with `closed: true` for points whose ends the closing rule did not join.
-`gap` is the distance in px from the end of the stroke to its start, measured before the tails are cut off at a crossing.
-`radius` is the closing radius in px.
+`gap` is the distance in px from the end of the stroke to its start.
+It is measured after the tail is cut off in the second case of the closing rule, and before the tails are cut off at a crossing.
+`radius` is the closing radius of the whole stroke in px.
 Both are measured at the scale at which the sketch was closed.
 
 `addSketch` takes two options.

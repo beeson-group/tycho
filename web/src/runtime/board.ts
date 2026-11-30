@@ -352,8 +352,8 @@ export class Board {
     const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
     const px = thin(pixels(p, pairs));
     const rule = closed === false ? null : closure(px);
-    const how = rule?.how ?? (closed === true ? 'forced' : null);
-    const s: Stored = { id: this.nextId++, closed: how !== null, join: how === null ? null : { how, ...ends(px) }, ...EMPTY };
+    const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
+    const s: Stored = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
     refit(s, p, rule?.samples ?? px);
     const b = this.board(pid);
     b.sketches.push(s);
@@ -546,7 +546,7 @@ export class Board {
     const px = pixels(p, g.samples);
     const rule = closure(px);
     s.closed = rule !== null;
-    s.join = rule === null ? null : { how: rule.how, ...ends(px) };
+    s.join = rule === null ? null : { how: rule.how, gap: rule.gap, radius: rule.radius };
     refit(s, p, rule?.samples ?? px);
     const b = this.boards.get(g.pid)!;
     b.sketches.push(s);
@@ -571,7 +571,7 @@ export class Board {
       // a stroke grows by a few samples per frame, hence the search starts one control point below the last fit
       refit(g.sketch, p, px, g.sketch.points.length / 2 - 1);
       g.sketch.stroke = g.samples;
-      g.ring = closure(px) === null ? null : ends(px).radius;
+      g.ring = closure(px)?.radius ?? null;
       this.sketchEvent(g.pid, 'add', true, g.sketch);
     }
   }

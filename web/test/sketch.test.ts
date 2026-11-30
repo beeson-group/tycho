@@ -200,6 +200,9 @@ describe('the closing rule', () => {
     const cut = closure([0, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300, 50, -50])!;
     expect(cut.how).toBe('crossing');
     expect([...cut.samples]).toEqual([50, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300]);
+    // the gap is the one of the whole stroke, which is 1200 px long and ends at (50, -50)
+    expect(cut.gap).toBeCloseTo(Math.hypot(50, 50), 12);
+    expect(cut.radius).toBeCloseTo(96, 12);
   });
   it('cuts a loop that is drawn past its start and across it, at a point on its start', () => {
     // a circle of radius 150 px that is drawn half a radian past its start, where it moves from the inside to the outside of the circle
@@ -227,17 +230,50 @@ describe('the closing rule', () => {
     expect(point(cut.samples, 0)[1]).toBeCloseTo(0, 9);
     expect([...cut.samples.slice(2)]).toEqual([100, 0, 200, 0, 300, 0, 300, 300, 0, 300, 20, 100]);
   });
-  it('closes a stroke that ends within the closing radius of its start, without a cut', () => {
+  it('closes a stroke that ends within the closing radius of its start, without a cut when its end is nearest to the start', () => {
     // the length is about 941 px, hence the radius is about 75 px, and the ends are about 64 px apart
     const big = arc(500, 500, 160, 0, 2 * Math.PI - 0.4, 200);
     const c = closure(big)!;
     expect(c.how).toBe('gap');
     expect([...c.samples]).toEqual(big);
+    expect({ gap: c.gap, radius: c.radius }).toEqual(ends(big));
+    expect(c.gap).toBeCloseTo(320 * Math.sin(0.2), 9);
     // the ends are about 95 px apart
     expect(closure(arc(500, 500, 160, 0, 2 * Math.PI - 0.6, 200))).toBeNull();
     // a stroke of about 100 px has the radius of 16 px, and its ends are about 14 px and 17 px apart
     expect(closure(arc(100, 100, 18, 0, 2 * Math.PI - 0.8, 60))!.how).toBe('gap');
     expect(closure(arc(100, 100, 18, 0, 2 * Math.PI - 1.0, 60))).toBeNull();
+  });
+  /** A loop of radius 150 px that winds inward by 2 px per turn, as `turns` turns in samples of 1.2 degrees. */
+  const inward = (turns: number): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i <= Math.round(300 * turns); i++) {
+      const r = 150 - (2 * i) / 300;
+      out.push(300 + r * Math.cos((2 * Math.PI * i) / 300), 300 + r * Math.sin((2 * Math.PI * i) / 300));
+    }
+    return out;
+  };
+  it('cuts the tail of a stroke that runs on beside its start, after the sample of its last quarter that is nearest to the start', () => {
+    // the stroke is drawn 6 % past its start and does not cross it, and it is at its nearest to the start after one turn, 2 px inside
+    const over = inward(1.06);
+    const c = closure(over)!;
+    expect(c.how).toBe('gap');
+    expect([...c.samples]).toEqual(inward(1));
+    expect(c.gap).toBeCloseTo(2, 9);
+    // the stroke is closed by its end, which is within the closing radius of its whole length
+    expect(c.radius).toBe(ends(over).radius);
+    expect(ends(over).gap).toBeGreaterThan(50);
+    expect(ends(over).gap).toBeLessThan(c.radius);
+    // the fit of a loop is hence the same with and without the piece that is drawn twice
+    const fit = fitStroke(c.samples, true);
+    expect([...fit.points]).toEqual([...fitStroke(closure(inward(1))!.samples, true).points]);
+    expect(fit.points.length / 2).toBeLessThan(fitStroke(over, true).points.length / 4);
+  });
+  it('leaves a stroke open whose end is outside of the closing radius, also when its last quarter passes near its start', () => {
+    // the stroke passes 2 px from its start after one turn, and ends a fifth of a turn later, about 175 px from its start
+    const far = inward(1.2);
+    expect(ends(far).gap).toBeGreaterThan(ends(far).radius);
+    expect(closure(far)).toBeNull();
   });
   it('leaves a stroke open whose ends are far apart, also when it crosses itself in its middle', () => {
     expect(closure(arc(300, 300, 150, 0, 3, 100))).toBeNull();

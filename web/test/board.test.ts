@@ -949,6 +949,68 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
+  it('does not select the labels of a panel with a press, a drag, or a tap, in any mode of its board', async () => {
+    const selection = (): Promise<{ type: string; text: string }[]> =>
+      chrome.evaluate(`[getSelection(), v.shadowRoot.getSelection()].map((s) => ({ type: s.type, text: s.toString() }))`);
+    const none = [
+      { type: 'None', text: '' },
+      { type: 'None', text: '' },
+    ];
+    // the default action of a mousedown is what starts a selection, and Chrome sends one after a tap of a finger as well
+    const listen = `(() => {
+      window.downs = 0;
+      document.addEventListener('mousedown', () => downs++, true);
+      const text = new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64'));
+      const data = tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64');
+      // a scene that is loaded during a pull writes every label again
+      document.addEventListener('tycho-pull', (e) => {
+        if (e.detail.phase !== 'move' || window.loaded) return;
+        window.loaded = true;
+        void v.load(JSON.stringify({ ...JSON.parse(text), title: 'another title' }), data);
+      });
+    })()`;
+    const downs = (count: number): Promise<void> =>
+      chrome.evaluate(`(async () => { while (downs < ${count}) await new Promise((r) => requestAnimationFrame(r)); })()`);
+    for (const mode of ['sketch', 'pull', 'off']) {
+      await open();
+      await chrome.evaluate(listen);
+      await call(`v.setBoardMode('p1', '${mode}')`);
+      const [cx, cy] = center(await view());
+      await mouse('mousePressed', [cx, cy]);
+      await downs(1);
+      await frames();
+      expect(await selection(), `${mode}, a press of the mouse`).toEqual(none);
+      for (let i = 1; i <= 8; i++) {
+        await mouse('mouseMoved', [cx + 3 * i, cy]);
+        await frames(1);
+      }
+      await mouse('mouseReleased', [cx + 24, cy]);
+      await frames();
+      expect(await chrome.evaluate('window.loaded === true'), mode).toBe(mode === 'pull');
+      expect(await selection(), `${mode}, a drag of the mouse`).toEqual(none);
+    }
+    for (const mode of ['sketch', 'pull', 'off']) {
+      await open('page.html', true);
+      await chrome.evaluate(listen);
+      await call(`v.setBoardMode('p1', '${mode}')`);
+      const [cx, cy] = center(await view());
+      await touch('touchStart', [[cx, cy]]);
+      await touch('touchEnd', []);
+      await downs(1);
+      await frames();
+      expect(await selection(), `${mode}, a tap of a finger`).toEqual(none);
+      await touch('touchStart', [[cx, cy]]);
+      for (let i = 1; i <= 8; i++) {
+        await touch('touchMove', [[cx + 3 * i, cy]]);
+        await frames(1);
+      }
+      await touch('touchEnd', []);
+      await frames();
+      expect(await chrome.evaluate('window.loaded === true'), mode).toBe(mode === 'pull');
+      expect(await selection(), `${mode}, a drag of a finger`).toEqual(none);
+    }
+  }, 60000);
+
   it('does not draw and does not take the pointer on a kiosk viewer', async () => {
     await open('kiosk.html');
     await call(`(v.pause(), v.setBoardMode('p1', 'sketch'))`);

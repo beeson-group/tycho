@@ -222,7 +222,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panel-area > canvas.paint { pointer-events: none; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
-.pbody { position: absolute; inset: 0; }
+/* a press on the body of a panel is a gesture of the camera or of the board, and must not start a selection in the labels over it */
+.pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   padding: 3px 3px 3px 6px; background: var(--header); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;

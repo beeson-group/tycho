@@ -15,6 +15,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - An interactive complex domains example (`examples/s-to-z/build.py`) illustrates the continuous-to-discrete conformal map `z = exp(s * T)`, magnitude surfaces `|F(s)|` and `|F(z)|`, Fourier slices, causal region of convergence, and live pole-zero placement in standalone and slide modes (#60).
 - A page can turn a panel with a 2d camera into a board, on which the person at the page draws with a mouse, a finger, or a pen (#72). With `viewer.setBoardMode(panel, 'sketch')`, a stroke is fitted with a cubic B-spline whose control points can be dragged, and the viewer sends every change as the event `tycho-sketch`. With the mode `'pull'`, a drag is sent as the event `tycho-pull`, a vector from an origin that the page may move with `setPullOrigin`. `addSketch`, `closeSketch`, `undoSketch`, `clearSketches`, and `sketches` change and read the sketches, and `panelView` gives what a panel shows and where on the page it is drawn.
 
+### Fixed
+
+- A press on a panel does not start a selection of text (#78). A press with the mouse put a text caret into a tick number, and a pan could select the labels over the panel, which were then drawn highlighted. The text over the body of a panel, e.g. a tick number, cannot be selected any more.
+
 ## [0.3.1] - 2026-11-21
 
 Scene format 0.5 and data container version 2 are written and read at this version, as at 0.3.0. A scene that uses the forms added below, e.g. a marker colored by a colormap, is rejected by the runtime of 0.3.0.

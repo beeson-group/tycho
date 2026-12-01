@@ -262,6 +262,9 @@ function allArrays() {
   return Object.assign(orbitArrays(length), surfaceArrays(length), ...shownLanes().map((l) => familyArrays(l, length)));
 }
 
+// the Sun, the Earth, and the Moon take an article, and the other bodies of the catalog do not
+const the = (body) => (['Sun', 'Earth', 'Moon'].includes(body) ? `the ${body}` : body);
+
 /** The scene of the viewer for the current system, units, theme, and shown slots. Its keys are written in the same order at each call. */
 function sceneOf() {
   const { mass_ratio: mu, primary, secondary, L } = system();
@@ -333,8 +336,8 @@ function sceneOf() {
     frames: {
       rotating: frame('Rotating frame'),
       inertial: frame('Inertial frame', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
-      'inertial-primary': frame(`Inertial frame, centered on the ${primary}`, { parent: 'inertial', origin: { body: 'primary' } }),
-      'inertial-secondary': frame(`Inertial frame, centered on the ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
+      'inertial-primary': frame(`Inertial frame, centered on ${the(primary)}`, { parent: 'inertial', origin: { body: 'primary' } }),
+      'inertial-secondary': frame(`Inertial frame, centered on ${the(secondary)}`, { parent: 'inertial', origin: { body: 'secondary' } }),
     },
     bodies: {
       primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: palette.ink },
@@ -349,8 +352,8 @@ function sceneOf() {
     panels: {
       rotating: panel('Rotating frame', 'rotating', { kind: '3d' }, false),
       'rotating-xy': panel('xy plane', 'rotating', { kind: '2d', plane: 'xy' }, false),
-      'inertial-primary': panel(`Inertial frame, centered on the ${primary}`, 'inertial-primary', { kind: '3d' }, true),
-      'inertial-secondary': panel(`Inertial frame, centered on the ${secondary}`, 'inertial-secondary', { kind: '3d' }, true),
+      'inertial-primary': panel(`Inertial frame, centered on ${the(primary)}`, 'inertial-primary', { kind: '3d' }, true),
+      'inertial-secondary': panel(`Inertial frame, centered on ${the(secondary)}`, 'inertial-secondary', { kind: '3d' }, true),
     },
     controls: [{ kind: 'playback' }],
     readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
@@ -1140,8 +1143,8 @@ function syncAbout() {
         ['Mass ratio', show(s.mass_ratio, 10)],
         ['Length unit (LU)', `${show(s.lunit, 10)} km`],
         ['Time unit (TU)', `${show(s.tunit, 10)} s, or ${show(s.tunit / 86400, 8)} days`],
-        [`Radius of the ${s.primary}`, `${show(s.radius_primary, 7)} km`],
-        [`Radius of the ${s.secondary}`, `${show(s.radius_secondary, 7)} km`],
+        [`Radius of ${the(s.primary)}`, `${show(s.radius_primary, 7)} km`],
+        [`Radius of ${the(s.secondary)}`, `${show(s.radius_secondary, 7)} km`],
         ...s.L.map((p, k) => [`L${k + 1} (x, y)`, point(p)]),
       ]),
     ),

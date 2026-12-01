@@ -289,6 +289,7 @@ select:hover {
 
 .slot {
   display: grid;
+  align-content: start;
   gap: 8px;
   padding: 12px 14px 14px 11px;
   border-left: 3px solid var(--slot);

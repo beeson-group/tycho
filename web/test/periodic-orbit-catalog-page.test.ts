@@ -194,6 +194,72 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(at.overflow).toBeLessThanOrEqual(0);
       });
 
+      it('starts a planar family above its plane, with its drawn orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
+        interface Look {
+          requires: string[];
+          cameras: Record<string, { kind: string; keyframes?: { at: number; center: number[]; width: number; azimuth: number; elevation: number }[] }>;
+          // for each panel, the largest distance of a framed point from the center of the window, as a fraction of the distance to its edge
+          reach: Record<string, number>;
+        }
+        const seen = await run<{ planar: Look; km: Look; spatial: Look; lunit: number }>(`
+          const { catalog, slot } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
+          const aspect = area.width / area.height;
+          const look = async (family, unit) => {
+            __calls.length = 0;
+            document.querySelector('#units input[value=' + unit + ']').click();
+            await set(control('family'), family);
+            const arrays = __calls.findLast((c) => c.name === 'loadArrays').arrays;
+            const { mass_ratio: mu, L, lunit } = catalog.system(slot.record.system);
+            const length = unit === 'km' ? lunit : 1;
+            const points = [[(1 - mu) * length, 0]];
+            if (slot.record.libr !== null) points.push(L[slot.record.libr - 1].map((c) => c * length));
+            for (const set of ['family', 'checked', 'orbit'])
+              if (arrays[set + '/positions']) {
+                const p = arrays[set + '/positions'].data;
+                for (let k = 0; k < p.length; k += 3) points.push([p[k], p[k + 1]]);
+              }
+            const reach = {};
+            for (const [id, panel] of Object.entries(v.scene.panels)) {
+              const key = panel.camera.keyframes?.[0];
+              if (!key) continue;
+              const origin = { rotating: null, 'inertial-primary': -mu * length, 'inertial-secondary': (1 - mu) * length }[id];
+              const half = [key.width / 2, key.width / 2 / aspect];
+              reach[id] = Math.max(
+                ...points.map(([x, y]) =>
+                  origin === null
+                    ? Math.max(Math.abs(x - key.center[0]) / half[0], Math.abs(y - key.center[1]) / half[1])
+                    : Math.hypot(x - origin, y) / Math.min(...half),
+                ),
+              );
+            }
+            return { requires: v.scene.requires, cameras: Object.fromEntries(Object.entries(v.scene.panels).map(([id, p]) => [id, p.camera])), reach };
+          };
+          const out = { planar: await look('lyapunov', 'du'), km: await look('lyapunov', 'km'), spatial: await look('halo', 'du') };
+          document.querySelector('#units input[value=du]').click();
+          await settle();
+          return { ...out, lunit: catalog.system(slot.record.system).lunit };`);
+        expect(await errors()).toEqual([]);
+        for (const look of [seen.planar, seen.km]) {
+          expect(look.requires).toContain('camera.keyframes_3d');
+          expect(Object.keys(look.reach)).toEqual(['rotating', 'inertial-primary', 'inertial-secondary']);
+          for (const [id, camera] of Object.entries(look.cameras)) {
+            expect(camera.kind).toBe('3d');
+            expect(camera.keyframes).toHaveLength(1);
+            expect(camera.keyframes![0]).toMatchObject({ at: 0, azimuth: -90, elevation: 90 });
+            expect(camera.keyframes![0]!.center[2]).toBe(0);
+            if (id !== 'rotating') expect(camera.keyframes![0]!.center).toEqual([0, 0, 0]);
+            expect(look.reach[id]).toBeGreaterThan(0.8);
+            expect(look.reach[id]).toBeLessThan(1);
+          }
+        }
+        const width = (look: Look) => look.cameras.rotating!.keyframes![0]!.width;
+        expect(width(seen.km) / width(seen.planar) / seen.lunit).toBeCloseTo(1, 9);
+        expect(seen.spatial.requires).not.toContain('camera.keyframes_3d');
+        expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
+      });
+
       it('explains with tooltips only, and keeps its sentences for the credits', async () => {
         const text = await run<{ sentences: string[]; untold: string[]; lu: string[] }>(`
           return {

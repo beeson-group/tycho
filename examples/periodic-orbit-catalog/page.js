@@ -240,8 +240,51 @@ function allArrays() {
   return Object.assign(orbitArrays(length), surfaceArrays(length), familyArrays(length));
 }
 
-/** The scene of the viewer for the current system, units, and theme. Its keys are written in the same order at each call. */
-function sceneOf() {
+/**
+ * The cameras of the three panels above the plane of a planar family, each with one keyframe that holds the drawn orbits, the
+ * secondary, and the libration point of the family. The rotating panel is centered on the box of these points. An inertial panel is
+ * centered on its body, around which the points turn, and it holds the circle that they sweep. A keyframe gives the width of the
+ * window, hence the height of the window follows from the aspect of the panel area, which is read when the scene is made.
+ */
+function camerasAbove(arrays, length) {
+  const { mass_ratio: mu, L } = system();
+  const xy = [(1 - mu) * length, 0];
+  if (slot.record.libr !== null) xy.push(L[slot.record.libr - 1][0] * length, L[slot.record.libr - 1][1] * length);
+  for (const name of ['family', 'checked', 'orbit']) {
+    const p = arrays[`${name}/positions`]?.data ?? [];
+    for (let k = 0; k < p.length; k += 3) xy.push(p[k], p[k + 1]);
+  }
+  const area = viewer.shadowRoot?.querySelector('.panel-area')?.getBoundingClientRect();
+  const aspect = area && area.height > 0 ? area.width / area.height : 1;
+  // a tenth of margin, as in the fit of the viewer
+  const camera = (cx, cy, width, height) => ({
+    kind: '3d',
+    keyframes: [{ at: 0, center: [cx, cy, 0], width: 1.1 * Math.max(width, height * aspect), azimuth: -90, elevation: 90 }],
+  });
+  const box = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let k = 0; k < xy.length; k += 2) {
+    box[0] = Math.min(box[0], xy[k]);
+    box[1] = Math.max(box[1], xy[k]);
+    box[2] = Math.min(box[2], xy[k + 1]);
+    box[3] = Math.max(box[3], xy[k + 1]);
+  }
+  const around = (x) => {
+    let r = 0;
+    for (let k = 0; k < xy.length; k += 2) r = Math.max(r, Math.hypot(xy[k] - x, xy[k + 1]));
+    return camera(0, 0, 2 * r, 2 * r);
+  };
+  return {
+    rotating: camera((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, box[1] - box[0], box[3] - box[2]),
+    'inertial-primary': around(-mu * length),
+    'inertial-secondary': around((1 - mu) * length),
+  };
+}
+
+/**
+ * The scene of the viewer for the current system, units, and theme, over the arrays of `allArrays`. Its keys are written in the same
+ * order at each call.
+ */
+function sceneOf(arrays) {
   const { mass_ratio: mu, primary, secondary, L } = system();
   const u = unit();
   const palette = PALETTE[view.theme];
@@ -291,12 +334,13 @@ function sceneOf() {
   ];
   const reference = { sets: { set: 'orbit' }, member: { index: 0 } };
   const frame = (label, rest) => ({ label, axes: ['x', 'y', 'z'], unit: u.lengthUnit, ...rest });
-  const panel = (label, frameId, inertial) => ({ label, frame: frameId, camera: { kind: '3d' }, reference, layers: layers(inertial) });
+  const above = catalog.families.find((f) => f.id === slot.record.family).planar ? camerasAbove(arrays, u.length) : null;
+  const panel = (label, frameId, inertial) => ({ label, frame: frameId, camera: above?.[frameId] ?? { kind: '3d' }, reference, layers: layers(inertial) });
 
   return {
     format: 'tycho-scene',
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-    requires: ['layers.read_from'],
+    requires: above ? ['layers.read_from', 'camera.keyframes_3d'] : ['layers.read_from'],
     frames: {
       rotating: frame('rotating'),
       inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
@@ -348,7 +392,7 @@ async function flush() {
     if (level >= SCENE) {
       // the arrays come first, since the trajectories of the scene are counted from them
       const arrays = allArrays();
-      await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
+      await viewer.loadArrays(JSON.stringify(sceneOf(arrays)), arrays, { keepView: level < FIT });
       loaded = true;
     } else if (level > 0) {
       await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));

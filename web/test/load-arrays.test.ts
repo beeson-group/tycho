@@ -394,6 +394,26 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(w.scene.title).toBe('loaded');
   });
 
+  it('takes precedence over a call made by a getter of the arrays, which is the later call', async () => {
+    const { v } = await shown();
+    const newer = scene({ title: 'newer' });
+    const nesting = (): Record<string, ArrayInput> =>
+      Object.defineProperty({ ...arrays() }, 'time', {
+        enumerable: true,
+        get: () => {
+          void v.loadArrays(newer, arrays());
+          return arrays().time;
+        },
+      });
+    for (const call of [() => v.updateArrays(nesting()), () => v.loadArrays(scene({ title: 'outer' }), nesting())]) {
+      await v.loadArrays(scene(), arrays());
+      await call();
+      expect(v.scene.title).toBe('newer');
+      expect(v.sceneText).toBe(JSON.stringify(newer));
+      expect(v.titleEl.textContent).toBe('newer');
+    }
+  });
+
   it('does not show the error of the scene and the data of its attributes once loadArrays showed a scene', async () => {
     const v = viewer();
     v.getAttribute = (k: string) => (k === 'scene' ? 'old/scene.tys' : k === 'data' ? 'old/data.tyd' : null);

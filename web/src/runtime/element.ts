@@ -936,6 +936,8 @@ export class TychoViewerElement extends Base {
    * is still read.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
+    // a getter of the scene or of the arrays may begin a later load, which takes precedence
+    const ticket = this.loads;
     const { text, next, data } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
       const data = new MemoryArrays(arrays);
@@ -948,7 +950,7 @@ export class TychoViewerElement extends Base {
       }
       return { text, next, data };
     });
-    this.swap(next, text, data, options.keepView === true);
+    if (ticket === this.loads) this.swap(next, text, data, options.keepView === true);
   }
 
   /**
@@ -960,12 +962,13 @@ export class TychoViewerElement extends Base {
     const scene = this.scene;
     const shown = this.memory;
     if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+    const ticket = this.loads;
     const data = checked(() => {
       const data = new MemoryArrays(arrays, shown);
       validate(scene, data);
       return data;
     });
-    this.swap(scene, this.sceneText, data, true);
+    if (ticket === this.loads) this.swap(scene, this.sceneText, data, true);
   }
 
   /**

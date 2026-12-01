@@ -31,7 +31,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. A branch that is the mirror image of another branch is computed from it at its first use. |
-| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(property, i)`, `extent(property)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, and `nearest(curve)`. |
+| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(property, i)`, `extent(property)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, selected with `select(i)`, and previewed with `spread(count)`. |
 | `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
 | `units` | The factors and the names of the units of a system, which are nondimensional or km, km/s, and days. |
@@ -61,7 +61,7 @@ The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method p
 
 The number of samples of `propagate` is the number of accepted steps plus one, raised to `minSamples` and capped at `maxSamples`. With the number of steps plus one, the samples are the initial state and the ends of the steps, which lie close together where the motion is fast.
 
-With another number $n$ of samples, sample $j$ lies at the step position $j s / (n - 1)$, where $s$ is the number of steps. The whole part of the position is a step, and its fraction is the place inside this step. Such a sample is computed by the dense output of the pair, which is of order 4. The last sample is always the state at the end of the last step.
+With another number $n$ of samples, sample $j$ lies at the step position $j s / (n - 1)$, where $s$ is the number of steps. The whole part of the position is a step, and its fraction is the place inside this step. Such a sample is computed with the dense output of the pair, which is of order 4. The last sample is always the state at the end of the last step.
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 
@@ -77,13 +77,15 @@ const { mean, largest } = branch.distance(slot.member, drawing);
 const nearest = branch.nearest(drawing); // { index, mean, largest }
 ```
 
-`curveDistance` returns two numbers. The mean distance is the average of two means, from each point of one curve to the polyline of the other. The largest distance is the larger of the two largest such distances, which is the Hausdorff distance. Neither depends on the direction or on the first point of a curve.
+`curveDistance` returns two numbers. The mean distance is the average of two means, from each point of one curve to the polyline of the other. The largest distance is the larger of the two largest such distances. Both are measured at the points of the two curves only. The largest distance is therefore near the Hausdorff distance of the curves only when both have many points, as the curves of `resample` and `orbitCurve` have. Both distances are independent of the direction and of the first point of a curve.
 
 In `Branch.distance`, the drawing is compared with the orbit of one member, sampled 512 to 1024 times at a tolerance of $10^{-9}$. With a drawing of 256 points, the mean distance of a member from its own curve is below $3 \times 10^{-4}$ length units, and the largest distance below $3 \times 10^{-3}$, for the members of the test.
 
-In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated is left out.
+In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated has infinite distances. When no member of the branch can be propagated, the distances of the returned member are infinite, and no member is named on the page.
 
-For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, a member within about $10^{-3}$ length units of the nearest one may be returned in its place.
+`Branch.search` is the same search as a generator. It yields after each comparison of a member, with the number of comparisons so far, and it returns what `Branch.nearest` returns. On the page, the generator is run for about 12 ms at a time, and a frame is drawn between two such runs, so that the playback and the controls stay alive. A search is dropped when its drawing is cleared or its slot is moved to another branch.
+
+For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, another member may be returned in place of the nearest one. The distance of the drawing from the returned member is then within about $10^{-3}$ length units of the smallest distance. In the Saturn-Enceladus family, the xy curves of all members agree within about $10^{-5}$ length units, and the returned member is one of them.
 
 ## Tests
 

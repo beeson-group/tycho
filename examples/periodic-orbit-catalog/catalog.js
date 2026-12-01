@@ -356,9 +356,10 @@ function fromPoints(a, b) {
 
 /**
  * The distance of two closed curves. The mean distance is the average of two means, from each point of one curve to the polyline of
- * the other. The largest distance is the larger of the two largest such distances, which is the Hausdorff distance of the curves. The
- * distance depends neither on the direction nor on the first point of a curve. The mean is weighted by the points, and a drawing is
- * therefore sampled with `resample` first.
+ * the other. The largest distance is the larger of the two largest such distances. Both are measured at the points of the curves only.
+ * The largest distance is therefore near the Hausdorff distance of the curves only when both have many points, as the curves of
+ * `resample` and `orbitCurve` have. The distance depends neither on the direction nor on the first point of a curve. The mean is
+ * weighted by the points, and a drawing is therefore sampled with `resample` first.
  *
  * @param {ArrayLike<number>} a a closed curve
  * @param {ArrayLike<number>} b a closed curve
@@ -478,33 +479,64 @@ export class Branch {
    * The member whose xy curve is nearest to a closed curve, which is the member with the smallest mean distance of `curveDistance`.
    * Every member of the branch is compared with the curve in a coarse pass, with few samples of the orbit and of the curve. The
    * `refine` best members of this pass are then compared as `distance` does, and so are the neighbors of the best of them along the
-   * family, for as long as a neighbor is nearer.
+   * family, for as long as a neighbor is nearer. A member that passes through a body cannot be propagated, and its distances are
+   * infinite. The distances of the returned member are infinite when no member of the branch can be propagated.
    *
    * @param {ArrayLike<number>} curve a closed curve, as for `distance`
    * @param {{refine?: number}} [options] the number of members that are kept from the coarse pass, 8 by default
    * @returns {{index: number, mean: number, largest: number}} the member and its distance
    */
-  nearest(curve, options = {}) {
+  nearest(curve, options) {
+    const search = this.search(curve, options);
+    let step = search.next();
+    while (!step.done) step = search.next();
+    return step.value;
+  }
+
+  /**
+   * The search of `nearest` as a generator, for a caller that spreads the search over several frames. The generator yields after
+   * each comparison of a member with the curve, with the number of comparisons so far, and it returns what `nearest` returns.
+   *
+   * @param {ArrayLike<number>} curve a closed curve, as for `distance`
+   * @param {{refine?: number}} [options] the options of `nearest`
+   * @returns {Generator<number, {index: number, mean: number, largest: number}>}
+   */
+  *search(curve, options = {}) {
     const few = resample(curve, 48);
-    // a member that passes through a body cannot be propagated, and is not compared
-    const mean = (i, points, how) => {
+    const compare = (i, points, how) => {
       try {
         return this.distance(i, points, how);
       } catch {
         return { mean: Infinity, largest: Infinity };
       }
     };
-    const coarse = Float64Array.from({ length: this.count }, (_, i) => mean(i, few, COARSE).mean);
+    let compared = 0;
+    const coarse = new Float64Array(this.count);
+    for (let i = 0; i < this.count; i++) {
+      coarse[i] = compare(i, few, COARSE).mean;
+      yield ++compared;
+    }
     const ranked = Array.from(coarse.keys()).sort((a, b) => coarse[a] - coarse[b]);
     const fine = new Map();
-    const at = (i) => {
-      if (!fine.has(i)) fine.set(i, mean(i, curve, FINE));
+    const at = function* (i) {
+      if (!fine.has(i)) {
+        fine.set(i, compare(i, curve, FINE));
+        yield ++compared;
+      }
       return fine.get(i).mean;
     };
     let best = ranked[0];
-    for (const i of ranked.slice(0, options.refine ?? 8)) if (at(i) < at(best)) best = i;
+    let least = yield* at(best);
+    for (const i of ranked.slice(1, options.refine ?? 8)) {
+      const mean = yield* at(i);
+      if (mean < least) [best, least] = [i, mean];
+    }
     for (const step of [-1, 1]) {
-      while (best + step >= 0 && best + step < this.count && at(best + step) < at(best)) best += step;
+      for (let i = best + step; i >= 0 && i < this.count; i += step) {
+        const mean = yield* at(i);
+        if (!(mean < least)) break;
+        [best, least] = [i, mean];
+      }
     }
     return { index: best, ...fine.get(best) };
   }

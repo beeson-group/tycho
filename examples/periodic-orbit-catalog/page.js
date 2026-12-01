@@ -408,7 +408,7 @@ const ORBIT = 1;
 const FAMILY = 2;
 const SCENE = 3;
 const FIT = 4;
-const stale = { level: FIT, lanes: new Set(), frame: 0, busy: false, waiting: [] };
+const stale = { level: FIT, lanes: new Set(), frame: 0, busy: false, searches: 0, waiting: [] };
 let viewer = null;
 let loaded = false;
 
@@ -432,7 +432,6 @@ async function flush() {
       const arrays = allArrays();
       await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
       loaded = true;
-      if (view.sketch?.curve && view.sketch.found === null) await compare(view.sketch);
     } else if (level > 0) {
       const { length } = unit();
       const families = level === FAMILY ? marked.filter((l) => l.shown) : [];
@@ -445,14 +444,19 @@ async function flush() {
   drawChart();
   stale.busy = false;
   if (stale.level > 0) mark(0);
-  else for (const done of stale.waiting.splice(0)) done();
+  else rest();
 }
 
-/** Resolves once the viewer shows every change made so far. */
+function rest() {
+  if (stale.level > 0 || stale.busy || stale.frame !== 0 || stale.searches > 0) return;
+  for (const done of stale.waiting.splice(0)) done();
+}
+
+/** Resolves once the viewer shows every change made so far, and the page has compared a drawing with its branch. */
 function idle() {
   return new Promise((done) => {
-    if (stale.level === 0 && !stale.busy && stale.frame === 0) done();
-    else stale.waiting.push(done);
+    stale.waiting.push(done);
+    rest();
   });
 }
 
@@ -803,11 +807,17 @@ function syncDraw() {
     } else if (sketch !== null && sketch.found === null) {
       u.drawOwn.textContent = `Comparing your drawing with the ${l.slot.branch.count} members of this branch.`;
       u.drawNearest.hidden = u.drawPick.hidden = true;
+    } else if (sketch !== null && !Number.isFinite(sketch.found.mean)) {
+      // no member of the branch could be propagated
+      u.drawOwn.textContent = `Your drawing could not be compared with the ${l.slot.branch.count} members of this branch.`;
+      u.drawNearest.hidden = u.drawPick.hidden = true;
     } else if (sketch !== null) {
       const { target, own, found } = sketch;
       const count = l.slot.branch.count;
       u.drawNearest.hidden = false;
-      u.drawOwn.textContent = `Your drawing is ${far(own)} from member ${target + 1}, which you drew.`;
+      u.drawOwn.textContent = Number.isFinite(own.mean)
+        ? `Your drawing is ${far(own)} from member ${target + 1}, which you drew.`
+        : `Your drawing could not be compared with member ${target + 1}, which you drew.`;
       u.drawNearest.textContent =
         found.index === target
           ? `Member ${target + 1} is also the nearest of the ${count} members of this branch.`
@@ -856,17 +866,37 @@ function showOrbits() {
   syncDraw();
   sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
   mark(SCENE);
+  compare(sketch);
 }
 
-/** Compares the drawing with the members of its branch. The browser paints the orbits first, since a branch of long orbits takes a while. */
+/**
+ * Compares the drawing with the members of its branch. The search of a branch of long orbits takes seconds on a slow machine. It is
+ * therefore run for about 12 ms at a time, and between two such runs the browser draws a frame and answers the person.
+ */
 async function compare(sketch) {
-  await new Promise((done) => setTimeout(done));
-  if (view.sketch !== sketch) return;
   const { branch } = sketch.lane.slot;
-  sketch.own = branch.distance(sketch.target, sketch.curve);
-  sketch.found = branch.nearest(sketch.curve);
-  syncDraw();
-  sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
+  const search = branch.search(sketch.curve);
+  let step = { done: false };
+  stale.searches++;
+  while (!step.done) {
+    await new Promise((done) => setTimeout(done));
+    // the person may have cleared the drawing or chosen another branch meanwhile
+    if (view.sketch !== sketch || sketch.lane.slot.branch !== branch) break;
+    const end = performance.now() + 12;
+    while (!step.done && performance.now() < end) step = search.next();
+  }
+  stale.searches--;
+  if (step.done) {
+    try {
+      sketch.own = branch.distance(sketch.target, sketch.curve);
+    } catch {
+      sketch.own = { mean: Infinity, largest: Infinity };
+    }
+    sketch.found = step.value;
+    syncDraw();
+    sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
+  }
+  rest();
 }
 
 /** Removes the drawing and what the page states about it, and ends the board when the person is still drawing. */

@@ -459,6 +459,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
           sets: string[];
           lines: number;
           board: number;
+          frames: number;
+          compared: number;
           picked: number;
           left: string;
         }>(`
@@ -469,7 +471,20 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
             [...lane.ui.draw.querySelectorAll('button')].find((b) => b.textContent === text && b.getClientRects().length > 0).click();
             await settle();
           };
+          // every comparison is made to take 4 ms, and the frames that the browser draws during the search are counted
+          let frame = 0;
+          const count = () => (frame++, requestAnimationFrame(count));
+          count();
+          const branch = lane.slot.branch;
+          const distance = branch.distance.bind(branch);
+          const frames = new Set();
+          branch.distance = (...a) => {
+            frames.add(frame);
+            for (const t0 = performance.now(); performance.now() - t0 < 4; );
+            return distance(...a);
+          };
           await press('Show the orbits');
+          delete branch.distance;
           const key = Object.entries(v.state.panels).find(([, p]) => p.panel === 'rotating-xy')[0];
           const out = {
             text: lane.ui.drawResult.textContent,
@@ -479,6 +494,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
             sets: Object.keys(v.scene.trajectory_sets),
             lines: v.scene.panels['rotating-xy'].layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0).length,
             board: v.sketches[key].length,
+            frames: frames.size,
+            compared: lane.slot.branch.count,
           };
           await press('Select member ' + (out.found + 1));
           const picked = lane.slot.member;
@@ -493,8 +510,35 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         expect(shown.sets).toContain('sketch');
         expect(shown.lines).toBeGreaterThan(4);
         expect(shown.board).toBe(0);
+        // the search gives the frame back: the members are compared over several frames
+        expect(shown.compared).toBeGreaterThan(8);
+        expect(shown.frames).toBeGreaterThan(2);
         expect(shown.picked).toBe(drawing.member);
         expect(shown.left).toBe(JSON.stringify([null, phone ? ['rotating'] : ['rotating', 'rotating-xy'], false]));
+
+        // a branch whose members cannot be propagated has no nearest member
+        const none = await run<{ text: string; buttons: string[] }>(`
+          const lane = catalogPage.lanes[0];
+          const v = document.querySelector('tycho-viewer');
+          const shown = (e) => e.getClientRects().length > 0;
+          lane.ui.drawStart.click();
+          await settle();
+          const key = Object.entries(v.state.panels).find(([, p]) => p.panel === 'rotating-xy')[0];
+          v.addSketch(key, [0.8, 0, 0, 0.9, 0.1, 0, 0.8, 0.2, 0, 0.7, 0.1, 0], { closed: true, controlPoints: true });
+          lane.slot.branch.distance = () => {
+            throw new Error('the orbit passes through a body');
+          };
+          [...lane.ui.draw.querySelectorAll('button')].find((b) => b.textContent === 'Show the orbits').click();
+          await settle();
+          delete lane.slot.branch.distance;
+          const out = { text: [...lane.ui.drawResult.querySelectorAll('p')].filter(shown).map((p) => p.textContent).join(' '), buttons: [...lane.ui.drawResult.querySelectorAll('button')].filter(shown).map((b) => b.textContent) };
+          out.buttons.length === 1 && lane.ui.drawResult.querySelector('button:not([hidden])').click();
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(none.text).toMatch(/^Your drawing could not be compared with the \d+ members of this branch\./);
+        expect(none.text).not.toContain('nearest');
+        expect(none.buttons).toEqual(['Clear']);
       });
 
       if (phone)

@@ -485,4 +485,36 @@ describe('a drawing compared with the members', () => {
     expect(circles.nearest(circle(0.2, 256)).index).toBe(0);
     expect(circles.nearest(circle(0.9, 256)).index).toBe(40);
   });
+
+  it('searches in steps that a page can spread over frames, with the result of the search in one call', () => {
+    const drawing = circle(0.4537, 256, 4, -1);
+    const search = circles.search(drawing);
+    const counts: number[] = [];
+    let step = search.next();
+    while (!step.done) {
+      counts.push(step.value);
+      step = search.next();
+    }
+    // one step per compared member: every member coarsely, and then the best ones again
+    expect(counts.length).toBeGreaterThan(circles.count);
+    expect(counts.length).toBeLessThan(circles.count + 20);
+    expect(counts).toEqual(counts.map((_, k) => k + 1));
+    expect(step.value).toEqual(circles.nearest(drawing));
+    expect(step.value).toEqual({ index: 15, mean: expect.closeTo(0.0037, 4), largest: expect.closeTo(0.0037, 3) });
+  });
+
+  it('gives infinite distances for a branch whose members cannot be propagated', () => {
+    // the only member starts at the primary, where the equations of motion are singular
+    const mu = 0.0121;
+    const system = { id: 'test', mass_ratio: mu };
+    const stuck = new Branch({ key: 'test/stuck' }, system, Float64Array.of(-mu, 0, 0, 0, 0, 0), Float64Array.of(1), Float64Array.of(1), new Uint8Array(1));
+    expect(stuck.nearest(circle(1, 64))).toEqual({ index: 0, mean: Infinity, largest: Infinity });
+  });
+
+  it('measures the largest distance at the points of the curves only', () => {
+    // the two polygons have the same corners in another order. the middle of a side of one is 0.7071 from the other
+    expect(curveDistance([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], [0, 0, 2, 0, 1, 1, 2, 2, 0, 2])).toEqual({ mean: 0, largest: 0 });
+    const dense = curveDistance(resample([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], 400), resample([0, 0, 2, 0, 1, 1, 2, 2, 0, 2], 400));
+    expect(dense.largest).toBeCloseTo(Math.SQRT1_2, 2);
+  });
 });

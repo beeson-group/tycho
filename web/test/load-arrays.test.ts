@@ -461,6 +461,24 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 1, at: L / 4 }]);
   });
 
+  it('pauses at the step of a playTo in the loop under way when the controls are built again after the clock wrapped', async () => {
+    const L = loopSeconds(scene().clock);
+    const steps = [{ id: 'old', at: 0.2 * L }];
+    const { v } = await shown(scene({ steps }));
+    v.dispatchEvent = vi.fn();
+    v.seek(0.9 * L);
+    v.playTo('old');
+    const began = v.anchor.time;
+    v.tick(began + 150 * L);
+    expect(v.time).toBeCloseTo(0.05 * L, 6);
+    await v.loadArrays(scene({ title: 'second', steps }), arrays(), { keepView: true });
+    expect(v.titleEl.textContent).toBe('second');
+    v.tick(began + 320 * L);
+    expect(v.playing).toBe(false);
+    expect(v.time).toBeCloseTo(0.2 * L, 6);
+    expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 0, at: 0.2 * L }]);
+  });
+
   it('does not stop at the step of a playTo that was under way when load showed a scene or failed, and shows the scene of a later loadArrays', async () => {
     const L = loopSeconds(scene().clock);
     for (const text of [JSON.stringify(scene({ title: 'loaded' })), '{']) {

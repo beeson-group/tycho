@@ -1036,9 +1036,11 @@ export class TychoViewerElement extends Base {
     if (!rebuilt) return;
     for (const p of this.pickers) p.collapseIfCut();
     if (store.playing) {
-      // the Playback group was built for a paused clock, and playback goes on from the progress that it reached
-      if (this.playProgress !== null) this.heldProgress = this.playProgress;
+      // the Playback group was built for a paused clock. playback keeps its anchor, from which the stop of playTo is counted
+      const { anchor, playProgress } = this;
       this.onChange('playing');
+      this.anchor = anchor;
+      this.playProgress = playProgress;
     }
   }
 

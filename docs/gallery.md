@@ -47,8 +47,9 @@ Every member is thinned to at most 480 samples by keeping a subset of its stored
 ```{only} not broucke_page
 The page is not part of this build of the documentation. It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file as the [quickstart](quickstart.md#the-example) describes.
 ```
-+++
+```{card-footer}
 [`examples/broucke/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/broucke/build.py)
+```
 :::
 
 :::{grid-item-card} Invariant manifolds of Earth–Moon periodic orbits, in 3D
@@ -78,8 +79,9 @@ The controls of the page are the following.
 ```{only} not manifolds_page
 The page is not part of this build of the documentation. It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.2.0, and you can also build it from its input file, as the docstring of its script describes.
 ```
-+++
+```{card-footer}
 [`examples/manifolds/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/manifolds/build.py)
+```
 :::
 
 :::{grid-item-card} Continuous-to-discrete complex domains, s to z
@@ -107,8 +109,9 @@ The interactive page has a size of {{ s_to_z_size }}, about {{ s_to_z_transfer }
 The page is not part of this build of the documentation.
 It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it directly from `examples/s-to-z/build.py` without extra input files.
 ```
-+++
+```{card-footer}
 [`examples/s-to-z/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/s-to-z/build.py)
+```
 :::
 
 :::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN

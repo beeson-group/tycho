@@ -59,7 +59,9 @@ The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method p
 
 ## Sampling
 
-The samples of `propagate` are the ends of the accepted steps, which lie close together where the motion is fast. With `maxSamples`, every k-th end is kept, for the smallest k that fits, and the last end is always kept. With `minSamples`, every step is cut into equal parts by the dense output of the pair, which is of order 4.
+The number of samples of `propagate` is the number of accepted steps plus one, raised to `minSamples` and capped at `maxSamples`. With the number of steps plus one, the samples are the initial state and the ends of the steps, which lie close together where the motion is fast.
+
+With another number $n$ of samples, sample $j$ lies at the step position $j s / (n - 1)$, where $s$ is the number of steps. The whole part of the position is a step, and its fraction is the place inside this step. Such a sample is computed by the dense output of the pair, which is of order 4. The last sample is always the state at the end of the last step.
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 

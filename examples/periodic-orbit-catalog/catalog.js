@@ -86,15 +86,17 @@ const D = [
 /**
  * Propagates a state of the CR3BP over `duration` with the 5(4) pair of Dormand and Prince, in adaptive steps.
  *
- * Sampling: the samples are the ends of the accepted steps, which lie close together where the motion is fast. With more steps than
- * `maxSamples - 1`, every k-th end is kept, for the smallest k that fits, and the last end is always kept. With fewer steps than
- * `minSamples - 1`, every step is cut into equal parts by the dense output of the pair, which is of order 4.
+ * Sampling: the number of samples is the number of accepted steps plus one, raised to `minSamples` and capped at `maxSamples`. With
+ * the number of steps plus one, the samples are the initial state and the ends of the steps, which lie close together where the motion
+ * is fast. With another number `n`, sample `j` lies at the step position `j * steps / (n - 1)`, whose whole part is a step and whose
+ * fraction is the place inside this step. Such a sample is computed by the dense output of the pair, which is of order 4. The last
+ * sample is always the state at the end of the last step.
  *
  * @param {ArrayLike<number>} state the initial state
  * @param {number} mu the mass ratio
  * @param {number} duration the time to propagate over, nondimensional and positive
  * @param {{rtol?: number, atol?: number, maxSamples?: number, minSamples?: number}} [options] the tolerances, `TOLERANCE` by default,
- *   and the bounds on the number of samples, which is not bounded by default
+ *   and the bounds on the number of samples, which is not bounded by default. `maxSamples` takes precedence, and is at least 2
  * @returns {{time: Float64Array, states: Float64Array, steps: number, rejected: number}} the time of every sample from 0 to
  *   `duration`, the states as rows of six, and the numbers of accepted and of rejected steps
  * @throws {Error} when the step falls below the resolution of the time, as it does for a state at a body
@@ -175,27 +177,22 @@ export function propagate(state, mu, duration, options = {}) {
   }
 
   const { maxSamples = Infinity, minSamples = 0 } = options;
-  const stride = Math.max(1, Math.ceil(steps / Math.max(1, maxSamples - 1)));
-  const parts = stride === 1 ? Math.max(1, Math.ceil((minSamples - 1) / Math.max(1, steps))) : 1;
-  const n = Math.ceil(steps / stride) * parts + 1;
+  const n = Math.max(2, Math.min(Math.max(steps + 1, Math.floor(minSamples)), Math.floor(maxSamples)));
   const time = new Float64Array(n);
   const states = new Float64Array(6 * n);
-  let row = 0;
-  for (let s = 0; s < steps; s += stride) {
-    const at = 32 * s;
-    for (let p = 0; p < parts; p++) {
-      const theta = p / parts;
-      const theta1 = 1 - theta;
-      time[row] = dense[at] + theta * dense[at + 1];
-      for (let i = 0; i < 6; i++) {
-        const c = at + 2 + i;
-        states[6 * row + i] = dense[c] + theta * (dense[c + 6] + theta1 * (dense[c + 12] + theta * (dense[c + 18] + theta1 * dense[c + 24])));
-      }
-      row++;
+  for (let j = 0; j < n - 1; j++) {
+    const position = (j * steps) / (n - 1);
+    const at = 32 * Math.floor(position);
+    const theta = position - Math.floor(position);
+    const theta1 = 1 - theta;
+    time[j] = dense[at] + theta * dense[at + 1];
+    for (let i = 0; i < 6; i++) {
+      const c = at + 2 + i;
+      states[6 * j + i] = dense[c] + theta * (dense[c + 6] + theta1 * (dense[c + 12] + theta * (dense[c + 18] + theta1 * dense[c + 24])));
     }
   }
-  time[row] = duration;
-  states.set(y, 6 * row);
+  time[n - 1] = duration;
+  states.set(y, 6 * (n - 1));
   return { time, states, steps, rejected };
 }
 
@@ -446,8 +443,8 @@ export class Branch {
         const range = ranges[property];
         if (range === undefined || range === null) continue;
         const v = this[property][i];
-        if (typeof range[0] === 'number' && v < range[0]) continue members;
-        if (typeof range[1] === 'number' && v > range[1]) continue members;
+        if (Number.isFinite(range[0]) && v < range[0]) continue members;
+        if (Number.isFinite(range[1]) && v > range[1]) continue members;
       }
       kept.push(i);
     }

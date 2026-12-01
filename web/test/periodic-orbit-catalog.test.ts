@@ -143,25 +143,70 @@ describe('the integrator', () => {
     }
   });
 
-  it('keeps every k-th step above the cap on the samples, and cuts steps by the dense output below the least number', () => {
+  it('bounds the number of samples from both sides, and places them evenly in the count of steps', () => {
     const b = fixture.branches.find((x) => x.key === 'earth-moon/halo/L1/N')!;
     const [row, mu] = [b.rows[2]!, massRatio(b.key)];
     const whole = propagate(row, mu, row[7]!);
-    const capped = propagate(row, mu, row[7]!, { maxSamples: 60 });
     expect(whole.steps).toBeGreaterThan(200);
-    expect(capped.time.length).toBeLessThanOrEqual(60);
-    expect(capped.time.length).toBeGreaterThan(30);
-    expect(closure(capped)).toBe(closure(whole));
-    // every kept sample is a step end of the whole orbit
-    const ends = new Set(whole.time);
-    for (const t of capped.time) expect(ends.has(t)).toBe(true);
+    // between the bounds, the samples are the ends of the steps
+    const free = propagate(row, mu, row[7]!, { minSamples: 10, maxSamples: 100000 });
+    expect(Array.from(free.time)).toEqual(Array.from(whole.time));
+    expect(Array.from(free.states)).toEqual(Array.from(whole.states));
 
-    // the samples that the dense output adds lie on the orbit, which is checked by their Jacobi constant
+    // above the cap, sample j lies at the step position j * steps / (n - 1), and the first and the last state stay exact
+    const capped = propagate(row, mu, row[7]!, { minSamples: 30, maxSamples: 60 });
+    expect(capped.time.length).toBe(60);
+    expect(closure(capped)).toBe(closure(whole));
+    for (let j = 0; j < 59; j++) {
+      const position = (j * whole.steps) / 59;
+      const step = Math.floor(position);
+      expect(capped.time[j]).toBeCloseTo(whole.time[step]! + (position - step) * (whole.time[step + 1]! - whole.time[step]!), 12);
+    }
+
+    // below the least number, every step is cut into equal parts
     const coarse = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7 });
-    const refined = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7, minSamples: 4 * coarse.steps });
+    const refined = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7, minSamples: 4 * coarse.steps + 1, maxSamples: 100000 });
     expect(refined.time.length).toBe(4 * coarse.steps + 1);
-    for (let r = 0; r < refined.time.length; r++) expect(Math.abs(jacobi(refined.states, mu, 6 * r) - row[6]!)).toBeLessThan(1e-5);
     for (let r = 0; r < coarse.time.length; r++) expect(refined.time[4 * r]).toBe(coarse.time[r]);
+
+    // with both bounds, the number of samples lies between them for orbits of few and of many steps
+    const counts = new Set<string>();
+    for (const branch of fixture.branches) {
+      for (const member of branch.rows) {
+        const orbit = propagate(member, massRatio(branch.key), member[7]!, { rtol: 1e-9, atol: 1e-9, minSamples: 96, maxSamples: 160 });
+        expect(orbit.time.length, branch.key).toBe(Math.min(Math.max(orbit.steps + 1, 96), 160));
+        counts.add(orbit.steps + 1 < 96 ? 'few' : orbit.steps + 1 > 160 ? 'many' : 'between');
+      }
+    }
+    expect([...counts].sort()).toEqual(['between', 'few', 'many']);
+  });
+
+  it('samples inside a step by the dense output, near the error of the step', () => {
+    // every step of an orbit is propagated again from its start at the default tolerance, to its middle and to its end. the sample
+    // of the dense output in the middle is about as far from this as the end of the step is
+    for (const [key, member] of [
+      ['earth-moon/dro', 1],
+      ['earth-moon/halo/L1/N', 0],
+    ] as const) {
+      const row = fixture.branches.find((x) => x.key === key)!.rows[member]!;
+      const mu = massRatio(key);
+      const coarse = propagate(row, mu, row[7]!, { rtol: 1e-8, atol: 1e-8 });
+      const dense = propagate(row, mu, row[7]!, { rtol: 1e-8, atol: 1e-8, minSamples: 2 * coarse.steps + 1, maxSamples: 100000 });
+      const far = [0, 0];
+      for (let step = 0; step < coarse.steps; step++) {
+        const start = coarse.states.subarray(6 * step, 6 * step + 6);
+        for (const part of [1, 2]) {
+          const r = 2 * step + part;
+          const exact = propagate(start, mu, dense.time[r]! - coarse.time[step]!);
+          const last = 6 * (exact.time.length - 1);
+          for (let i = 0; i < 6; i++) far[part - 1] = Math.max(far[part - 1]!, Math.abs(dense.states[6 * r + i]! - exact.states[last + i]!));
+        }
+      }
+      const [inside, ends] = far as [number, number];
+      expect(ends, key).toBeGreaterThan(1e-10);
+      expect(ends, key).toBeLessThan(1e-7);
+      expect(inside, key).toBeLessThan(30 * ends);
+    }
   });
 
   it('gives the states of PyDyLAN after half a period and after a period within 1e-9, for JPL members and for members that PyDyLAN added', () => {
@@ -235,6 +280,8 @@ describe('the catalog', () => {
     expect(Array.from(branch.filter({ jacobi: [1, null] as unknown as number[] }))).toEqual([1, 2]);
     expect(Array.from(branch.filter({ jacobi: [1, 9], stability: [0, 200] }))).toEqual([1]);
     expect(Array.from(branch.filter({ stability: [2000, 3000] }))).toEqual([]);
+    // a bound that is not a finite number is not a bound
+    expect(Array.from(branch.filter({ jacobi: [Infinity, undefined] as unknown as number[], period: [NaN, -Infinity] }))).toEqual([0, 1, 2]);
   });
 
   it('spreads members evenly, with the first and the last among them', () => {

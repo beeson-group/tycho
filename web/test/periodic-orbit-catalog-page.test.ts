@@ -409,6 +409,42 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         expect(made.keys).toContain('pinned-a/positions');
       });
 
+      it('repeats only the first revolutions of a much shorter orbit, and says so under the viewer', async () => {
+        const rest = await run<{ before: boolean; text: string; shown: boolean; inStage: boolean; samples: number; moving: number; after: boolean }>(`
+          const { lanes, ui } = catalogPage;
+          const shown = (e) => e.getClientRects().length > 0;
+          const before = shown(ui.rest);
+          // the sample does not have two periods this far apart. one member of the second slot is given a period 761000 times shorter
+          const { slot } = lanes[1];
+          const i = slot.members[slot.position + 1];
+          const period = slot.branch.period[i];
+          slot.branch.period[i] = lanes[0].slot.branch.period[lanes[0].slot.member] / 761000;
+          __calls.length = 0;
+          await set(document.querySelector('.slot[data-slot=b] input[name=member]'), slot.position + 1);
+          const arrays = Object.assign({}, ...__calls.map((c) => c.arrays));
+          const positions = arrays['orbit-b/positions'].data;
+          const out = {
+            before,
+            text: ui.rest.textContent,
+            shown: shown(ui.rest),
+            inStage: ui.rest.parentElement.id === 'stage' && ui.rest.getBoundingClientRect().bottom <= document.querySelector('#stage').getBoundingClientRect().bottom + 1,
+            samples: arrays['orbit-b/time'].length,
+            moving: new Set(Array.from({ length: positions.length / 3 }, (_, k) => positions[3 * k] + ',' + positions[3 * k + 1])).size,
+          };
+          slot.branch.period[i] = period;
+          await set(document.querySelector('.slot[data-slot=b] input[name=member]'), slot.position - 1);
+          return { ...out, after: shown(ui.rest) };`);
+        expect(await errors()).toEqual([]);
+        expect(rest.before).toBe(false);
+        expect(rest.text).toBe('The arrival orbit is repeated 63 times, and its marker then rests until the departure orbit has ended its period.');
+        expect(rest.shown).toBe(true);
+        expect(rest.inStage).toBe(true);
+        expect(rest.samples).toBeLessThanOrEqual(8192);
+        expect(rest.samples).toBeGreaterThan(63 * 128);
+        expect(rest.moving).toBeGreaterThan(100);
+        expect(rest.after).toBe(false);
+      });
+
       it('hides the orbits for a drawing, and names the member that the drawing is nearest to', async () => {
         await tab('orbits');
         const drawing = await run<{ offered: boolean[]; panel: string; lines: number; hint: string; tools: string[]; member: number; sketches: number }>(`

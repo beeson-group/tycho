@@ -36,6 +36,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
 | `units` | The factors and the names of the units of a system, which are nondimensional or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
+| `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves in the xy plane and their distance, as described under the drawing test. |
 | `TOLERANCE`, `PROPERTIES` | The default tolerance of `propagate`, and the properties by which members are filtered. |
 
@@ -65,6 +66,8 @@ With another number $n$ of samples, sample $j$ lies at the step position $j s / 
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 
+The two selected orbits are shown over the same time, which is the longer of their two periods. The shorter orbit is repeated over this time with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit with a shorter period is repeated 63 times, and its marker then rests at its initial state in the rotating frame until the longer orbit has ended its period. This is then written under the viewer.
+
 ## Drawing test
 
 For a planar family, the page offers the control "Draw it yourself". With it the orbits are hidden, and the xy panel becomes a board of the viewer, on which the person draws the selected member as one closed curve. When the orbits are shown again, the page states the distance of the drawing from this member, and the member of the branch that is nearest to the drawing.
@@ -81,7 +84,7 @@ const nearest = branch.nearest(drawing); // { index, mean, largest }
 
 In `Branch.distance`, the drawing is compared with the orbit of one member, sampled 512 to 1024 times at a tolerance of $10^{-9}$. With a drawing of 256 points, the mean distance of a member from its own curve is below $3 \times 10^{-4}$ length units, and the largest distance below $3 \times 10^{-3}$, for the members of the test.
 
-In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated has infinite distances. When no member of the branch can be propagated, the distances of the returned member are infinite, and no member is named on the page.
+In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated has infinite distances. When no member of the branch can be propagated, the distances of the returned member are infinite, and a member is then not named on the page.
 
 `Branch.search` is the same search as a generator. It yields after each comparison of a member, with the number of comparisons so far, and it returns what `Branch.nearest` returns. On the page, the generator is run for about 12 ms at a time, and a frame is drawn between two such runs, so that the playback and the controls stay alive. A search is dropped when its drawing is cleared or its slot is moved to another branch.
 

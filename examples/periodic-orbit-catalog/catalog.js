@@ -287,6 +287,56 @@ export function splineCurve(controlPoints, dimension = 3, perSpan = 8) {
 }
 
 /**
+ * One period of an orbit repeated over a longer time `span`, so that two orbits of different periods are shown over the same time.
+ * The last sample lies at `span`. The result never has more than `most` samples. Each repeated revolution keeps the same samples of
+ * the period, at least 128 of them or all when the period has fewer. When `span` holds more revolutions than this allows, only the
+ * first ones are repeated, and the orbit then rests at its initial state until `span`.
+ *
+ * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate` over one period
+ * @param {number} span the time to fill, at least the period
+ * @param {number} [most] the largest number of samples, 8192 by default
+ * @returns {{time: Float64Array, states: Float64Array, revolutions: number, rests: boolean}} the samples, the number of revolutions
+ *   that they follow, with a last one that `span` cuts short, and whether the orbit rests after them
+ */
+export function tile(orbit, span, most = 8192) {
+  const last = orbit.time.length - 1;
+  const period = orbit.time[last];
+  let whole = Math.floor(span / period + 1e-9);
+  let rest = span - whole * period;
+  if (rest < 1e-9 * period) rest = 0;
+  const limit = Math.max(1, Math.floor((most - 2) / Math.min(last, 128)));
+  const rests = whole + (rest > 0 ? 1 : 0) > limit;
+  if (rests) [whole, rest] = [limit, 0];
+  const revolutions = whole + (rest > 0 ? 1 : 0);
+  const per = Math.min(last, Math.floor((most - 2) / revolutions));
+  const times = [];
+  const rows = [];
+  for (let k = 0; k <= whole; k++)
+    for (let j = 0; j < per; j++) {
+      const r = Math.floor((j * last) / per);
+      if (k === whole && orbit.time[r] >= rest - 1e-9 * period) break;
+      times.push(k * period + orbit.time[r]);
+      rows.push(r);
+    }
+  if (rests) {
+    times.push(whole * period);
+    rows.push(0);
+  }
+  const n = rows.length + 1;
+  const time = Float64Array.from([...times, span]);
+  const states = new Float64Array(6 * n);
+  rows.forEach((r, k) => states.set(orbit.states.subarray(6 * r, 6 * r + 6), 6 * k));
+  // the last sample lies between two samples of the period, or at its end
+  let j = rest > 0 ? 0 : last - 1;
+  while (rest > 0 && j < last - 1 && orbit.time[j + 1] < rest) j++;
+  const w = rest > 0 ? (rest - orbit.time[j]) / (orbit.time[j + 1] - orbit.time[j]) : 1;
+  const from = rests ? 0 : j;
+  const to = rests ? 0 : j + 1;
+  for (let c = 0; c < 6; c++) states[6 * (n - 1) + c] = (1 - w) * orbit.states[6 * from + c] + w * orbit.states[6 * to + c];
+  return { time, states, revolutions, rests };
+}
+
+/**
  * The samples of a propagated periodic orbit in the xy plane, as a curve. The last sample is left out, since it is the first again.
  *
  * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate` over one period

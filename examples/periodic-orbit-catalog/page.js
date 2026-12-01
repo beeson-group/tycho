@@ -1,13 +1,12 @@
 // The page of the periodic-orbit catalog. It builds the whole body around one <tycho-viewer>, reads the catalog from the block
 // #catalog-data, and hands the viewer the orbits that it propagates. build.py joins catalog.js and this file into one module.
-import { Catalog, Slot, units, branchName, spread, statesCsv, splineCurve, resample } from './catalog.js';
+import { Catalog, Slot, units, branchName, spread, statesCsv, splineCurve, resample, tile } from './catalog.js';
 
 /* global tycho */
 
 // the members of the faint family are propagated at a looser tolerance than TOLERANCE, since each is one thin line among many
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
-const TILE_CAP = 8192;
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
 
@@ -146,39 +145,6 @@ function boldOrbit(l) {
   return l.bold.orbit;
 }
 
-/**
- * One period of an orbit repeated over `span`, so that the two slots run over the same time. The last sample lies at `span`, between
- * two samples of the period.
- */
-function tile(orbit, span) {
-  const last = orbit.time.length - 1;
-  const period = orbit.time[last];
-  const whole = Math.floor(span / period + 1e-9);
-  let rest = span - whole * period;
-  if (rest < 1e-9 * period) rest = 0;
-  const stride = Math.max(1, Math.ceil(((whole + 1) * last) / TILE_CAP));
-  const times = [];
-  const rows = [];
-  for (let k = 0; k < whole; k++)
-    for (let r = 0; r < last; r += stride) {
-      times.push(k * period + orbit.time[r]);
-      rows.push(r);
-    }
-  for (let r = 0; rest > 0 && r < last && orbit.time[r] < rest - 1e-9 * period; r += stride) {
-    times.push(whole * period + orbit.time[r]);
-    rows.push(r);
-  }
-  const n = rows.length + 1;
-  const time = Float64Array.from([...times, span]);
-  const states = new Float64Array(6 * n);
-  rows.forEach((r, k) => states.set(orbit.states.subarray(6 * r, 6 * r + 6), 6 * k));
-  let j = rest > 0 ? 0 : last - 1;
-  while (rest > 0 && j < last - 1 && orbit.time[j + 1] < rest) j++;
-  const w = rest > 0 ? (rest - orbit.time[j]) / (orbit.time[j + 1] - orbit.time[j]) : 1;
-  for (let c = 0; c < 6; c++) states[6 * (n - 1) + c] = (1 - w) * orbit.states[6 * j + c] + w * orbit.states[6 * (j + 1) + c];
-  return { time, states };
-}
-
 /** The arrays of one trajectory set, with the positions in the units shown and the nondimensional time, which is the angle of the rotating frame. */
 function packSet(name, orbits, length) {
   const total = orbits.reduce((sum, orbit) => sum + orbit.time.length, 0);
@@ -229,8 +195,16 @@ function familyArrays(l, length) {
 
 function orbitArrays(length) {
   const shown = shownLanes();
-  const span = Math.max(...shown.map((l) => l.slot.branch.period[l.slot.member]));
-  return Object.assign({}, ...shown.map((l) => packSet(`orbit-${l.id}`, [tile(boldOrbit(l), span)], length)));
+  const periods = shown.map((l) => l.slot.branch.period[l.slot.member]);
+  const span = Math.max(...periods);
+  // the two slots run over the same time, which is the longer of their periods
+  const tiles = shown.map((l) => tile(boldOrbit(l), span));
+  const longest = shown[periods.indexOf(span)].name.toLowerCase();
+  const rests = (l, k) =>
+    `The ${l.name.toLowerCase()} orbit is repeated ${tiles[k].revolutions} times, and its marker then rests until the ${longest} orbit has ended its period.`;
+  ui.rest.textContent = shown.flatMap((l, k) => (tiles[k].rests ? [rests(l, k)] : [])).join(' ');
+  ui.rest.hidden = ui.rest.textContent === '';
+  return Object.assign({}, ...shown.map((l, k) => packSet(`orbit-${l.id}`, [tiles[k]], length)));
 }
 
 /** The surfaces of the two bodies as three circles each, in the rotating frame. */
@@ -1405,6 +1379,8 @@ function makeViewer() {
   return made;
 }
 
+// what the page says under the viewer when a much shorter orbit is not repeated over the whole period of the other
+ui.rest = el('p', { class: 'rest', role: 'note', hidden: true });
 ui.tabs = el(
   'nav',
   { class: 'tabs', role: 'tablist', 'aria-label': 'Panes' },
@@ -1427,7 +1403,7 @@ document.body.append(
       text: `Data: NASA/JPL Solar System Dynamics, retrieved on ${catalog.meta.retrieved}. The changes to the data are listed under System and credits.`,
     }),
   ),
-  el('div', { id: 'stage' }, makeViewer()),
+  el('div', { id: 'stage' }, makeViewer(), ui.rest),
   ui.tabs,
   buildChart(),
   buildTable(),

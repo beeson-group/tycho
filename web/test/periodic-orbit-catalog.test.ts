@@ -19,6 +19,7 @@ import {
   splineCurve,
   spread,
   statesCsv,
+  tile,
   units,
 } from '../../examples/periodic-orbit-catalog/catalog.js';
 
@@ -229,6 +230,61 @@ describe('the integrator', () => {
 
   it('throws for a state at a body, where the equations of motion are singular', () => {
     expect(() => propagate([1 - 0.0121, 0, 0, 0, 0, 0], 0.0121, 10)).toThrow(/the step of the integrator/);
+  });
+});
+
+describe('an orbit repeated over the period of another', () => {
+  // a circle of the given period, sampled at equal times, with the first state again at the end
+  const circular = (period: number, samples: number) => {
+    const time = Float64Array.from({ length: samples + 1 }, (_, k) => (k * period) / samples);
+    const states = new Float64Array(6 * (samples + 1));
+    time.forEach((t, k) => states.set([Math.cos((2 * Math.PI * t) / period), Math.sin((2 * Math.PI * t) / period)], 6 * k));
+    return { time, states };
+  };
+  const increasing = (time: Float64Array) => time.every((t, k) => k === 0 || t > time[k - 1]);
+
+  it('never has more samples than the cap, for any two periods', () => {
+    for (const samples of [256, 700, 2048])
+      for (const ratio of [1, 1.0000001, 1.5, 2, 3.999, 7.3, 62.9, 63, 63.5, 100, 1e3, 761000, 1e9]) {
+        const period = 0.0056;
+        const tiled = tile(circular(period, samples), ratio * period);
+        expect(tiled.time.length).toBeLessThanOrEqual(8192);
+        expect(tiled.states.length).toBe(6 * tiled.time.length);
+        expect(increasing(tiled.time)).toBe(true);
+        expect(tiled.time.at(-1)).toBe(ratio * period);
+        // each repeated revolution keeps the samples of a closed curve
+        const first = tiled.time.findIndex((t) => t >= period * (1 - 1e-12));
+        expect(first === -1 ? tiled.time.length : first).toBeGreaterThanOrEqual(Math.min(128, Math.floor(ratio * samples)));
+        // 63 revolutions of 128 samples are the most that the cap holds
+        expect(tiled.rests).toBe(ratio > 63);
+        expect(tiled.revolutions).toBe(Math.min(Math.ceil(ratio), 63));
+      }
+  });
+
+  it('follows the orbit over every revolution, and ends between two samples', () => {
+    const period = 2;
+    const tiled = tile(circular(period, 256), 7.3);
+    expect(tiled.rests).toBe(false);
+    expect(tiled.revolutions).toBe(4);
+    for (let k = 0; k < tiled.time.length; k++) {
+      const angle = Math.PI * tiled.time[k];
+      expect(tiled.states[6 * k]).toBeCloseTo(Math.cos(angle), 3);
+      expect(tiled.states[6 * k + 1]).toBeCloseTo(Math.sin(angle), 3);
+    }
+  });
+
+  it('repeats only the first revolutions of a much shorter orbit, and then rests at the initial state', () => {
+    // the periods of a long-period orbit and of a low prograde orbit of the Sun and Mars
+    const tiled = tile(circular(0.0056, 2048), 4263);
+    const n = tiled.time.length;
+    expect(tiled.rests).toBe(true);
+    expect(tiled.revolutions).toBe(63);
+    expect(n).toBeLessThanOrEqual(8192);
+    expect(tiled.time[n - 2]).toBeCloseTo(63 * 0.0056, 12);
+    expect(Array.from(tiled.states.subarray(6 * (n - 2)))).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+    // the revolutions before are whole, and not the initial position at every sample
+    const xs = new Set(Array.from({ length: n }, (_, k) => tiled.states[6 * k].toFixed(6)));
+    expect(xs.size).toBeGreaterThan(60);
   });
 });
 

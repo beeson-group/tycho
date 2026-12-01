@@ -51,14 +51,24 @@ function arc(n, turn) {
 }
 const half = () => arc(100, Math.PI);
 const whole = () => arc(400, 2 * Math.PI);
-// counts the buffers that the WebGL context of the viewer holds
-let buffers = 0;
-function countBuffers() {
-  const g = viewer.shadowRoot.querySelector('canvas[data-engine]').getContext('webgl2');
-  const make = g.createBuffer.bind(g), drop = g.deleteBuffer.bind(g);
-  g.createBuffer = () => (buffers++, make());
-  g.deleteBuffer = (b) => (buffers--, drop(b));
-}
+// counts the buffers that each WebGL context holds, which are those that it made and did not delete
+const counts = new WeakMap();
+const count = (g) => counts.get(g) ?? counts.set(g, { held: 0, made: new WeakSet() }).get(g);
+const { createBuffer, deleteBuffer } = WebGL2RenderingContext.prototype;
+WebGL2RenderingContext.prototype.createBuffer = function () {
+  const b = createBuffer.call(this);
+  if (b !== null) {
+    count(this).made.add(b);
+    count(this).held++;
+  }
+  return b;
+};
+WebGL2RenderingContext.prototype.deleteBuffer = function (b) {
+  if (count(this).made.delete(b)) count(this).held--;
+  deleteBuffer.call(this, b);
+};
+const context = (v) => v.shadowRoot.querySelector('canvas[data-engine]').getContext('webgl2');
+const held = (v) => count(context(v)).held;
 // what the camera of a shown panel shows in the plane of its 2d camera, how the camera is turned, and the direction in which it looks
 function pose(pid) {
   const p = viewer.renderer.panels.get(pid);
@@ -71,6 +81,40 @@ async function settle() {
   // the static layers of a panel drawn again shortly after a draw are refined 150 ms later
   await new Promise((r) => setTimeout(r, 250));
   for (let k = 0; k < 2; k++) await frame();
+}
+// a scene whose trajectory layers are drawn while its toggle is on
+function toggled(title) {
+  const s = scene(title);
+  s.inputs = { shown: { kind: 'toggle', default: true } };
+  for (const layer of s.panels.main.layers) layer.visible = { input: 'shown' };
+  return s;
+}
+const show = (v, shown) => v.store.update((s) => ({ ...s, inputs: { shown } }));
+// a second viewer over the first one, which shows toggled() after change() changed it
+async function second(change = () => {}) {
+  const v = document.createElement('tycho-viewer');
+  v.setAttribute('theme', 'dark');
+  v.style.cssText = 'position: absolute; left: 0; top: 0';
+  document.body.append(v);
+  const s = toggled('second');
+  change(s);
+  await v.loadArrays(s, half());
+  await settle();
+  return v;
+}
+// replaces the arrays of a viewer while its toggle hides the layers, three times, and returns by how many buffers its WebGL context grew
+async function swapHidden(v) {
+  const before = held(v);
+  for (let k = 0; k < 3; k++) {
+    show(v, false);
+    await frame();
+    await v.updateArrays(k % 2 === 0 ? whole() : half());
+    show(v, true);
+    await frame();
+  }
+  await v.updateArrays(half());
+  await settle();
+  return held(v) - before;
 }
 </script></body></html>`;
 
@@ -100,7 +144,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       await document.fonts.ready;
       await settle();
       viewer.shadowRoot.querySelector('canvas[data-engine]').kept = true;
-      countBuffers();
     })()`);
   }, 90000);
 
@@ -213,7 +256,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
 
   it('deletes the buffers of the arrays that it replaces', async () => {
     await after(`await viewer.loadArrays(scene('first'), half())`);
-    const held = await chrome.evaluate<number>('buffers');
+    const held = await chrome.evaluate<number>('held(viewer)');
     const later = await chrome.evaluate<number>(`(async () => {
       for (let k = 0; k < 40; k++) {
         if (k % 2 === 0) await viewer.updateArrays(k % 4 === 0 ? whole() : half());
@@ -222,10 +265,218 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       }
       await viewer.loadArrays(scene('first'), half(), { keepView: true });
       await settle();
-      return buffers;
+      return held(viewer);
     })()`);
     expect(later).toBe(held);
     expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('deletes the buffers of the arrays that it replaces while a toggle hides the layers that drew them', async () => {
+    await after(`await viewer.loadArrays(toggled('toggled'), half())`);
+    expect(await chrome.evaluate<number>('swapHidden(viewer)')).toBe(0);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('deletes the buffers of hidden layers that a panel with opacity 0 built before the panel that drew them', async () => {
+    const grew = await chrome.evaluate<number>(`(async () => {
+      const v = await second((s) => {
+        s.panels.faded = { ...s.panels.main, opacity: 0 };
+        s.initial.panels.p1.panel = 'faded';
+      });
+      const grew = await swapHidden(v);
+      v.remove();
+      return grew;
+    })()`);
+    expect(grew).toBe(0);
+  }, 120000);
+
+  it('keeps the buffers that a panel still draws while a toggle hides the layers of the other panel over the same arrays', async () => {
+    const grew = await chrome.evaluate<number[]>(`(async () => {
+      const v = await second((s) => {
+        s.panels.other = scene('').panels.main;
+        s.initial.panels.p2.panel = 'other';
+      });
+      const before = held(v);
+      show(v, false);
+      await settle();
+      const hidden = held(v) - before;
+      show(v, true);
+      await settle();
+      const shown = held(v) - before;
+      v.remove();
+      return [hidden, shown];
+    })()`);
+    expect(grew).toEqual([0, 0]);
+  }, 120000);
+
+  it('deletes the buffers of layers that were hidden when the renderer released its WebGL context and made another', async () => {
+    const result = await chrome.evaluate<{ made: boolean; grew: number; error: number }>(`(async () => {
+      const v = await second();
+      show(v, false);
+      await frame();
+      const old = context(v);
+      v.renderer.release();
+      show(v, true);
+      await settle();
+      const made = context(v) !== old && !context(v).isContextLost();
+      const grew = await swapHidden(v);
+      const error = context(v).getError();
+      v.remove();
+      return { made, grew, error };
+    })()`);
+    expect(result).toEqual({ made: true, grew: 0, error: 0 });
+  }, 120000);
+
+  it('deletes the buffers of layers that were hidden when the browser took the WebGL context and gave it back, without a WebGL error', async () => {
+    const result = await chrome.evaluate<{ same: boolean; grew: number; error: number }>(`(async () => {
+      const v = await second();
+      show(v, false);
+      await frame();
+      const g = context(v);
+      // a viewer that is not displayed does not draw, hence it does not make another context in place of the one taken
+      v.style.display = 'none';
+      await settle();
+      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
+      const lose = g.getExtension('WEBGL_lose_context');
+      const lost = event('webglcontextlost');
+      lose.loseContext();
+      await lost;
+      await settle();
+      const restored = event('webglcontextrestored');
+      lose.restoreContext();
+      await restored;
+      // the context given back does not hold the buffers that it made before
+      counts.delete(g);
+      v.style.display = '';
+      show(v, true);
+      await settle();
+      const same = context(v) === g && !g.isContextLost();
+      const grew = await swapHidden(v);
+      const error = g.getError();
+      v.remove();
+      return { same, grew, error };
+    })()`);
+    expect(result).toEqual({ same: true, grew: 0, error: 0 });
+  }, 120000);
+
+  it('takes and gives back the WebGL context between a call of updateArrays and the next draw without a WebGL error', async () => {
+    const result = await chrome.evaluate<{ same: boolean; error: number }>(`(async () => {
+      const v = await second();
+      show(v, false);
+      await frame();
+      const g = context(v);
+      v.style.display = 'none';
+      await v.updateArrays(whole());
+      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
+      const lose = g.getExtension('WEBGL_lose_context');
+      const lost = event('webglcontextlost');
+      lose.loseContext();
+      await lost;
+      await settle();
+      const restored = event('webglcontextrestored');
+      lose.restoreContext();
+      await restored;
+      v.style.display = '';
+      show(v, true);
+      await settle();
+      const same = context(v) === g && !g.isContextLost();
+      const error = g.getError();
+      v.remove();
+      return { same, error };
+    })()`);
+    expect(result).toEqual({ same: true, error: 0 });
+  }, 120000);
+
+  it('draws a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
+    const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
+      const v = await second((s) => {
+        s.panels.main.camera = { kind: '2d', aspect: 'free' };
+        for (const layer of s.panels.main.layers) layer.dash = [12, 8];
+      });
+      // the viewer is drawn by hand from here on, twice per width, since the passes of a new aspect are filled at the second draw
+      cancelAnimationFrame(v.raf);
+      v.raf = 0;
+      v.schedule = () => {};
+      const r = v.renderer;
+      // static layers that are drawn twice within 100 ms are drawn without antialiasing the second time, hence the pictures would depend on the clock
+      r.coarseDrags = false;
+      const g = context(v);
+      const picture = (w) => {
+        for (let k = 0; k < 2; k++) r.renderAt(v.store.state, 0.6, w, 540, 1);
+        const pixels = new Uint8Array(4 * g.drawingBufferWidth * g.drawingBufferHeight);
+        g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pixels);
+        return pixels.join();
+      };
+      // the arclengths of a dash are computed for the aspect of the panel, hence they change with its width
+      const narrow = picture(600);
+      const wide = picture(800);
+      const before = [held(v), r.gl.info.memory.geometries];
+      let same = true;
+      for (let k = 0; k < 20; k++) {
+        same &&= picture(600) === narrow;
+        same &&= picture(800) === wide;
+      }
+      const grew = [held(v) - before[0], r.gl.info.memory.geometries - before[1]];
+      // the draws of new arrays compute their arclengths for the width of their first draw
+      await v.updateArrays(half());
+      const result = { same: same && picture(800) === wide, differ: narrow !== wide, grew, error: g.getError() };
+      v.remove();
+      return result;
+    })()`);
+    expect(result).toEqual({ same: true, differ: true, grew: [0, 0], error: 0 });
+  }, 120000);
+
+  it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);
+    const before = await middle();
+    // the trajectory moves 100 along x, which a fit would follow
+    await after(`
+      const s = scene('first');
+      s.panels.main.margin = { left: 0.2 };
+      const a = half();
+      a.pos.data = a.pos.data.map((x, i) => (i % 3 === 0 ? x + 100 : x));
+      await viewer.loadArrays(s, a, { keepView: true })`);
+    expect(Math.abs((await middle()) - before)).toBeLessThan(1e-9);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  /** The errors of the two panels that draw a body whose image is a PNG in an instance of `type`, a class of the page, over shared memory. */
+  const imageErrors = (type: string) =>
+    chrome.evaluate<(string | null)[]>(`(async () => {
+      const s = scene('moon');
+      s.version = '0.4';
+      s.bodies = { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } };
+      s.panels.main.layers.push({ kind: 'body', body: 'moon' });
+      const c = new OffscreenCanvas(8, 8);
+      c.getContext('2d').fillRect(0, 0, 8, 8);
+      const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      // the memory of a WebAssembly module that threads share is a SharedArrayBuffer, also on a page that is not cross-origin isolated
+      const shared = () => new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
+      const moon = new (${type})(shared(), 0, png.length);
+      moon.set(png);
+      await viewer.loadArrays(s, { ...half(), moon });
+      await settle();
+      await viewer.renderer.ready();
+      await settle();
+      return ['p1', 'p2'].map((pid) => viewer.renderer.panels.get(pid).error);
+    })()`);
+
+  it('decodes the image of a body from a typed array over shared memory', async () => {
+    expect(await imageErrors('Uint8Array')).toEqual([null, null]);
+  }, 120000);
+
+  it('decodes the image of a body from a subclass of Uint8Array over shared memory whose slices are over shared memory too', async () => {
+    const type = `class extends Uint8Array {
+      static get [Symbol.species]() {
+        return class extends Uint8Array {
+          constructor(length) {
+            super(shared(), 0, length);
+          }
+        };
+      }
+    }`;
+    expect(await imageErrors(type)).toEqual([null, null]);
   }, 120000);
 
   it('keeps the scene shown when a call is rejected', async () => {

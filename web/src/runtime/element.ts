@@ -650,7 +650,15 @@ function checked<T>(read: () => T): T {
   try {
     return read();
   } catch (e) {
-    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${(e as Error).message}`);
+    if (e instanceof TychoError) throw e;
+    let why: string;
+    try {
+      why = `${e instanceof Error ? e.message : String(e)}`;
+    } catch {
+      // e.g. an object without a prototype
+      why = 'a value was thrown that has no text';
+    }
+    throw new TychoError('scene', `the scene and its arrays cannot be read: ${why}`);
   }
 }
 
@@ -866,6 +874,8 @@ export class TychoViewerElement extends Base {
 
   /** Loads the scene that the page gives this viewer. A viewer without any source stays empty until a caller invokes `load`. */
   private async loadFromSources(): Promise<void> {
+    // the count of loads begun at which an error is shown, which is 0 while the sources are read and 1 during the load of their bytes
+    let own = 0;
     try {
       const scene = this.source('scene');
       const data = this.source('data');
@@ -876,9 +886,11 @@ export class TychoViewerElement extends Base {
       if (scene === null || data === null) throw new Error(`the ${scene === null ? 'scene' : 'data'} is missing`);
       const [sceneBytes, dataBytes] = await Promise.all([this.read(scene), this.read(data)]);
       if (this.loads > 0) return;
+      own = 1;
       await this.load(new TextDecoder('utf-8').decode(sceneBytes), dataBytes);
     } catch (e) {
-      this.fail(`the scene did not load: ${(e as Error).message}`);
+      // a call of load or loadArrays made in the meantime takes precedence over the error, as over the bytes
+      if (this.loads === own) this.fail(`the scene did not load: ${(e as Error).message}`);
     }
   }
 
@@ -896,6 +908,8 @@ export class TychoViewerElement extends Base {
       data = await Container.parse(dataBytes);
       if (ticket !== this.loads) return;
       for (const w of validate(scene, data)) console.warn(`TyCHO: ${w}`);
+      // console.warn may be a function of the page that begins a later load
+      if (ticket !== this.loads) return;
     } catch (e) {
       if (ticket !== this.loads) return;
       this.stop();
@@ -907,6 +921,7 @@ export class TychoViewerElement extends Base {
     this.sceneText = sceneText;
     this.geometry = new GeometryCache(scene, data);
     this.store = new Store(this.recall(), scene.clock.frame_count);
+    this.stopAt = null;
     this.choice = this.templateChoice();
     this.statusEl.hidden = true;
     this.applyTheme();
@@ -932,7 +947,9 @@ export class TychoViewerElement extends Base {
    * is still read.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
-    const { text, next, data } = checked(() => {
+    // a getter of the scene, of the arrays, or of the options may begin a later load, which takes precedence
+    const ticket = this.loads;
+    const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
       const data = new MemoryArrays(arrays);
       // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
@@ -942,9 +959,9 @@ export class TychoViewerElement extends Base {
         this.warned.add(w);
         console.warn(`TyCHO: ${w}`);
       }
-      return { text, next, data };
+      return { text, next, data, keepView: options.keepView === true };
     });
-    this.swap(next, text, data, options.keepView === true);
+    if (ticket === this.loads) this.swap(next, text, data, keepView);
   }
 
   /**
@@ -956,12 +973,13 @@ export class TychoViewerElement extends Base {
     const scene = this.scene;
     const shown = this.memory;
     if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+    const ticket = this.loads;
     const data = checked(() => {
       const data = new MemoryArrays(arrays, shown);
       validate(scene, data);
       return data;
     });
-    this.swap(scene, this.sceneText, data, true);
+    if (ticket === this.loads) this.swap(scene, this.sceneText, data, true);
   }
 
   /**
@@ -981,7 +999,10 @@ export class TychoViewerElement extends Base {
     this.scene = scene;
     this.sceneText = text;
     this.geometry = new GeometryCache(scene, data);
-    if (fresh) this.store = new Store(structuredClone(scene.initial), scene.clock.frame_count);
+    if (fresh) {
+      this.store = new Store(structuredClone(scene.initial), scene.clock.frame_count);
+      this.stopAt = null;
+    }
     const store = this.store!;
     this.renderer?.setScene(scene, this.geometry, keepView);
     if (rebuilt) {
@@ -1008,17 +1029,28 @@ export class TychoViewerElement extends Base {
       this.invalidate();
       return;
     }
+    // playTo goes on to its step when the new scene has the step at the same time, and the clock runs on without a stop otherwise
+    const stop = this.stopAt;
+    if (stop !== null && stop.index >= 0) {
+      const was = old!.steps![stop.index]!;
+      const index = (scene.steps ?? []).findIndex((st) => st.id === was.id && st.at === was.at);
+      this.stopAt = index < 0 ? null : { ...stop, index };
+    }
     if (JSON.stringify(scene.clock) !== JSON.stringify(old!.clock)) {
       store.setFrameCount(scene.clock.frame_count);
       this.seekFrame(store.frame);
     }
-    store.set(repair(scene, store.state));
+    // repair falls back to the whole initial state for a clock channel that the scene lacks, which would drop the inputs and the layout
+    const kept = store.state;
+    store.set(repair(scene, scene.clock.channels.includes(kept.clock.channel) ? kept : { ...kept, clock: scene.initial.clock }));
     if (!rebuilt) return;
     for (const p of this.pickers) p.collapseIfCut();
     if (store.playing) {
-      // the Playback group was built for a paused clock, and playback goes on from the progress that it reached
-      if (this.playProgress !== null) this.heldProgress = this.playProgress;
+      // the Playback group was built for a paused clock. playback keeps its anchor, from which the stop of playTo is counted
+      const { anchor, playProgress } = this;
       this.onChange('playing');
+      this.anchor = anchor;
+      this.playProgress = playProgress;
     }
   }
 

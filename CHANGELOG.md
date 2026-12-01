@@ -20,6 +20,12 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - In the top bar, a tabs control with eight or more choices is shown as a compact select, so that the controls stay usable on phones and in narrow layouts (#69).
 
+### Fixed
+
+- A `playTo` under way ends when `load` shows another scene (#80). Playback of the new scene paused once at the time of the step of the old scene, and the viewer then fired the event `tycho-step` of the step of the new scene with the same index.
+- The error of a file of the attributes `scene` and `data` that cannot be read does not cover a scene that `load` showed in the meantime (#80). The viewer showed this error in place of the panels of the scene.
+- A dashed trajectory under a free aspect is drawn from the same buffers when the shape of its panel changes (#81). The viewer made new buffers at every such change and kept the old ones.
+
 ## [0.3.1] - 2026-11-21
 
 Scene format 0.5 and data container version 2 are written and read at this version, as at 0.3.0. A scene that uses the forms added below, e.g. a marker colored by a colormap, is rejected by the runtime of 0.3.0.

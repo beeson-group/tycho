@@ -238,6 +238,9 @@ The warnings go to the console, each distinct warning once, and at most 100 dist
 
 The viewer keeps its WebGL context, its panels, and its state, i.e. the panels shown, their layout, the values of the inputs, the frame shown, and whether the clock runs.
 The state is repaired against the new scene as a stored state is, hence only the parts that do not fit the new scene are dropped.
+A clock channel that the new scene lacks is replaced by the channel of its initial state, and the rest of the state is kept.
+When the new scene has the same clock and the step of a `playTo` under way, with the same id at the same time, the viewer still pauses at this step.
+Otherwise the clock runs on without a pause.
 The top bar, the footer, and the headers of the panels are also kept when the new scene differs from the scene shown only in its trajectory sets and in the layers of its panels.
 For any other difference they are built again, which closes an open menu.
 A call with the text of the scene shown is the cheapest, since the scene is then not parsed again.
@@ -256,7 +259,9 @@ The promise is also rejected when the viewer does not show a scene of `loadArray
 
 The arrays are not copied, and the viewer reads them for as long as their scene is shown.
 The page must hence not write into a typed array before a later call has replaced it.
-A typed array over the memory of a WebAssembly module is detached when this memory grows, hence the page gives a new typed array, or a copy, after the memory grew.
+The buffer of the memory of a WebAssembly module has a fixed length, unless the page takes a resizable buffer with `toResizableBuffer()`.
+A typed array over such an `ArrayBuffer` of fixed length is detached when the memory grows, hence the page gives a new typed array, or a copy, after the memory grew.
+A typed array over a `SharedArrayBuffer` of fixed length is not detached, and it keeps its length when the memory grows.
 The image of a body is decoded once per typed array that holds its file, hence another image is given as another typed array.
 
 The state of a scene that `loadArrays` showed is neither restored from the local storage nor stored there.

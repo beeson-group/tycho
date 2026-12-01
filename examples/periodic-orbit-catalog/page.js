@@ -12,7 +12,7 @@ const PHONE = '(max-width: 760px)';
 // turbo, sampled at ten equal steps
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
-/** The parameters of a member that the page shows, each with its label, its explanation, and its unit. */
+/** The parameters of a member that the page shows, each with its label, its explanation, its unit, and the title of its axis when it differs from the label. */
 const PARAMETER = {
   jacobi: { name: 'C', tip: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².', log: false, unit: () => '' },
   period: { name: 'T', tip: 'The period of the orbit.', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
@@ -21,6 +21,7 @@ const PARAMETER = {
     tip: 'The stability index, (|λ| + 1/|λ|)/2 for the largest eigenvalue λ of the monodromy matrix. It is 1 for a linearly stable orbit.',
     log: true,
     unit: () => '',
+    axis: '½(|λₘₐₓ| + 1/|λₘₐₓ|)',
   },
   x: { name: 'x0', tip: 'The x of the initial state.', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
 };
@@ -862,7 +863,7 @@ function drawChart() {
   const axis = (parameter) => {
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const [lo, hi] = extentOf(parameter);
-    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: titled(parameter, u) };
+    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: PARAMETER[parameter].axis ?? titled(parameter, u) };
   };
   const [ax, ay] = [axis(view.chart.x), axis(view.chart.y)];
   const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));

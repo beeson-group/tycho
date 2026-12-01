@@ -450,6 +450,24 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
       });
 
+      it('titles the stability axis of the parameter panel with its definition, and names it stability in the menu', async () => {
+        const seen = await run<{ texts: string[]; option: string }>(`
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          await set(control('chart-y'), 'period');
+          await set(control('chart-y'), 'stability');
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return { texts, option: control('chart-y').selectedOptions[0].textContent };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.texts).toContain('½(|λₘₐₓ| + 1/|λₘₐₓ|)');
+        expect(seen.texts).not.toContain('stability');
+        expect(seen.option).toBe('stability');
+      });
+
       it('filters the members by a range of the period', async () => {
         const filtered = await run<{ all: number; left: number; max: string; count: string; table: string; inside: boolean; after: number }>(`
           const { slot, ui } = catalogPage;

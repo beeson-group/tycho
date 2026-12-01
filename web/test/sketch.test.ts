@@ -177,12 +177,12 @@ describe('the fit of a stroke', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const stroke = drawn(seed);
       const closed = seed % 3 === 0;
-      const most = Math.max(4, Math.min(64, stroke.length >> 2));
+      const most = Math.max(4, Math.min(64, stroke.length >> 1));
       let count = 4;
       while (count < most && fitSpline(stroke, closed, count).error > TOLERANCE) count++;
       const plain = fitSpline(stroke, closed, count);
       // a stroke that does not fit with 64 control points and may have more is searched further, and is not compared
-      if (plain.error > TOLERANCE && stroke.length >> 2 > 64) continue;
+      if (plain.error > TOLERANCE && stroke.length >> 1 > 64) continue;
       compared++;
       const fit = fitStroke(stroke, closed);
       expect(fit.points.length / 2, `the stroke of seed ${seed}`).toBe(count);
@@ -230,10 +230,10 @@ describe('the fit of a stroke', () => {
     expect(fit.points.length / 2).toBe(MAX_CONTROL_POINTS);
     expect(fit.error).toBeGreaterThan(TOLERANCE);
     expect(fit.error).toBe(fitSpline(stroke, false, MAX_CONTROL_POINTS).error);
-    // a shorter stroke stops at half as many control points as it has samples
+    // a shorter stroke stops at as many control points as it has samples
     const short = fitStroke(stroke.slice(0, 200), false);
-    expect(short.points.length / 2).toBe(50);
-    expect(short.error).toBe(fitSpline(stroke.slice(0, 200), false, 50).error);
+    expect(short.points.length / 2).toBe(100);
+    expect(short.error).toBe(fitSpline(stroke.slice(0, 200), false, 100).error);
   });
   it('fits a long stroke of many turns with more than 64 control points, within the tolerance', () => {
     // a wave of 25 periods over 4000 px, which a spline of 64 control points does not follow
@@ -244,9 +244,14 @@ describe('the fit of a stroke', () => {
     expect(fit.error).toBeLessThanOrEqual(TOLERANCE);
     expect(fitSpline(stroke, false, fit.points.length / 2 - 1).error).toBeGreaterThan(TOLERANCE);
   });
-  it('uses four control points at least, and half as many as the samples of a short stroke at most', () => {
+  it('uses four control points at least, and as many as the samples of a short stroke at most', () => {
     expect(fitStroke([0, 0, 9, 3, 20, 3, 31, 12, 40, 30, 43, 55], false).points.length / 2).toBe(4);
-    expect(fitStroke(arc(100, 100, 40, 0, 6, 14, 3), false).points.length / 2).toBeLessThanOrEqual(7);
+    expect(fitStroke(arc(100, 100, 40, 0, 6, 14, 3), false).points.length / 2).toBeLessThanOrEqual(14);
+    // a zigzag of six samples is more than 15 px from a spline of four or five control points, and within the tolerance of one of six
+    const zigzag = [0, 0, 12, 24, 24, 0, 36, 24, 48, 0, 60, 24];
+    const fit = fitStroke(zigzag, false);
+    expect(fit.points.length / 2).toBe(6);
+    expect(fit.error).toBeLessThanOrEqual(TOLERANCE);
   });
 });
 

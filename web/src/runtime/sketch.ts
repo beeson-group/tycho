@@ -195,10 +195,10 @@ export function fewest(from: number, most: number, passes: (n: number) => boolea
 
 /**
  * Fits a spline to the samples of a stroke, with the first number of control points from `from` on that keeps it within the tolerance, as
- * `fewest` finds it. A spline has four control points at least, and at most half as many as the stroke has samples, up to the largest number.
+ * `fewest` finds it. A spline has four control points at least, and at most as many as the stroke has samples, up to the largest number.
  */
 export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MIN_CONTROL_POINTS): Fit {
-  const most = Math.max(MIN_CONTROL_POINTS, Math.min(MAX_CONTROL_POINTS, samples.length >> 2));
+  const most = Math.max(MIN_CONTROL_POINTS, Math.min(MAX_CONTROL_POINTS, samples.length >> 1));
   const t = chordFractions(samples, closed);
   const fits = new Map<number, Fit>();
   const count = fewest(Math.min(Math.max(from, MIN_CONTROL_POINTS), most), most, (n) => {

@@ -911,6 +911,7 @@ export class TychoViewerElement extends Base {
     this.sceneText = sceneText;
     this.geometry = new GeometryCache(scene, data);
     this.store = new Store(this.recall(), scene.clock.frame_count);
+    this.stopAt = null;
     this.choice = this.templateChoice();
     this.statusEl.hidden = true;
     this.applyTheme();
@@ -988,7 +989,10 @@ export class TychoViewerElement extends Base {
     this.scene = scene;
     this.sceneText = text;
     this.geometry = new GeometryCache(scene, data);
-    if (fresh) this.store = new Store(structuredClone(scene.initial), scene.clock.frame_count);
+    if (fresh) {
+      this.store = new Store(structuredClone(scene.initial), scene.clock.frame_count);
+      this.stopAt = null;
+    }
     const store = this.store!;
     this.renderer?.setScene(scene, this.geometry, keepView);
     if (rebuilt) {

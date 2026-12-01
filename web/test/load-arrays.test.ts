@@ -461,6 +461,24 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 1, at: L / 4 }]);
   });
 
+  it('does not stop at the step of a playTo that was under way when load showed a scene or failed, and shows the scene of a later loadArrays', async () => {
+    const L = loopSeconds(scene().clock);
+    for (const text of [JSON.stringify(scene({ title: 'loaded' })), '{']) {
+      const { v } = await shown(scene({ steps: [{ id: 'old', at: L / 4 }] }));
+      v.playTo('old');
+      await v.load(text, tyd());
+      // a second scene replaces the one of a load, and it is the first scene shown after a load that failed
+      for (const title of ['second', 'third']) {
+        expect(await rejection(v.loadArrays(scene({ title }), arrays()))).toBe('no error');
+        expect(v.scene.title).toBe(title);
+        attach(v);
+      }
+      v.play();
+      v.tick(v.anchor.time + 500 * L);
+      expect(v.playing).toBe(true);
+    }
+  });
+
   it('shows a scene after a load that failed', async () => {
     const v = viewer();
     await v.load('{', tyd());

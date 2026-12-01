@@ -109,6 +109,7 @@ The Export video button in the footer records the current state as an MP4 video.
 The button opens a row of options, i.e. the size, the frame rate, and the number of loops, from one to four.
 The row shows the number of frames and the length of the video that these options give.
 The Start button records the video, showing a progress bar and a Cancel button, and then downloads the MP4, named after the scene's title.
+A viewer with the attribute `noexport` does not show the Export video button ([JavaScript API](../api/javascript.md)).
 
 The export freezes the state, i.e. the state does not change during the recording, and it starts at frame index 0.
 It draws each frame of the video at the progress that live playback reaches at the time of this frame, at the current playback speed.

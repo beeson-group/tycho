@@ -1368,12 +1368,12 @@ function applyTheme() {
 }
 
 /**
- * Puts a viewer for the width of the page in the place of the current one. On a phone the viewer keeps the controls of its panels,
- * and it is without its readouts of the frame rate, its View group, and its export. The attribute `minimal` is read once by a viewer,
- * hence a new viewer is made when the width crosses the width of a phone.
+ * Puts a viewer for the width of the page in the place of the current one. The viewer is without its Export capsule at every width.
+ * On a phone it keeps the controls of its panels, and it is also without its readouts of the frame rate and its View group.
+ * The attribute `minimal` is read once by a viewer, hence a new viewer is made when the width crosses the width of a phone.
  */
 function makeViewer() {
-  const made = el('tycho-viewer', { theme: view.theme, ...(phone.matches ? { minimal: 'panels' } : {}) });
+  const made = el('tycho-viewer', { theme: view.theme, noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) });
   made.addEventListener('tycho-input', pickedOnBar);
   viewer?.replaceWith(made);
   viewer = made;

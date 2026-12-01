@@ -68,8 +68,11 @@ Shift with a drag, or a drag with the right button, pans the view, and the wheel
 While the pointer is over such a panel, its keys are listed at its foot, except under `minimal` and `kiosk` and on a device whose pointer does not hover, such as a phone.
 
 A colorbar shows a colormap against its values at the top right of a panel.
+Its two end numbers are written with as many significant digits as show their difference, and at least three.
 When a shared parameter input is over the same parameter, the colorbar acts as a second slider for this input, except on a kiosk page.
-A click or a drag on the colorbar jumps the input to the stop nearest the value under the pointer, and with the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
+A click or a drag on the colorbar sets the input to the value under the pointer, as a range input does, and the member with the nearest value is shown.
+The marker on such a colorbar shows the value of the input.
+With the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
 
 The keys below act while the viewer element has the keyboard focus, also on one of its tabs or buttons, unless the control takes the key itself, as a button takes Space.
 In a text field or a select, every key is left to the field.
@@ -109,6 +112,7 @@ The Export video button in the footer records the current state as an MP4 video.
 The button opens a row of options, i.e. the size, the frame rate, and the number of loops, from one to four.
 The row shows the number of frames and the length of the video that these options give.
 The Start button records the video, showing a progress bar and a Cancel button, and then downloads the MP4, named after the scene's title.
+A viewer with the attribute `noexport` does not show the Export video button ([JavaScript API](../api/javascript.md)).
 
 The export freezes the state, i.e. the state does not change during the recording, and it starts at frame index 0.
 It draws each frame of the video at the progress that live playback reaches at the time of this frame, at the current playback speed.

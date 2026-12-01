@@ -67,6 +67,7 @@ This bundle registers the viewer like the ES module, and it also defines `tycho`
 | `autoplay` | present or absent, whatever its value. When present, the viewer plays once the scene is loaded and the element is visible |
 | `kiosk` | present or absent, whatever its value. When present, the viewer hides every control and plays as with `autoplay`, which suits a slide, and it neither restores nor stores the state |
 | `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
+| `noexport` | present or absent, whatever its value. When present, the footer does not show the Export video capsule, which suits a page that is not meant for videos. The viewer follows a later change of this attribute, which cancels an export started from the removed capsule. The method `exportVideo` stays available to scripts |
 
 The viewer takes each file from its child block marked `data-tycho="scene"` or `data-tycho="data"`, else from the attribute, else from the block with the id `tycho-scene` or `tycho-data`.
 A page can thus hold several viewers, each with its child blocks.
@@ -183,6 +184,8 @@ The rule is `input` for an id that the scene does not declare and for a value th
 The rule is `input-scope` for an input that is kept per panel when `panel` is not the key of a shown panel.
 
 A colorbar is a slider of a shared input of kind `parameter`, as described under [Using the page](../guide/html.md#using-the-page).
+A drag on it gives the value under the pointer, also between the values of the members that the colored layer draws.
+A page that draws a few members of a family can thus select among all of them, one by one.
 The same holds for a scene that `loadArrays` showed, and a call of `updateArrays` during a drag on the bar does not end the drag.
 The page below shows a family that is colored by the parameter `jacobi`, with the shared input `c` over this parameter.
 It integrates the orbit of the member that the person at the page selects on the colorbar, where `integrate` is a function of the page that returns the arrays of this orbit.

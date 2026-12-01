@@ -11,6 +11,7 @@
  *             for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the Add panel
  *             group and the icons of the panel headers stay, for a slide on which panels are added by hand. With the value
  *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
+ *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
  *
  * A block is a `<script type="application/octet-stream">` with base64 text, and `data-encoding="base64"` is the default and the
  * only encoding. Each file is taken from the viewer's own child block marked `data-tycho="scene"` or `data-tycho="data"`, else from
@@ -85,7 +86,8 @@ import {
   readoutPieces,
   readoutTiles,
   sliderStops,
-  stopAt,
+  barEnds,
+  barValue,
   type ColorbarLink,
   type FrameReport,
   type ReadoutTile,
@@ -719,7 +721,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * error of a scene that cannot be read in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme'];
+  static readonly observedAttributes = ['theme', 'noexport'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -841,6 +843,10 @@ export class TychoViewerElement extends Base {
   private lastLayout: Layout | null = null;
   /** Restates the export's length when the speed changes. */
   private refreshExport: (() => void) | null = null;
+  /** Cancels the export that was started from the footer, if one is running. */
+  private cancelExport: (() => void) | null = null;
+  /** The capsule, the options bar, and the note of the video export in the footer. */
+  private exportParts: HTMLElement[] = [];
 
   connectedCallback(): void {
     // a twin is set up by openTwin and not loaded from the page
@@ -863,8 +869,12 @@ export class TychoViewerElement extends Base {
     this.stop();
   }
 
-  attributeChangedCallback(): void {
-    this.applyTheme();
+  attributeChangedCallback(name: string): void {
+    if (name !== 'noexport') this.applyTheme();
+    else if (this.store !== null) {
+      this.cancelExport?.();
+      this.placeExport();
+    }
   }
 
   private buildShell(): void {
@@ -1953,7 +1963,7 @@ export class TychoViewerElement extends Base {
     reset.addEventListener('click', () => this.byControl(() => this.reset()));
     view.append(fit, reset);
     this.footer.append(view);
-    this.buildExport();
+    this.placeExport();
   }
 
   // video export
@@ -2044,6 +2054,16 @@ export class TychoViewerElement extends Base {
     this.draw(ratio);
   }
 
+  /** Builds the export capsule at the end of the footer, after removing the one built before, unless the attribute `noexport` is set. */
+  private placeExport(): void {
+    for (const part of this.exportParts) part.remove();
+    this.exportParts = [];
+    this.closeExport = null;
+    this.refreshExport = null;
+    this.cancelExport = null;
+    if (!this.hasAttribute('noexport')) this.buildExport();
+  }
+
   private buildExport(): void {
     const cap = capsule('Export', 'export');
     const button = el('button', 'disclose');
@@ -2052,11 +2072,13 @@ export class TychoViewerElement extends Base {
     const bar = el('div', 'exportbar');
     cap.appendChild(button);
     this.footer.appendChild(cap);
-    this.closeExport = null;
+    this.exportParts.push(cap);
     const missing = webCodecsMissing();
     if (missing !== null) {
       button.disabled = true;
-      this.footer.append(el('span', 'why', `video export is unavailable: ${missing}`));
+      const why = el('span', 'why', `video export is unavailable: ${missing}`);
+      this.footer.append(why);
+      this.exportParts.push(why);
       return;
     }
     const meter = el('span', 'xprog');
@@ -2201,9 +2223,11 @@ export class TychoViewerElement extends Base {
           meter.hidden = true;
         });
     });
-    cancel.addEventListener('click', () => running?.abort());
+    this.cancelExport = () => running?.abort();
+    cancel.addEventListener('click', this.cancelExport);
     bar.append(size, fps, loops, info, start, progress, cancel, close);
     this.footer.append(bar);
+    this.exportParts.push(bar);
   }
 
   // the top bar
@@ -2824,27 +2848,28 @@ export class TychoViewerElement extends Base {
         d.gradient = b.gradient;
         d.grad.style.background = b.gradient;
       }
-      // the ends are written as integers when both are integers, as for an iterate count, and to three significant digits otherwise
-      const digits = Number.isInteger(b.lo) && Number.isInteger(b.hi) ? undefined : 3;
-      setText(d.hi, formatNumber(b.hi, digits));
-      setText(d.lo, formatNumber(b.lo, digits));
+      const [lo, hi] = barEnds(b.lo, b.hi);
+      setText(d.hi, hi);
+      setText(d.lo, lo);
       d.range = [b.lo, b.hi];
-      d.mark.hidden = b.marker === null;
-      if (b.marker !== null) d.mark.style.bottom = `${(100 * b.marker).toFixed(2)}%`;
       d.band.hidden = b.band === null;
       if (b.band !== null) {
         d.band.style.bottom = `${(100 * b.band[0]).toFixed(2)}%`;
         d.band.style.height = `${(100 * (b.band[1] - b.band[0])).toFixed(2)}%`;
       }
       d.link = declared === undefined ? null : colorbarLink(scene, declared, b.label);
+      const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
+      // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
+      const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
+      d.mark.hidden = marker === null;
+      if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
       const g = d.grad;
       g.classList.toggle('live', d.link !== null);
-      if (d.link === null) {
+      if (d.link === null || value === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
         return;
       }
-      const value = this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number;
       g.setAttribute('role', 'slider');
       g.setAttribute('tabindex', '0');
       g.setAttribute('aria-orientation', 'vertical');
@@ -2873,7 +2898,7 @@ export class TychoViewerElement extends Base {
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
     // a pointer may move several times between two animation frames, and a page may compute an orbit at each event `tycho-input`
-    const set = oncePerFrame((t: number) => this.setFromBar(pid, d, t));
+    const set = oncePerFrame((t: number) => this.setFromBar(d, t));
     grad.addEventListener('pointerdown', (ev) => {
       if (d.link === null || ev.button !== 0) return;
       ev.preventDefault();
@@ -2907,13 +2932,15 @@ export class TychoViewerElement extends Base {
     return sliderStops({ scene: this.scene!, state: st, panel }, this.geometry!.sets, control);
   }
 
-  /** Sets the bar's parameter input to the stop nearest the value at `t` along the bar, as the top bar's slider does. */
-  private setFromBar(pid: string, d: BarDom, t: number): void {
+  /**
+   * Sets the bar's parameter input to the value at `t` along the bar, between the stops, as a range input does. A page that draws a few
+   * members of a family may thus select among all of them, and a layer that reads the input selects the member nearest the value.
+   */
+  private setFromBar(d: BarDom, t: number): void {
     if (d.link === null) return;
-    const stops = this.barStops(pid, d.link);
-    const i = stopAt(stops, d.range[0], d.range[1], t);
+    const value = barValue(d.range[0], d.range[1], t);
     const input = d.link.input;
-    if (i >= 0) this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, value)));
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {

@@ -9,6 +9,8 @@ With ``--added FOLDER``, the members that PyDyLAN computed past the ends of JPL'
 One JSON file is read per continued branch, named as JPL's answer.
 The answer must contain members of the same branch.
 For each end, the file gives the index of the starting row in JPL's answer, the reason why the family ends, and the added members.
+The reason is a short phrase, and its detail is written in sentences.
+The page shows both.
 The starting row must map to the first or last member in the packer's order.
 Each end can be continued once.
 If the branch has one member, the first continuation in the file goes at the first end and the second at the last.

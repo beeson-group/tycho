@@ -1245,13 +1245,6 @@ function renderRows() {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The system, the limits of the families, and the credits
 
-const REASONS = {
-  primary: 'at the surface of the primary',
-  secondary: 'at the surface of the secondary',
-  period: 'at the cap of the period',
-  corrector: 'where the corrector fails',
-};
-
 function buildAbout() {
   ui.about = el('div', { class: 'about' });
   return el('section', { class: 'pane', id: 'about', 'aria-label': 'System and credits' }, ui.about);
@@ -1281,8 +1274,10 @@ function syncAbout() {
     };
     const ends = (r.ends ?? []).map((end, k) => {
       if (end === null || end === undefined) return null;
-      const why = REASONS[end.reason] ?? String(end.reason ?? '').replaceAll('_', ' ');
-      return [k === 0 ? 'First member' : 'Last member', `The family ends ${why}${end.detail ? ` (${end.detail})` : ''}.`];
+      // the reason is a short phrase, marked as natural where JPL's members reach the end, and the detail is made of sentences
+      const reason = String(end.reason ?? '').replace(/^natural: /, '');
+      const text = [reason && `${reason[0].toUpperCase()}${reason.slice(1)}.`, end.detail].filter(Boolean).join(' ');
+      return [k === 0 ? 'End at the first member' : 'End at the last member', text];
     });
     const members = [
       `${l.slot.branch.count} in this page`,

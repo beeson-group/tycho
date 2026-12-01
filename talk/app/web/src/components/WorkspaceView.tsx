@@ -329,6 +329,16 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
+  useEffect(() => {
+    if (drawer !== 'exports') return;
+    const hasPending = exportJobs.some((j) => j.status === 'queued' || j.status === 'running');
+    if (!hasPending) return;
+    const timer = window.setInterval(() => {
+      void api.listExports(projectId).then((res) => setExportJobs(res.jobs)).catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [drawer, exportJobs, projectId]);
+
   const openExports = async () => {
     setDrawer(drawer === 'exports' ? null : 'exports');
     try {

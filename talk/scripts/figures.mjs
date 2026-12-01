@@ -72,6 +72,9 @@ const list = (dir) => {
 
 function usualFolders(env) {
   const folders = ['/Library/TeX/texbin', '/usr/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+  for (const tiny of [join(env.HOME ?? '', 'Library', 'TinyTeX', 'bin'), join(env.HOME ?? '', '.TinyTeX', 'bin'), join(env.APPDATA ?? '', 'TinyTeX', 'bin')]) {
+    folders.push(...list(tiny).map((arch) => join(tiny, arch)));
+  }
   for (const root of ['/usr/local/texlive', 'C:\\texlive', join(env.HOME ?? '', 'texlive')]) {
     for (const year of list(root).filter((name) => /^\d{4}$/.test(name)).sort().reverse()) {
       const bin = join(root, year, 'bin');

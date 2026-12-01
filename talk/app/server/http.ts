@@ -24,6 +24,7 @@ import {
   type TicketPurpose,
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
+import { ExportQueue } from './exports.ts';
 import {
   deleteProjectFolder,
   deleteProjectFile,
@@ -53,6 +54,7 @@ export type RunningAppServer = {
   deckOrigin: string | null;
   store: AppStore;
   pool: ProjectPool;
+  exportsQueue: ExportQueue;
   close: () => Promise<void>;
 };
 
@@ -217,6 +219,7 @@ export async function startAppServer(
   }
 
   const anyRole = () => true;
+  const exportsQueue = new ExportQueue(config, store, pool, log);
 
   const admitted = new Map<string, Set<Promise<unknown>>>();
 
@@ -757,6 +760,65 @@ export async function startAppServer(
         });
         return;
       }
+
+      if (sub === 'exports') {
+        if (method === 'GET') {
+          writeJson(res, 200, { jobs: await store.listExportJobs(auth.tokenHash, project.id) });
+          return;
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          const format = body.format;
+          if (format !== 'pdf' && format !== 'pptx' && format !== 'single' && format !== 'zip') {
+            writeJson(res, 400, { error: 'format must be pdf, pptx, single, or zip' });
+            return;
+          }
+          const mode = body.mode === 'light' ? 'light' : 'dark';
+          const job = await store.enqueueExport(auth.tokenHash, project.id, format, mode);
+          exportsQueue.enqueue({
+            job,
+            projectSlug: project.slug,
+            themeVersion: project.themeVersion,
+            still: body.still === true,
+          });
+          writeJson(res, 202, { job });
+          return;
+        }
+      }
+
+      const exportDownload = /^exports\/([^/]+)\/download$/.exec(sub);
+      if (exportDownload && method === 'GET') {
+        const jobId = decodeURIComponent(exportDownload[1]);
+        const jobs = await store.listExportJobs(auth.tokenHash, project.id);
+        const job = jobs.find((j) => j.id === jobId);
+        if (!job || job.status !== 'done' || !job.fileName) {
+          writeJson(res, 404, { error: 'export artifact not ready' });
+          return;
+        }
+        const filePath = exportsQueue.artifactPath(job.id, job.fileName);
+        if (!existsSync(filePath)) {
+          writeJson(res, 404, { error: 'export file missing on disk' });
+          return;
+        }
+        const info = statSync(filePath);
+        const mime =
+          job.format === 'pdf'
+            ? 'application/pdf'
+            : job.format === 'pptx'
+              ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+              : job.format === 'zip'
+                ? 'application/zip'
+                : 'text/html; charset=utf-8';
+        const safeName = job.fileName.replace(/["\\\r\n]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Content-Length': String(info.size),
+          'Content-Disposition': `attachment; filename="${safeName}"`,
+          'Cache-Control': 'no-store',
+        });
+        createReadStream(filePath).pipe(res);
+        return;
+      }
     }
 
     if (path.startsWith('/api/admin/')) {
@@ -1071,11 +1133,13 @@ export async function startAppServer(
     deckOrigin,
     store,
     pool,
+    exportsQueue,
     close: async () => {
       closing = true;
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
+      await exportsQueue.drain();
       await pool.closeAll();
       await stopped;
       clearTimeout(force);

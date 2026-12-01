@@ -163,6 +163,8 @@ The event bubbles out of a shadow root, as `tycho-step` does.
 | `value` | the new value, which is a number for an input of kind `parameter` or `number`, a string for a choice, a boolean for a toggle, and an array of `[x, y]` pairs for an input of kind `points_2d` |
 | `panel` | the key of the shown panel in `state.panels` for an input that is kept per panel, and `null` for a shared input |
 
+The TypeScript type of the detail is exported as `InputDetail`.
+
 The controls are the sliders, the tabs and the menus of the choices, the toggles, the pole-zero pad, the colorbars, the keys that move a slider, and the Reset scene button.
 The event is fired once for each input whose value changed, when `state` already has the new value.
 A control that leaves the value as it is, e.g. a click on the tab that is selected, does not fire the event.

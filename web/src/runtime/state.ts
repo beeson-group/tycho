@@ -125,8 +125,11 @@ export function withInput(scene: Scene, state: State, id: string, value: InputVa
   return { ...state, inputs: put(state.inputs, id, clean) };
 }
 
-/** An input whose value changed, with its new value. `panel` is the id of the shown panel for an input of scope `per_panel`, and null otherwise. */
-export interface InputChange {
+/**
+ * The detail of the event `tycho-input`, i.e. an input whose value changed, with its new value. `panel` is the id of the shown panel for
+ * an input of scope `per_panel`, and null otherwise.
+ */
+export interface InputDetail {
   id: string;
   value: InputValue;
   panel: string | null;
@@ -136,8 +139,8 @@ export interface InputChange {
  * The inputs whose values differ between the states `before` and `after`, in the order of the inputs in the scene. The default of an
  * input is taken where a value is not set. An input of scope `per_panel` is compared in the panels that are shown in both states.
  */
-export function inputChanges(scene: Scene, before: State, after: State): InputChange[] {
-  const out: InputChange[] = [];
+export function inputChanges(scene: Scene, before: State, after: State): InputDetail[] {
+  const out: InputDetail[] = [];
   if (before === after) return out;
   for (const [id, v] of Object.entries(scene.inputs ?? {})) {
     if (v === undefined) continue;

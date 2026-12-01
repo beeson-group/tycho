@@ -1012,7 +1012,9 @@ export class TychoViewerElement extends Base {
       store.setFrameCount(scene.clock.frame_count);
       this.seekFrame(store.frame);
     }
-    store.set(repair(scene, store.state));
+    // repair falls back to the whole initial state for a clock channel that the scene lacks, which would drop the inputs and the layout
+    const kept = store.state;
+    store.set(repair(scene, scene.clock.channels.includes(kept.clock.channel) ? kept : { ...kept, clock: scene.initial.clock }));
     if (!rebuilt) return;
     for (const p of this.pickers) p.collapseIfCut();
     if (store.playing) {

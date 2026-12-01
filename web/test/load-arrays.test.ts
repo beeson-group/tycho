@@ -240,6 +240,25 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.store.frame).toBe(3);
   });
 
+  it('keeps the inputs and the layout across a scene without the clock channel of the state, whose initial channel it takes', async () => {
+    const { v } = await shown();
+    const layout = { kind: 'split', dir: 'row', ratio: 0.3, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } };
+    v.store.update(() => ({
+      inputs: { faint: true },
+      clock: { channel: 'time' },
+      panels: { p1: { panel: 'main', inputs: {} }, p2: { panel: 'side', inputs: {} } },
+      layout,
+    }));
+    const base = scene();
+    await v.loadArrays(scene({ clock: { ...base.clock, channels: ['@index'] }, initial: { ...base.initial, clock: { channel: '@index' } } }), arrays());
+    expect(v.state).toEqual({
+      inputs: { faint: true },
+      clock: { channel: '@index' },
+      panels: { p1: { panel: 'main', inputs: {} }, p2: { panel: 'side', inputs: {} } },
+      layout,
+    });
+  });
+
   it('replaces the named arrays of the scene shown, whose lengths may change, and keeps the state', async () => {
     const { v, renderer } = await shown();
     v.store.setFrame(5);

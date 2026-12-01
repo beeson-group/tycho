@@ -387,6 +387,24 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(w.scene.title).toBe('loaded');
   });
 
+  it('does not show the error of the scene and the data of its attributes once loadArrays showed a scene', async () => {
+    const v = viewer();
+    v.getAttribute = (k: string) => (k === 'scene' ? 'old/scene.tys' : k === 'data' ? 'old/data.tyd' : null);
+    const fetches: ((e: Error) => void)[] = [];
+    vi.stubGlobal('fetch', () => new Promise((_, reject) => fetches.push(reject)));
+    try {
+      const sources = v.loadFromSources();
+      await v.loadArrays(scene(), arrays());
+      expect(fetches).toHaveLength(2);
+      for (const reject of fetches) reject(new Error('old source unavailable'));
+      await sources;
+      expect(v.statusEl.hidden).toBe(true);
+      expect(v.scene.title).toBe('first');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows a scene after a load that failed', async () => {
     const v = viewer();
     await v.load('{', tyd());

@@ -866,6 +866,8 @@ export class TychoViewerElement extends Base {
 
   /** Loads the scene that the page gives this viewer. A viewer without any source stays empty until a caller invokes `load`. */
   private async loadFromSources(): Promise<void> {
+    // the count of loads begun at which an error is shown, which is 0 while the sources are read and 1 during the load of their bytes
+    let own = 0;
     try {
       const scene = this.source('scene');
       const data = this.source('data');
@@ -876,9 +878,11 @@ export class TychoViewerElement extends Base {
       if (scene === null || data === null) throw new Error(`the ${scene === null ? 'scene' : 'data'} is missing`);
       const [sceneBytes, dataBytes] = await Promise.all([this.read(scene), this.read(data)]);
       if (this.loads > 0) return;
+      own = 1;
       await this.load(new TextDecoder('utf-8').decode(sceneBytes), dataBytes);
     } catch (e) {
-      this.fail(`the scene did not load: ${(e as Error).message}`);
+      // a call of load or loadArrays made in the meantime takes precedence over the error, as over the bytes
+      if (this.loads === own) this.fail(`the scene did not load: ${(e as Error).message}`);
     }
   }
 

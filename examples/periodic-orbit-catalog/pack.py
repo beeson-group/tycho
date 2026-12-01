@@ -5,9 +5,11 @@ The script reads the answers that ``fetch.py`` keeps, one JSON file per family b
 
     uv run python examples/periodic-orbit-catalog/pack.py --jpl examples/periodic-orbit-catalog/data/jpl --added FOLDER
 
-With ``--added FOLDER``, the members that PyDyLAN computed past the ends of JPL's families are attached. The folder holds one JSON
-file per continued branch, named as JPL's answer. For each of the two ends of the branch, the file gives the row ``start_index`` of
-JPL's end member in JPL's data, the reason why the family ends there, and the added members, which run outward from this row.
+With ``--added FOLDER``, the members that PyDyLAN computed past the ends of JPL's families are attached.
+One JSON file is read per continued branch, named as JPL's answer.
+The answer must contain members of the same branch.
+For each end, the file gives the index of the starting row in JPL's answer, the reason why the family ends, and the added members.
+The added members run outward from the starting row.
 Without ``--added``, only JPL's members are packed.
 
 Order: JPL sorts the members of a family by the Jacobi constant. Where this constant has a turning point along the family, two parts
@@ -15,17 +17,19 @@ of the family are interleaved in this order. Every branch is therefore ordered a
 ``normalized``. The members are joined by a minimum spanning tree, and the longest path of this tree is taken, with every member off
 this path inserted where it lengthens the path the least. Where a family has a gap, this path can enter a piece of the family in its
 middle, hence a stretch between two jumps (see ``jumps``) is reversed while this shortens the path. Of this path and JPL's order,
-untangled in the same way, the shorter one is kept. It starts at the end that comes first in JPL's data. The branch is split into pieces at
-every jump that remains.
+untangled in the same way, the shorter one is kept. It starts at the end that comes first in JPL's data.
+The branch is split at every long step that turns away from its neighbors.
+Stretches of JPL rows are reversed if needed to put the declared continuation seeds at the ends.
+A new piece follows each join between reordered stretches.
 
 Duplicates: a member whose Jacobi constant, period, and state agree with an earlier member within ``DUPLICATE`` is removed. A member
 that agrees with the mirror image of another one in the xy plane is a second initial state of the same orbit, and of the two the one
 with the larger ``vz`` is kept.
 
-Mirror images: the southern halo, butterfly, and dragonfly branches are the mirror images of the northern ones in the xy plane, and
-the families of L5 are those of L4 in the xz plane, with time reversed. A branch that matches the mirror image of its partner member
-by member within ``MIRROR``, and that does not have added members of its own, is not stored, and the page computes it. The added
-members of the partner then continue both branches.
+Mirror images: the southern halo, butterfly, and dragonfly branches are reflected in the xy plane.
+The families of L5 are reflected in the xz plane with time reversed.
+A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances.
+The added members and end reasons of a mirrored branch are those of its partner.
 
 Layout: every stored branch has a key ``<system>/<family>[/L<n>][/<branch>]``. Its members are stored in the order of continuation
 in the arrays ``<key>/state`` (float64, n by 6, in the nondimensional rotating frame), ``<key>/period``, ``<key>/jacobi``, and
@@ -76,6 +80,7 @@ FAMILIES = {
     "lpo": "Low prograde",
     "resonant": "Resonant",
 }
+PLANAR_FAMILIES = {"lyapunov", "longp", "short", "dro", "dpo", "lpo", "resonant"}
 FIELDS = ("x", "y", "z", "vx", "vy", "vz", "jacobi", "period", "stability")
 # each mirrored branch maps to its partner and to the plane of the mirror, "z" for the xy plane and "y" for the xz plane
 MIRRORS = {
@@ -88,8 +93,8 @@ MIRRORS = {
 MIRROR = 1e-7
 MIRROR_STABILITY = 1e-4
 DUPLICATE = 1e-10
-# a step is a jump where it is longer than JUMP times the median step of its neighborhood
 JUMP = 10.0
+SMOOTH_COSINE = 0.98
 NEIGHBORHOOD = 25
 
 
@@ -239,14 +244,17 @@ def steps(points: np.ndarray) -> np.ndarray:
 
 
 def jumps(points: np.ndarray) -> np.ndarray:
-    """The steps of an ordered branch, by the index of the member before them, that are longer than ``JUMP`` times the
-    median of the ``2 * NEIGHBORHOOD + 1`` steps around them."""
-    d = steps(points)
+    """The indices before steps that are long for their neighborhood and change direction."""
+    delta = np.diff(points, axis=0)
+    d = np.linalg.norm(delta, axis=1)
     if len(d) == 0:
         return np.array([], dtype=int)
     padded = np.pad(d, NEIGHBORHOOD, constant_values=np.nan)
     local = np.nanmedian(np.lib.stride_tricks.sliding_window_view(padded, 2 * NEIGHBORHOOD + 1), axis=1)
-    return np.flatnonzero(d > JUMP * local)
+    candidates = np.flatnonzero(d > JUMP * local)
+    alignment = np.einsum("ij,ij->i", delta[:-1], delta[1:]) >= SMOOTH_COSINE * d[:-1] * d[1:]
+    turns = np.r_[False, ~alignment] | np.r_[~alignment, False]
+    return candidates[turns[candidates]]
 
 
 def untangle(points: np.ndarray, order: np.ndarray) -> np.ndarray:
@@ -289,36 +297,71 @@ def rows_of(members: list[list[float | None]]) -> np.ndarray:
 
 
 def read_added(path: Path) -> dict:
-    """An answer of PyDyLAN, checked for the fields of ``FIELDS``."""
+    """The continuation of the branch named in the file name, with columns in the order of ``FIELDS``."""
     added = json.loads(path.read_text())
     if tuple(added.get("fields", ())) != FIELDS:
         raise SystemExit(f"{path} has the fields {added.get('fields')}, not {list(FIELDS)}")
+    for field, expected in zip(("system", "family", "libr", "branch"), parse_name(path.name), strict=True):
+        if field not in added or added[field] != expected:
+            raise SystemExit(f"{path} has {field} {added.get(field)!r}. Its file name requires {expected!r}")
     return added
+
+
+def first_end(rows: np.ndarray, members: np.ndarray, position: int) -> bool:
+    """Whether a continuation is attached at the first end of the branch."""
+    if position in (0, len(rows) - 1):
+        return position == 0
+    if not len(members):
+        return position < len(rows) / 2
+    together = np.vstack([rows, members[:1]])
+    points = normalized(together[:, :6], together[:, 7])
+    distances = np.linalg.norm(points[[0, -2]] - points[-1], axis=1)
+    return bool(distances[0] < distances[1])
+
+
+def order_with_ends(rows: np.ndarray, start: np.ndarray, ends: list, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The JPL rows with their continuation seeds at the ends, the new positions, and the joins between reordered stretches."""
+    if not ends:
+        return rows, start, np.array([], dtype=int)
+    indices = [end["start_index"] for end in ends]
+    if len(indices) > 2 or any(type(i) is not int or not 0 <= i < len(start) for i in indices):
+        raise SystemExit(f"{name} must name one or two valid start indices in its JPL answer")
+    positions = sorted(start[indices].tolist())
+    if len(rows) == 1:
+        return rows, start, np.array([], dtype=int)
+    if len(positions) == 2:
+        first, last = positions
+        if first == last:
+            raise SystemExit(f"{name} continues both ends from the same JPL member")
+    else:
+        seed = positions[0]
+        members = rows_of(ends[0]["members"][:1])
+        first, last = (seed, len(rows) - 1) if first_end(rows, members, seed) else (0, seed)
+    order = np.arange(len(rows))
+    order[: first + 1] = order[: first + 1][::-1]
+    order[last:] = order[last:][::-1]
+    position = np.argsort(order)
+    joins = np.flatnonzero(np.abs(np.diff(order)) > 1) + 1
+    return rows[order], position[start], joins
 
 
 def attach(rows: np.ndarray, source: np.ndarray, ends: list, start: np.ndarray, added: dict, name: str):
     """The rows, the sources, and the ends of an ordered branch with the added members of ``added`` attached.
 
-    ``start`` maps every row of JPL's data to the position of the member that stands for it in the ordered branch,
-    or is empty for a branch without JPL members.
+    The representative of each row of JPL's answer is at the position given in ``start``.
     """
-    for index, end in enumerate(added["ends"]):
+    for end in added["ends"]:
         members = rows_of(end["members"])
-        if len(start) == 0:
-            at_first = index == 0
-        else:
-            position = int(start[end["start_index"]])
-            at_first = position == 0
-            if position not in (0, len(rows) - 1):
-                points = normalized(rows[:, :6], rows[:, 7])
-                first = normalized(np.vstack([rows[:, :6], members[:1, :6]]), np.concatenate([rows[:, 7], members[:1, 7]]))[-1:]
-                nearer_first = np.linalg.norm(points[0] - first) < np.linalg.norm(points[-1] - first)
-                at_first = bool(nearer_first) if len(members) else position < len(rows) / 2
-                print(
-                    f"warning: {name}: start_index {end['start_index']} is member {position} of {len(rows)}, not an end. "
-                    f"The members are attached at the {'first' if at_first else 'last'} end",
-                    file=sys.stderr,
-                )
+        position = int(start[end["start_index"]])
+        at_first = first_end(rows, members, position)
+        if len(rows) == 1 and ends[0] is not None:
+            at_first = False
+        if position not in (0, len(rows) - 1):
+            print(
+                f"warning: {name}: start_index {end['start_index']} is member {position} of {len(rows)}, not an end. "
+                f"The continuation is recorded at the {'first' if at_first else 'last'} end",
+                file=sys.stderr,
+            )
         info = {"reason": end.get("reason"), "detail": end.get("detail")}
         if at_first:
             rows, source = np.vstack([members[::-1], rows]), np.concatenate([np.ones(len(members), np.uint8), source])
@@ -326,16 +369,16 @@ def attach(rows: np.ndarray, source: np.ndarray, ends: list, start: np.ndarray, 
         else:
             rows, source = np.vstack([rows, members]), np.concatenate([source, np.ones(len(members), np.uint8)])
             ends[1] = info
-        start = start + len(members) * at_first if len(start) else start
+        if at_first:
+            start = start + len(members)
     return rows, source, ends
 
 
-def read_branch(path: Path, added_path: Path | None) -> dict | None:
-    """One branch, ordered along its family and with its added members attached, or None when neither JPL nor PyDyLAN gave members."""
+def read_branch(path: Path) -> dict | None:
+    """The ordered members of a JPL branch, or None when the answer is empty."""
     answer = json.loads(path.read_text())
     data = rows_of(answer.get("data", []))
-    added = read_added(added_path) if added_path is not None and added_path.is_file() else None
-    if len(data) == 0 and added is None:
+    if len(data) == 0:
         return None
     system, family, libr, branch = parse_name(path.name)
     by_jacobi = np.argsort(data[:, 6], kind="stable")
@@ -348,13 +391,6 @@ def read_branch(path: Path, added_path: Path | None) -> dict | None:
     rows = rows[order]
     position = np.empty(len(kept), dtype=int)
     position[order] = np.arange(len(order))
-    start = position[np.searchsorted(kept, stands_for)][rank] if len(kept) else np.array([], dtype=int)
-    source = np.zeros(len(rows), dtype=np.uint8)
-    ends: list = [None, None]
-    if added is not None:
-        rows, source, ends = attach(rows, source, ends, start, added, path.stem)
-    points = normalized(rows[:, :6], rows[:, 7])
-    d = steps(points)
     return {
         "key": key_of(system, family, libr, branch),
         "system": system,
@@ -363,13 +399,8 @@ def read_branch(path: Path, added_path: Path | None) -> dict | None:
         "branch": branch,
         "answer": answer,
         "rows": rows,
-        "source": source,
-        "ends": ends,
-        "pieces": pieces(points),
+        "start": position[np.searchsorted(kept, stands_for)][rank],
         "duplicates": len(data) - len(kept),
-        "jpl": int((source == 0).sum()),
-        "step_ratio": float(d.max() / np.median(d)) if len(d) else 0.0,
-        "generator": added.get("generator") if added else None,
     }
 
 
@@ -379,7 +410,7 @@ def mirror_difference(branch: dict, partner: dict, plane: str) -> tuple[float, f
     The first difference is taken over the states, the periods, and the Jacobi constants of the JPL members. Both are infinite
     when the two branches differ in the number of JPL members.
     """
-    a, b = branch["rows"][branch["source"] == 0], partner["rows"][partner["source"] == 0]
+    a, b = branch["rows"], partner["rows"]
     if a.shape != b.shape or len(a) == 0:
         return np.inf, np.inf
     states = np.abs(a[:, :6] - mirror(b[:, :6], plane)).max()
@@ -420,19 +451,18 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
     """Packs the answers in ``jpl``, with the members in ``added`` attached, into the container ``out``, and returns its meta."""
     manifest = json.loads((jpl / "manifest.json").read_text()) if (jpl / "manifest.json").is_file() else {}
     paths = sorted((p for p in jpl.glob("*.json") if p.name != "manifest.json"), key=sort_key)
+    added_paths = {path.name: path for path in added.glob("*.json")} if added is not None else {}
     branches: dict[str, dict] = {}
     systems: dict[str, dict] = {}
     for path in paths:
-        branch = read_branch(path, added / path.name if added else None)
+        branch = read_branch(path)
         if branch is None:
             continue
+        branch["added_path"] = added_paths.pop(path.name, None)
         systems.setdefault(branch["system"], system_meta(branch["system"], branch["answer"]))
         branches[branch["key"]] = branch
-        print(
-            f"{branch['key']:32} {len(branch['rows']):6d} members, {branch['jpl']:6d} from JPL, {branch['duplicates']:5d} duplicates, "
-            f"largest step {branch['step_ratio']:7.1f} medians, {len(branch['pieces']) + 1} pieces",
-            flush=True,
-        )
+    if added_paths:
+        raise SystemExit(f"{added_paths[min(added_paths)]} has no JPL answer with members")
 
     for branch in branches.values():
         rule = MIRRORS.get((branch["family"], branch["libr"], branch["branch"]))
@@ -443,10 +473,36 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
         if partner is None:
             continue
         states, stability = mirror_difference(branch, partner, plane)
-        own_added = (branch["source"] == 1).any()
         print(f"{branch['key']:32} mirror of {partner['key']}: {states:.2e} in the state, {stability:.2e} in the stability", flush=True)
-        if states <= MIRROR and stability <= MIRROR_STABILITY and not own_added:
+        if states <= MIRROR and stability <= MIRROR_STABILITY:
             branch.update(mirror_of=partner["key"], mirror=plane, mirror_difference=[states, stability])
+
+    for branch in branches.values():
+        path = branch["added_path"]
+        if "mirror_of" in branch:
+            if path is not None:
+                print(f"skipping {path.name}. The mirrored branch takes its continuation from {branch['mirror_of']}", flush=True)
+            continue
+        rows = branch["rows"]
+        count = len(rows)
+        source = np.zeros(count, dtype=np.uint8)
+        ends: list = [None, None]
+        joins: list[int] = []
+        if path is not None:
+            continuation = read_added(path)
+            rows, start, reordered = order_with_ends(rows, branch["start"], continuation["ends"], path.name)
+            rows, source, ends = attach(rows, source, ends, start, continuation, path.stem)
+            joins = (reordered + np.flatnonzero(source == 0)[0]).tolist()
+            branch["generator"] = continuation.get("generator")
+        points = normalized(rows[:, :6], rows[:, 7])
+        d = steps(points)
+        cuts = sorted(set(pieces(points)) | set(joins))
+        branch.update(rows=rows, source=source, ends=ends, pieces=cuts)
+        print(
+            f"{branch['key']:32} {len(rows):6d} members, {count:6d} from JPL, {branch['duplicates']:5d} duplicates, "
+            f"largest step {float(d.max() / np.median(d)) if len(d) else 0.0:7.1f} medians, {len(cuts) + 1} pieces",
+            flush=True,
+        )
 
     writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, examples/periodic-orbit-catalog/pack.py")
     entries = []
@@ -480,11 +536,9 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
         writer.add_array(f"{key}/stability", rows[:, 8], "float64")
         writer.add_array(f"{key}/source", branch["source"], "uint8")
 
-    families: list[dict] = [{"id": f, "name": FAMILIES[f]} for f in FAMILIES if any(b["family"] == f for b in branches.values())]
-    for family in families:
-        rows = [b["rows"] for b in branches.values() if b["family"] == family["id"]]
-        family["planar"] = bool(all(np.abs(r[:, [2, 5]]).max() < 1e-12 for r in rows))
-    generators = Counter(b["generator"] for b in branches.values() if b["generator"])
+    present = {b["family"] for b in branches.values()}
+    families = [{"id": f, "name": name, "planar": f in PLANAR_FAMILIES} for f, name in FAMILIES.items() if f in present]
+    generators = Counter(b["generator"] for b in branches.values() if b.get("generator"))
     retrieved = sorted(entry["retrieved"][:10] for entry in manifest.values())
     meta = {
         "title": TITLE,

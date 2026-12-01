@@ -3,13 +3,19 @@ and the page built from the sample of JPL's answers in ``examples/periodic-orbit
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
+import os
 import shutil
+import subprocess
 import urllib.error
+from datetime import datetime, timezone
 from email.message import Message
+from http.client import IncompleteRead
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -76,6 +82,12 @@ def test_a_family_with_a_gap_is_ordered_in_two_pieces():
     ordered = s[by_jacobi][order]
     assert np.all(np.diff(ordered) > 0) or np.all(np.diff(ordered) < 0)
     assert pack.pieces(points[order]) == [int(np.flatnonzero(np.abs(np.diff(ordered)) > 0.2)[0]) + 1]
+
+
+def test_coarse_steps_along_a_smooth_run_do_not_split_the_family():
+    s = np.cumsum([0.0, 0.5, 0.2, 0.05, *([0.001] * 90)])
+    points = np.column_stack([s, s**2 / 100])
+    assert pack.pieces(points) == pack.pieces(points[::-1]) == []
 
 
 def test_duplicates_and_second_initial_states_of_one_orbit_are_removed():
@@ -160,7 +172,129 @@ def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_pat
     assert np.allclose(Container.read(tmp_path / "before.tyd").array("earth-moon/lyapunov/L1/state")[0], ends["ends"][0]["members"][1][:6])
 
 
-def test_both_thinning_rules_keep_the_two_ends_and_at_most_about_the_cap():
+def test_attachment_compares_both_ends_in_the_same_normalized_space():
+    rows = np.zeros((5, 9))
+    rows[:, 0] = [10, 11, 12, 13, 14]
+    rows[:, 7] = 1
+    added = {"ends": [{"start_index": 1, "members": rows[3:].tolist(), "reason": "period cap"}]}
+    out, source, ends = pack.attach(rows[:3], np.zeros(3, np.uint8), [None, None], np.arange(3), added, "sample")
+    assert np.array_equal(out, rows)
+    assert source.tolist() == [0, 0, 0, 1, 1]
+    assert ends == [None, {"reason": "period cap", "detail": None}]
+
+
+def test_packing_joins_a_continuation_to_its_seed_and_keeps_both_reasons(tmp_path):
+    name = "earth-moon_lyapunov_L1"
+    folder = _sample_copy(tmp_path, name)
+    path = folder / f"{name}.json"
+    answer = json.loads(path.read_text())
+    rows = np.zeros((6, 9))
+    rows[:, 0] = [10, 11, 12, 13, 14, 10.5]
+    rows[:, 6] = np.arange(len(rows))
+    rows[:, 7] = 1
+    answer["data"] = rows[:5].tolist()
+    path.write_text(json.dumps(answer))
+    added = tmp_path / "added"
+    added.mkdir()
+    (added / path.name).write_text(
+        json.dumps(
+            {
+                "system": "earth-moon",
+                "family": "lyapunov",
+                "libr": 1,
+                "branch": None,
+                "fields": pack.FIELDS,
+                "ends": [
+                    {"start_index": 0, "reason": "primary surface", "members": []},
+                    {"start_index": 1, "reason": "period cap", "members": rows[5:].tolist()},
+                ],
+            }
+        )
+    )
+    out = tmp_path / "out.tyd"
+    branch = pack.pack(folder, added, out)["branches"][0]
+    data = Container.read(out)
+    state = data.array("earth-moon/lyapunov/L1/state")
+    source = data.array("earth-moon/lyapunov/L1/source")
+    assert state[-2:, 0].tolist() == [11.0, 10.5]
+    assert source.tolist() == [0, 0, 0, 0, 0, 1]
+    assert [end["reason"] for end in branch["ends"]] == ["primary surface", "period cap"]
+    assert branch["pieces"] == [1]
+    assert sorted(state[source == 0, 0]) == rows[:5, 0].tolist()
+
+
+def test_a_mirror_uses_the_partners_continuation_without_reading_its_own(tmp_path, capsys):
+    folder = _sample_copy(tmp_path, "earth-moon_halo_L1_N", "earth-moon_halo_L1_S")
+    added = tmp_path / "added"
+    added.mkdir()
+    north = folder / "earth-moon_halo_L1_N.json"
+    row = [float(v) for v in json.loads(north.read_text())["data"][0]]
+    (added / north.name).write_text(
+        json.dumps(
+            {
+                "system": "earth-moon",
+                "family": "halo",
+                "libr": 1,
+                "branch": "N",
+                "fields": pack.FIELDS,
+                "ends": [{"start_index": 0, "reason": "corrector fails", "members": [row]}],
+            }
+        )
+    )
+    south = added / "earth-moon_halo_L1_S.json"
+    south.write_text("This file must not be read.")
+    meta = pack.pack(folder, added, tmp_path / "out.tyd")
+    first, second = meta["branches"]
+    assert second["mirror_of"] == first["key"]
+    for field in ("count", "added", "jpl", "ends"):
+        assert second[field] == first[field]
+    assert second["added"] == 1
+    assert "corrector fails" in str(second["ends"])
+    assert south.name in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("field", "value"), [("system", "sun-earth"), ("family", "vertical"), ("libr", 2), ("branch", "S")])
+def test_an_added_file_must_describe_the_branch_in_its_name(tmp_path, field, value):
+    path = tmp_path / "earth-moon_halo_L1_N.json"
+    added = {"system": "earth-moon", "family": "halo", "libr": 1, "branch": "N", "fields": pack.FIELDS, "ends": []}
+    added[field] = value
+    path.write_text(json.dumps(added))
+    with pytest.raises(SystemExit, match=field):
+        pack.read_added(path)
+
+
+@pytest.mark.parametrize("empty_answer", [False, True])
+def test_an_added_file_requires_a_jpl_answer_with_members(tmp_path, empty_answer):
+    folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
+    name = "earth-moon_halo_L1_N.json"
+    if empty_answer:
+        (folder / name).write_text('{"count": "0"}')
+    added = tmp_path / "added"
+    added.mkdir()
+    (added / name).write_text(
+        json.dumps({"system": "earth-moon", "family": "halo", "libr": 1, "branch": "N", "fields": pack.FIELDS, "ends": []})
+    )
+    with pytest.raises(SystemExit, match="no JPL answer with members"):
+        pack.pack(folder, added, tmp_path / "out.tyd")
+
+
+def test_the_sample_can_be_built_with_a_pinned_default_input(tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
+    assert build.build_sample(tmp_path, runtime="").is_file()
+
+
+def test_only_the_default_input_is_checked_against_the_release_hash(tmp_path, monkeypatch):
+    local = tmp_path / "local.tyd"
+    pack.pack(SAMPLE, None, local)
+    monkeypatch.setattr(build, "INPUT", tmp_path / "release.tyd")
+    build.INPUT.write_bytes(local.read_bytes())
+    monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
+    assert build.read_input(local).meta["catalog"]["branches"]
+    with pytest.raises(SystemExit, match="SHA-256"):
+        build.read_input(build.INPUT)
+
+
+def test_both_thinning_rules_keep_the_two_ends_and_at_most_the_cap():
     s = np.linspace(0.0, 1.0, 5000) ** 3
     points = np.column_stack([s, np.zeros_like(s)])
     by_arc = build.thin_by_arc(points, 100)
@@ -169,12 +303,29 @@ def test_both_thinning_rules_keep_the_two_ends_and_at_most_about_the_cap():
         assert keep[0] == 0
         assert keep[-1] == len(s) - 1
         assert np.all(np.diff(keep) > 0)
-        assert len(keep) <= 101
+        assert len(keep) <= 100
     # equal steps of arc length are nearly equal where the members are dense, and every k-th member is not
     arc_steps = np.diff(s[by_arc])
     assert arc_steps.max() < 3 * np.median(arc_steps)
     assert np.unique(np.diff(by_count)[:-1]).size == 1
     assert build.thin_by_arc(points[:50], 100).tolist() == list(range(50))
+
+
+def test_a_long_step_uses_at_most_one_arc_length_interval():
+    points = np.r_[np.arange(5), 100 + np.arange(5)][:, None]
+    assert build.thin_by_arc(points, 6).tolist() == [0, 2, 4, 5, 7, 9]
+
+
+def test_thinning_keeps_the_ends_and_respects_the_cap_with_repeated_points():
+    points = np.array([[0.0], [0.0], [1.0], [1.0]])
+    assert build.thin_by_arc(points, 2).tolist() == [0, 3]
+
+
+def test_the_member_cap_requires_at_least_two_members(capsys):
+    with pytest.raises(SystemExit) as exc:
+        build.main(["--members", "1", "--input", "missing.tyd"])
+    assert exc.value.code == 2
+    assert "at least 2" in capsys.readouterr().err
 
 
 def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
@@ -194,6 +345,31 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
     ):
         with pytest.raises(SystemExit):
             build.module(bad_catalog, bad_page)
+
+
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        ("import { a\nas b } from './catalog.js';", "renaming"),
+        ("if (true) import('./other.js');", "dynamic import"),
+        ("const url = `http://example.org/${import /* comment */ ('./other.js')}`;", "dynamic import"),
+        ("if (true) console.log(import.meta.url);", "import.meta"),
+        ("const a = 2;", r"(?i)both.*\ba\b"),
+        ("const b = 2, a = 3;", r"(?i)both.*\ba\b"),
+    ],
+)
+def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(page, message):
+    with pytest.raises(SystemExit, match=message):
+        build.module("export const a = 1;\n", page)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
+def test_the_joined_module_executes_across_a_semicolonless_boundary():
+    catalog = "export const a = 1\n"
+    page = "import { a } from './catalog.js';\n(() => { const text = 'import.meta'; console.log(a, text); })()\n{ const a = 2; }\n"
+    result = subprocess.run(["node", "--input-type=module"], input=build.module(catalog, page), text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1 import.meta\n"
 
 
 def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
@@ -226,18 +402,83 @@ def test_the_whole_catalog_is_thinned_to_about_the_cap_per_branch(tmp_path):
     assert len({b["system"] for b in branches}) == 7
     for branch in branches:
         if not branch["mirror_of"]:
-            assert branch["count"] == len(data.array(f"{branch['key']}/period")) <= build.MEMBERS + 1
+            assert branch["count"] == len(data.array(f"{branch['key']}/period")) == min(branch["whole"], build.MEMBERS)
 
 
-def test_a_request_that_the_api_refuses_as_bad_stops_the_download_and_is_not_kept(tmp_path, monkeypatch):
+def test_planarity_is_determined_by_the_family_definition(tmp_path):
+    folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
+    path = folder / "earth-moon_lyapunov_L1.json"
+    answer = json.loads(path.read_text())
+    for row in answer["data"]:
+        row[2] = "1e-5"
+    path.write_text(json.dumps(answer))
+    meta = pack.pack(folder, None, tmp_path / "out.tyd")
+    assert meta["families"] == [{"id": "lyapunov", "name": "Lyapunov", "planar": True}]
+
+
+@pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
+def test_the_real_branches_agree_with_the_planarity_of_their_family():
+    data = Container.read(INPUT)
+    for b in data.meta["catalog"]["branches"]:
+        if b["mirror_of"] is None:
+            out_of_plane = np.abs(data.array(f"{b['key']}/state")[:, [2, 5]]).max()
+            if b["family"] in pack.PLANAR_FAMILIES:
+                assert out_of_plane < 1e-4, b["key"]
+            else:
+                assert out_of_plane > 1e-3, b["key"]
+
+
+@pytest.mark.parametrize("status", [400, 503])
+def test_an_http_error_response_is_closed_and_is_not_kept(tmp_path, monkeypatch, status):
     asked = []
+    errors = []
+    waits = []
 
     def refuse(request, **_):
         asked.append(request.full_url)
-        raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", Message(), io.BytesIO(b'{"message": "invalid query"}'))
+        body = io.BytesIO(b'{"message": "request failed"}')
+        error = urllib.error.HTTPError(request.full_url, status, "Request failed", Message(), body)
+        errors.append(error)
+        raise error
 
     monkeypatch.setattr(fetch.urllib.request, "urlopen", refuse)
-    monkeypatch.setattr(fetch.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(fetch.time, "sleep", waits.append)
     assert fetch.main(["--cache", str(tmp_path), "--system", "earth-moon"]) == 1
-    assert len(asked) == 1
+    assert len(asked) == (1 if status == 400 else 5)
+    assert waits == ([] if status == 400 else [10, 20, 40, 80])
+    assert all(error.fp.closed for error in errors)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("error", [IncompleteRead(b"{", 10), ConnectionResetError("connection reset")])
+def test_a_connection_error_is_retried_with_backoff(tmp_path, monkeypatch, error):
+    asked = []
+    waits = []
+
+    def fail(url, _agent):
+        asked.append(url)
+        raise error
+
+    monkeypatch.setattr(fetch, "download", fail)
+    monkeypatch.setattr(fetch.time, "sleep", waits.append)
+    assert fetch.main(["--cache", str(tmp_path)]) == 1
+    assert len(asked) == 5
+    assert waits == [10, 20, 40, 80]
+
+
+def test_a_cached_answer_without_a_manifest_entry_is_reused(tmp_path, monkeypatch):
+    query = fetch.requests()[0]
+    path = tmp_path / fetch.file_name(query)
+    body = b'{"count": "42"}'
+    path.write_bytes(body)
+    saved = 1_700_000_000
+    os.utime(path, (saved, saved))
+    monkeypatch.setattr(fetch, "requests", lambda: [query])
+    monkeypatch.setattr(fetch.time, "sleep", lambda _seconds: None)
+    with patch.object(fetch, "download", return_value=body) as download:
+        assert fetch.main(["--cache", str(tmp_path)]) == 0
+        download.assert_not_called()
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    record = manifest[path.name]
+    assert record["retrieved"] == datetime.fromtimestamp(saved, timezone.utc).isoformat(timespec="seconds")
+    assert (record["count"], record["sha256"]) == (42, hashlib.sha256(body).hexdigest())

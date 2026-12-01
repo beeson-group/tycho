@@ -5,19 +5,18 @@ systems of the catalog, and thins every branch to at most ``MEMBERS`` members. I
 ``periodic-orbit-catalog.tyd`` and the page ``periodic-orbit-catalog.html`` next to this script. It imports only
 NumPy, pytycho, and the standard library, and it loads ``pack.py`` from the same directory.
 
-The input: ``periodic-orbit-catalog-input.tyd`` is not in the repository. It is attached to the GitHub Release of each
-version and is downloaded next to this script::
+The input: Download ``periodic-orbit-catalog-input.tyd`` from the latest GitHub Release next to this script::
 
-    gh release download v0.3.1 --repo beeson-group/tycho --pattern periodic-orbit-catalog-input.tyd --dir examples/periodic-orbit-catalog
+    gh release download --repo beeson-group/tycho --pattern periodic-orbit-catalog-input.tyd --dir examples/periodic-orbit-catalog
 
-or from ``https://github.com/beeson-group/tycho/releases/download/v0.3.1/periodic-orbit-catalog-input.tyd``, with
-the version of the checkout in place of 0.3.1. The file was written by ``pack.py`` from the answers of JPL's API that
-``fetch.py`` downloads, and from the members that PyDyLAN computed past the ends of JPL's families. Its layout is
-described in the docstring of ``pack.py``.
+The file is packed from JPL's answers and the members computed with PyDyLAN.
+Its layout is described in the docstring of ``pack.py``.
 
-Thinning: by default, the members kept are those nearest to equal steps of arc length along the family curve, in the
-normalized space of ``pack.normalized``. With ``--rule every``, every k-th member is kept instead. Both rules keep the
-two ends of a branch. With ``--compare KEY``, the script prints which members of the branch ``KEY`` each rule keeps.
+Thinning: By default, the members nearest to equal intervals of arc length in the space of ``pack.normalized`` are kept.
+The arc is measured with each step capped at one interval.
+With ``--rule every``, every k-th member is kept.
+Both rules keep the two ends of a branch.
+With ``--compare KEY``, the script prints which members of the branch ``KEY`` each rule keeps.
 
 Page: the page is one HTML file without a template. The script writes into it ``page.css``, the thinned catalog as
 base64, the TyCHO runtime, and one module of ``catalog.js`` followed by ``page.js``, and the body is built by
@@ -58,9 +57,16 @@ TITLE = "Periodic-orbit catalog"
 MEMBERS = 1000
 RULES = ("arc", "every")
 PLACEHOLDER = "document.body.textContent = 'examples/periodic-orbit-catalog/page.js does not exist yet.';"
-DECLARATION = re.compile(r"^export\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)", re.MULTILINE)
-IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])\./catalog\.js\2[ \t]*;?[ \t]*\n?", re.MULTILINE)
-MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
+DECLARATION = re.compile(r"export\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)")
+IMPORT = re.compile(r"import\s*\{([^}]*)\}\s*from\s*(['\"])\./catalog\.js\2[ \t]*;?")
+JS_NAME = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
+JS_TOKEN = re.compile(
+    r"""(?P<trivia>\s+|//[^\r\n]*|/\*.*?\*/)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
+    rf"{JS_NAME.pattern}|=>|.",
+    re.DOTALL,
+)
+TEMPLATE_TEXT = re.compile(r"(?:\\.|[^\\\x60$]|\$(?!\{))*(\$\{|\x60)", re.DOTALL)
+REGEXP_LITERAL = re.compile(r"/(?:\\.|[^/\\[\r\n]|\[(?:\\.|[^\]\\\r\n])*\])+/[a-z]*")
 
 
 @functools.cache
@@ -79,21 +85,28 @@ def read_input(path: Path) -> ty.Container:
     if not path.is_file():
         raise SystemExit(f"{path} does not exist. Download {INPUT.name} from the GitHub Release, as the docstring of {__file__} says")
     data = path.read_bytes()
-    if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
-        raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
+    if path.resolve() == INPUT.resolve() and INPUT_SHA256 is not None:
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != INPUT_SHA256:
+            raise SystemExit(f"{path} has SHA-256 {digest}. The released input has SHA-256 {INPUT_SHA256}")
     return ty.Container(data)
 
 
 def thin_by_arc(points: np.ndarray, members: int) -> np.ndarray:
-    """The members nearest to ``members`` equal steps of arc length along an ordered branch, the two ends included."""
+    """The members nearest to equal intervals of arc length, with each step capped at one interval."""
     n = len(points)
     if n <= members:
         return np.arange(n)
-    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+    steps = load_pack().steps(points)
+    # Each possible number of clipped steps gives an upper bound on the interval.
+    totals = np.cumsum(np.sort(steps))[n - members :]
+    interval = np.min(totals / np.arange(1, members))
+    arc = np.r_[0.0, np.cumsum(np.minimum(steps, interval) if interval > 0 else steps)]
     targets = np.linspace(0.0, arc[-1], members)
     after = np.clip(np.searchsorted(arc, targets), 1, n - 1)
     nearer = np.where(targets - arc[after - 1] < arc[after] - targets, after - 1, after)
-    return np.unique(np.concatenate([[0], nearer, [n - 1]]))
+    nearer[[0, -1]] = [0, n - 1]
+    return np.unique(nearer)
 
 
 def thin_by_count(n: int, members: int) -> np.ndarray:
@@ -143,18 +156,102 @@ def page_container(source: ty.Container, members: int, rule: str) -> ty.Containe
     return writer
 
 
+def js_tokens(script: str) -> list[tuple[str, int]]:
+    """The tokens and offsets of the script, with comments and literal template text omitted."""
+    tokens: list[tuple[str, int]] = []
+    braces: list[str] = []
+    in_template = False
+    offset = 0
+    while offset < len(script):
+        if in_template:
+            text = TEMPLATE_TEXT.match(script, offset)
+            if text is None:
+                raise SystemExit("The module has an unclosed template literal")
+            in_template = False
+            offset = text.end()
+            if text[1] == "${":
+                braces.append(text[1])
+                tokens.append(("{", text.start(1)))
+            else:
+                tokens.append((")", text.start(1)))
+            continue
+        match = JS_TOKEN.match(script, offset)
+        assert match is not None
+        offset = match.end()
+        if match.lastgroup == "trivia":
+            continue
+        token = match[0]
+        if token == "\x60":
+            in_template = True
+            token = "("
+        elif token == "{":
+            braces.append(token)
+        elif token == "}" and braces:
+            in_template = braces.pop() == "${"
+        elif token == "/" and (not tokens or tokens[-1][0] in ("(", "[", "{", "=", ",", ":", "?", "!", "return", "=>", ";")):
+            if literal := REGEXP_LITERAL.match(script, match.start()):
+                token, offset = literal[0], literal.end()
+        tokens.append((token, match.start()))
+    return tokens
+
+
+def module_source(script: str, filename: str) -> tuple[str, set[str]]:
+    """The script without its module declarations, and the names declared at the top level."""
+    tokens = js_tokens(script)
+    words = [word for word, _ in tokens] + ["", ""]
+    names = set()
+    removed = []
+    depth = 0
+    imported = False
+    variables = False
+    for i, (word, offset) in enumerate(tokens):
+        previous, following = words[i - 1], words[i + 1]
+        if word == "import" and previous != ".":
+            if following == "(":
+                raise SystemExit(f"{filename} uses dynamic import")
+            if following == ".":
+                raise SystemExit(f"{filename} uses import.meta")
+            match = IMPORT.match(script, offset) if filename == "page.js" and depth == 0 else None
+            if imported or match is None or any(not JS_NAME.fullmatch(name.strip()) for name in match[1].rstrip(", \t\r\n").split(",")):
+                raise SystemExit(f"{filename} must import from ./catalog.js at most once, by name and without renaming")
+            imported = True
+            removed.append(match.span())
+        elif word == "export" and previous != ".":
+            declaration = DECLARATION.match(script, offset) if filename == "catalog.js" and depth == 0 else None
+            if declaration is None:
+                raise SystemExit(f"{filename} has an unsupported export. Only catalog.js can export declarations")
+            removed.append(declaration.span())
+
+        if depth == 0:
+            if (word in ("let", "const", "var") and previous != ".") or (variables and word == ","):
+                if not JS_NAME.fullmatch(following):
+                    raise SystemExit(f"{filename} must declare top-level variables by name")
+                names.add(following)
+                variables = True
+            elif word in ("function", "class") and previous not in (".", "=", ":", ",", "?", "=>"):
+                name = words[i + 2] if following == "*" else following
+                if JS_NAME.fullmatch(name):
+                    names.add(name)
+                variables = False
+            elif word == ";":
+                variables = False
+        if word in ("(", "[", "{"):
+            depth += 1
+        elif word in (")", "]", "}"):
+            depth -= 1
+
+    for first, last in reversed(removed):
+        script = script[:first] + script[last:]
+    return script, names
+
+
 def module(catalog_js: str, page_js: str) -> str:
-    """The one module of the page, ``catalog.js`` followed by ``page.js``, without the syntax that joins two modules."""
-    catalog = DECLARATION.sub("", catalog_js)
-    if match := MODULE_SYNTAX.search(catalog):
-        raise SystemExit(f"catalog.js holds {match.group().strip()!r} in a form that build.py does not join. Export declarations alone")
-    imports = IMPORT.findall(page_js)
-    if len(imports) > 1 or any(" as " in names for names, _ in imports):
-        raise SystemExit("page.js imports from ./catalog.js once, by name and without renaming")
-    page = IMPORT.sub("", page_js)
-    if match := MODULE_SYNTAX.search(page):
-        raise SystemExit(f"page.js holds {match.group().strip()!r} in a form that build.py does not join. Import from ./catalog.js alone")
-    return f"{catalog}\n{page}"
+    """The page module with the catalog declarations in the same scope."""
+    catalog, catalog_names = module_source(catalog_js, "catalog.js")
+    page, page_names = module_source(page_js, "page.js")
+    if shared := catalog_names & page_names:
+        raise SystemExit(f"Both catalog.js and page.js declare {', '.join(sorted(shared))}")
+    return f"{catalog}\n;\n{page}"
 
 
 def page_html(data: bytes, css: str, script: str, runtime: str) -> str:
@@ -217,6 +314,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--compare", metavar="KEY", help="print the members of the branch KEY that each rule keeps, and write nothing")
     parser.add_argument("--sample", type=Path, metavar="OUT", help="build a small page from the answers in sample/ into OUT")
     args = parser.parse_args(argv)
+    if args.members < 2:
+        parser.error("--members must be at least 2")
     if args.sample:
         build_sample(args.sample)
     elif args.compare:

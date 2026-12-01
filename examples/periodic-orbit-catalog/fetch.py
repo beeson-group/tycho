@@ -6,6 +6,7 @@ every family branch of the seven systems, i.e. for 294 answers of about 160 MB t
 unchanged to ``<cache>/<system>_<family>[_L<point>][_<branch>].json``. A file that is already in the cache is not
 asked for again, hence a run that was stopped continues where it ended. The address, the time of the download,
 the member count, and the SHA-256 of every answer are written to ``<cache>/manifest.json``.
+An answer missing from the manifest is recorded using the modification time of its cached file.
 
 The rules that JPL sets for its APIs are kept. One request is sent at a time, with a pause between two requests.
 After an error the script waits, at first for 10 s and then twice as long each time, and it stops after five
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import ssl
@@ -107,6 +109,31 @@ def download(url: str, agent: str) -> bytes:
         return response.read()
 
 
+def download_answer(url: str, agent: str) -> tuple[bytes, dict] | None:
+    """The response body and its parsed JSON, or None after a terminal error."""
+    wait = FIRST_WAIT
+    for attempt in range(1, ERRORS_IN_A_ROW + 1):
+        try:
+            body = download(url, agent)
+            return body, json.loads(body)
+        except (OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                with error:
+                    if error.code == 400:
+                        print(f"the API refused {url} as a bad request: {error.read().decode(errors='replace')}", file=sys.stderr)
+                        return None
+            if isinstance(error, ssl.SSLCertVerificationError) or isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError):
+                print(f"the API's certificate was not verified ({error}). See SSL_CERT_FILE in the docstring.", file=sys.stderr)
+                return None
+            if attempt == ERRORS_IN_A_ROW:
+                print(f"stopped after {attempt} errors in a row, the last one for {url}: {error}", file=sys.stderr)
+                return None
+            print(f"{url}: {error}, waiting {wait:.0f} s", file=sys.stderr)
+            time.sleep(wait)
+            wait *= 2
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Downloads JPL's Three-Body Periodic Orbit Catalog into a cache folder.")
     parser.add_argument("--cache", type=Path, default=HERE / "data" / "jpl", help="the folder that keeps the answers")
@@ -117,43 +144,37 @@ def main(argv: list[str] | None = None) -> int:
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     agent = user_agent()
     queries = [q for q in requests() if not args.system or q["sys"] in args.system]
-    wait, errors = FIRST_WAIT, 0
     for index, query in enumerate(queries, 1):
         name = file_name(query)
-        if (args.cache / name).exists() and name in manifest:
+        path = args.cache / name
+        if path.is_file() and name in manifest:
             continue
         url = f"{API}?{urllib.parse.urlencode(query)}"
-        while True:
-            try:
-                body = download(url, agent)
-                answer = json.loads(body)
-                break
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-                reason = getattr(error, "reason", None)
-                if isinstance(reason, ssl.SSLCertVerificationError):
-                    print(f"the API's certificate was not verified ({reason}). See SSL_CERT_FILE in the docstring.", file=sys.stderr)
-                    return 1
-                if isinstance(error, urllib.error.HTTPError) and error.code == 400:
-                    print(f"the API refused {url} as a bad request: {error.read().decode(errors='replace')}", file=sys.stderr)
-                    return 1
-                errors += 1
-                if errors >= ERRORS_IN_A_ROW:
-                    print(f"stopped after {errors} errors in a row, the last one for {url}: {error}", file=sys.stderr)
-                    return 1
-                print(f"{name}: {error}, waiting {wait:.0f} s", file=sys.stderr)
-                time.sleep(wait)
-                wait *= 2
-        wait, errors = FIRST_WAIT, 0
-        (args.cache / name).write_bytes(body)
+        try:
+            body = path.read_bytes()
+            answer = json.loads(body)
+            downloaded = False
+        except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
+            result = download_answer(url, agent)
+            if result is None:
+                return 1
+            body, answer = result
+            pending = path.with_suffix(".tmp")
+            pending.write_bytes(body)
+            pending.replace(path)
+            downloaded = True
         manifest[name] = {
             "url": url,
-            "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "retrieved": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
             "count": int(answer.get("count", 0)),
             "sha256": hashlib.sha256(body).hexdigest(),
         }
-        manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+        pending = manifest_path.with_suffix(".tmp")
+        pending.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+        pending.replace(manifest_path)
         print(f"[{index}/{len(queries)}] {name}: {manifest[name]['count']} members, {len(body) / 1e6:.1f} MB", flush=True)
-        time.sleep(PAUSE)
+        if downloaded:
+            time.sleep(PAUSE)
     total = sum(entry["count"] for entry in manifest.values())
     print(f"{len(manifest)} answers and {total} members in {args.cache}")
     return 0

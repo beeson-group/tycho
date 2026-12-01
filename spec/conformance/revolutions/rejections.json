@@ -109,7 +109,17 @@
          "input": "frame",
          "map": {
           "rot": "viridis",
-          "inertial": "plasma"
+          "inertial": [
+           "#004552",
+           "#005b68",
+           "#00717d",
+           "#008993",
+           "#00a1a8",
+           "#00babd",
+           "#56d0cc",
+           "#95e1da",
+           "#ccf1eb"
+          ]
          }
         },
         "parameter": "e"
@@ -129,7 +139,17 @@
          "input": "frame",
          "map": {
           "rot": "viridis",
-          "inertial": "plasma"
+          "inertial": [
+           "#004552",
+           "#005b68",
+           "#00717d",
+           "#008993",
+           "#00a1a8",
+           "#00babd",
+           "#56d0cc",
+           "#95e1da",
+           "#ccf1eb"
+          ]
          }
         },
         "parameter": "e"
@@ -239,7 +259,17 @@
          "input": "frame",
          "map": {
           "rot": "viridis",
-          "inertial": "plasma"
+          "inertial": [
+           "#004552",
+           "#005b68",
+           "#00717d",
+           "#008993",
+           "#00a1a8",
+           "#00babd",
+           "#56d0cc",
+           "#95e1da",
+           "#ccf1eb"
+          ]
          }
         },
         "parameter": "e"
@@ -341,7 +371,17 @@
          "input": "frame",
          "map": {
           "rot": "viridis",
-          "inertial": "plasma"
+          "inertial": [
+           "#004552",
+           "#005b68",
+           "#00717d",
+           "#008993",
+           "#00a1a8",
+           "#00babd",
+           "#56d0cc",
+           "#95e1da",
+           "#ccf1eb"
+          ]
          }
         },
         "parameter": "e"
@@ -360,7 +400,17 @@
          "input": "frame",
          "map": {
           "rot": "viridis",
-          "inertial": "plasma"
+          "inertial": [
+           "#004552",
+           "#005b68",
+           "#00717d",
+           "#008993",
+           "#00a1a8",
+           "#00babd",
+           "#56d0cc",
+           "#95e1da",
+           "#ccf1eb"
+          ]
          }
         },
         "parameter": "e"

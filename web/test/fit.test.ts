@@ -420,13 +420,14 @@ describe('a panel plan of the grammar of 0.2', () => {
     const c = revolutions();
     const inertial = trajectories(c, c.scene.initial);
     const rot = trajectories(c, withInput(c.scene, c.scene.initial, 'frame', 'rot', 'p1'));
+    const teal = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
     expect(inertial.map((l) => (typeof l.color === 'object' && 'colormap' in l.color ? l.color.colormap : (l.color ?? null)))).toEqual([
       null,
       null,
       null,
       null,
-      'plasma',
-      'plasma',
+      teal,
+      teal,
     ]);
     expect(rot.map((l) => (typeof l.color === 'object' && 'colormap' in l.color ? l.color.colormap : (l.color ?? null)))).toEqual([
       null,
@@ -436,7 +437,7 @@ describe('a panel plan of the grammar of 0.2', () => {
       'viridis',
       'viridis',
     ]);
-    expect(inertial[4]!.color).toEqual({ parameter: 'e', colormap: 'plasma' });
+    expect(inertial[4]!.color).toEqual({ parameter: 'e', colormap: teal });
   });
 
   it('takes its members from the evaluator for every reference, a count included', () => {

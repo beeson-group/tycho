@@ -15,6 +15,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - An interactive complex domains example (`examples/s-to-z/build.py`) illustrates the continuous-to-discrete conformal map `z = exp(s * T)`, magnitude surfaces `|F(s)|` and `|F(z)|`, Fourier slices, causal region of convergence, and live pole-zero placement in standalone and slide modes (#60).
 - The viewer shows a scene from typed arrays in memory with `viewer.loadArrays(scene, arrays, {keepView})`, and it replaces arrays of this scene with `viewer.updateArrays(arrays)` (#75). A page that computes its trajectories, e.g. with a propagator compiled to WebAssembly, thus shows them without a `data.tyd`, also once per animation frame during a drag. Both methods keep the WebGL context, the panels, and the state, and they do not copy the arrays.
 
+### Changed
+
+- In the top bar, a tabs control with eight or more choices is shown as a compact select, so that the controls stay usable on phones and in narrow layouts (#69).
+
 ## [0.3.1] - 2026-11-21
 
 Scene format 0.5 and data container version 2 are written and read at this version, as at 0.3.0. A scene that uses the forms added below, e.g. a marker colored by a colormap, is rejected by the runtime of 0.3.0.

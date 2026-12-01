@@ -441,23 +441,26 @@ describe('the closing rule', () => {
     }
     expect(closure(stroke)).toBeNull();
   });
-  it('takes less than twice the time of a fit of 128 control points on a long stroke, also when the bounds of its quarters overlap', () => {
-    // a stroke of 6535 samples, 3 px apart, that runs back and forth on a line, and then on another line 40 px above it
+  it('closes a long stroke by every k-th of its samples as by all of them, also when the bounds of its end quarters overlap', () => {
+    // a stroke of 6603 samples, 3 px apart, that runs back and forth on a line, and then on another line. the lines are level and 40 px
+    // apart in the first stroke. in the second they rise by 1 px per px, 8 px apart, hence the bounds of its end quarters overlap
     const bounce = (i: number, from: number, to: number): number => from + Math.abs(((3 * i + to - from) % (2 * (to - from))) - (to - from));
-    const stroke = [0, -30];
-    for (let i = 0; i < 2100; i++) stroke.push(bounce(i, 0, 180), 35);
-    stroke.push(220, 35, 220, -5);
-    for (let i = 0; i < 4500; i++) stroke.push(bounce(i, 25, 155), -5);
-    const time = (f: () => unknown): number => {
-      const runs = Array.from({ length: 9 }, () => {
-        const t0 = performance.now();
-        f();
-        return performance.now() - t0;
-      });
-      return runs.sort((a, b) => a - b)[4]!;
-    };
-    // the live ring of the closing radius needs the closing rule in every frame in which the stroke grows, as the fit does
-    expect(time(() => closure(stroke))).toBeLessThan(2 * time(() => fitStroke(stroke, false, MAX_CONTROL_POINTS)));
+    for (const slope of [0, 1]) {
+      const second = slope === 0 ? -5 : 43;
+      const at = (x: number, y: number): number[] => [x, y + slope * x];
+      const stroke = [0, -30];
+      for (let i = 0; i < 2100; i++) stroke.push(...at(bounce(i, 0, 180), 35));
+      stroke.push(...at(220, 35), ...at(220, second));
+      for (let i = 0; i < 4500; i++) stroke.push(...at(bounce(i, 25, 155), second));
+      const all = closure(stroke)!;
+      expect(all).toMatchObject({ how: 'gap', radius: ends(stroke).radius });
+      expect(all.samples.length / 2).toBe(4964);
+      // the start of the second line is the point of the last quarter that is nearest to the start of the stroke
+      expect(all.gap).toBeCloseTo(Math.hypot(25, second + 25 * slope + 30), 9);
+      const few = subsample(stroke, LIVE_SAMPLES);
+      expect(few.length / 2).toBe(945);
+      expect(closure(few)).toMatchObject({ how: 'gap', gap: expect.closeTo(all.gap, 9) });
+    }
   });
   it('leaves a stroke of less than 64 px open, although its ends are within 16 px', () => {
     expect(closure(arc(100, 100, 9, 0, 6, 30))).toBeNull();

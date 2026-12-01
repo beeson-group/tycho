@@ -119,8 +119,8 @@ interface Stored {
 
 interface PanelBoard {
   declared: string;
-  /** The axes of the plane of the panel, which the last events of a board that is dropped still need. */
-  axes: [number, number];
+  /** The axes of the plane in which the sketches and the gestures of the board are drawn. The board is dropped when its panel shows another plane. */
+  readonly axes: [number, number];
   mode: BoardMode;
   sketches: Stored[];
   /** The id of the sketch that was pressed or drawn last. */
@@ -261,22 +261,19 @@ export class Board {
   }
 
   /**
-   * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera now.
+   * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera or another plane now.
    * The page is told that the gesture under way is canceled and that the sketches are gone.
    * The camera of a panel that stays shown gets the left mouse button and one finger back.
    */
   keep(): void {
     for (const [pid, b] of this.boards) {
       const shown = this.host.shown(pid);
-      if (shown !== null && shown.axes !== null && shown.declared === b.declared) {
-        b.axes = shown.axes;
-        continue;
-      }
+      if (shown !== null && shown.declared === b.declared && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) continue;
       if (this.gesture?.pid === pid) this.cancel();
       this.boards.delete(pid);
       this.host.renderer()?.setBoard(pid, false);
       this.bodies.get(pid)?.classList.remove('board');
-      if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b.axes);
+      if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
     }
   }
 
@@ -634,10 +631,10 @@ export class Board {
     if (g.kind === 'pull') {
       this.pullEvent(g, 'cancel');
     } else if (g.kind === 'stroke') {
-      this.discard(g, this.shows(g));
+      this.discard(g, g.plane);
     } else if (g.moved) {
       g.sketch.points.set(g.before);
-      const p = this.shows(g);
+      const p = g.plane;
       g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
       if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch);
     }
@@ -648,18 +645,18 @@ export class Board {
     if (this.gesture?.kind === 'drag' && this.gesture.pid === pid) this.cancel();
   }
 
-  private sketchEvent(pid: string, change: SketchDetail['change'], live: boolean, s: Stored | null, kept = this.boards.get(pid)?.axes): void {
-    const axes = this.host.shown(pid)?.axes ?? kept ?? null;
-    if (axes === null) return;
-    const sketch = s === null ? null : publish(axes, s);
+  private sketchEvent(pid: string, change: SketchDetail['change'], live: boolean, s: Stored | null, b = this.boards.get(pid)): void {
+    if (b === undefined) return;
+    const sketch = s === null ? null : publish(b.axes, s);
     const join = s === null || s.join === null ? null : { ...s.join };
     this.host.emit('tycho-sketch', { panel: pid, change, live, sketch, join, error: s?.error ?? 0 });
   }
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
-    const axes = this.host.shown(g.pid)?.axes ?? this.boards.get(g.pid)?.axes ?? null;
-    if (axes === null) return;
-    const p = this.shows(g);
+    const axes = this.boards.get(g.pid)?.axes;
+    if (axes === undefined) return;
+    // the plane is read again before every phase but 'cancel', which is given on the panel where the pull was drawn
+    const p = g.plane;
     const lift = (a: number, c: number): [number, number, number] => {
       const out: [number, number, number] = [0, 0, 0];
       out[axes[0]] = a;

@@ -181,12 +181,13 @@ The boards are neither drawn nor given the pointer on a viewer with the attribut
 A page sets the color of sketches and pulls with the custom property `--tycho-sketch`, as described under [the element](#the-element).
 
 The modes and the sketches of the boards are kept when `load` shows another scene.
-A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera.
+A board is kept when the new scene shows a panel under the same key, from the same declared panel, with a 2d camera of the same plane.
 A board does not keep the view of its panel, and `load` fits the camera of every panel again.
 `panelView` returns `null` for a panel of the loaded scene until the panel is drawn.
 A stroke or a pull that is under way on a board that is kept goes on.
 Any other board is dropped, also when the person at the page removes its panel or shows another declared panel in it.
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
+These last events are given in the plane of the dropped board, and the last event of a pull has the scale and the frame at which the pull was drawn.
 A panel that stays shown without its board has the mode `'off'`.
 The boards are not part of `state`, and a reload of the page starts without them.
 A sketch is kept as points of the display plane of its panel, hence it stays at the same coordinates when the person at the page changes the display frame of the panel.

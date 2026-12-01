@@ -345,7 +345,7 @@ describe('the calls of the board', () => {
     expect(events).toHaveLength(5);
   });
 
-  it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera', () => {
+  it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
     const shown = panels();
     const { board, events, drawn } = fake(shown);
     board.add('flat', circle(0.5, 3));
@@ -371,6 +371,12 @@ describe('the calls of the board', () => {
     // the camera of the panel has the left mouse button and one finger again
     expect(drawn.get('flat')).toBe(false);
     expect(events).toHaveLength(2);
+    board.add('flat', circle(0.5, 3));
+    events.length = 0;
+    shown.flat = { declared: 'v', axes: [0, 2] };
+    board.keep();
+    expect(board.sketches).toEqual({ flat: [] });
+    expect(events).toEqual([{ panel: 'flat', ...gone }]);
   });
 });
 
@@ -410,6 +416,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     page('page.html', '', () => undefined);
     page('xz.html', '', (scene) => (scene.panels.v!.camera = { kind: '2d', plane: 'xz' }));
     page('two.html', '', (scene) => (scene.panels.w = structuredClone(scene.panels.v!)));
+    page('planes.html', '', (scene) => (scene.panels.w = { ...structuredClone(scene.panels.v!), camera: { kind: '2d', plane: 'xz' } }));
     page('kiosk.html', 'kiosk', () => undefined);
     page('color.html', 'style="--tycho-sketch: #0af"', () => undefined);
     chrome = await Chrome.launch(chromePath!);
@@ -1143,6 +1150,56 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', [cx + 30, cy - 20]);
     await frames();
     expect(await events()).toEqual([]);
+  }, 60000);
+
+  it('sends the last events of a dropped board along the axes of its plane, also when the panel shows another plane now', async () => {
+    const show = (panel: string): string => `v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: '${panel}' } } }))`;
+    const pick = show('w');
+    // the page saves the panel that p1 shows, and the next load of the page shows it again
+    const fresh = async (): Promise<void> => {
+      await open('planes.html');
+      await call(show('v'));
+      await frames();
+    };
+    const xz = `((text, data) => {
+      const scene = JSON.parse(text);
+      scene.panels.v.camera = { kind: '2d', plane: 'xz' };
+      return v.load(JSON.stringify(scene), data);
+    })(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
+      tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
+    for (const change of [pick, xz]) {
+      await fresh();
+      await call(`v.setBoardMode('p1', 'pull')`);
+      const [cx, cy] = center(await view());
+      await mouse('mousePressed', [cx, cy]);
+      await mouse('mouseMoved', [cx + 30, cy - 36]);
+      await frames();
+      await chrome.evaluate(change);
+      await frames(3);
+      const pulls = await events<PullEvent>();
+      expect(pulls.map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
+      expect(pulls[2]).toMatchObject({ origin: pulls[1]!.origin, vector: pulls[1]!.vector, pixelsPerUnit: pulls[1]!.pixelsPerUnit, frame: pulls[1]!.frame });
+      await mouse('mouseReleased', [cx + 30, cy - 36]);
+      await frames();
+      expect(await events()).toEqual([]);
+    }
+    await fresh();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    await mouse('mousePressed', [cx - 100, cy + 60]);
+    for (let i = 1; i <= 12; i++) await mouse('mouseMoved', [cx - 100 + 6 * i, cy + 60 + 2 * i]);
+    await frames();
+    await events();
+    await chrome.evaluate(pick);
+    await frames(3);
+    const log = await events<SketchEvent>();
+    expect(log.map((e) => e.change)).toEqual(['remove', 'clear']);
+    // the stroke under way was drawn in the plane xy, hence its control points have z = 0 and y apart from 0
+    const removed = log[0]!.sketch!.controlPoints;
+    expect(removed.filter((_, i) => i % 3 === 2).every((z) => z === 0)).toBe(true);
+    expect(removed.filter((_, i) => i % 3 === 1).some((y) => y !== 0)).toBe(true);
+    await mouse('mouseReleased', [cx - 28, cy + 84]);
   }, 60000);
 
   it('gives the left mouse button back to the camera of a panel that stays shown without its board', async () => {

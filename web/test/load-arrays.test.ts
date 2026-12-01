@@ -414,6 +414,26 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     }
   });
 
+  it('shows the scene of a call that the getter of keepView or a warning of load made, which is the later call', async () => {
+    const { v } = await shown();
+    const newer = scene({ title: 'newer' });
+    const options = {
+      get keepView() {
+        void v.loadArrays(newer, arrays());
+        return true;
+      },
+    };
+    await v.loadArrays(scene({ title: 'outer' }), arrays(), options);
+    expect(v.scene.title).toBe('newer');
+    expect(v.titleEl.textContent).toBe('newer');
+
+    const w = viewer();
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => void w.loadArrays(newer, arrays()));
+    await w.load(JSON.stringify({ ...scene({ title: 'loaded' }), extra: 1 }), tyd());
+    expect(w.scene.title).toBe('newer');
+    expect(w.titleEl.textContent).toBe('newer');
+  });
+
   it('does not show the error of the scene and the data of its attributes once loadArrays showed a scene', async () => {
     const v = viewer();
     v.getAttribute = (k: string) => (k === 'scene' ? 'old/scene.tys' : k === 'data' ? 'old/data.tyd' : null);

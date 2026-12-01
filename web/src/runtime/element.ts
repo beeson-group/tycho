@@ -900,6 +900,8 @@ export class TychoViewerElement extends Base {
       data = await Container.parse(dataBytes);
       if (ticket !== this.loads) return;
       for (const w of validate(scene, data)) console.warn(`TyCHO: ${w}`);
+      // console.warn may be a function of the page that begins a later load
+      if (ticket !== this.loads) return;
     } catch (e) {
       if (ticket !== this.loads) return;
       this.stop();
@@ -937,9 +939,9 @@ export class TychoViewerElement extends Base {
    * is still read.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
-    // a getter of the scene or of the arrays may begin a later load, which takes precedence
+    // a getter of the scene, of the arrays, or of the options may begin a later load, which takes precedence
     const ticket = this.loads;
-    const { text, next, data } = checked(() => {
+    const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
       const data = new MemoryArrays(arrays);
       // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
@@ -949,9 +951,9 @@ export class TychoViewerElement extends Base {
         this.warned.add(w);
         console.warn(`TyCHO: ${w}`);
       }
-      return { text, next, data };
+      return { text, next, data, keepView: options.keepView === true };
     });
-    if (ticket === this.loads) this.swap(next, text, data, options.keepView === true);
+    if (ticket === this.loads) this.swap(next, text, data, keepView);
   }
 
   /**

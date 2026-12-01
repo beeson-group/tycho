@@ -90,6 +90,15 @@ PR-Agent reviews PRs in the workflow `pr-agent`. A person needs effective write 
 - Where the two evaluators disagree, the corpus answer is taken as right. Reword the rule to match it. Add a case when the disagreement is not covered by the corpus. Then fix both implementations.
 - Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. `python3 .github/check_versions.py` fails while the four disagree.
 
+## Pages
+
+Follow these rules on every page that is built around the viewer, i.e. on the pages in `examples/` and on host pages in other repositories.
+
+- Show labels and numbers only. Write each explanation as the tooltip of the control or the value that it explains.
+- On a touch screen, open the same text from a small "i" beside the control.
+- Never let a change of a control, of the data, or of the units move another part of the page. Keep a control that does not apply in its place, and disable it.
+- Never let two labels overlap.
+
 ## Documentation and writing
 
 - Renderer changes are not written into `spec/`.

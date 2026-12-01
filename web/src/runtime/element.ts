@@ -24,6 +24,8 @@
  *
  * Methods for a page that computes what it shows: `loadArrays(scene, arrays)` shows a scene from typed arrays in memory, in place of
  * the scene shown, and `updateArrays(arrays)` replaces arrays of that scene. Both keep the WebGL context, the panels, and the state.
+ * The event `tycho-input` fires with `detail: { id, value, panel }` when a control of the viewer changes the value of an input, and
+ * `setInput(id, value, panel)` sets the value of an input without this event.
  *
  * The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
  * The custom property `--tycho-sketch` of the host is the color in which a board paints sketches and pulls.
@@ -45,7 +47,7 @@
  */
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { inputDef, type PanelScope } from '../evaluate/resolve.js';
+import { fits, inputDef, type PanelScope } from '../evaluate/resolve.js';
 import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
 import { validate } from '../validate.js';
 import { Board, type BoardMode, type PanelView, type Sketch, type SketchOptions } from './board.js';
@@ -95,6 +97,7 @@ import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
 import {
   chipMenu,
+  inputChanges,
   repair,
   storageKey,
   Store,
@@ -1246,6 +1249,36 @@ export class TychoViewerElement extends Base {
     return this.store?.state ?? null;
   }
 
+  /**
+   * Sets the value of an input of the scene shown, as a control of the viewer does, without the event `tycho-input`. `panel` is the id
+   * of a shown panel, which an input of scope `per_panel` needs and any other input ignores. A TychoError is thrown, and the state stays,
+   * when the viewer does not show a scene (rule `scene`), for an input that the scene does not declare or a value that does not fit the
+   * input (rule `input`), and for an input of scope `per_panel` without a shown panel (rule `input-scope`).
+   */
+  setInput(id: string, value: InputValue, panel?: string): void {
+    const scene = this.scene;
+    const store = this.store;
+    if (scene === null || store === null) fail('scene', 'setInput sets an input of the scene shown, and the viewer does not show one');
+    const v = inputDef(scene, id);
+    if (v === undefined) fail('input', `input ${JSON.stringify(id)} is not declared`);
+    if (!fits(v, value)) fail('input', `${v.kind} ${id} cannot hold ${JSON.stringify(value)}`);
+    if (v.scope === 'per_panel' && (panel === undefined || !Object.hasOwn(store.state.panels, panel)))
+      fail(
+        'input-scope',
+        `input ${id} is kept per panel, and ${panel === undefined ? 'a panel is not given' : `${JSON.stringify(panel)} is not a shown panel`}`,
+      );
+    store.update((s) => withInput(scene, s, id, value, panel));
+  }
+
+  /** Runs what a control of the viewer does to the state, and fires the event `tycho-input` for each input whose value changed. */
+  private byControl(run: () => void): void {
+    const before = this.store!.state;
+    run();
+    // a listener may show another scene, hence the changes are read before the first event
+    for (const detail of inputChanges(this.scene!, before, this.store!.state))
+      this.dispatchEvent(new CustomEvent('tycho-input', { detail, bubbles: true, composed: true }));
+  }
+
   // the board, i.e. sketches and pulls on the panels of a 2d camera. The page `docs/api/javascript.md` describes each member.
 
   /** The declared panel that a key shows and the two axes of its plane, which are null under a 3d camera, or null when no panel has the key. */
@@ -1785,7 +1818,7 @@ export class TychoViewerElement extends Base {
     if (stops.length === 0) return false;
     const value = this.panelValue(scope, control.input) as number;
     const i = Math.min(stops.length - 1, Math.max(0, nearestStop(stops, value) + by));
-    this.store!.update((s) => withInput(scene, s, control.input, stops[i]!));
+    this.byControl(() => this.store!.update((s) => withInput(scene, s, control.input, stops[i]!)));
     return true;
   }
 
@@ -1867,7 +1900,7 @@ export class TychoViewerElement extends Base {
     const fit = iconButton('house', 'Reset every view', "Reset every view: return each panel to its timeline's camera, or fit it to what it draws (F)");
     fit.addEventListener('click', () => this.fitAll());
     const reset = iconButton('rotateCcw', 'Reset scene', 'Reset scene: panels, layout, and controls as written');
-    reset.addEventListener('click', () => this.reset());
+    reset.addEventListener('click', () => this.byControl(() => this.reset()));
     view.append(fit, reset);
     this.footer.append(view);
     this.buildExport();
@@ -2138,7 +2171,7 @@ export class TychoViewerElement extends Base {
     if (control.kind === 'points_2d') return null;
     const v = inputDef(scene, control.input);
     if (v === undefined) return null;
-    const write = (value: InputValue) => this.store!.update((s) => withInput(scene, s, control.input, value, panel));
+    const write = (value: InputValue) => this.byControl(() => this.store!.update((s) => withInput(scene, s, control.input, value, panel)));
     const current = (scope: PanelScope): InputValue => {
       const values = v.scope === 'per_panel' ? scope.panel.inputs : scope.state.inputs;
       return values !== undefined && Object.hasOwn(values, control.input) ? values[control.input]! : v.default;
@@ -2271,7 +2304,7 @@ export class TychoViewerElement extends Base {
       if (c.kind === 'playback') continue;
       if (c.kind === 'points_2d') {
         const picker = new PoleZeroPicker(c as Points2dControl, mobile, (updates) => {
-          this.store!.update((s) => updates.reduce((acc, [id, val]) => withInput(scene, acc, id, val), s));
+          this.byControl(() => this.store!.update((s) => updates.reduce((acc, [id, val]) => withInput(scene, acc, id, val), s)));
         });
         this.panelArea.appendChild(picker.el);
         this.pickers.push(picker);
@@ -2574,7 +2607,7 @@ export class TychoViewerElement extends Base {
         o.value = value;
         select.appendChild(o);
       });
-      select.addEventListener('change', () => this.store!.update((s) => withInput(scene, s, choice.id, select.value, pid)));
+      select.addEventListener('change', () => this.byControl(() => this.store!.update((s) => withInput(scene, s, choice.id, select.value, pid))));
     }
     const meta = el('span', 'm');
     const pc = el('span', 'pc mini');
@@ -2824,7 +2857,7 @@ export class TychoViewerElement extends Base {
     const stops = this.barStops(pid, d.link);
     const i = stopAt(stops, d.range[0], d.range[1], t);
     const input = d.link.input;
-    if (i >= 0) this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!));
+    if (i >= 0) this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {
@@ -2835,7 +2868,7 @@ export class TychoViewerElement extends Base {
     const value = this.panelValue({ scene: this.scene!, state: st, panel: st.panels[pid]! }, d.link.input) as number;
     const i = Math.min(stops.length - 1, Math.max(0, nearestStop(stops, value) + by));
     const input = d.link.input;
-    this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!));
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
   }
 
   // drag and drop, with pointer events so that it works on touch

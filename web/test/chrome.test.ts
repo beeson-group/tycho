@@ -409,6 +409,7 @@ describe('the chrome under a DOM stand-in', () => {
         hasAttribute: () => false,
         getAttribute: () => null,
         addEventListener: hostEvents.addEventListener.bind(hostEvents),
+        dispatchEvent: () => true,
         attachShadow: () => {
           const r = new FakeElement(g.document as never, '#shadow-root');
           Object.defineProperty(r, 'activeElement', { get: () => doc.activeElement });
@@ -627,6 +628,7 @@ describe('the chrome under a DOM stand-in', () => {
         hasAttribute: () => false,
         getAttribute: () => null,
         addEventListener: hostEvents.addEventListener.bind(hostEvents),
+        dispatchEvent: () => true,
         attachShadow: () => {
           const r = new FakeElement(g.document as never, '#shadow-root');
           Object.defineProperty(r, 'activeElement', { get: () => doc.activeElement });
@@ -696,6 +698,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       hasAttribute: (k: string) => host.hasAttribute(k),
       getAttribute: (k: string) => host.getAttribute(k),
       addEventListener: host.addEventListener.bind(host),
+      dispatchEvent: () => true,
       getRootNode: () => doc,
       attachShadow: () => {
         v.shadowRoot = new FakeElement(doc as never, '#shadow-root');
@@ -1145,6 +1148,138 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(sliderDecimals(0, 1)).toBe(2);
       expect(sliderDecimals(0.001, 0.01)).toBe(5);
       expect(sliderDecimals(0, 500)).toBe(0);
+    });
+  });
+
+  describe('the event tycho-input and setInput', () => {
+    /** A live viewer of the dressed Broucke scene with a toggle, one colorbar over the eccentricity, and a record of the events it fired. */
+    async function told() {
+      const { scene } = dressedBroucke();
+      scene.inputs = { ...scene.inputs, faint: { kind: 'toggle', default: false } };
+      scene.controls = [...scene.controls!, { kind: 'toggle', input: 'faint', label: 'faint' }];
+      const { v } = await live({}, JSON.stringify(scene));
+      const bars: Colorbar[] = [{ label: 'eccentricity', gradient: 'linear-gradient(red, blue)', stops: [], lo: 0, hi: 1, marker: 0.5, band: null }];
+      v.renderer = { ...v.renderer, colorbars: () => bars, refit() {}, bind() {}, dispose() {} };
+      v.syncBars('pulsating', v.panelDom.get('pulsating'));
+      v.dispatchEvent = vi.fn();
+      const state = v.state as State;
+      const stops = sliderStops({ scene, state, panel: state.panels.pulsating! }, v.geometry.sets, scene.controls![2] as Extract<Control, { kind: 'slider' }>);
+      /** The details of the events `tycho-input` fired since the last call. */
+      const events = (): unknown[] => {
+        const fired = (v.dispatchEvent.mock.calls as [CustomEvent][]).map(([ev]) => ev).filter((ev) => ev.type === 'tycho-input');
+        v.dispatchEvent.mockClear();
+        return fired.map((ev) => ev.detail);
+      };
+      const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
+      const field = (label: string) => byClass(byClass(root, 'vars')[0]!, 'field').find((f) => byClass(f, 'k')[0]!.textContent === label)!;
+      return { v, scene, stops, events, root, field };
+    }
+
+    it('tells the page of a value that a tab, a toggle, a slider, a colorbar, or a key of the slider set, and does not repeat a value', async () => {
+      const { v, stops, events, field } = await told();
+      expect(stops.length).toBeGreaterThan(2);
+      const tab = (label: string) => byTag(field('family'), 'button').find((b) => b.textContent === label)!;
+      tab('8').click();
+      const [first] = v.dispatchEvent.mock.calls[0] as [CustomEvent];
+      expect([first.type, first.bubbles, first.composed]).toEqual(['tycho-input', true, true]);
+      expect(events()).toEqual([{ id: 'family', value: '8', panel: null }]);
+      tab('8').click();
+      expect(events()).toEqual([]);
+      tab('7').click();
+      expect(events()).toEqual([{ id: 'family', value: '7', panel: null }]);
+
+      const box = byTag(field('faint'), 'input')[0]!;
+      box.checked = true;
+      box.dispatchEvent({ type: 'change' });
+      expect(events()).toEqual([{ id: 'faint', value: true, panel: null }]);
+
+      const range = byTag(field('eccentricity'), 'input')[0]!;
+      range.value = '1';
+      range.dispatchEvent({ type: 'input' });
+      expect(events()).toEqual([{ id: 'e', value: stops[1], panel: null }]);
+
+      const bar = v.panelDom.get('pulsating').barDom[0];
+      v.setFromBar('pulsating', bar, 1);
+      expect(events()).toEqual([{ id: 'e', value: stops.at(-1), panel: null }]);
+      v.setFromBar('pulsating', bar, 1);
+      expect(events()).toEqual([]);
+      bar.grad.dispatchEvent({ type: 'keydown', key: 'Home' });
+      expect(events()).toEqual([{ id: 'e', value: stops[0], panel: null }]);
+
+      v.onKey({
+        key: 'ArrowUp',
+        shiftKey: false,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        preventDefault() {},
+        stopPropagation() {},
+        composedPath: () => [v],
+      });
+      expect(events()).toEqual([{ id: 'e', value: stops[1], panel: null }]);
+      expect((v.state as State).inputs!.e).toBe(stops[1]);
+    });
+
+    it('names the shown panel of an input that is kept per panel', async () => {
+      const { v, events, root } = await told();
+      const select = byTag(byClass(byClass(root, 'panel')[1]!, 'pheader')[0]!, 'select')[0]!;
+      select.value = 'inertial-m2';
+      select.dispatchEvent({ type: 'change' });
+      expect(events()).toEqual([{ id: 'frame', value: 'inertial-m2', panel: 'inertial' }]);
+      expect((v.state as State).panels.pulsating!.inputs!.frame).toBe('rotating-pulsating');
+    });
+
+    it('tells the page of every input that the Reset scene button returned to its initial value', async () => {
+      const { v, stops, events, root } = await told();
+      v.setInput('e', stops[2]);
+      v.setInput('frame', 'rotating', 'inertial');
+      byTag(root, 'button')
+        .find((b) => b.getAttribute('aria-label') === 'Reset scene')!
+        .click();
+      expect(events()).toEqual([
+        { id: 'frame', value: 'barycentric-inertial', panel: 'inertial' },
+        { id: 'e', value: 0, panel: null },
+      ]);
+    });
+
+    it('sets a shared input and an input of a shown panel from the page, shows them in the controls, and does not fire the event', async () => {
+      const { v, stops, events, field } = await told();
+      v.setInput('e', stops[2]);
+      v.setInput('family', '8');
+      v.setInput('faint', true);
+      v.setInput('frame', 'inertial-m1', 'pulsating');
+      const state = v.state as State;
+      expect(state.inputs).toEqual({ e: stops[2], family: '8', faint: true });
+      expect([state.panels.pulsating!.inputs!.frame, state.panels.inertial!.inputs!.frame]).toEqual(['inertial-m1', 'barycentric-inertial']);
+      expect(byTag(field('eccentricity'), 'output')[0]!.textContent).toBe(formatNumber(stops[2]!));
+      expect(byTag(field('faint'), 'input')[0]!.checked).toBe(true);
+      // a value between two members is kept as given, and the member nearest to it is shown
+      v.setInput('e', (stops[0]! + stops[1]!) / 2);
+      expect((v.state as State).inputs!.e).toBe((stops[0]! + stops[1]!) / 2);
+      v.reset();
+      expect((v.state as State).inputs).toEqual({});
+      expect(events()).toEqual([]);
+    });
+
+    it('throws a TychoError, and keeps the state, for an input or a value that the scene does not have', async () => {
+      const { v, events } = await told();
+      const before = v.state;
+      const rule = (set: () => void): string => {
+        try {
+          set();
+        } catch (e) {
+          return (e as { rule: string }).rule;
+        }
+        return 'no error';
+      };
+      expect(rule(() => v.setInput('nowhere', 1))).toBe('input');
+      expect(rule(() => v.setInput('e', 'high'))).toBe('input');
+      expect(rule(() => v.setInput('family', '9'))).toBe('input');
+      expect(rule(() => v.setInput('frame', 'rotating'))).toBe('input-scope');
+      expect(rule(() => v.setInput('frame', 'rotating', 'closed'))).toBe('input-scope');
+      expect(v.state).toBe(before);
+      expect(events()).toEqual([]);
+      expect(rule(() => viewer().v.setInput('e', 0.1))).toBe('scene');
     });
   });
 

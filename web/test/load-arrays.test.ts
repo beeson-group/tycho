@@ -67,6 +67,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
       hasAttribute: (k: string) => host.hasAttribute(k),
       getAttribute: (k: string) => host.getAttribute(k),
       addEventListener: host.addEventListener.bind(host),
+      dispatchEvent: () => true,
       getRootNode: () => doc,
       attachShadow: () => {
         v.shadowRoot = new FakeElement(doc as never, '#shadow-root');

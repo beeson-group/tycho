@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Layout, Scene, State } from '../src/scene';
-import { fnv1a, newPanelId, repair, storageKey, Store, swapLeaves, withChannel, withDrop, withoutPanel, withInput } from '../src/runtime/state';
+import { fnv1a, inputChanges, newPanelId, repair, storageKey, Store, swapLeaves, withChannel, withDrop, withoutPanel, withInput } from '../src/runtime/state';
 import { loadCorpus } from './corpus';
 
 // the two-panels scene has one declared panel v, the clock channels t and @index, and the inputs frame (choice, per panel),
@@ -206,6 +206,59 @@ describe('store and updates', () => {
     expect(withoutPanel(one, 'p2')).toBe(one);
     expect(newPanelId(s.initial)).toBe('p3');
     expect(newPanelId(one)).toBe('p3');
+  });
+});
+
+describe('the inputs whose values differ between two states', () => {
+  it('are a shared input without a panel and a per-panel input with its shown panel, each with its new value, in the order of the scene', () => {
+    const s = scene();
+    let after = withInput(s, s.initial, 'e', 0.4);
+    expect(inputChanges(s, s.initial, after)).toEqual([{ id: 'e', value: 0.4, panel: null }]);
+    after = withInput(s, after, 'frame', 'rot', 'p2');
+    after = withInput(s, after, 'k', 3, 'p1');
+    expect(inputChanges(s, s.initial, after)).toEqual([
+      { id: 'frame', value: 'rot', panel: 'p2' },
+      { id: 'k', value: 3, panel: 'p1' },
+      { id: 'e', value: 0.4, panel: null },
+    ]);
+    expect(inputChanges(s, after, after)).toEqual([]);
+  });
+
+  it('take the default of an input for a value that a state does not hold', () => {
+    const s = scene();
+    expect(inputChanges(s, s.initial, withInput(s, s.initial, 'e', 0.2))).toEqual([]);
+    expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'e', value: 0.2, panel: null });
+    expect(inputChanges(s, stored(), s.initial).some((c) => c.id === 'group')).toBe(false);
+    // p2 of stored() holds no k, and p2 of the initial state holds 2.5 in place of the default 0
+    expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'k', value: 2.5, panel: 'p2' });
+  });
+
+  it('leave out a panel that only one of the two states shows', () => {
+    const s = scene();
+    const copied = withDrop(s, s.initial, 'p1', 'right', { kind: 'declared', panel: 'v' });
+    expect(Object.keys(copied.panels)).toHaveLength(3);
+    expect(inputChanges(s, s.initial, copied)).toEqual([]);
+    expect(inputChanges(s, copied, withoutPanel(copied, 'p2'))).toEqual([]);
+  });
+
+  it('give the points of an input of kind points_2d as a copy', () => {
+    const s = scene();
+    s.inputs = { ...s.inputs, poles: { kind: 'points_2d', default: [[0, 0]] } };
+    const after = withInput(s, s.initial, 'poles', [
+      [1, 2],
+      [3, 4],
+    ]);
+    const [change] = inputChanges(s, s.initial, after);
+    expect(change).toEqual({
+      id: 'poles',
+      panel: null,
+      value: [
+        [1, 2],
+        [3, 4],
+      ],
+    });
+    expect(change!.value).not.toBe(after.inputs!.poles);
+    expect(inputChanges(s, after, withInput(s, after, 'poles', structuredClone(after.inputs!.poles!)))).toEqual([]);
   });
 });
 

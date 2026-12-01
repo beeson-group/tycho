@@ -125,6 +125,32 @@ export function withInput(scene: Scene, state: State, id: string, value: InputVa
   return { ...state, inputs: put(state.inputs, id, clean) };
 }
 
+/** An input whose value changed, with its new value. `panel` is the id of the shown panel for an input of scope `per_panel`, and null otherwise. */
+export interface InputChange {
+  id: string;
+  value: InputValue;
+  panel: string | null;
+}
+
+/**
+ * The inputs whose values differ between the states `before` and `after`, in the order of the inputs in the scene. The default of an
+ * input is taken where a value is not set. An input of scope `per_panel` is compared in the panels that are shown in both states.
+ */
+export function inputChanges(scene: Scene, before: State, after: State): InputChange[] {
+  const out: InputChange[] = [];
+  if (before === after) return out;
+  for (const [id, v] of Object.entries(scene.inputs ?? {})) {
+    if (v === undefined) continue;
+    const held = (values: Values | undefined): InputValue => (values !== undefined && Object.hasOwn(values, id) ? values[id]! : v.default);
+    const compare = (was: Values | undefined, now: Values | undefined, panel: string | null): void => {
+      if (was !== now && !sameInputValue(held(was), held(now))) out.push({ id, value: cloneInputValue(held(now)), panel });
+    };
+    if (v.scope !== 'per_panel') compare(before.inputs, after.inputs, null);
+    else for (const [pid, p] of Object.entries(after.panels)) if (Object.hasOwn(before.panels, pid)) compare(before.panels[pid]!.inputs, p!.inputs, pid);
+  }
+  return out;
+}
+
 export function withChannel(state: State, channel: string): State {
   return state.clock.channel === channel ? state : { ...state, clock: { channel } };
 }

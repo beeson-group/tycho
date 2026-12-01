@@ -297,14 +297,11 @@ export class People {
       this.ends.set(client, end);
     }
     for (const client of this.ends.keys()) if (this.ends.size > MAX_CLIENTS) this.ends.delete(client);
-    for (const client of matched) if (this.members.has(client)) this.untold.add(client);
-    const told = new Promise<void>((done) => this.toldWaiters.push(done));
     for (const poll of [...this.polls]) if (matched.has(poll.client)) this.answer(poll);
     let gone = false;
     for (const client of matched) if (this.members.delete(client)) gone = true;
     if (gone) this.changed();
-    this.told(null);
-    return told;
+    return Promise.resolve();
   }
 
   endGuests(): Promise<void> {

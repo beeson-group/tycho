@@ -359,6 +359,34 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, grew: 0, error: 0 });
   }, 120000);
 
+  it('takes and gives back the WebGL context between a call of updateArrays and the next draw without a WebGL error', async () => {
+    const result = await chrome.evaluate<{ same: boolean; error: number }>(`(async () => {
+      const v = await second();
+      show(v, false);
+      await frame();
+      const g = context(v);
+      v.style.display = 'none';
+      await v.updateArrays(whole());
+      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
+      const lose = g.getExtension('WEBGL_lose_context');
+      const lost = event('webglcontextlost');
+      lose.loseContext();
+      await lost;
+      await settle();
+      const restored = event('webglcontextrestored');
+      lose.restoreContext();
+      await restored;
+      v.style.display = '';
+      show(v, true);
+      await settle();
+      const same = context(v) === g && !g.isContextLost();
+      const error = g.getError();
+      v.remove();
+      return { same, error };
+    })()`);
+    expect(result).toEqual({ same: true, error: 0 });
+  }, 120000);
+
   it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
     await after(`await viewer.loadArrays(scene('first'), half())`);
     const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);

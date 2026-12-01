@@ -2811,11 +2811,12 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
     const canvas = this.canvas;
-    // The browser may take the context, e.g. for a newer one beyond its limit. The shared geometries are disposed of while the context is
-    // lost. Disposed of later, on the context that the browser gave back, three would delete their buffers of the lost one, which is a
-    // WebGL error. three draws a geometry again after it was disposed of.
+    // The browser may take the context, e.g. for a newer one beyond its limit. The shared geometries, and the draws of a scene that is no
+    // longer drawn, are disposed of while the context is lost. Disposed of later, on the context that the browser gave back, three would
+    // delete their buffers of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
     canvas.addEventListener('webglcontextlost', () => {
       if (this.canvas !== canvas || this.gl === null) return;
+      this.dropRetired();
       this.ctx.shared.dispose();
       this.onContext();
     });

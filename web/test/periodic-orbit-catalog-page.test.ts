@@ -302,6 +302,43 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         expect(filtered.after).toBe(filtered.all);
       });
 
+      it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {
+        const kept = await run<{ period: number; one: number; shown: string[]; after: number; ranges: number[]; low: number; back: number }>(`
+          const lane = catalogPage.lanes[0];
+          const { branch } = lane.slot;
+          const s = slot('a');
+          s.querySelector('details.filters').open = true;
+          const input = (name) => s.querySelector('input[name=' + name + ']');
+          const units = async (id) => {
+            document.querySelector('#units input[value=' + id + ']').click();
+            await settle();
+          };
+          const period = branch.period[Math.floor(branch.count / 3)];
+          await set(input('period-lowest'), period);
+          await set(input('period-highest'), period);
+          const one = lane.slot.members.length;
+          await units('km');
+          const shown = [input('period-lowest').value, input('period-highest').value];
+          await set(input('stability-highest'), 1e9);
+          const after = lane.slot.members.length;
+          const ranges = Array.from(lane.slot.ranges.period);
+          // an edit changes the bound of its field, in the units shown
+          await set(input('period-lowest'), 0);
+          const low = lane.slot.ranges.period[0];
+          await units('lu');
+          for (const name of ['period-lowest', 'period-highest', 'stability-highest']) await set(input(name), '');
+          return { period, one, shown, after, ranges, low, back: lane.slot.members.length };`);
+        expect(await errors()).toEqual([]);
+        expect(kept.one).toBe(1);
+        // the fields show the period in days, rounded
+        expect(Number(kept.shown[0])).not.toBe(kept.period);
+        expect(kept.shown[0]).toBe(kept.shown[1]);
+        expect(kept.after).toBe(1);
+        expect(kept.ranges).toEqual([kept.period, kept.period]);
+        expect(kept.low).toBe(0);
+        expect(kept.back).toBeGreaterThan(1);
+      });
+
       it('switches the units of the axes, the readouts, the table, and the files', async () => {
         await tab('table');
         const km = await run<{ calls: string[]; unit: string; ratio: number; length: number; values: string; head: string; file: CsvFile; x0: number }>(`

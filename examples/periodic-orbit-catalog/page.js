@@ -565,16 +565,16 @@ function buildLane(l) {
   u.count = el('span', { class: 'count' });
   u.filters = {};
   const rows = ['period', 'jacobi', 'stability'].map((property) => {
-    const bound = (word) =>
+    const bound = (word, side) =>
       el('input', {
         type: 'number',
         step: 'any',
         inputmode: 'decimal',
         name: `${property}-${word}`,
         'aria-label': `${PROPERTY[property].name}, ${word}`,
-        oninput: () => filtered(l),
+        oninput: (event) => bounded(l, property, side, event.target.value),
       });
-    u.filters[property] = { label: el('span'), low: bound('lowest'), high: bound('highest') };
+    u.filters[property] = { label: el('span'), low: bound('lowest', 0), high: bound('highest', 1) };
     return el('div', { class: 'range' }, u.filters[property].label, u.filters[property].low, u.filters[property].high);
   });
   return el(
@@ -614,7 +614,7 @@ function buildLane(l) {
         text: 'Clear the filters',
         onclick: () => {
           for (const f of Object.values(u.filters)) f.low.value = f.high.value = '';
-          filtered(l);
+          filtered(l, {});
         },
       }),
     ),
@@ -639,14 +639,18 @@ function moved(l, wish) {
   mark(FIT, l);
 }
 
-function filtered(l) {
-  const u = unit();
-  const ranges = {};
-  for (const [property, f] of Object.entries(l.ui.filters)) {
-    const factor = PROPERTY[property].factor?.(u) ?? 1;
-    const read = (input) => (input.value.trim() === '' || !Number.isFinite(Number(input.value)) ? undefined : Number(input.value) / factor);
-    ranges[property] = [read(f.low), read(f.high)];
-  }
+/**
+ * A bound of a filter was edited. Only this bound changes. The other bounds stay as they are in `slot.ranges`, since their fields show
+ * them rounded, and in the units shown.
+ */
+function bounded(l, property, side, text) {
+  const factor = PROPERTY[property].factor?.(unit()) ?? 1;
+  const range = [...(l.slot.ranges[property] ?? [undefined, undefined])];
+  range[side] = text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text) / factor;
+  filtered(l, { ...l.slot.ranges, [property]: range });
+}
+
+function filtered(l, ranges) {
   l.slot.filter(ranges);
   for (const i of [...l.pinned]) if (!l.slot.members.includes(i)) l.pinned.delete(i);
   syncSelection(l);
@@ -757,7 +761,7 @@ function buildDraw(l) {
     const { index } = view.sketch.found;
     if (!l.slot.members.includes(index)) {
       for (const f of Object.values(u.filters)) f.low.value = f.high.value = '';
-      filtered(l);
+      filtered(l, {});
     }
     picked(l, index);
   });

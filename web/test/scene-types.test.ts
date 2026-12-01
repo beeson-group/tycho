@@ -342,6 +342,15 @@ describe('revolutions, counts, and the options for drawing (revolutions, members
     expect(rule(() => validate(withLayer(color({ x: 'viridis', y: 'jet' }))))).toBe('panel');
     expect(rule(() => validate(withLayer(color({ x: 'viridis', y: 'reds' }, 'e'))))).toBe('panel');
   });
+  it('a colormap is a name or a list of at least two #rrggbb colors, wherever a name is taken (2.7)', () => {
+    const teal = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
+    const color = (colormap: unknown) => ({ color: { parameter: 'e', colormap, truncate: [1, 0] } }) as Partial<TrajectoriesLayer>;
+    expect(validate(withLayer(color(teal)), data(), state())).toEqual([]);
+    expect(validate(withLayer(color({ input: 'look', map: { x: 'viridis', y: teal.slice(0, 2) } })), data(), state())).toEqual([]);
+    expect(rule(() => validate(withLayer(color(['#004552']))))).toBe('panel');
+    expect(rule(() => validate(withLayer(color(['#004552', 'teal']))))).toBe('panel');
+    expect(rule(() => validate(withLayer(color({ input: 'look', map: { x: 'viridis', y: ['#004552', '#00455'] } }))))).toBe('panel');
+  });
   it("a points layer's marker takes the colors of a trajectories layer, on a set that carries their channel or parameter (2.7, points)", () => {
     const points = (color: unknown) => {
       const scene = withLayer({});

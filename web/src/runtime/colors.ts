@@ -4,7 +4,7 @@
  * written to the canvas as they are, without color management.
  */
 import type { SetData } from '../evaluate/sets.js';
-import type { ColormapByChoice, ColormapName, ColorSpec, Scene } from '../scene.js';
+import type { Colormap, ColormapByChoice, ColorSpec, Scene } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
 
 export type Rgb = [number, number, number];
@@ -195,15 +195,18 @@ export interface ColorScale {
 /** A function from which a color reads a choice. It returns the current value of `input`, or undefined when `input` does not have one. */
 export type ChoiceValue = (input: string) => string | undefined;
 
+/** Whether a colormap is keyed on a choice, rather than given by a name or a list of colors. */
+export const isByChoice = (colormap: Colormap | ColormapByChoice): colormap is ColormapByChoice => typeof colormap === 'object' && !Array.isArray(colormap);
+
 /**
  * The colormap given by `colormap`, or for a map keyed by a choice, its entry for the choice's
  * current value. The map's first entry is used without a value or for a value that the map lacks.
  */
-export function colormapName(colormap: ColormapName | ColormapByChoice, value?: ChoiceValue): ColormapId {
-  if (typeof colormap === 'string') return colormap;
+export function chosenColormap(colormap: Colormap | ColormapByChoice, value?: ChoiceValue): ColormapId {
+  if (!isByChoice(colormap)) return colormap;
   const v = value?.(colormap.input);
   const named = v !== undefined && Object.hasOwn(colormap.map, v) ? colormap.map[v] : undefined;
-  return (named ?? Object.values(colormap.map).find((c) => c !== undefined) ?? 'viridis') as ColormapId;
+  return named ?? Object.values(colormap.map).find((c) => c !== undefined) ?? 'viridis';
 }
 
 /** A color given by thresholds of a channel (section 2.7), which is not a colormap and does not have a colorbar. */
@@ -222,7 +225,7 @@ export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, se
   const perTrajectory = 'parameter' in spec;
   const name = 'parameter' in spec ? spec.parameter : spec.channel;
   const values = 'parameter' in spec ? set.parameter(spec.parameter, 'panel') : set.channel(spec.channel, 'panel');
-  return { id: colormapName(spec.colormap, value), name, perTrajectory, values, range: spec.range ?? extent(values), truncate: spec.truncate ?? [0, 1] };
+  return { id: chosenColormap(spec.colormap, value), name, perTrajectory, values, range: spec.range ?? extent(values), truncate: spec.truncate ?? [0, 1] };
 }
 
 /** A layer's color on its set, either one constant or one color per sample (a trajectory's color repeated over its samples). */

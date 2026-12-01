@@ -2,7 +2,7 @@
 // stand-in of dom-shim.ts, without a renderer, since WebGL is not available under Node.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { controlsTokens, colormapName, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
+import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
 import { buildChip, buildReadout, dropText, fillReadout, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
 import { GeometryCache } from '../src/runtime/geometry';
 import { GLYPHS, icon } from '../src/runtime/icons';
@@ -262,10 +262,13 @@ describe('a colorbar as a slider', () => {
   });
   it('names the colormap a choice picks, falling back to the first entry', () => {
     const byFrame = { input: 'frame', map: { rotating: 'blues' as const, inertial: 'plasma' as const } };
-    expect(colormapName('cividis')).toBe('cividis');
-    expect(colormapName(byFrame, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
-    expect(colormapName(byFrame, () => 'other')).toBe('blues');
-    expect(colormapName(byFrame)).toBe('blues');
+    expect(chosenColormap('cividis')).toBe('cividis');
+    expect(chosenColormap(byFrame, (v) => (v === 'frame' ? 'inertial' : undefined))).toBe('plasma');
+    expect(chosenColormap(byFrame, () => 'other')).toBe('blues');
+    expect(chosenColormap(byFrame)).toBe('blues');
+    const teal = ['#004552', '#ccf1eb'] as [string, string];
+    expect(chosenColormap(teal)).toBe(teal);
+    expect(chosenColormap({ input: 'frame', map: { rotating: teal } })).toBe(teal);
   });
   it('picks the stop nearest the value under the pointer, clamped to the bar', () => {
     const stops = [0, 0.1, 0.25, 0.5];

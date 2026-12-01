@@ -487,7 +487,7 @@ export class SurfaceDraw implements Draw {
     this.domain = [x0, x1, y0, y1];
     this.maxBoxHeight = (layer.clamp?.max ?? 4) * (layer.height_scale ?? 1);
 
-    const cmap = (layer.colormap ?? 'cividis') as ColormapId;
+    const cmap = layer.colormap ?? 'cividis';
     this.rampTex = makeRampTexture(cmap);
     const grooveColor = hexRgb(themed(layer.grooves?.color ?? ctx.theme.background, ctx.theme));
     const grooveStep = layer.grooves?.step ?? [0.5, 0.5];

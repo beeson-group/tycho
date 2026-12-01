@@ -63,10 +63,16 @@ const READY = `(async () => {
     await settle();
   };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
-  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts
+  window.openTable = async () => {
+    const toggle = document.querySelector('#table button[name=table]');
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+    await settle();
+  };
+  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts and
+  // without the settings, which are opened over the page
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
-      .filter((e) => !e.closest('dd, option, .count, .marks') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -260,14 +266,18 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains with tooltips only, and keeps its sentences for the credits', async () => {
-        const text = await run<{ sentences: string[]; untold: string[]; lu: string[] }>(`
+      it('explains only from info icons, of which the first screen has two, and keeps its sentences for the credits', async () => {
+        const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
+          const infos = [...document.querySelectorAll('.info')];
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
-            untold: [...document.querySelectorAll('.info')].filter((i) => !i.closest('[data-tip]')).map((i) => i.getAttribute('aria-label')),
+            untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings])').length,
+            first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
+            icons: infos.filter((i) => i.querySelector('svg.icon-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
-        expect(text).toEqual({ sentences: [], untold: [], lu: [] });
+        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -379,14 +389,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             nearer: Array.from(slot.members).filter((i) => d(i) < d(slot.member)),
             calls: __calls.map((c) => c.name),
             events: __inputs,
-            shown: ui.values.member.textContent,
+            shown: slot.members[Number(control('member').value)],
           };`);
         expect(await errors()).toEqual([]);
         expect(picked.member).not.toBe(at.member);
         expect(picked.nearer).toEqual([]);
         expect(picked.events).toBe(1);
         expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
-        expect(picked.shown).toMatch(new RegExp(`^${picked.member + 1} of`));
+        expect(picked.shown).toBe(picked.member);
       });
 
       it('moves through the members with the slider and the buttons, by updateArrays', async () => {
@@ -406,7 +416,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             keys: Object.keys(arrays),
             drawn: Array.from(arrays['orbit/positions'].data.slice(0, 3)),
             state: Array.from(slot.branch.state.slice(18, 21)),
-            member: ui.values.member.textContent + ', ' + ui.values.source.textContent,
+            member: slot.members[Number(control('member').value)] + ', ' + ui.values.source.textContent,
             values,
           };
           control('next').click();
@@ -417,7 +427,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(moved.calls)).toEqual(new Set(['updateArrays']));
         expect(moved.keys).toEqual(expect.arrayContaining(['orbit/positions', 'orbit/time', 'family/offset']));
         moved.drawn.forEach((v, k) => expect(v).toBeCloseTo(moved.state[k]!, 12));
-        expect(moved.member).toMatch(/^4 of \d+, JPL$/);
+        expect(moved.member).toBe('3, JPL');
         expect(moved.values[1]).not.toBe(moved.values[0]);
         expect(moved.next).toBe(4);
       });
@@ -438,34 +448,59 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(point).not.toBeNull();
         await run('__calls.length = 0;');
         await press(point!.x, point!.y, phone);
-        const picked = await run<{ member: number; calls: string[]; shown: string; row: string | undefined }>(`
-          const { slot, ui } = catalogPage;
-          const out = { member: slot.member, calls: __calls.map((c) => c.name), shown: ui.values.member.textContent, row: document.querySelector('#table tr.selected')?.dataset.member };
+        const picked = await run<{ member: number; calls: string[]; shown: number; row: string | undefined }>(`
+          const { slot } = catalogPage;
+          const calls = __calls.map((c) => c.name);
+          await openTable();
+          const out = { member: slot.member, calls, shown: slot.members[Number(control('member').value)], row: document.querySelector('#table tr.selected')?.dataset.member };
           scrollTo(0, 0);
           return out;`);
         expect(await errors()).toEqual([]);
         expect(picked.member).toBe(point!.member);
-        expect(picked.shown).toMatch(new RegExp(`^${point!.member + 1} of`));
+        expect(picked.shown).toBe(point!.member);
         expect(picked.row).toBe(String(point!.member));
         expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
       });
 
-      it('titles the stability axis of the parameter panel with its definition, and names it stability in the menu', async () => {
-        const seen = await run<{ texts: string[]; option: string }>(`
+      it('titles each axis of the parameter panel with the name of its parameter in words, and keeps the menus short', async () => {
+        const seen = await run<{ texts: string[]; options: string[] }>(`
           const texts = [];
           const fill = CanvasRenderingContext2D.prototype.fillText;
           CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
             texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
+          await set(control('chart-x'), 'x');
           await set(control('chart-y'), 'period');
+          await set(control('chart-x'), 'jacobi');
           await set(control('chart-y'), 'stability');
           CanvasRenderingContext2D.prototype.fillText = fill;
-          return { texts, option: control('chart-y').selectedOptions[0].textContent };`);
+          return { texts, options: [...control('chart-y').options].map((o) => o.textContent) };`);
         expect(await errors()).toEqual([]);
-        expect(seen.texts).toContain('½(|λₘₐₓ| + 1/|λₘₐₓ|)');
-        expect(seen.texts).not.toContain('stability');
-        expect(seen.option).toBe('stability');
+        for (const title of ['Initial x, x₀ (DU)', 'Period, T (TU)', 'Jacobi constant, C', 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)'])
+          expect(seen.texts).toContain(title);
+        for (const short of ['stability', 'C', 'T (TU)']) expect(seen.texts).not.toContain(short);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀']);
+      });
+
+      it('draws each body in its own color, after the theme', async () => {
+        const seen = await run<{ shown: string[]; table: Record<string, string[]> }>(`
+          const v = document.querySelector('tycho-viewer');
+          const names = ['Sun', 'Earth', 'Moon', 'Mars', 'Phobos', 'Jupiter', 'Europa', 'Saturn', 'Enceladus', 'Titan'];
+          return {
+            shown: [v.scene.bodies.primary.color, v.scene.bodies.secondary.color],
+            table: Object.fromEntries(names.map((n) => [n, ['dark', 'light'].map((t) => catalogPage.bodyColor(n, t))])),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.shown).toEqual(['#56b4e9', '#999999']);
+        expect(seen.table.Earth).toEqual(['#56b4e9', '#56b4e9']);
+        expect(seen.table.Moon).toEqual(['#999999', '#999999']);
+        expect(seen.table.Mars).toEqual(['#e27b58', '#663926']);
+        expect(seen.table.Sun).toEqual(['#ffcc33', '#fc9601']);
+        for (const [name, [dark, light]] of Object.entries(seen.table)) {
+          expect(dark, name).toMatch(/^#[0-9a-f]{6}$/);
+          expect(light, name).toMatch(/^#[0-9a-f]{6}$/);
+        }
       });
 
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {
@@ -494,7 +529,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.tips).toHaveLength(seen.stored);
         expect(seen.stored).toBeGreaterThan(1);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
-        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
+        expect(seen.tip).toBe('Tangent bifurcation into Halo L₁ Northern and Halo L₁ Southern, drawn dashed.');
         expect(seen.tips).toContain('Period-doubling bifurcation.');
         const tip = () =>
           run<{ hidden: boolean; text: string }>(`const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`);
@@ -650,8 +685,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.unit).toBe('km');
         expect(km.ratio).toBeCloseTo(km.length, 6);
         expect(km.period).toMatch(/^[\d.]+ d$/);
-        expect(km.filter).toBe('T (d)');
-        expect(km.head).toContain('x0 (km)');
+        expect(km.filter).toBe('Period, T (d)');
+        expect(km.head).toContain('x₀ (km)');
         expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
         expect(km.file.rows[0]).toBe('member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),C (DU2/TU2),T (d),stability,source');
         expect(Number(km.file.rows[1]!.split(',')[1])).toBeCloseTo(km.x0 * km.length, 6);
@@ -690,7 +725,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(plain.unit).toBe('DU');
         expect(plain.period).toMatch(/^[\d.]+ TU$/);
-        expect(plain.head).toContain('x0 (DU)');
+        expect(plain.head).toContain('x₀ (DU)');
         expect(plain.file.rows[0]).toBe('member,x0 (DU),y0 (DU),z0 (DU),vx0 (DU/TU),vy0 (DU/TU),vz0 (DU/TU),C (DU2/TU2),T (TU),stability,source');
         expect(plain.file.rows.length).toBe(plain.members + 1);
         expect(plain.file.rows[1]).toBe(plain.first);
@@ -708,6 +743,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { slot, ui } = catalogPage;
           // the sample has members of JPL only, hence one member gets the source DyLAN here
           slot.branch.source[5] = 1;
+          await openTable();
           await set(control('member'), 5);
           const row = () => document.querySelector('#table tr[data-member="5"]');
           document.querySelector('button[name=download-members]').click();
@@ -781,8 +817,140 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(c.bars).toBe(1);
           expect(c.moved).toEqual([]);
         }
-        expect(colors.map((c) => c.label.replace('log10 ', ''))).toEqual(['T TU', 'stability', 'C']);
+        expect(colors.map((c) => c.label.replace('log₁₀ s', 'S'))).toEqual(['Period, T TU', 'Stability index', 'Jacobi constant, C']);
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
+      });
+
+      it('opens the units, the coloring, and the number of orbits over the page from the cog, without moving the page', async () => {
+        const seen = await run<{
+          closed: boolean;
+          open: boolean;
+          inside: boolean;
+          moved: string[];
+          outside: boolean;
+          escaped: boolean;
+          expanded: string[];
+          cog: (string | number | null)[];
+          labels: string[];
+        }>(`
+          scrollTo(0, 0);
+          const panel = document.querySelector('#settings');
+          const toggle = control('settings');
+          const shown = () => panel.getClientRects().length > 0;
+          const closed = !shown();
+          const before = places();
+          const expanded = [toggle.getAttribute('aria-expanded')];
+          toggle.click();
+          await settle();
+          const r = panel.getBoundingClientRect();
+          const out = {
+            closed,
+            open: shown(),
+            inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+            moved: moved(before),
+            cog: [toggle.querySelectorAll('svg.icon-settings').length, toggle.textContent, toggle.getAttribute('aria-label')],
+            labels: [...panel.querySelectorAll('.name')].map((e) => e.textContent),
+          };
+          expanded.push(toggle.getAttribute('aria-expanded'));
+          document.querySelector('#stage').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          out.outside = !shown();
+          toggle.click();
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          out.escaped = !shown();
+          return { ...out, expanded };`);
+        expect(await errors()).toEqual([]);
+        expect(seen).toEqual({
+          closed: true,
+          open: true,
+          inside: true,
+          moved: [],
+          outside: true,
+          escaped: true,
+          expanded: ['false', 'true'],
+          cog: [1, '', 'Settings'],
+          labels: ['Units', 'Color by', 'Number of orbits'],
+        });
+      });
+
+      it('closes the filters at first, and opens them from their title, with the count beside it at both times', async () => {
+        await open(width, height, phone);
+        const seen = await run<{ shown: number[]; clear: string[]; count: string[]; expanded: (string | null)[]; labels: string[]; axes: string[] }>(`
+          const toggle = control('filters');
+          const visible = () => [...document.querySelectorAll('#filters input')].filter((e) => e.getClientRects().length > 0).length;
+          const clear = () => getComputedStyle(control('clear')).visibility;
+          const out = { shown: [visible()], clear: [clear()], count: [catalogPage.ui.count.textContent], expanded: [toggle.getAttribute('aria-expanded')] };
+          toggle.click();
+          await settle();
+          out.shown.push(visible());
+          out.clear.push(clear());
+          out.count.push(catalogPage.ui.count.textContent);
+          out.expanded.push(toggle.getAttribute('aria-expanded'));
+          out.labels = [...document.querySelectorAll('#filters .range .name')].map((e) => e.textContent);
+          out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.shown).toEqual([0, 6]);
+        expect(seen.clear).toEqual(['hidden', 'visible']);
+        expect(seen.count[0]).toMatch(/^\d+ of \d+$/);
+        expect(seen.count[1]).toBe(seen.count[0]);
+        expect(seen.expanded).toEqual(['false', 'true']);
+        expect(seen.labels).toEqual(['Period, T (TU)', 'Jacobi constant, C', 'Stability index']);
+        expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
+      });
+
+      it('closes the table at first, and opens it at the selected member, with a download icon on each file', async () => {
+        await open(width, height, phone);
+        const seen = await run<{ rows: number; open: number; selected: string | undefined; member: number; icons: number[]; closed: number; about: number[] }>(`
+          const { slot } = catalogPage;
+          await set(control('member'), Math.floor(slot.members.length * 0.7));
+          const toggle = document.querySelector('#table button[name=table]');
+          const rows = () => document.querySelectorAll('#table tr[data-member]').length;
+          const about = () => document.querySelector('#about').getBoundingClientRect().top + scrollY;
+          const out = { rows: rows(), member: slot.member, about: [about()] };
+          toggle.click();
+          await settle();
+          out.open = rows();
+          out.selected = document.querySelector('#table tr.selected')?.dataset.member;
+          out.about.push(about());
+          out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.icon-download').length);
+          toggle.click();
+          await settle();
+          out.closed = rows();
+          out.about.push(about());
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.rows).toBe(0);
+        expect(seen.open).toBeGreaterThan(0);
+        expect(seen.selected).toBe(String(seen.member));
+        expect(seen.icons).toEqual([1, 1]);
+        expect(seen.closed).toBe(0);
+        expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
+        expect(seen.about[2]).toBe(seen.about[0]);
+      });
+
+      it('writes C, T, the source, and the mass ratio under the slider, and the labels with subscripts', async () => {
+        const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
+          const { slot } = catalogPage;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          return {
+            terms: [...document.querySelectorAll('#member dt')].map((e) => e.textContent.trim()),
+            mu: document.querySelector('#member [data-value=mu] dd').textContent,
+            ratio: slot.branch.system.mass_ratio,
+            about: document.querySelector('#about').textContent,
+            points: [...control('libr').options].map((o) => o.textContent),
+            x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
+            head: document.querySelector('#table thead').textContent,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.terms).toEqual(['C', 'T', 'source', 'μ']);
+        expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
+        expect(seen.about).not.toContain('mass ratio');
+        expect(seen.about).toContain('L₁ (x, y)');
+        expect(seen.points.length).toBeGreaterThan(0);
+        for (const point of seen.points) expect(point).toMatch(/^L[₁-₅]$/);
+        expect(seen.x).toBe('x₀');
+        expect(seen.head).toContain('ẋ₀ (DU/TU)');
       });
 
       it('keeps every part of the first screen in its place when the family or the member changes', async () => {
@@ -803,42 +971,57 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       if (phone)
-        it('opens an explanation from the i beside a control, which has the size of a finger with its surroundings', async () => {
-          const info = await run<{ coarse: boolean; display: string; x: number; y: number; tip: string }>(`
-            scrollTo(0, 0);
-            const i = document.querySelector('[data-field=libr] .info');
+        it('opens an explanation by a tap on its info icon, which has the size of a finger with its surroundings', async () => {
+          const info = await run<{ coarse: boolean; x: number; y: number; tip: string }>(`
+            const i = document.querySelector('#member [data-value=source] .info');
+            i.scrollIntoView({ block: 'center' });
             const r = i.getBoundingClientRect();
-            return { coarse: matchMedia('(pointer: coarse)').matches, display: getComputedStyle(i).display, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.closest('[data-tip]').dataset.tip };`);
+            return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.dataset.tip };`);
           expect(info.coarse).toBe(true);
-          expect(info.display).not.toBe('none');
+          expect(info.tip).toContain('PyDyLAN');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tip');
             const r = t.getBoundingClientRect();
             return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
-          await press(info.x, info.y, true);
+          // a finger also reaches the icon from just beside it
+          await press(info.x + 14, info.y, true);
           expect(await tip()).toEqual({ hidden: false, text: info.tip, inside: true });
           await press(info.x, info.y, true);
           expect((await tip()).hidden).toBe(true);
           expect(await errors()).toEqual([]);
         });
       else
-        it('shows an explanation under the pointer of a mouse, without the i of a touch screen', async () => {
-          const field = await run<{ display: string; x: number; y: number; tip: string; away: number[] }>(`
+        it('shows an explanation while the pointer of a mouse is over its info icon, and not over the label beside it', async () => {
+          const at = await run<{ icon: number[]; label: number[]; tip: string; away: number[] }>(`
             scrollTo(0, 0);
-            const f = document.querySelector('[data-field=branch]');
-            const r = f.getBoundingClientRect();
-            const s = document.querySelector('#stage').getBoundingClientRect();
-            return { display: getComputedStyle(f.querySelector('.info')).display, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: f.dataset.tip, away: [s.left + s.width / 2, s.top + s.height / 2] };`);
-          expect(field.display).toBe('none');
+            const pair = document.querySelector('#member [data-value=source]');
+            const middle = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+            return { icon: middle(pair.querySelector('.info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('.info').dataset.tip, away: middle(document.querySelector('#stage')) };`);
           const tip = () =>
             run<{ hidden: boolean; text: string }>(
               `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
             );
-          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.x, y: field.y });
-          expect(await tip()).toEqual({ hidden: false, text: field.tip });
-          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.away[0], y: field.away[1] });
+          const move = (to: number[]) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to[0], y: to[1] });
+          await move(at.label);
           expect((await tip()).hidden).toBe(true);
+          await move(at.icon);
+          expect(await tip()).toEqual({ hidden: false, text: at.tip });
+          // a click keeps the explanation that the pointer has opened
+          await press(at.icon[0]!, at.icon[1]!, false);
+          expect((await tip()).hidden).toBe(false);
+          await move(at.away);
+          expect((await tip()).hidden).toBe(true);
+          // an explanation below the table is opened as well, once the table is closed
+          const below = await run<number[]>(`
+            const i = document.querySelector('#about .info');
+            i.scrollIntoView({ block: 'center' });
+            await settle();
+            const r = i.getBoundingClientRect();
+            return [r.left + r.width / 2, r.top + r.height / 2];`);
+          await move(below);
+          expect((await tip()).text).toContain('thinning');
+          await move(at.away);
           expect(await errors()).toEqual([]);
         });
 
@@ -849,8 +1032,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const shown = (e) => e.getClientRects().length > 0;
             const controls = [...document.querySelectorAll('select, button:not(.info), input[type=range], input[type=number], .segmented label')].filter((e) => !e.closest('tbody'));
             return {
-              order: ['h1', '#menus', '#stage', '#member', '#chart', '#display', '#filters', '#table', '#about'].map(top),
-              wide: ['#menus', '#stage', '#member', '#chart', '#display', '#filters'].filter((s) => document.querySelector(s).getBoundingClientRect().width < innerWidth - 1),
+              order: ['#title', '#menus', '#stage', '#member', '#chart', '#filters', '#table', '#about'].map(top),
+              wide: ['#title', '#menus', '#stage', '#member', '#chart', '#filters'].filter((s) => document.querySelector(s).getBoundingClientRect().width < innerWidth - 1),
               small: controls.filter((e) => shown(e) && e.getBoundingClientRect().height < 36).map((e) => e.outerHTML.slice(0, 80)),
             };`);
           expect(at.order).toEqual([...at.order].sort((a, b) => a - b));
@@ -869,7 +1052,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             overflow: number;
           }>(`
             const r = (s) => document.querySelector(s).getBoundingClientRect();
-            const parts = ['#menus', '#display', '#filters', '#stage', '#member', '#chart'];
+            const parts = ['#title', '#menus', '#filters', '#stage', '#member', '#chart'];
             return {
               outside: parts.filter((s) => r(s).top < 0 || r(s).bottom > innerHeight + 1 || r(s).left < 0 || r(s).right > innerWidth + 1 || r(s).height < 30),
               table: r('#table').top,
@@ -891,7 +1074,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(left['#look']).toBe(left['#choose']);
           expect(left['#member']).toBe(left['#chart']);
           expect(
-            top['#menus']! < top['#display']! && top['#display']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
+            top['#title']! < top['#menus']! && top['#menus']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
           ).toBe(true);
         });
     });

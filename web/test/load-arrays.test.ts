@@ -211,6 +211,39 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(renderer.setScene).toHaveBeenLastCalledWith(v.scene, v.geometry, true);
   });
 
+  const relabeled = () => {
+    const base = scene();
+    return scene({ panels: { main: base.panels.main!, side: { ...base.panels.main!, label: 'Side, 2 periods' } } });
+  };
+  it.each([
+    ['a new panel label', relabeled],
+    ['new seconds of the clock', () => scene({ clock: { ...scene().clock, seconds: 12 } })],
+    ['a new title', () => scene({ title: 'second' })],
+  ])('writes %s in place, and keeps the panels, the top bar, and the footer', async (change, next) => {
+    const { v } = await shown();
+    v.store.update((s: any) => ({
+      ...s,
+      panels: { p1: { panel: 'main', inputs: {} }, p2: { panel: 'side', inputs: {} } },
+      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+    }));
+    v.store.setFrame(5);
+    v.play();
+    const nodes = () => [...byClass(v.shadowRoot as FakeElement, 'panel'), ...v.footer.children, ...v.varsEl.children, ...v.addEl.children];
+    const before = nodes();
+    v.openMenu(v.addEl, [{ label: 'Split', run() {} }]);
+    await v.loadArrays(next(), arrays(), { keepView: true });
+    // an open menu names the panels by their labels
+    expect(v.menu === null).toBe(change === 'a new panel label');
+    const after = nodes();
+    expect(after).toHaveLength(before.length);
+    after.forEach((node, i) => expect(node).toBe(before[i]));
+    expect(v.scene).toEqual(next());
+    expect(v.titleEl.textContent).toBe(next().title);
+    expect(panelTitles(v)).toEqual(['main', next().panels.side!.label]);
+    expect(byClass(v.addEl as FakeElement, 'lbl').map((l) => l.textContent)).toEqual(['main', next().panels.side!.label]);
+    expect(v.playing).toBe(true);
+  });
+
   it('builds the controls again for a scene that differs elsewhere, and repairs the kept state against it', async () => {
     const { v } = await shown();
     v.store.update((s: any) => ({
@@ -494,8 +527,9 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     const began = v.anchor.time;
     v.tick(began + 150 * L);
     expect(v.time).toBeCloseTo(0.05 * L, 6);
-    await v.loadArrays(scene({ title: 'second', steps }), arrays(), { keepView: true });
-    expect(v.titleEl.textContent).toBe('second');
+    const footer = [...v.footer.children];
+    await v.loadArrays(scene({ controls: [{ kind: 'playback' }], steps }), arrays(), { keepView: true });
+    expect(v.footer.children[0]).not.toBe(footer[0]);
     v.tick(began + 320 * L);
     expect(v.playing).toBe(false);
     expect(v.time).toBeCloseTo(0.2 * L, 6);

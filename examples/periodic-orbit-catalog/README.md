@@ -90,6 +90,14 @@ In `Branch.nearest`, every member of the branch is first compared coarsely, with
 
 For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, another member may be returned in place of the nearest one. The distance of the sketch from the returned member is then within about $10^{-3}$ DU of the smallest distance. In the Saturn-Enceladus family, the xy curves of all members agree within about $10^{-5}$ DU, and the returned member is one of them.
 
+## Bifurcations
+
+In the parameter panel of the page, each bifurcation of the family is marked by a small diamond, and its type is shown in its tooltip. The families born at a bifurcation are drawn dashed in the same axes, and the axes are fitted to the shown family alone. The bifurcations are computed by `build.py` with [`bifurcations.py`](bifurcations.py), whose docstring describes the method.
+
+I checked the computation against JPL's data and against known bifurcations of the Earth-Moon system. For 1000 members of the L1 Lyapunov family, the largest computed stability index differs from JPL's index by $7 \times 10^{-7}$ in the median, relative to it. The L1 and L2 Lyapunov families bifurcate into the L1 and L2 halo families at C = 3.1744 and C = 3.1521, respectively, where JPL's halo families start. They bifurcate into the L1 and L2 axial families at C = 3.0214 and C = 3.0138, and the L1 and L2 vertical families meet the axial families at C = 2.9918 and C = 2.9671.
+
+In the whole catalog, 896 bifurcations are found, and a family born there is found for 296 of them. A family that starts at a bifurcation, as the halo families do, is not marked at its first member, since its stability index reaches the critical value there without crossing it. Members that pass close to the secondary, e.g. in the low prograde families of Mars-Phobos, have monodromy matrices that are not accurate, and their bifurcations are left out.
+
 ## Tests
 
 The module is tested in `web/test/periodic-orbit-catalog.test.ts`, and the page in `web/test/periodic-orbit-catalog-page.test.ts`, in a headless Chrome at the size of a desktop and of a phone.

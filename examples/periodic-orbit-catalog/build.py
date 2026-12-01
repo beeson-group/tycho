@@ -3,7 +3,7 @@
 The script reads ``periodic-orbit-catalog-input.tyd``, which holds every member of every family branch of the seven
 systems of the catalog, and thins every branch to at most ``MEMBERS`` members. It writes the thinned catalog as
 ``periodic-orbit-catalog.tyd`` and the page ``periodic-orbit-catalog.html`` next to this script. It imports only
-NumPy, pytycho, and the standard library, and it loads ``pack.py`` from the same directory.
+NumPy, pytycho, and the standard library, and it loads ``pack.py`` and ``bifurcations.py`` from the same directory.
 
 The input: Download ``periodic-orbit-catalog-input.tyd`` from the latest GitHub Release next to this script::
 
@@ -25,6 +25,10 @@ base64, the TyCHO runtime, and one module of ``catalog.js`` followed by ``page.j
 Top-level declarations are checked for shared names at column zero.
 Destructuring declarations are outside this check.
 
+Bifurcations: the bifurcations of every branch, and the families born at each, are computed from the kept members with
+``bifurcations.py``, whose docstring describes how. They are written into the entry of the branch in the meta, as ``bifurcations``.
+The integrations are run in a pool of processes. For the whole catalog, they take about 5 minutes on a laptop with 18 cores.
+
 Sample: the folder ``sample`` holds a few of JPL's answers of the Earth-Moon system, trimmed to about 40 members each,
 whose origin is recorded in ``sample/manifest.json``. With ``--sample OUT``, the script packs and builds a small page
 from them into ``OUT``, without the input file.
@@ -42,6 +46,8 @@ import json
 import re
 import sys
 import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -135,7 +141,7 @@ def page_container(source: ty.Container, members: int, rule: str) -> ty.Containe
     """The thinned catalog, without the Jacobi constants, which the page computes from the states."""
     catalog = copy.deepcopy(source.meta["catalog"])
     writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, examples/periodic-orbit-catalog/build.py", meta={"catalog": catalog})
-    stored = {}
+    stored, kept_members = {}, {}
     for entry in catalog["branches"]:
         if entry["mirror_of"]:
             continue
@@ -149,11 +155,41 @@ def page_container(source: ty.Container, members: int, rule: str) -> ty.Containe
         entry["count"] = len(keep)
         entry["pieces"] = sorted({int(i) for i in starts if 0 < i < len(keep)})
         stored[key] = entry
+        kept_members[key] = {name: source.array(f"{key}/{name}")[keep] for name in ("state", "period", "jacobi", "stability")}
     for entry in catalog["branches"]:
         if entry["mirror_of"]:
             entry["count"], entry["pieces"] = stored[entry["mirror_of"]]["count"], stored[entry["mirror_of"]]["pieces"]
+    add_bifurcations(catalog, kept_members)
     catalog["thinning"] = {"rule": rule, "members": members}
     return writer
+
+
+def add_bifurcations(catalog: dict, kept_members: dict[str, dict]) -> None:
+    """Writes the bifurcations of ``bifurcations.py`` into the entry of every branch, from the kept members of the stored branches.
+
+    The integrations are run in a pool of processes, which import ``bifurcations`` by its name from the folder of this script.
+    """
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    bifurcations = importlib.import_module("bifurcations")
+
+    start = time.perf_counter()
+    with ProcessPoolExecutor() as pool:
+        for system in catalog["systems"]:
+            entries = [e for e in catalog["branches"] if e["system"] == system["id"]]
+            branches, mirrors = {}, {}
+            for entry in entries:
+                partner = entry["mirror_of"] or entry["key"]
+                members = kept_members[partner]
+                state = load_pack().mirror(members["state"], entry["mirror"]) if entry["mirror_of"] else members["state"]
+                branches[entry["key"]] = {**members, "state": state, "pieces": entry["pieces"]}
+                if entry["mirror_of"]:
+                    mirrors[entry["key"]] = partner
+            found = bifurcations.find(branches, system["mass_ratio"], mirrors, pool.map)
+            for entry in entries:
+                entry["bifurcations"] = found[entry["key"]]
+    count = sum(len(e["bifurcations"]) for e in catalog["branches"])
+    print(f"found {count} bifurcations in {time.perf_counter() - start:.1f} s", flush=True)
 
 
 def module(catalog_js: str, page_js: str) -> str:

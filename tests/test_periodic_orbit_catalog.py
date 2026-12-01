@@ -40,6 +40,7 @@ def _load(name: str):
 pack = _load("pack")
 build = _load("build")
 fetch = _load("fetch")
+bifurcations = _load("bifurcations")
 
 
 def _family(s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -513,3 +514,98 @@ def test_a_cached_answer_without_a_manifest_entry_is_reused(tmp_path, monkeypatc
     record = manifest[path.name]
     assert record["retrieved"] == datetime.fromtimestamp(saved, timezone.utc).isoformat(timespec="seconds")
     assert (record["count"], record["sha256"]) == (42, hashlib.sha256(body).hexdigest())
+
+
+def _rotation(angle: float) -> np.ndarray:
+    return np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+
+
+def _conjugated(blocks: list[np.ndarray]) -> np.ndarray:
+    """A 6 by 6 matrix with the eigenvalues of the diagonal blocks, conjugated by a fixed invertible matrix."""
+    m = np.zeros((6, 6))
+    at = 0
+    for block in blocks:
+        m[at : at + len(block), at : at + len(block)] = block
+        at += len(block)
+    p = np.eye(6) + 0.3 * np.random.default_rng(1).standard_normal((6, 6))
+    return p @ m @ np.linalg.inv(p)
+
+
+def test_the_stability_indices_are_the_two_nontrivial_pairs_of_a_monodromy_matrix():
+    trivial = np.array([[1.0, 0.7], [0.0, 1.0]])
+    saddle_and_center = _conjugated([trivial, np.diag([40.0, 1 / 40]), _rotation(2.0)])
+    quadruplet = np.zeros((4, 4))
+    quadruplet[:2, :2], quadruplet[2:, 2:] = 3.0 * _rotation(0.4), _rotation(0.4) / 3.0
+    complex_pair = _conjugated([trivial, quadruplet])
+    nu = bifurcations.stability_indices(np.stack([saddle_and_center, complex_pair]))
+    assert np.allclose(sorted(nu[0].real), [np.cos(2.0), (40 + 1 / 40) / 2], rtol=1e-10)
+    assert np.allclose(nu[0].imag, 0)
+    lam = 3.0 * np.exp(0.4j)
+    assert np.allclose(sorted(nu[1], key=lambda v: v.imag), sorted([(lam + 1 / lam) / 2, np.conj(lam + 1 / lam) / 2], key=lambda v: v.imag))
+
+
+def test_the_largest_stability_index_of_the_sample_lyapunov_members_is_jpls():
+    rows = pack.rows_of(json.loads((SAMPLE / "earth-moon_lyapunov_L1.json").read_text())["data"])[::8]
+    mu = float(json.loads((SAMPLE / "earth-moon_lyapunov_L1.json").read_text())["system"]["mass_ratio"])
+    nu = bifurcations.stability_indices(bifurcations.monodromy(rows[:, :6], rows[:, 7], mu))
+    assert np.allclose(np.abs(nu).max(axis=1), rows[:, 8], rtol=1e-3)
+
+
+def test_crossings_are_placed_by_linear_interpolation_and_named_in_order_along_the_branch():
+    s = np.linspace(0.0, 1.0, 11)
+    nu = np.column_stack([0.55 + s, -1.25 + s]).astype(complex)
+    found = bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[])
+    assert [kind for _, kind in found] == ["doubling", "tangent", "tripling"]
+    assert np.allclose([at for at, _ in found], [2.5, 4.5, 7.5], atol=1e-9)
+    assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[5]) == [found[0], found[2]]
+
+
+def test_a_tangent_crossing_at_a_turning_point_of_the_jacobi_constant_is_a_fold():
+    s = np.linspace(0.0, 1.0, 11)
+    nu = np.column_stack([0.55 + s, np.full(11, 0.3)]).astype(complex)
+    assert bifurcations.crossings(nu, jacobi=3.0 - (s - 0.47) ** 2, pieces=[]) == [(4.5, "fold")]
+
+
+def test_crossings_of_one_type_within_two_members_are_one_bifurcation():
+    nu = np.zeros((12, 2), dtype=complex)
+    nu[:, 0] = [0.9, 1.1, 0.9, 1.1, 1.2, 1.3, 1.4, 1.1, 0.9, 0.8, 0.7, 0.6]
+    assert bifurcations.crossings(nu, jacobi=np.arange(12.0), pieces=[]) == [(0.5, "tangent"), (7.5, "tangent")]
+
+
+def test_a_member_whose_index_disagrees_with_the_catalog_is_left_out():
+    s = np.linspace(0.0, 1.0, 11)
+    nu = np.column_stack([0.55 + s, np.full(11, 0.3)]).astype(complex)
+    stability = np.abs(nu).max(1)
+    stability[5] *= 1.1
+    assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[], stability=stability) == []
+    stability[5] /= 1.1
+    assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[], stability=stability) == [(4.5, "tangent")]
+
+
+def test_a_complex_pair_of_indices_does_not_cross():
+    s = np.linspace(0.0, 1.0, 11)
+    nu = np.column_stack([s - 0.5 + 0.2j, s - 0.5 - 0.2j])
+    assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[]) == []
+
+
+def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp_path):
+    packed = tmp_path / "sample-input.tyd"
+    pack.pack(SAMPLE, None, packed)
+    build.build(packed, tmp_path, runtime="")
+    source, data = Container.read(packed), Container.read(tmp_path / "periodic-orbit-catalog.tyd")
+    branches = {b["key"]: b for b in data.meta["catalog"]["branches"]}
+    lyapunov = branches["earth-moon/lyapunov/L1"]["bifurcations"]
+    halo = [b for b in lyapunov if b["into"]]
+    assert len(halo) == 1
+    assert halo[0]["type"] == "tangent"
+    assert halo[0]["into"] == ["earth-moon/halo/L1/N", "earth-moon/halo/L1/S"]
+    jacobi = np.interp(halo[0]["at"], np.arange(41), source.array("earth-moon/lyapunov/L1/jacobi"))
+    assert abs(jacobi - 3.174) < 2e-3
+    for b in branches.values():
+        for bifurcation in b.get("bifurcations", []):
+            assert set(bifurcation) == {"at", "type", "into"}
+            assert 0 <= bifurcation["at"] <= b["count"] - 1
+            assert bifurcation["type"] in {"tangent", "fold", "doubling", "tripling", "quadrupling"}
+            assert all(key in branches and key != b["key"] for key in bifurcation["into"])
+            assert bifurcation["type"] != "fold" or not bifurcation["into"]
+    assert "earth-moon/lyapunov/L1" in next(b for b in branches["earth-moon/halo/L1/N"]["bifurcations"] if b["into"])["into"]

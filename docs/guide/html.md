@@ -71,6 +71,7 @@ A colorbar shows a colormap against its values at the top right of a panel.
 Its two end numbers are written with as many significant digits as show their difference, and at least three.
 When a shared parameter input is over the same parameter, the colorbar acts as a second slider for this input, except on a kiosk page.
 A click or a drag on the colorbar sets the input to the value under the pointer, as a range input does, and the member with the nearest value is shown.
+The marker on such a colorbar shows the value of the input.
 With the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
 
 The keys below act while the viewer element has the keyboard focus, also on one of its tabs or buttons, unless the control takes the key itself, as a button takes Space.

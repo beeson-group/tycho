@@ -1,8 +1,10 @@
 /**
  * The icons of the viewer's controls, as inline SVG built with createElementNS from path strings, so that
  * the browser neither parses markup nor fetches a file. The icons house, chevron-down, grip-vertical, x,
- * rotate-ccw, undo and redo (here turnLeft and turnRight), plus, and download are taken from Lucide, on its 24 px grid with a 2 px
- * stroke (the dots of grip-vertical are written as paths). The icons play and pause are drawn here on a 16 px grid and filled.
+ * rotate-ccw, undo and redo (here turnLeft and turnRight), plus, download, info, and settings are taken from Lucide, on its 24 px grid
+ * with a 2 px stroke (the dots of grip-vertical and the circles of info and settings are written as paths). The icons play and pause
+ * are drawn here on a 16 px grid and filled. The icons info and settings are not shown in the viewer. They are meant for the pages
+ * around it, where every icon is built with the function `icon` of index.ts.
  */
 
 /**
@@ -52,6 +54,15 @@ export const GLYPHS = {
   turnRight: { grid: 24, fill: false, d: ['M21 7v6h-6', 'M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7'] },
   plus: { grid: 24, fill: false, d: ['M5 12h14', 'M12 5v14'] },
   download: { grid: 24, fill: false, d: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'] },
+  info: { grid: 24, fill: false, d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'] },
+  settings: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+      'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+    ],
+  },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;

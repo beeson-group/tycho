@@ -26,6 +26,12 @@ const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
 const MB = 1024 * 1024;
+const DEFAULT_MEDIA_MAX = Number(process.env.SLIDES_MEDIA_MAX_BYTES) || MEDIA_MAX;
+const DEFAULT_UPLOADS_MAX = Number(process.env.SLIDES_UPLOADS_MAX) || 1000;
+const DEFAULT_UPLOADS_MAX_BYTES = Number(process.env.SLIDES_UPLOADS_MAX_BYTES) || 2048 * 1024 * 1024;
+const DEFAULT_ZIP_MAX = Number(process.env.SLIDES_ZIP_MAX_BYTES) || 0xffffffff;
+const DEFAULT_ZIP_HELD = Number(process.env.SLIDES_ZIP_HELD_BYTES) || 512 * 1024 * 1024;
+const DEFAULT_ZIP_KEPT_MS = Number(process.env.SLIDES_ZIP_KEPT_MS) || 120_000;
 
 export type ProjectKind = 'talk' | 'poster';
 
@@ -216,13 +222,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
       )
     : undefined;
   const limits = {
-    mediaMax: options.limits?.mediaMax ?? (Number(process.env.SLIDES_MEDIA_MAX_BYTES) || MEDIA_MAX),
+    mediaMax: options.limits?.mediaMax ?? (Number(process.env.SLIDES_MEDIA_MAX_BYTES) || DEFAULT_MEDIA_MAX),
     guestMediaMax: options.limits?.guestMediaMax ?? GUEST_MEDIA_MAX,
-    uploadsMax: options.limits?.uploadsMax ?? (Number(process.env.SLIDES_UPLOADS_MAX) || 1000),
-    uploadsMaxBytes: options.limits?.uploadsMaxBytes ?? (Number(process.env.SLIDES_UPLOADS_MAX_BYTES) || 2048 * 1024 * 1024),
-    zipMax: options.limits?.zipMax ?? (Number(process.env.SLIDES_ZIP_MAX_BYTES) || 0xffffffff),
-    zipHeld: options.limits?.zipHeld ?? (Number(process.env.SLIDES_ZIP_HELD_BYTES) || 512 * 1024 * 1024),
-    zipKeptMs: options.limits?.zipKeptMs ?? (Number(process.env.SLIDES_ZIP_KEPT_MS) || 120_000),
+    uploadsMax: options.limits?.uploadsMax ?? (Number(process.env.SLIDES_UPLOADS_MAX) || DEFAULT_UPLOADS_MAX),
+    uploadsMaxBytes: options.limits?.uploadsMaxBytes ?? (Number(process.env.SLIDES_UPLOADS_MAX_BYTES) || DEFAULT_UPLOADS_MAX_BYTES),
+    zipMax: options.limits?.zipMax ?? (Number(process.env.SLIDES_ZIP_MAX_BYTES) || DEFAULT_ZIP_MAX),
+    zipHeld: options.limits?.zipHeld ?? (Number(process.env.SLIDES_ZIP_HELD_BYTES) || DEFAULT_ZIP_HELD),
+    zipKeptMs: options.limits?.zipKeptMs ?? (Number(process.env.SLIDES_ZIP_KEPT_MS) || DEFAULT_ZIP_KEPT_MS),
     sourceMax: options.limits?.sourceMax ?? RELAY_BODY,
   };
   const ZIP_PIECE = 2 * 1024 * 1024;

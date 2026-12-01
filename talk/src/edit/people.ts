@@ -294,9 +294,13 @@ export class People {
       matched.add(client);
       info.left = true;
       this.tokens.delete(info.token);
+      this.ends.delete(client);
       this.ends.set(client, end);
     }
-    for (const client of this.ends.keys()) if (this.ends.size > MAX_CLIENTS) this.ends.delete(client);
+    for (const client of this.ends.keys()) {
+      if (this.ends.size <= MAX_CLIENTS) break;
+      if (!matched.has(client)) this.ends.delete(client);
+    }
     for (const poll of [...this.polls]) if (matched.has(poll.client)) this.answer(poll);
     let gone = false;
     for (const client of matched) if (this.members.delete(client)) gone = true;

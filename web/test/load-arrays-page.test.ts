@@ -374,8 +374,9 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
-  it('decodes the image of a body from a typed array over shared memory', async () => {
-    const errors = await chrome.evaluate<(string | null)[]>(`(async () => {
+  /** The errors of the two panels that draw a body whose image is a PNG in an instance of `type`, a class of the page, over shared memory. */
+  const imageErrors = (type: string) =>
+    chrome.evaluate<(string | null)[]>(`(async () => {
       const s = scene('moon');
       s.version = '0.4';
       s.bodies = { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } };
@@ -384,7 +385,8 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       c.getContext('2d').fillRect(0, 0, 8, 8);
       const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
       // the memory of a WebAssembly module that threads share is a SharedArrayBuffer, also on a page that is not cross-origin isolated
-      const moon = new Uint8Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer, 0, png.length);
+      const shared = () => new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
+      const moon = new (${type})(shared(), 0, png.length);
       moon.set(png);
       await viewer.loadArrays(s, { ...half(), moon });
       await settle();
@@ -392,7 +394,22 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       await settle();
       return ['p1', 'p2'].map((pid) => viewer.renderer.panels.get(pid).error);
     })()`);
-    expect(errors).toEqual([null, null]);
+
+  it('decodes the image of a body from a typed array over shared memory', async () => {
+    expect(await imageErrors('Uint8Array')).toEqual([null, null]);
+  }, 120000);
+
+  it('decodes the image of a body from a subclass of Uint8Array over shared memory whose slices are over shared memory too', async () => {
+    const type = `class extends Uint8Array {
+      static get [Symbol.species]() {
+        return class extends Uint8Array {
+          constructor(length) {
+            super(shared(), 0, length);
+          }
+        };
+      }
+    }`;
+    expect(await imageErrors(type)).toEqual([null, null]);
   }, 120000);
 
   it('keeps the scene shown when a call is rejected', async () => {

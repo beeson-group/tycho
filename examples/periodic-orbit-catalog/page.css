@@ -183,6 +183,12 @@ input[type='checkbox'] {
   outline-offset: 2px;
 }
 
+.icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 /* The explanations. The "i" is shown where a pointer cannot rest over a control. */
 
 .info {
@@ -278,10 +284,47 @@ tycho-viewer {
   min-height: 0;
 }
 
+#title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#title h1 {
+  margin-right: auto;
+}
+
+#table h2 button:not(.info),
+.action button:not(.info) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+button[aria-expanded='true'] .icon-chevronDown {
+  transform: rotate(180deg);
+}
+
 #menus,
 #display {
   display: grid;
   gap: 8px;
+}
+
+/* the controls of the display, opened over the page under the button Display */
+#display {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(420px, calc(100vw - 24px));
+  grid-template-columns: auto 1fr 1fr;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 
 #filters {
@@ -442,6 +485,11 @@ dd {
   margin: 0 auto 0 4px;
 }
 
+#table h2 button:not(.info) {
+  padding: 0 10px 0 6px;
+  font-weight: 600;
+}
+
 .action {
   display: flex;
   align-items: center;
@@ -599,10 +647,6 @@ tbody td button {
     grid-template-columns: 1fr 1fr;
   }
 
-  #display {
-    grid-template-columns: auto 1fr 1fr;
-  }
-
   #member {
     padding: 10px 14px;
     border-top: 1px solid var(--line);
@@ -626,8 +670,8 @@ tbody td button {
     display: contents;
   }
 
-  h1 {
-    padding: 10px 12px 0;
+  #title {
+    padding: 8px 12px 0;
   }
 
   #menus {
@@ -662,15 +706,13 @@ tbody td button {
   }
 
   #display {
-    order: 5;
-    grid-template-columns: auto 1fr 1fr;
-    padding: 12px 12px 0;
-    border-top: 1px solid var(--line);
+    right: 12px;
   }
 
   #filters {
-    order: 6;
+    order: 5;
     padding: 10px 12px 14px;
+    border-top: 1px solid var(--line);
   }
 
   .range {

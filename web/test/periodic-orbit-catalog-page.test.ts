@@ -1,0 +1,427 @@
+// Tests in a headless Google Chrome the page of examples/periodic-orbit-catalog, at the size of a desktop and of a phone. The page is
+// built by `build.py --sample` from the sample of JPL's answers, with the runtime in src/pytycho/_static. The test is skipped where
+// uv, the built runtime, or Chrome is missing. The web job of CI has no uv, hence the test runs only on a machine with all three.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
+
+// HOOKS runs before the scripts of the page. It keeps what the page writes to the console and the files that the page offers to save.
+const HOOKS = `
+window.__errors = [];
+addEventListener('error', (e) => __errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
+for (const kind of ['error', 'warn']) {
+  const say = console[kind];
+  console[kind] = (...a) => {
+    __errors.push(kind + ': ' + a.map(String).join(' '));
+    say.apply(console, a);
+  };
+}
+window.__files = [];
+const make = URL.createObjectURL;
+URL.createObjectURL = (blob) => {
+  __files.push({ blob, name: '' });
+  return make.call(URL, blob);
+};
+const click = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function () {
+  if (this.download) __files.at(-1).name = this.download;
+  else click.call(this);
+};`;
+
+// READY waits for the page, and then keeps the calls of loadArrays and updateArrays with their arrays.
+const READY = `(async () => {
+  const t0 = Date.now();
+  while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
+    if (Date.now() - t0 > 30000) throw new Error('the page did not load: ' + __errors.join(' | ') + document.body.innerText.slice(0, 300));
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const v = document.querySelector('tycho-viewer');
+  window.__calls = [];
+  for (const name of ['loadArrays', 'updateArrays']) {
+    const call = v[name].bind(v);
+    v[name] = (...a) => {
+      __calls.push({ name, arrays: a[name === 'loadArrays' ? 1 : 0] });
+      return call(...a);
+    };
+  }
+  window.settle = async () => {
+    await catalogPage.idle();
+    for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
+  };
+  window.slot = (id) => document.querySelector('.slot[data-slot=' + id + ']');
+  window.set = async (control, value) => {
+    control.value = String(value);
+    control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    await settle();
+  };
+  window.file = async () => {
+    const f = __files.at(-1);
+    return { name: f.name, rows: (await f.blob.text()).trim().split('\\n') };
+  };
+  await settle();
+})()`;
+
+interface Menus {
+  family: string;
+  libr: string | null;
+  points: string[] | null;
+  branches: string[] | null;
+  wrong: string[];
+}
+interface CsvFile {
+  name: string;
+  rows: string[];
+}
+
+const DEVICES = [
+  { name: 'a desktop', width: 1440, height: 900, phone: false },
+  { name: 'a phone', width: 390, height: 844, phone: true },
+];
+
+describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orbit catalog', () => {
+  let chrome: Chrome;
+  let dir: string;
+  let page: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
+    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir], { cwd: root, stdio: 'pipe' });
+    page = `file://${join(dir, 'periodic-orbit-catalog.html')}`;
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
+  }, 180_000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function open(width: number, height: number, phone: boolean, query = ''): Promise<void> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 3 : 1, mobile: phone });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: page + query });
+    await chrome.evaluate(READY);
+  }
+  const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
+  const errors = (): Promise<string[]> => chrome.evaluate<string[]>(`[...__errors.splice(0), document.querySelector('.status').textContent].filter(Boolean)`);
+  const tab = (id: string): Promise<void> => run(`document.querySelector('.tabs button[value=${id}]').click(); await settle();`);
+
+  async function press(x: number, y: number, phone: boolean): Promise<void> {
+    if (phone) {
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    }
+    await run('await settle();');
+  }
+
+  for (const { name, width, height, phone } of DEVICES) {
+    describe(`on ${name}`, () => {
+      beforeAll(() => open(width, height, phone));
+
+      it('loads without an error, fetches nothing, and shows both slots', async () => {
+        const at = await run<{ fetched: number; slots: number; sets: string[]; panels: number; overflow: number }>(`
+          const v = document.querySelector('tycho-viewer');
+          return {
+            fetched: performance.getEntriesByType('resource').length,
+            slots: document.querySelectorAll('section.slot').length,
+            sets: Object.keys(v.scene.trajectory_sets),
+            panels: Object.keys(v.state.panels).length,
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(at.fetched).toBe(0);
+        expect(at.slots).toBe(2);
+        expect(at.sets).toEqual(expect.arrayContaining(['family-a', 'family-b', 'orbit-a', 'orbit-b']));
+        expect(at.panels).toBe(phone ? 1 : 2);
+        expect(at.overflow).toBeLessThanOrEqual(0);
+      });
+
+      it('offers in its menus only what the catalog has', async () => {
+        const seen = await run<{ systems: string[]; empty: string[]; menus: Menus[] }>(`
+          const { catalog, lanes } = catalogPage;
+          const records = [...catalog.records.values()];
+          const lane = lanes[0];
+          const control = (name) => slot('a').querySelector('select[name=' + name + ']');
+          const offered = (name) => (control(name).closest('[hidden]') ? null : [...control(name).options].map((o) => o.value));
+          const unique = (values) => [...new Set(values.filter((v) => v !== null).map(String))].sort();
+          const same = (a, b) => JSON.stringify(a === null ? [] : [...a].sort()) === JSON.stringify(b);
+          const systems = [...document.querySelector('select[name=system]').options].map((o) => o.value);
+          const menus = [];
+          for (const family of offered('family')) {
+            await set(control('family'), family);
+            for (const libr of offered('libr') ?? [null]) {
+              if (libr !== null) await set(control('libr'), libr);
+              const { system } = lane.slot.record;
+              const inFamily = records.filter((r) => r.system === system && r.family === family);
+              const here = inFamily.filter((r) => libr === null || String(r.libr) === libr);
+              const wrong = [];
+              if (!same(offered('libr'), unique(inFamily.map((r) => r.libr)))) wrong.push('libration points');
+              if (!same(offered('branch'), unique(here.map((r) => r.branch)))) wrong.push('branches');
+              if (lane.slot.record.family !== family || (libr !== null && String(lane.slot.record.libr) !== libr)) wrong.push('slot');
+              menus.push({ family, libr, points: offered('libr'), branches: offered('branch'), wrong });
+            }
+          }
+          return { systems, empty: systems.filter((s) => !records.some((r) => r.system === s)), menus };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.systems.length).toBeGreaterThan(0);
+        expect(seen.empty).toEqual([]);
+        expect(seen.menus.filter((m) => m.wrong.length > 0)).toEqual([]);
+        // the sample has the halo family at L1 in two branches, the Lyapunov family at L1, and the vertical family at L4 and L5
+        const menu = (family: string) => seen.menus.find((m) => m.family === family)!;
+        expect(seen.menus.map((m) => `${m.family} ${m.libr}`).sort()).toEqual(['halo 1', 'lyapunov 1', 'vertical 4', 'vertical 5']);
+        expect([...menu('halo').branches!].sort()).toEqual(['N', 'S']);
+        expect(menu('lyapunov').branches).toBeNull();
+        expect(menu('vertical').points).toEqual(['4', '5']);
+      });
+
+      it('moves through the members with the slider and the buttons, by updateArrays', async () => {
+        const moved = await run<{ calls: string[]; keys: string[]; drawn: number[]; state: number[]; where: string; values: string[]; next: number }>(`
+          const lane = catalogPage.lanes[0];
+          await set(slot('a').querySelector('select[name=family]'), 'halo');
+          await set(slot('a').querySelector('select[name=branch]'), 'N');
+          const slider = slot('a').querySelector('input[name=member]');
+          await set(slider, 0);
+          const values = [slot('a').querySelector('.values').textContent];
+          __calls.length = 0;
+          await set(slider, 3);
+          values.push(slot('a').querySelector('.values').textContent);
+          const calls = __calls.map((c) => c.name);
+          const arrays = Object.assign({}, ...__calls.map((c) => c.arrays));
+          const out = {
+            calls,
+            keys: Object.keys(arrays),
+            drawn: Array.from(arrays['orbit-a/positions'].data.slice(0, 3)),
+            state: Array.from(lane.slot.branch.state.slice(18, 21)),
+            where: slot('a').querySelector('.where').textContent,
+            values,
+          };
+          slot('a').querySelector('.member button:last-of-type').click();
+          await settle();
+          return { ...out, next: lane.slot.member };`);
+        expect(await errors()).toEqual([]);
+        expect(moved.calls.length).toBeGreaterThan(0);
+        expect(new Set(moved.calls)).toEqual(new Set(['updateArrays']));
+        expect(moved.keys).toEqual(expect.arrayContaining(['orbit-a/positions', 'orbit-a/time', 'family-a/offset']));
+        moved.drawn.forEach((v, k) => expect(v).toBeCloseTo(moved.state[k]!, 12));
+        expect(moved.where).toMatch(/^Member 4 of \d+, from JPL$/);
+        expect(moved.values[1]).not.toBe(moved.values[0]);
+        expect(moved.next).toBe(4);
+      });
+
+      it('selects the member under a click on the parameter panel', async () => {
+        await tab('chart');
+        // a member of the arrival slot whose point has no other point within 6 pixels
+        const point = await run<{ x: number; y: number; member: number } | null>(`
+          const { ui, lanes } = catalogPage;
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const box = ui.chart.getBoundingClientRect();
+          const mine = ui.hits.find((h) => h.lane === lanes[1]);
+          for (let k = 0; k < mine.members.length; k++) {
+            if (mine.members[k] === lanes[1].slot.member) continue;
+            const alone = ui.hits.every((h) => h.members.every((_, j) => (h === mine && j === k) || Math.hypot(h.px[j] - mine.px[k], h.py[j] - mine.py[k]) > 6));
+            if (alone) return { x: box.left + mine.px[k], y: box.top + mine.py[k], member: mine.members[k] };
+          }
+          return null;`);
+        expect(point).not.toBeNull();
+        await run('__calls.length = 0;');
+        await press(point!.x, point!.y, phone);
+        const picked = await run<{ member: number; calls: string[]; where: string; tableSlot: number }>(`
+          const { lanes, view } = catalogPage;
+          return { member: lanes[1].slot.member, calls: __calls.map((c) => c.name), where: slot('b').querySelector('.where').textContent, tableSlot: view.tableSlot };`);
+        expect(await errors()).toEqual([]);
+        expect(picked.member).toBe(point!.member);
+        expect(picked.where).toContain(`Member ${point!.member + 1} of`);
+        expect(picked.tableSlot).toBe(1);
+        expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
+      });
+
+      it('filters the members by a range of the period', async () => {
+        const filtered = await run<{ all: number; left: number; max: string; count: string; inside: boolean; after: number }>(`
+          const lane = catalogPage.lanes[0];
+          const { branch } = lane.slot;
+          const all = lane.slot.members.length;
+          const periods = Array.from(branch.period).sort((a, b) => a - b);
+          const low = slot('a').querySelector('input[name=period-lowest]');
+          slot('a').querySelector('details.filters').open = true;
+          await set(low, periods[Math.floor(all / 2)]);
+          const out = {
+            all,
+            left: lane.slot.members.length,
+            max: slot('a').querySelector('input[name=member]').max,
+            count: slot('a').querySelector('.count').textContent,
+            inside: Array.from(lane.slot.members).every((i) => branch.period[i] >= periods[Math.floor(all / 2)]),
+          };
+          await set(low, '');
+          return { ...out, after: lane.slot.members.length };`);
+        expect(await errors()).toEqual([]);
+        expect(filtered.left).toBeGreaterThan(0);
+        expect(filtered.left).toBeLessThan(filtered.all);
+        expect(filtered.max).toBe(String(filtered.left - 1));
+        expect(filtered.count).toBe(`${filtered.left} of ${filtered.all}`);
+        expect(filtered.inside).toBe(true);
+        expect(filtered.after).toBe(filtered.all);
+      });
+
+      it('switches the units of the axes, the readouts, the table, and the files', async () => {
+        await tab('table');
+        const km = await run<{ calls: string[]; unit: string; ratio: number; length: number; values: string; head: string; file: CsvFile; x0: number }>(`
+          const { lanes } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          document.querySelector('#table-slot input[value="0"]').click();
+          await settle();
+          __calls.length = 0;
+          document.querySelector('#units input[value=km]').click();
+          await settle();
+          const { branch, member } = lanes[0].slot;
+          const drawn = __calls.at(-1).arrays['orbit-a/positions'].data[0];
+          document.querySelector('button[name=download-members]').click();
+          return {
+            calls: __calls.map((c) => c.name),
+            unit: v.scene.frames.rotating.unit,
+            ratio: drawn / branch.state[6 * member],
+            length: branch.system.lunit,
+            values: slot('a').querySelector('.values').textContent,
+            head: document.querySelector('#table thead').textContent,
+            file: await file(),
+            x0: branch.state[0],
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(km.calls.at(-1)).toBe('loadArrays');
+        expect(km.unit).toBe('km');
+        expect(km.ratio).toBeCloseTo(km.length, 6);
+        expect(km.values).toMatch(/Period[\d.]+ d/);
+        expect(km.head).toContain('x0 (km)');
+        expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
+        expect(km.file.rows[0]).toBe(
+          'member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),Jacobi constant (LU2/TU2),period (d),stability index,source',
+        );
+        expect(Number(km.file.rows[1]!.split(',')[1])).toBeCloseTo(km.x0 * km.length, 6);
+
+        const plain = await run<{
+          unit: string;
+          head: string;
+          members: number;
+          file: CsvFile;
+          first: string;
+          states: CsvFile;
+          state: number[];
+          period: number;
+        }>(`
+          const { lanes } = catalogPage;
+          document.querySelector('#units input[value=lu]').click();
+          await settle();
+          const { branch, member } = lanes[0].slot;
+          const m = branch.member(0);
+          document.querySelector('button[name=download-members]').click();
+          const members = await file();
+          document.querySelector('button[name=download-states]').click();
+          return {
+            unit: document.querySelector('tycho-viewer').scene.frames.rotating.unit,
+            head: document.querySelector('#table thead').textContent,
+            members: lanes[0].slot.members.length,
+            file: members,
+            first: [1, ...branch.state.slice(0, 6), m.jacobi, m.period, m.stability, m.source].join(','),
+            states: await file(),
+            state: Array.from(branch.state.slice(6 * member, 6 * member + 6)),
+            period: branch.period[member],
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(plain.unit).toBe('LU');
+        expect(plain.head).toContain('x0 (LU)');
+        expect(plain.file.rows[0]).toBe(
+          'member,x0 (LU),y0 (LU),z0 (LU),vx0 (LU/TU),vy0 (LU/TU),vz0 (LU/TU),Jacobi constant (LU2/TU2),period (TU),stability index,source',
+        );
+        expect(plain.file.rows.length).toBe(plain.members + 1);
+        expect(plain.file.rows[1]).toBe(plain.first);
+        expect(plain.states.rows[0]).toBe('time (TU),x (LU),y (LU),z (LU),vx (LU/TU),vy (LU/TU),vz (LU/TU)');
+        expect(plain.states.rows.length).toBeGreaterThan(256);
+        expect(plain.states.rows[1]!.split(',').map(Number)).toEqual([0, ...plain.state]);
+        const last = plain.states.rows.at(-1)!.split(',').map(Number);
+        expect(last[0]).toBeCloseTo(plain.period, 12);
+        // the orbit is closed after one period
+        plain.state.forEach((v, k) => expect(last[k + 1]).toBeCloseTo(v, 6));
+      });
+
+      it('names the source of a member that was added, and shows a member that is checked in the table', async () => {
+        const made = await run<{ where: string; row: string; csv: string; sets: string[]; pinned: number; keys: string[] }>(`
+          const { lanes } = catalogPage;
+          const lane = lanes[0];
+          // the sample has members of JPL only, hence one member gets the source DyLAN here
+          lane.slot.branch.source[5] = 1;
+          await set(slot('a').querySelector('input[name=member]'), 5);
+          const row = document.querySelector('#table tr[data-member="5"]');
+          document.querySelector('button[name=download-members]').click();
+          const csv = (await file()).rows[6];
+          __calls.length = 0;
+          row.querySelector('input[type=checkbox]').click();
+          await settle();
+          const scene = document.querySelector('tycho-viewer').scene;
+          return {
+            where: slot('a').querySelector('.where').textContent,
+            row: row.textContent,
+            csv,
+            sets: Object.keys(scene.trajectory_sets),
+            pinned: scene.trajectory_sets['pinned-a']?.trajectories,
+            keys: Object.keys(__calls.at(-1).arrays),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(made.where).toMatch(/^Member 6 of \d+, from DyLAN$/);
+        expect(made.row).toMatch(/DyLAN$/);
+        expect(made.csv).toMatch(/^6,.*,DyLAN$/);
+        expect(made.sets).toContain('pinned-a');
+        expect(made.pinned).toBe(1);
+        expect(made.keys).toContain('pinned-a/positions');
+      });
+
+      if (phone)
+        it('has the viewer on top, one pane at a time, and controls of the size of a finger', async () => {
+          await tab('orbits');
+          const at = await run<{ coarse: boolean; viewer: number; tabs: number; pane: number; panes: number; small: string[] }>(`
+            const top = (e) => e.getBoundingClientRect().top + scrollY;
+            const shown = (e) => e.getClientRects().length > 0;
+            const controls = [...document.querySelectorAll('select, button, input[type=range], input[type=number], .segmented label, label:has(> input[type=checkbox])')];
+            return {
+              coarse: matchMedia('(pointer: coarse)').matches,
+              viewer: top(document.querySelector('tycho-viewer')),
+              tabs: top(document.querySelector('.tabs')),
+              pane: top(document.querySelector('.pane.active')),
+              panes: [...document.querySelectorAll('.pane')].filter(shown).length,
+              small: controls.filter((e) => shown(e) && e.getBoundingClientRect().height < 36).map((e) => e.outerHTML.slice(0, 80)),
+            };`);
+          expect(at.coarse).toBe(true);
+          expect(at.viewer).toBeLessThan(at.tabs);
+          expect(at.tabs).toBeLessThan(at.pane);
+          expect(at.panes).toBe(1);
+          expect(at.small).toEqual([]);
+        });
+      else
+        it('shows every pane at once in the arrangement stack', async () => {
+          await open(width, height, phone, '?layout=stack');
+          const at = await run<{ layout: string; tabs: string; hidden: string[] }>(`
+            return {
+              layout: document.body.dataset.layout,
+              tabs: getComputedStyle(document.querySelector('.tabs')).display,
+              hidden: [...document.querySelectorAll('.pane')].filter((e) => e.getBoundingClientRect().height < 40).map((e) => e.id),
+            };`);
+          expect(await errors()).toEqual([]);
+          expect(at.layout).toBe('stack');
+          expect(at.tabs).toBe('none');
+          expect(at.hidden).toEqual([]);
+        });
+    });
+  }
+});

@@ -467,10 +467,10 @@ function buildBar() {
       'units',
       'Units',
       [
-        ['nd', 'LU, TU'],
+        ['lu', 'LU, TU'],
         ['km', 'km, days'],
       ],
-      'nd',
+      'lu',
       (id) => {
         view.dimensional = id === 'km';
         for (const l of lanes) syncLane(l);

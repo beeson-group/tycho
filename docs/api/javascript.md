@@ -535,6 +535,7 @@ It follows three rules.
 The function `colormap(name, t)` returns the color of one of the viewer's colormaps at the position `t` in [0, 1], clamped, meaning that a `t` outside [0, 1] is moved to the nearer end.
 The color is returned as three numbers in [0, 1], its red, green, and blue components.
 The colormaps are `'viridis'`, `'plasma'`, `'magma'`, `'cividis'`, `'blues'`, and `'reds'` (the scene type `ColormapName`).
+In place of a name, `name` may be a list of at least two `#rrggbb` colors, which lie at equal steps from the first at 0 to the last at 1, as a scene gives them (the scene type `Colormap`).
 The color is written into the optional third argument when one is given.
 The function `colormapCss(name, t)` gives the same color as a CSS `rgb()` string.
 A legend or a plot outside the viewer drawn with these functions thus matches the colors of the viewer.

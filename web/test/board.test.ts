@@ -503,7 +503,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', path[path.length - 1]!);
     await frames();
   }
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]): Promise<unknown> =>
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: [number, number][]): Promise<unknown> =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   /** Moves the pressed pointer `count` times within one task of the page. Chrome sends the moves of a real pointer once per animation frame. */
   const burst = ([x, y]: [number, number], [dx, dy]: [number, number], count: number): Promise<void> =>
@@ -1027,6 +1027,13 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const pull = await events<PullEvent>();
     expect(pull.map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
     expect(pull.every((e) => e.pointerType === 'touch')).toBe(true);
+    // a pull is canceled as well when the browser cancels its finger
+    await touch('touchStart', [a]);
+    await touch('touchMove', [[a[0] + 20, a[1]]]);
+    await frames();
+    await touch('touchCancel', []);
+    await frames();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
   }, 60000);
 
   it('gives both fingers to the camera when a second finger is pressed during a pull that a load kept', async () => {

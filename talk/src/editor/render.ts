@@ -163,11 +163,23 @@ export function escape(source: Source, text: string, keepNbsp: boolean): string 
   return source.crlf ? s.replace(/\n/g, '\r\n') : s;
 }
 
+const stripMediaBust = (value: string): string => value.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : ''));
+
 function serializeNew(source: Source, el: Element, math: MathLookup): string {
   const tag = el.localName;
   const attrs = [...el.attributes]
     .filter((a) => !isRuntimeAttr(el, a.name))
-    .map((a) => ({ name: a.name, value: a.name === 'data-fragment-index' ? (fragmentIndex(el) ?? a.value) : a.name === 'class' ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ') : (a.name === 'src' || a.name === 'poster') && a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value }))
+    .map((a) => ({
+      name: a.name,
+      value:
+        a.name === 'data-fragment-index'
+          ? (fragmentIndex(el) ?? a.value)
+          : a.name === 'class'
+            ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
+            : a.name === 'src' || a.name === 'poster'
+              ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
+              : a.value,
+    }))
     .filter((a) => a.name !== 'class' || a.value)
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');

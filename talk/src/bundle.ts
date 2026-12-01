@@ -726,6 +726,15 @@ export class Bundle {
   }
 }
 
+export function unmount(el: HTMLElement): void {
+  const known = CACHE.get(el);
+  if (!known) return;
+  known.stop();
+  CACHE.delete(el);
+  REPORTED.delete(el);
+  el.replaceChildren();
+}
+
 export function mount(root: ParentNode): Bundle[] {
   const out: Bundle[] = [];
   for (const el of root.querySelectorAll<HTMLElement>('.surface[data-bundle]')) {

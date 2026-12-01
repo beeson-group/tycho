@@ -196,12 +196,14 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
   function versionRow(v: VersionInfo): HTMLButtonElement {
     const was = v.restored ? answer?.versions.find((x) => x.id === v.restored) : undefined;
     const restored = v.restored ? (was ? `Restored the version of ${whenOf(was.time)}` : 'Restored an earlier version') : '';
-    const sig = JSON.stringify([v.name, timeOf(v.time), restored, v.start, v.authors.map((a) => personOf(client, a)), v.slides]);
+    const originText = v.origin ? `${v.origin.model} · ${v.origin.harness}` : '';
+    const sig = JSON.stringify([v.name, timeOf(v.time), restored, v.start, originText, v.authors.map((a) => personOf(client, a)), v.slides]);
     return row('version', { kind: 'version', id: v.id }, sig, () => {
       const parts: (Node | string)[] = [make('span', 'title', v.name ?? timeOf(v.time))];
       if (v.name) parts.push(make('span', 'sub', timeOf(v.time)));
       if (restored) parts.push(make('span', 'sub', restored));
       parts.push(v.start ? make('span', 'who', 'Start of the history') : authorsOf(client, v.authors));
+      if (originText) parts.push(make('span', 'sub', originText));
       if (v.slides.length) parts.push(make('span', 'slides', slidesText(v.slides)));
       return parts;
     });

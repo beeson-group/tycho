@@ -13,6 +13,7 @@ import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
 import { RELAY_BODY } from './relay.ts';
 import { externalOf, Single, singleOf, SingleTooLarge } from './single.ts';
@@ -90,6 +91,7 @@ export type ProjectSession = {
   comments: Comments;
   tex: TexWriter;
   figures: FigureWatcher;
+  mediaWatcher: MediaWatcher;
   handle: (request: Request, rest: string, caller?: Caller) => Promise<Response>;
   disconnectUser: (userId: string, by?: string | null) => Promise<void>;
   activeClients: () => number;
@@ -285,6 +287,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
   });
   const people = new People(authority, join(sessionDir, 'people.json'), log);
   const figures = new FigureWatcher(root, text, { log, isolated: managed, onChange: () => people.news() });
+  const mediaWatcher = new MediaWatcher(root, () => people.news());
+  people.feed({
+    rev: () => mediaWatcher.rev,
+    write: (answer) => {
+      answer.media = mediaWatcher.snapshot();
+    },
+  });
   const history = new History(sessionDir, authority, { ...options.history, log });
   history.onChange(() => {
     touch();
@@ -715,6 +724,16 @@ export function openProject(options: ProjectOptions): ProjectSession {
   async function api(route: string, request: Request, caller?: Caller): Promise<Response> {
     if (managed) {
       if (!caller) return error(401, 'sign in to open this project');
+      if (route === 'live') {
+        if (request.method !== 'GET') return error(405, 'GET');
+        const query = new URLSearchParams(request.query);
+        const since = query.get('since') ?? '';
+        const media = mediaWatcher.snapshot();
+        if (since && since === authority.version) {
+          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true });
+        }
+        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text: authority.text });
+      }
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
     if (route.startsWith('media/')) return media(route.slice(6), request, caller);
@@ -833,6 +852,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
         version = v;
       }
     }
+    if (managed && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
+      const tag = '<script defer src="theme/live-show.js"></script>';
+      const closeBody = html.lastIndexOf('</body>');
+      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
+    }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'x-session-version': version, ...extra }, body };
   }
@@ -866,6 +890,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     comments,
     tex,
     figures,
+    mediaWatcher,
     handle,
     disconnectUser: (userId, by = null) => people.disconnectPerson(userId, by),
     activeClients: () => people.activeCount(),
@@ -877,6 +902,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         closed = true;
         for (const client of [...zips.keys()]) dropZip(client);
         const told = people.end();
+        mediaWatcher.stop();
         const figuresStopped = figures.stop();
         const unwrittenCount = await disk.stop();
         await tex.stop();

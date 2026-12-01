@@ -2,7 +2,7 @@ import type { App } from '../app.ts';
 import type { MathLookup } from '../math.ts';
 import type { Edit } from '../merge.ts';
 import type { Pairing, Rendered } from '../render.ts';
-import type { Source } from '../source.ts';
+import type { Source, SrcEl } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
 import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, mergeTexts, moved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, textIn } from './host.ts';
@@ -56,6 +56,70 @@ function byLine(text: string, e: Edit): Edit[] {
     at += x.length + 1;
   });
   return out;
+}
+
+function headRegion(html: string): { start: number; end: number; content: string } | null {
+  const m = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
+  if (!m) return null;
+  return { start: m.index, end: m.index + m[0].length, content: m[1] };
+}
+
+function safeHeadPatch(beforeHtml: string, afterHtml: string): boolean {
+  const a = headRegion(beforeHtml);
+  const b = headRegion(afterHtml);
+  if (!a || !b || a.content === b.content) return false;
+  const docA = new DOMParser().parseFromString(`<!doctype html><html><head>${a.content}</head><body></body></html>`, 'text/html');
+  const docB = new DOMParser().parseFromString(`<!doctype html><html><head>${b.content}</head><body></body></html>`, 'text/html');
+  const scriptsOf = (doc: Document) =>
+    [...doc.head.querySelectorAll('script')].map((s) => ({
+      src: s.getAttribute('src') ?? '',
+      text: s.textContent ?? '',
+    }));
+  const sa = scriptsOf(docA);
+  const sb = scriptsOf(docB);
+  const isSafeScript = (s: { src: string; text: string }) => !s.text.trim() && /^(figures\/|tex\.js(\?|$))/.test(s.src);
+  const execA = sa.filter((s) => !isSafeScript(s));
+  const execB = sb.filter((s) => !isSafeScript(s));
+  if (JSON.stringify(execA) !== JSON.stringify(execB)) return false;
+  if (docB.title && docB.title !== document.title) document.title = docB.title;
+  const oldStyles = [...document.head.querySelectorAll('style:not([id^="beeson-"]):not([data-beeson])')];
+  const newStyles = [...docB.head.querySelectorAll('style')];
+  if (oldStyles.length === newStyles.length) {
+    newStyles.forEach((ns, i) => {
+      if (oldStyles[i].textContent !== ns.textContent) oldStyles[i].textContent = ns.textContent;
+    });
+  } else {
+    for (const s of oldStyles) s.remove();
+    for (const ns of newStyles) document.head.append(document.importNode(ns, true));
+  }
+  const prevSafe = new Set(sa.filter(isSafeScript).map((s) => s.src));
+  for (const s of sb.filter(isSafeScript)) {
+    if (prevSafe.has(s.src)) continue;
+    const tag = document.createElement('script');
+    tag.src = `${s.src}${s.src.includes('?') ? '&' : '?'}v=${Date.now()}`;
+    document.head.append(tag);
+  }
+  return true;
+}
+
+function sectionHunks(source: Source, target: string): Edit[][] | null {
+  const list = edits(source.text, target);
+  if (list.length < 2) return null;
+  const sections = source.slides.children
+    .filter((c): c is SrcEl => c.kind === 'element' && c.tag === 'section')
+    .map((c) => elementRange(c))
+    .filter((r): r is { start: number; end: number } => !!r);
+  if (sections.length < 2) return null;
+  const grouped = new Map<number, Edit[]>();
+  for (const e of list) {
+    const idx = sections.findIndex((r) => e.start >= r.start && e.end <= r.end);
+    if (idx < 0) return null;
+    const bucket = grouped.get(idx);
+    if (bucket) bucket.push(e);
+    else grouped.set(idx, [e]);
+  }
+  if (grouped.size < 2) return null;
+  return [...grouped.entries()].sort((a, b) => b[0] - a[0]).map(([, hunks]) => hunks);
 }
 
 export function install(app: App, tracked: Tracked): Engine {
@@ -420,9 +484,44 @@ export function install(app: App, tracked: Tracked): Engine {
     };
     composition();
     const was = app.source!.text;
-    const first = put(target, target === text ? places : []);
-    if (first === false) return reload();
-    if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
+    const headBefore = headRegion(app.source!.text);
+    const headAfter = headRegion(target);
+    if (headBefore && headAfter && headBefore.content !== headAfter.content) {
+      if (safeHeadPatch(app.source!.text, target)) {
+        const withHead = app.source!.text.slice(0, headBefore.start) + target.slice(headAfter.start, headAfter.end) + app.source!.text.slice(headBefore.end);
+        try {
+          const parsed = parseSource(withHead);
+          const repaired = pair(parsed, app.slides(), mathLookup());
+          app.source = parsed;
+          app.pairing = repaired;
+          app.typing.attach();
+          app.saved = withHead;
+          clean = true;
+        } catch {
+          return reload();
+        }
+      }
+    }
+    const hunks = sectionHunks(app.source!, target);
+    if (hunks) {
+      let partitionedOk = true;
+      for (const group of hunks) {
+        const r = put(applyEdits(app.source!.text, group));
+        if (r === false) {
+          partitionedOk = false;
+          break;
+        }
+        if (r === null && !around(group)) {
+          partitionedOk = false;
+          break;
+        }
+      }
+      if (!partitionedOk) return app.source!.text === was ? reload() : partial(kept());
+    } else {
+      const first = put(target, target === text ? places : []);
+      if (first === false) return reload();
+      if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
+    }
     const shown = app.source!.text;
     app.saved = shown;
     const without = reading ? shown.slice(0, reading.start) + reading.text + shown.slice(reading.end) : shown;

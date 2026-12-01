@@ -1141,6 +1141,16 @@ export class PlotView {
   }
 }
 
+export function unmountPlot(el: HTMLElement): void {
+  const known = CACHE.get(el);
+  if (!known) return;
+  known.pause();
+  CACHE.delete(el);
+  for (const child of [...el.children]) {
+    if (child.localName !== 'script') child.remove();
+  }
+}
+
 export function mountPlots(root: ParentNode): PlotView[] {
   return [...root.querySelectorAll<HTMLElement>('.plot')].map((el) => CACHE.get(el) ?? new PlotView(el));
 }

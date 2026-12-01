@@ -10,11 +10,29 @@ export type Role = 'admin' | 'owner' | 'editor' | 'viewer' | 'show';
 
 export const canEdit = (role: Role): boolean => role === 'admin' || role === 'owner' || role === 'editor';
 
-export type Person = { client: string; person: string; name: string; color: number; host: boolean; role?: Role };
+export type AgentVendor = 'anthropic' | 'openai' | 'google' | 'other';
+
+export type AgentInfo = {
+  vendor: AgentVendor;
+  model: string;
+  harness: string;
+  owner: string;
+  ownerColor: number;
+  phase: string;
+};
+
+export type VersionOrigin = {
+  kind: 'agent';
+  vendor: AgentVendor;
+  model: string;
+  harness: string;
+};
+
+export type Person = { client: string; person: string; name: string; color: number; host: boolean; role?: Role; agent?: AgentInfo };
 
 export type KnownPerson = { person: string; name: string; color: number };
 
-export type Presence = { client: string; name: string; color: number; state: unknown };
+export type Presence = { client: string; name: string; color: number; state: unknown; agent?: AgentInfo };
 
 export type AppliedOp = {
   v: Version;
@@ -81,6 +99,7 @@ export type EventsAnswer = {
   restored?: Restored;
   comments?: CommentsEvent;
   overwritten?: true;
+  media?: Record<string, string>;
 };
 
 export type Mark = { start: number; end: number; author: string };
@@ -89,6 +108,7 @@ export type VersionInfo = {
   id: string;
   time: number;
   authors: string[];
+  origin?: VersionOrigin;
   name?: string;
   slides: number[];
   removed?: { slides: number[]; elements: number };

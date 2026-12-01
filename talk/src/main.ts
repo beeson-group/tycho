@@ -5,16 +5,16 @@ import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
 import { initCursor, togglePointer } from './cursor.ts';
 import { initFullscreen, toggleFullscreen } from './fullscreen.ts';
-import { mountPlots, type PlotView } from './plot.ts';
+import { mountPlots, unmountPlot, type PlotView } from './plot.ts';
 import { markViewers, stillViewers } from './print.ts';
 import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
 import { initOverview } from './overview.ts';
-import { mount as mountSurfaces, onRestore } from './surface.ts';
+import { mount as mountSurfaces, onRestore, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
-import { mount as mountBundles, type Bundle } from './bundle.ts';
+import { mount as mountBundles, unmount as unmountBundle, type Bundle } from './bundle.ts';
 import { fly } from './fly.ts';
 import { fileOf, fitView, register, trajectoriesFor, type View } from './trajectories.ts';
 import { builtIn } from './backdrops.ts';
@@ -279,6 +279,32 @@ function remountBackdrop(el: HTMLElement): Backdrop {
   return o;
 }
 
+function remountWidget(el: HTMLElement): void {
+  if (el.matches('.backdrop')) {
+    remountBackdrop(el);
+    return;
+  }
+  if (el.matches('.surface')) {
+    const idx = surfaces.findIndex((s) => s.el === el);
+    if (idx >= 0) surfaces.splice(idx, 1);
+    unmountSurface(el);
+    unmountBundle(el);
+    mountWithin(el.parentElement ?? document.documentElement);
+    return;
+  }
+  if (el.matches('.plot')) {
+    const idx = plots.findIndex((p) => p.el === el);
+    if (idx >= 0) plots.splice(idx, 1);
+    unmountPlot(el);
+    mountWithin(el.parentElement ?? document.documentElement);
+    return;
+  }
+  if (el.matches('.tikz')) {
+    el.replaceChildren();
+    void mountFigures(el.parentElement ?? document, get());
+  }
+}
+
 function preview(el: HTMLElement): Backdrop {
   const o = drawBackdrop(el);
   o.complete();
@@ -472,6 +498,7 @@ const Beeson = {
   drawing: registerDrawing,
   mount: mountWithin,
   remount: remountBackdrop,
+  remountWidget,
   preview,
   fitWindow,
   typesetLabel,

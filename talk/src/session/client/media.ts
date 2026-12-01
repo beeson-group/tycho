@@ -226,6 +226,32 @@ export function install(client: Client): void {
   client.on('applied', () => {
     if (given.size && !client.ended) lose(store.unsaved(client.port.text()));
   });
+  const lastMedia = new Map<string, string>();
+  client.on('media', (hashes) => {
+    const changed = new Map<string, string>();
+    for (const [path, hash] of Object.entries(hashes)) {
+      const prev = lastMedia.get(path);
+      lastMedia.set(path, hash);
+      if (prev !== undefined && prev !== hash) changed.set(path, hash);
+    }
+    if (!changed.size) return;
+    const strip = (s: string) => s.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : '')).replace(/^\.\//, '');
+    const withBust = (raw: string, hash: string) => {
+      const clean = raw.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : ''));
+      return `${clean}${clean.includes('?') ? '&' : '?'}slides-v=${hash}`;
+    };
+    for (const el of client.app.slides().querySelectorAll('img, video, source')) {
+      for (const attr of ['src', 'poster']) {
+        const val = el.getAttribute(attr);
+        if (!val || val.startsWith('blob:') || val.startsWith('data:')) continue;
+        const hash = changed.get(strip(val));
+        if (!hash) continue;
+        el.setAttribute(attr, withBust(val, hash));
+        if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
+        else if (el instanceof HTMLVideoElement) el.load();
+      }
+    }
+  });
   let was = client.connection;
   client.on('state', () => {
     const now = client.connection;

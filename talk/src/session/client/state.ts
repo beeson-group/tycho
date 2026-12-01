@@ -35,6 +35,7 @@ function figuresLine(state: FigureState | null, done: Compile): string | null {
 function view(client: Client, done: Compile): View {
   const retry: Action = client.retryAt === null ? null : 'retry';
   if (client.blocked) return { text: BLOCKED, icon: 'warning', warn: true, action: 'reload' };
+  if (client.reloadPending) return { text: 'Script updated in deck', icon: 'warning', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', icon: 'cloud', warn: false, action: null };
   switch (client.connection) {
     case 'joining':

@@ -148,15 +148,17 @@ export function install(client: Client): void {
 
   const flagOf = (r: Resolved, now: number, soon: (at: number) => void): { flag: HTMLElement; chip: boolean; width: number } => {
     const from = nameFrom(r, now);
-    const collapsed = !r.typing && now - from >= NAMED;
-    if (!collapsed && !r.typing) soon(from + NAMED);
+    const agentText = r.agent ? `${r.agent.model} · ${r.agent.harness} · ${r.agent.owner} · ${r.agent.phase}` : null;
+    const collapsed = !r.typing && !r.agent && now - from >= NAMED;
+    if (!collapsed && !r.typing && !r.agent) soon(from + NAMED);
     const flag = make('div', `flag c${r.color % 4}${collapsed ? ' chip' : ''}`);
     flag.dataset.client = r.client;
     const long = make('span', 'long');
-    long.append(bdi(r.name), r.typing ? ' is typing' : '');
+    if (agentText) long.append(bdi(agentText));
+    else long.append(bdi(r.name), r.typing ? ' is typing' : '');
     flag.append(long, make('span', 'short', badge(client, r.person).initials));
-    flag.title = r.name;
-    return { flag, chip: collapsed, width: collapsed ? 16 : widthOf(r.typing ? `${r.name} is typing` : r.name) };
+    flag.title = agentText ?? r.name;
+    return { flag, chip: collapsed, width: collapsed ? 16 : widthOf(agentText ?? (r.typing ? `${r.name} is typing` : r.name)) };
   };
 
   function draw(): void {

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { Authority } from '../session/authority.ts';
 import { apply, applyEach, byWords, diff, unsliced } from '../session/patch.ts';
-import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo } from '../session/protocol.ts';
+import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo, type VersionOrigin } from '../session/protocol.ts';
 import { slideChanges, slidesOf, type Slide } from '../session/slides.ts';
 import { appendOwnFile, AUTHOR, readOwnFile, setAsideSync, renameRetriedSync } from './disk.ts';
 
@@ -23,7 +23,7 @@ export type HistoryOptions = {
 
 type Version = VersionInfo & { patches: Patch[]; marks: Mark[] };
 
-type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[] };
+type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[]; origin?: VersionOrigin };
 
 type Range = { start: number; end: number };
 
@@ -455,6 +455,7 @@ export class History {
     const patches = copied(open ? refined(this.lastText, open.ops) : diff(this.lastText, text));
     const author = open?.author ?? AUTHOR;
     const v = this.version(open ? [...open.authors] : [], patches, clip(open?.marks ?? [], patches, author), text, open?.time);
+    if (open?.origin) v.origin = open.origin;
     if (restored) v.restored = restored;
     this.push(v, text);
     return v;
@@ -462,6 +463,26 @@ export class History {
 
   flush(): void {
     if (this.open) this.close();
+  }
+
+  closeAgentTurn(ownerPersonId: string, origin: VersionOrigin): Version | null {
+    if (this.stopped) return null;
+    if (!this.open && this.authority.text === this.lastText) return null;
+    if (this.open) {
+      this.open.authors.delete(AUTHOR);
+      this.open.authors.add(ownerPersonId);
+      this.open.author = ownerPersonId;
+      this.open.origin = origin;
+      return this.close(false);
+    }
+    const v = this.close(false);
+    if (v) {
+      v.authors = [ownerPersonId];
+      v.origin = origin;
+      this.writeAll();
+      this.changed();
+    }
+    return v;
   }
 
   stopSync(): void {
@@ -707,6 +728,10 @@ export class History {
     if (removed && numbers(removed.slides) && Number.isInteger(removed.elements)) v.removed = { slides: removed.slides, elements: removed.elements };
     if (isVersionId(r.restored)) v.restored = r.restored;
     if (r.start === true) v.start = true;
+    const origin = r.origin as VersionOrigin | undefined;
+    if (origin && origin.kind === 'agent' && typeof origin.model === 'string' && typeof origin.harness === 'string' && typeof origin.vendor === 'string') {
+      v.origin = { kind: 'agent', vendor: origin.vendor, model: origin.model, harness: origin.harness };
+    }
     return { kind: 'version', v };
   }
 
@@ -733,6 +758,7 @@ const asideName = (a: AsideInfo) => `${a.time}.${a.id}.${a.author}.html`;
 
 function info(v: Version): VersionInfo {
   const out: VersionInfo = { id: v.id, time: v.time, authors: v.authors, slides: v.slides };
+  if (v.origin) out.origin = v.origin;
   if (v.name) out.name = v.name;
   if (v.removed) out.removed = v.removed;
   if (v.restored) out.restored = v.restored;

@@ -34,6 +34,7 @@ export type ClientEvents = {
   base: [text: string, v: Version, ops: AppliedOp[] | null];
   comments: [CommentsEvent, Version];
   overwritten: [];
+  media: [Record<string, string>];
 };
 
 export type Hooks = {
@@ -76,6 +77,7 @@ export class Client {
   lostAt: number | null = null;
   full = false;
   blocked = false;
+  reloadPending = false;
   warning: string | null = null;
   ended: Ended | null = null;
   left = false;
@@ -476,6 +478,11 @@ export class Client {
 
   private freeze(unshown: string | null): void {
     if (this.frozen || this.ended) return;
+    if (this.managed && unshown !== null) {
+      this.reloadPending = true;
+      this.emit('state');
+      return;
+    }
     this.frozen = true;
     this.unshown = unshown;
     if (unshown === null) this.handed = null;
@@ -680,6 +687,7 @@ export class Client {
     if (answer.restored) this.emit('restored', answer.restored);
     if (answer.comments) this.emit('comments', answer.comments, answer.v);
     if (answer.overwritten) this.emit('overwritten');
+    if (answer.media) this.emit('media', answer.media);
     if (answer.ops === null) {
       this.sync!.lose();
       void this.rejoin();

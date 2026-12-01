@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { deckSettled, deckUrl, launch } from './chrome.mjs';
 import { figureProblems } from './figures.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
-import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from './slide-problems.mjs';
+import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from './slide-problems.mjs';
 import { deckTex } from './tex.mjs';
 import { launch as launchWebDriver, serve } from './webdriver.mjs';
 
@@ -253,6 +253,9 @@ try {
     let shown = measured ? await animated.evaluate('beesonStep()') : null;
     const ended = (found) => {
       for (const problem of outsideProblems(found)) report(named(found.h, found.v), found.allow, problem);
+      for (const problem of overlapProblems(found)) {
+        if (!allowedOf(found.allow).names.includes('overlap')) console.log(`overlap notice: ${named(found.h, found.v)}: ${problem.text}`);
+      }
     };
     while (steps < 1000 && !(await animated.evaluate(atEnd))) {
       await animated.evaluate('Reveal.next()');

@@ -1,4 +1,4 @@
-export const allowable = ['notes', 'heading', 'copy', 'move', 'outside'];
+export const allowable = ['notes', 'heading', 'copy', 'move', 'outside', 'overlap'];
 export const notesWords = 40;
 
 export const slideFacts = `(() => {
@@ -77,10 +77,46 @@ export const stepWatch = String.raw`(() => {
       const out = Math.max(-x, -y, x + box.width / scale - Reveal.getConfig().width, y + box.height / scale - Reveal.getConfig().height);
       return out > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [{ text: textOf(el), out }] : [];
     });
+    const figureSel = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, table, pre';
+    const partOf = (el) => [...slide.children].find((c) => c.contains(el));
+    const meets = (a, b) => a.bottom > b.top + 2 && a.top < b.bottom - 2 && a.right > b.left + 2 && a.left < b.right - 2;
+    const figs = [...slide.querySelectorAll(figureSel)]
+      .filter((f) => !f.closest('.plate, .backdrop, .surface, aside.notes') && !f.parentElement?.closest('.plot') && f.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      .map((f) => ({ el: f, part: partOf(f), r: f.getBoundingClientRect(), kind: f.matches('table') ? 'table' : f.matches('pre') ? 'code' : f.matches('.plot') ? 'plot' : f.matches('.tikz') ? 'TikZ figure' : f.matches('.qr') ? 'QR code' : f.matches('video') ? 'video' : f.matches('tycho-viewer') ? 'scene' : 'figure' }))
+      .filter((f) => f.r.width > 2 && f.r.height > 2);
+    const textRects = (el) => {
+      const out = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.data.trim()) continue;
+        if (node.parentElement?.closest('mjx-container, svg, script, style, aside')) continue;
+        const r = document.createRange();
+        r.selectNodeContents(node);
+        for (const box of r.getClientRects()) if (box.width > 1 && box.height > 1) out.push(box);
+      }
+      for (const svg of el.querySelectorAll('mjx-container > svg')) {
+        const box = svg.getBoundingClientRect();
+        if (box.width > 1 && box.height > 1) out.push(box);
+      }
+      return out;
+    };
+    const overlaps = [];
+    for (const el of slide.querySelectorAll('h1, h2, h3, h4, p, li, .foot, figcaption, .caption, .math')) {
+      if (el.parentElement.closest(inside) || el.closest('table, pre, aside.notes, .backdrop, .plate') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const hostRect = el.getBoundingClientRect();
+      if (hostRect.width <= 1 || hostRect.height <= 1) continue;
+      const part = partOf(el);
+      const candidates = figs.filter((f) => f.part !== part && !f.el.contains(el) && !el.contains(f.el) && meets(hostRect, f.r));
+      if (!candidates.length) continue;
+      const lines = textRects(el);
+      for (const f of candidates) {
+        if (lines.some((l) => meets(l, f.r))) overlaps.push({ text: textOf(el), kind: f.kind });
+      }
+    }
     const before = last?.slide === slide ? last.seen : null;
     last = { slide, seen: now };
     const { h, v, f } = Reveal.getIndices();
-    const found = { h, v: v ?? 0, step: (f ?? -1) + 1, allow: slide.dataset.allow ?? null, copies: [], moves: [], outside };
+    const found = { h, v: v ?? 0, step: (f ?? -1) + 1, allow: slide.dataset.allow ?? null, copies: [], moves: [], outside, overlaps };
     if (!before) return found;
     const was = (el) => before.get(el)?.shown ?? false;
     for (const [el, at] of now) {
@@ -142,4 +178,11 @@ export function stepProblems(found) {
 
 export function outsideProblems(found) {
   return found.outside.map(({ text, out }) => ({ kind: 'outside', text: `at the last step, ${quote(text)} runs ${out.toFixed(0)} px off the slide: shorten it, or move it into the 1920 by 1080 px of the slide` }));
+}
+
+export function overlapProblems(found) {
+  return (found.overlaps ?? []).map(({ text, kind }) => ({
+    kind: 'overlap',
+    text: `at step ${found.step}, ${quote(text)} overlaps a ${kind}: move or shorten it so text stays clear of figures`,
+  }));
 }

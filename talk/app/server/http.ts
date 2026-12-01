@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -6,7 +6,7 @@ import { extname, join, resolve } from 'node:path';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
-import { canEdit } from '../../src/session/protocol.ts';
+import { canEdit, type AgentVendor } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
   buildGithubAuthUrl,
@@ -45,6 +45,7 @@ import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
+import { WarmVerifier } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -57,6 +58,7 @@ export type RunningAppServer = {
   pool: ProjectPool;
   exportsQueue: ExportQueue;
   gitAutoBackup: GitAutoBackup;
+  verifier: WarmVerifier;
   close: () => Promise<void>;
 };
 
@@ -293,6 +295,7 @@ export async function startAppServer(
   }
 
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
+  const verifier = new WarmVerifier(config, pool, log);
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -308,6 +311,19 @@ export async function startAppServer(
 
     if (path === '/api/health' && method === 'GET') {
       writeJson(res, 200, { ok: true, loadedProjects: pool.loadedCount(), themeVersion: config.currentThemeVersion });
+      return;
+    }
+
+    const docMatch = /^\/api\/docs\/(AGENTS\.md|REFERENCE\.md)$/.exec(path);
+    if (docMatch && method === 'GET') {
+      const docPath = join(config.repoRoot, docMatch[1]);
+      if (!existsSync(docPath)) {
+        writeJson(res, 404, { error: 'doc not found' });
+        return;
+      }
+      const text = readFileSync(docPath, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': String(Buffer.byteLength(text)) });
+      res.end(text);
       return;
     }
 
@@ -723,8 +739,12 @@ export async function startAppServer(
                 }
               }
               const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
-              if (!result.ok) writeJson(res, result.status, { error: result.error });
-              else writeJson(res, 200, result);
+              if (!result.ok) {
+                writeJson(res, result.status, { error: result.error });
+                return;
+              }
+              if (session && (relPath.startsWith('media/') || relPath.startsWith('figures/'))) session.mediaWatcher.refresh();
+              writeJson(res, 200, result);
             }),
           );
           return;
@@ -986,6 +1006,104 @@ export async function startAppServer(
           const branch = current.githubBranch || 'main';
           const pushed = await gitPush(dir, config, current.githubRepo, branch);
           writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+        });
+        return;
+      }
+
+      if (sub === 'check' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const slides = Array.isArray(body.slides) ? body.slides.map(Number).filter((n) => Number.isInteger(n) && n >= 1) : undefined;
+        const result = await verifier.check({
+          projectId: project.id,
+          projectSlug: project.slug,
+          themeVersion: project.themeVersion,
+          slides,
+          changedOnly: body.changedOnly === true,
+          includeImages: body.includeImages !== false,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (sub === 'agent-hook' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
+        if (!session) return;
+        const rawVendor = String(body.vendor ?? '').toLowerCase();
+        const vendor: AgentVendor =
+          rawVendor === 'anthropic' || rawVendor === 'openai' || rawVendor === 'google'
+            ? rawVendor
+            : /claude/i.test(String(body.model ?? '') + String(body.harness ?? ''))
+              ? 'anthropic'
+              : /gpt|codex|o1|o3|o4/i.test(String(body.model ?? '') + String(body.harness ?? ''))
+                ? 'openai'
+                : /gemini|antigravity/i.test(String(body.model ?? '') + String(body.harness ?? ''))
+                  ? 'google'
+                  : 'other';
+        const model = String(body.model ?? 'Agent').slice(0, 40);
+        const harness = String(body.harness ?? 'CLI').slice(0, 32);
+        const phase = String(body.phase ?? 'editing').slice(0, 32);
+        const agentId = String(body.agentId ?? `${auth.user.id}-${harness}`).slice(0, 48);
+        const turnDone = body.turnDone === true;
+
+        let slideOffset: number | null = null;
+        const selected: number[] = [];
+        const html = session.authority.text;
+        let offset = -1;
+        if (typeof body.snippet === 'string' && body.snippet.trim()) {
+          offset = html.indexOf(body.snippet.trim());
+        }
+        if (offset < 0 && typeof body.line === 'number' && Number.isInteger(body.line) && body.line > 0) {
+          let cur = 0;
+          for (let i = 1; i < body.line && cur < html.length; i++) {
+            const nl = html.indexOf('\n', cur);
+            if (nl < 0) break;
+            cur = nl + 1;
+          }
+          offset = cur;
+        }
+        if (offset >= 0) {
+          const secStart = html.lastIndexOf('<section', offset);
+          if (secStart >= 0) slideOffset = secStart;
+          const tagStart = html.lastIndexOf('<', offset);
+          if (tagStart >= 0 && tagStart > secStart) selected.push(tagStart);
+        }
+
+        const person = session.people.updateAgent({
+          agentId,
+          ownerUserId: auth.user.id,
+          ownerName: auth.user.name,
+          vendor,
+          model,
+          harness,
+          phase,
+          done: turnDone,
+          state: {
+            v: session.authority.version,
+            slide: slideOffset,
+            selected,
+            caret: null,
+            typing: false,
+            active: !turnDone,
+            following: null,
+            mode: 'edit',
+            away: false,
+            sheet: null,
+          },
+        });
+        let versionId: string | null = null;
+        if (turnDone) {
+          await session.disk.nudge();
+          const closed = session.history.closeAgentTurn(personIdOf(auth.user.id), { kind: 'agent', vendor, model, harness });
+          versionId = closed?.id ?? null;
+        } else if (body.nudge === true) {
+          await session.disk.nudge();
+        }
+        writeJson(res, 200, { ok: true, agent: person, versionId });
         });
         return;
       }
@@ -1305,12 +1423,14 @@ export async function startAppServer(
     pool,
     exportsQueue,
     gitAutoBackup,
+    verifier,
     close: async () => {
       closing = true;
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
       await gitAutoBackup.stop();
+      await verifier.close();
       await exportsQueue.drain();
       await pool.closeAll();
       await stopped;

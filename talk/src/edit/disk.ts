@@ -1,4 +1,4 @@
-import { closeSync, constants, copyFileSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type Stats } from 'node:fs';
+import { closeSync, constants, copyFileSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeSync, type FSWatcher, type Stats } from 'node:fs';
 import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
@@ -315,6 +315,8 @@ export class Disk {
   private firstUnwritten: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
+  private watcher: FSWatcher | null = null;
+  private watchTimer: ReturnType<typeof setTimeout> | null = null;
   private busy: Promise<void> | null = null;
   private stopped = false;
   private stopping: Promise<number> | null = null;
@@ -363,6 +365,24 @@ export class Disk {
   }
 
   start(): void {
+    const base = basename(this.target);
+    try {
+      this.watcher = watch(dirname(this.target), (_ev, name) => {
+        if (this.stopped) return;
+        if (name && String(name) !== base) return;
+        if (this.watchTimer) clearTimeout(this.watchTimer);
+        this.watchTimer = setTimeout(() => {
+          this.watchTimer = null;
+          void this.exclusive(() => this.check(Infinity));
+        }, 25);
+      });
+      this.watcher.on('error', () => {
+        this.watcher?.close();
+        this.watcher = null;
+      });
+    } catch {
+      this.watcher = null;
+    }
     this.poller = setInterval(() => {
       void this.exclusive(() => this.check(Infinity));
       this.onPoll();
@@ -385,7 +405,12 @@ export class Disk {
     return (this.stopping ??= (async () => {
       this.stopped = true;
       if (this.timer) clearTimeout(this.timer);
+      if (this.watchTimer) clearTimeout(this.watchTimer);
       if (this.poller) clearInterval(this.poller);
+      if (this.watcher) {
+        this.watcher.close();
+        this.watcher = null;
+      }
       try {
         await this.drive(this.write(SETTLE_AT_STOP), true);
       } catch (e) {

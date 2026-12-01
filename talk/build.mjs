@@ -25,6 +25,15 @@ await build({
   },
 });
 
+await build({
+  ...common,
+  entryPoints: [fileURLToPath(new URL('src/live-show.ts', root))],
+  outfile: fileURLToPath(new URL('theme/live-show.js', root)),
+  banner: {
+    js: `/*! live-show.js ${version}, live show sync for the beeson slides web app. MIT license. */`,
+  },
+});
+
 const editor = await build({
   ...common,
   absWorkingDir: fileURLToPath(root),

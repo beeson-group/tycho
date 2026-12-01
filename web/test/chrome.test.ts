@@ -846,8 +846,9 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(host.style['--fg']).toBe('#141413');
     });
     it('observes the attribute and does not need a scene to be set', () => {
-      expect(TychoViewerElement.observedAttributes).toEqual(['theme']);
+      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport']);
       expect(() => viewer({ theme: 'dark' }).v.attributeChangedCallback()).not.toThrow();
+      expect(() => viewer({ noexport: '' }).v.attributeChangedCallback('noexport', null, '')).not.toThrow();
     });
   });
 
@@ -993,6 +994,23 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect((await live({ minimal: 'slide' })).v.root.className).toBe('root minimal slide');
       expect((await live({ minimal: 'panels slide' })).v.root.className).toBe('root minimal keep-panels slide');
       expect((await live({ minimal: 'controls' })).v.root.className).toBe('root minimal');
+    });
+    it('leaves the export capsule, its bar, and its note out of the footer under noexport, and follows a later change of the attribute', async () => {
+      const exportParts = (v: any) => ['export', 'exportbar', 'why'].flatMap((c) => byClass(v.footer as FakeElement, c));
+      const captions = (v: any) => byClass(v.footer as FakeElement, 'cap').map((c) => c.getAttribute('aria-label'));
+      const plain = (await live()).v;
+      expect(captions(plain)).toEqual(['Playback', 'View', 'Export']);
+      expect(exportParts(plain).length).toBeGreaterThan(1);
+      const { v, host } = await live({ noexport: '' });
+      expect([captions(v), exportParts(v)]).toEqual([['Playback', 'View'], []]);
+      host.removeAttribute('noexport');
+      v.attributeChangedCallback('noexport', '', null);
+      expect(captions(v)).toEqual(['Playback', 'View', 'Export']);
+      expect(exportParts(v).map((e) => e.className)).toEqual(exportParts(plain).map((e) => e.className));
+      host.setAttribute('noexport', '');
+      v.attributeChangedCallback('noexport', null, '');
+      expect([captions(v), exportParts(v), v.closeExport]).toEqual([['Playback', 'View'], [], null]);
+      expect(typeof v.exportVideo).toBe('function');
     });
     it('links a colorbar to its parameter input in kiosk mode too, so that a click on the bar of a kiosk page sets the eccentricity', async () => {
       const { v } = await live({ kiosk: '' });

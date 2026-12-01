@@ -11,6 +11,7 @@
  *             for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the Add panel
  *             group and the icons of the panel headers stay, for a slide on which panels are added by hand. With the value
  *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
+ *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
  *
  * A block is a `<script type="application/octet-stream">` with base64 text, and `data-encoding="base64"` is the default and the
  * only encoding. Each file is taken from the viewer's own child block marked `data-tycho="scene"` or `data-tycho="data"`, else from
@@ -701,7 +702,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * error of a scene that cannot be read in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme'];
+  static readonly observedAttributes = ['theme', 'noexport'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -819,6 +820,8 @@ export class TychoViewerElement extends Base {
   private lastLayout: Layout | null = null;
   /** Restates the export's length when the speed changes. */
   private refreshExport: (() => void) | null = null;
+  /** The capsule, the options bar, and the note of the video export in the footer. */
+  private exportParts: HTMLElement[] = [];
 
   connectedCallback(): void {
     // a twin is set up by openTwin and not loaded from the page
@@ -841,8 +844,9 @@ export class TychoViewerElement extends Base {
     this.stop();
   }
 
-  attributeChangedCallback(): void {
-    this.applyTheme();
+  attributeChangedCallback(name: string): void {
+    if (name !== 'noexport') this.applyTheme();
+    else if (this.store !== null) this.placeExport();
   }
 
   private buildShell(): void {
@@ -1927,7 +1931,7 @@ export class TychoViewerElement extends Base {
     reset.addEventListener('click', () => this.byControl(() => this.reset()));
     view.append(fit, reset);
     this.footer.append(view);
-    this.buildExport();
+    this.placeExport();
   }
 
   // video export
@@ -2018,6 +2022,15 @@ export class TychoViewerElement extends Base {
     this.draw(ratio);
   }
 
+  /** Builds the export capsule at the end of the footer, after removing the one built before, unless the attribute `noexport` is set. */
+  private placeExport(): void {
+    for (const part of this.exportParts) part.remove();
+    this.exportParts = [];
+    this.closeExport = null;
+    this.refreshExport = null;
+    if (!this.hasAttribute('noexport')) this.buildExport();
+  }
+
   private buildExport(): void {
     const cap = capsule('Export', 'export');
     const button = el('button', 'disclose');
@@ -2026,11 +2039,13 @@ export class TychoViewerElement extends Base {
     const bar = el('div', 'exportbar');
     cap.appendChild(button);
     this.footer.appendChild(cap);
-    this.closeExport = null;
+    this.exportParts.push(cap);
     const missing = webCodecsMissing();
     if (missing !== null) {
       button.disabled = true;
-      this.footer.append(el('span', 'why', `video export is unavailable: ${missing}`));
+      const why = el('span', 'why', `video export is unavailable: ${missing}`);
+      this.footer.append(why);
+      this.exportParts.push(why);
       return;
     }
     const meter = el('span', 'xprog');
@@ -2178,6 +2193,7 @@ export class TychoViewerElement extends Base {
     cancel.addEventListener('click', () => running?.abort());
     bar.append(size, fps, loops, info, start, progress, cancel, close);
     this.footer.append(bar);
+    this.exportParts.push(bar);
   }
 
   // the top bar

@@ -1,0 +1,37 @@
+{
+ "earth-moon_halo_L1_N.json": {
+  "count": 41,
+  "note": "Data: NASA/JPL Solar System Dynamics. The rows 0, 146, 292, and so on, and the last row, of the answer to the address url, which has 5731 rows and the SHA-256 sha256.",
+  "retrieved": "2026-12-01T05:16:24+00:00",
+  "sha256": "18a49babd871757c59f1d416f84b8a64aa74d2e81f5b6cf039acd20bf89f8ce2",
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=halo&libr=1&branch=N"
+ },
+ "earth-moon_halo_L1_S.json": {
+  "count": 41,
+  "note": "Data: NASA/JPL Solar System Dynamics. The rows 0, 146, 292, and so on, and the last row, of the answer to the address url, which has 5731 rows and the SHA-256 sha256.",
+  "retrieved": "2026-12-01T05:16:26+00:00",
+  "sha256": "875f71901ab638f2e55eac20dab09390fc011b3d9cc85764482467198d063e0b",
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=halo&libr=1&branch=S"
+ },
+ "earth-moon_lyapunov_L1.json": {
+  "count": 41,
+  "note": "Data: NASA/JPL Solar System Dynamics. The rows 0, 79, 158, and so on, and the last row, of the answer to the address url, which has 3108 rows and the SHA-256 sha256.",
+  "retrieved": "2026-12-01T05:16:19+00:00",
+  "sha256": "8634a8d44dcf16fd5464d713fd52cf82a6e03b91ea34188e0d6ee686ed2abc12",
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=lyapunov&libr=1"
+ },
+ "earth-moon_vertical_L4.json": {
+  "count": 41,
+  "note": "Data: NASA/JPL Solar System Dynamics. The rows 0, 235, 470, and so on, and the last row, of the answer to the address url, which has 9172 rows and the SHA-256 sha256.",
+  "retrieved": "2026-12-01T05:16:41+00:00",
+  "sha256": "0cb38966443ea12ecb902f8b65180b7457c7c916c92b687954a271d333ac9c4c",
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=vertical&libr=4"
+ },
+ "earth-moon_vertical_L5.json": {
+  "count": 41,
+  "note": "Data: NASA/JPL Solar System Dynamics. The rows 0, 235, 470, and so on, and the last row, of the answer to the address url, which has 9172 rows and the SHA-256 sha256.",
+  "retrieved": "2026-12-01T05:16:43+00:00",
+  "sha256": "96c91545056a4967ab61b57f94f4943149980899792e2c5abab84213e5b16b45",
+  "url": "https://ssd-api.jpl.nasa.gov/periodic_orbits.api?sys=earth-moon&family=vertical&libr=5"
+ }
+}

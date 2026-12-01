@@ -931,12 +931,21 @@ export function writeLabel(span: HTMLElement, text: PanelLabel['text']): void {
   );
 }
 
+/** True when two boxes, each given as [left, top, right, bottom], are overlapping or less than `clear` apart, and false when they are only touching. */
+function boxesOverlap(a: readonly number[], b: readonly number[], clear = 0): boolean {
+  return a[0]! - clear < b[2]! && b[0]! - clear < a[2]! && a[1]! - clear < b[3]! && b[1]! - clear < a[3]!;
+}
+
 /** True when the boxes of two labels are overlapping, as `labelBox` estimates them, and false when they are only touching. */
 export function labelsOverlap(a: PanelLabel, b: PanelLabel): boolean {
-  const [al, at, ar, ab] = labelBox(a);
-  const [bl, bt, br, bb] = labelBox(b);
-  return al < br && bl < ar && at < bb && bt < ab;
+  return boxesOverlap(labelBox(a), labelBox(b));
 }
+
+/**
+ * The distance in CSS pixels by which a body label that was hidden under another body label must be clear of the shown body
+ * labels before it is shown again. A label at the edge of an overlap thus does not flicker while the camera moves slowly.
+ */
+const LABEL_CLEAR = 2;
 
 /** The height below which a panel does not have room for the x title under its tick row, and the width below which it does not have room for the y title. */
 const TITLE_ROOM = 160;
@@ -2109,6 +2118,8 @@ class BodyDraw implements Draw {
   readonly size: number;
   /** The body's position at the last frame, for its label, or null when the reference does not match any set. */
   at: THREE.Vector3 | null = null;
+  /** True when the body's label was hidden under the label of another body when the labels were last placed. */
+  collided = false;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
   private readonly geometry: GeometryCache;
@@ -3488,13 +3499,15 @@ export class PanelAreaRenderer implements ContextHolder {
    * box, and the body labels beside their discs. An axis title under a shown body label is hidden,
    * since the body label is the name of the disc beside it. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
+   * Of two body labels that overlap where they are placed, only the label of the larger disc is shown, or the label of
+   * the earlier body layer when the two discs have the same size. The hidden label is shown again once it is `LABEL_CLEAR` px clear.
    */
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
     if (p.plan === null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
     const titles: Item[] = [];
-    const bodies: Item[] = [];
+    const bodies: { item: Item; draw: BodyDraw; index: number }[] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
     const { normal } = cameraBasis(p.cameraSpec);
@@ -3523,7 +3536,7 @@ export class PanelAreaRenderer implements ContextHolder {
         if (l.kind === 'title') titles.push(item);
       }
     }
-    for (const d of p.draws.values()) {
+    for (const [index, d] of p.draws) {
       if (d instanceof MarkDraw && d.kind === 'axes' && !d.follows && d.box === null) {
         d.tips.forEach((tip, i) => {
           const name = axisTitle(names[i], undefined);
@@ -3537,13 +3550,24 @@ export class PanelAreaRenderer implements ContextHolder {
           items.pop();
           const left = add(d.label, d.at, -(d.size / 2 + 3), false);
           left.align = 'end';
-          bodies.push(left);
-        } else bodies.push(item);
+          bodies.push({ item: left, draw: d, index });
+        } else bodies.push({ item, draw: d, index });
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
-    const shown = bodies.filter((b) => !b.hidden);
-    for (const t of titles) if (shown.some((b) => labelsOverlap(t, b))) t.hidden = true;
+    const shown: (readonly number[])[] = [];
+    for (const { item, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
+      const box = labelBox(item);
+      const clear = draw.collided ? LABEL_CLEAR : 0;
+      draw.collided = !item.hidden && shown.some((s) => boxesOverlap(box, s, clear));
+      if (draw.collided) item.hidden = true;
+      else if (!item.hidden) shown.push(box);
+    }
+    if (shown.length > 0)
+      for (const t of titles) {
+        const box = labelBox(t);
+        if (shown.some((s) => boxesOverlap(box, s))) t.hidden = true;
+      }
     return items;
   }
 

@@ -351,12 +351,12 @@ export class Board {
     if (points.length < 3 * least || points.length % 3 !== 0) {
       throw new RangeError(`the ${taken ? 'control points' : 'points'} of a sketch are x, y, and z of ${taken ? 'four' : 'two'} points or more`);
     }
+    if (!Array.from(points).every((v) => Number.isFinite(v))) throw new RangeError('the points of a sketch are finite numbers');
     const pairs = new Float64Array((points.length / 3) * 2);
     for (let i = 0; i < points.length / 3; i++) {
       pairs[2 * i] = points[3 * i + axes[0]]!;
       pairs[2 * i + 1] = points[3 * i + axes[1]]!;
     }
-    if (!pairs.every((v) => Number.isFinite(v))) throw new RangeError('the points of a sketch are finite numbers');
     let s: Stored;
     if (taken) {
       // control points are kept as they are given, which does not need a scale, and a stroke that they would be measured against does not exist
@@ -368,6 +368,7 @@ export class Board {
       const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
       s = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
       refit(s, p, rule?.samples ?? px);
+      if (!Number.isFinite(s.error)) throw new RangeError('the points of a sketch are too far apart in px for a fit in finite numbers');
     }
     const b = this.board(pid);
     b.sketches.push(s);
@@ -418,8 +419,8 @@ export class Board {
 
   setPullOrigin(pid: string, point: ArrayLike<number>): void {
     const axes = this.axes(pid);
+    if (point.length !== 3 || !Array.from(point).every((v) => Number.isFinite(v))) throw new RangeError('the origin of a pull is x, y, and z of one point');
     const origin: [number, number] = [point[axes[0]]!, point[axes[1]]!];
-    if (point.length !== 3 || !origin.every((v) => Number.isFinite(v))) throw new RangeError('the origin of a pull is x, y, and z of one point');
     const g = this.gesture;
     if (g === null || g.kind !== 'pull' || g.pid !== pid) return;
     g.origin = origin;

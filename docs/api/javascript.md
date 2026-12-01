@@ -336,6 +336,7 @@ Every method of the board throws a `RangeError` for a `panel` that the viewer do
 Every method but `panelView` throws one for a panel with a 3d camera.
 `setBoardMode` throws a `RangeError` for an unknown mode, and `closeSketch` for an id that no sketch of the panel has.
 `addSketch` throws one for points that are not x, y, and z of two or more points in finite numbers, and for a `pixelsPerUnit` that is not positive.
+It also throws one for points that are so far apart in px, at the scale of the fit, that the fit does not give finite numbers.
 With `controlPoints: true`, it throws one for fewer than four points, and it does not check `pixelsPerUnit`.
 `setPullOrigin` throws one for a point that is not x, y, and z in finite numbers.
 `addSketch` without `pixelsPerUnit` and without `controlPoints`, and `closeSketch`, throw an `Error` for a panel that has not been drawn yet, i.e. one for which `panelView` returns `null`.

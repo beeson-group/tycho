@@ -107,7 +107,13 @@ describe('the calls of the board', () => {
     expect(() => board.add('flat', [0, 0, 0, 1, 1])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0, NaN, 1, 0])).toThrow(RangeError);
+    // a coordinate along the normal of the plane of the panel is checked as well, although the sketch does not keep it
+    expect(() => board.add('flat', [0, 0, NaN, 1, 1, 0])).toThrow(RangeError);
+    expect(() => board.add('flat', [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, NaN], { controlPoints: true })).toThrow(RangeError);
+    // points that are finite in units of the display frame and not in px at the scale of the page
+    expect(() => board.add('flat', [0, 0, 0, 2, 1, 0], { closed: false, pixelsPerUnit: 1e308 })).toThrow(RangeError);
     expect(() => board.setPullOrigin('flat', [0, 0])).toThrow(RangeError);
+    expect(() => board.setPullOrigin('flat', [0, 0, NaN])).toThrow(RangeError);
     expect(events).toEqual([]);
   });
 

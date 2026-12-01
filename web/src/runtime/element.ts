@@ -113,6 +113,8 @@ import { PoleZeroPicker, type Points2dControl } from './picker.js';
 const MAX_PANELS = 8;
 /** The height in CSS pixels between a panel's header and its tick row below which its colorbars are hidden, since their title and two ends would not fit. */
 const BAR_ROOM = 56;
+/** The minimum count of choices at which a shared top-bar tabs control falls back to a compact select. */
+const TOP_BAR_COMPACT_TABS_MIN_CHOICES = 8;
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 /** The keys that move the view of a panel with a 3d camera, in groups, each with what they do. The keys of the group `turn` turn the view to the left and to the right. */
 const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true }[] = [
@@ -2112,7 +2114,8 @@ export class TychoViewerElement extends Base {
       f.addEventListener('pointerdown', stop);
       return f;
     };
-    if (control.kind === 'tabs' && v.kind === 'choice' && ((panel !== undefined && v.values.length > 3) || v.values.length > 7)) {
+    const compactAt = panel === undefined ? TOP_BAR_COMPACT_TABS_MIN_CHOICES : 4;
+    if (control.kind === 'tabs' && v.kind === 'choice' && v.values.length >= compactAt) {
       // a compact select where a row of tabs would not fit
       const c = v as Choice;
       const select = el('select');

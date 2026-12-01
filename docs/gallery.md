@@ -1,6 +1,6 @@
 # Gallery
 
-Each page here is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
+Each page here but the periodic-orbit catalog is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
 The page is built for each release, attached as a file to its [GitHub Release](https://github.com/beeson-group/tycho/releases), and copied into this site when the site is built.
 The page thus always matches the release whose runtime wrote it.
 
@@ -109,5 +109,34 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 ```
 +++
 [`examples/s-to-z/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/s-to-z/build.py)
+:::
+
+:::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN
+
+This page holds the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html), in seven systems of the circular restricted three-body problem, from Sun-Earth to Saturn-Titan.
+Each orbit is stored as its initial state in the rotating frame, with its period, its stability index, and its source, which is JPL or PyDyLAN.
+Where a family of JPL's catalog ends early, members computed with PyDyLAN continue it.
+The page integrates the orbits that it shows.
+
+The page is one HTML file, but it is not written by {meth}`Scene.write_html <pytycho.Scene.write_html>`.
+Its script `build.py` writes the catalog, the runtime, and the module of the page into the file, and the page hands the orbits to a `<tycho-viewer>` with `loadArrays`.
+Every family branch is thinned to at most 1000 members, at equal steps along the family.
+A branch that is the mirror image of another one, such as the southern halo orbits, is not stored, and the page computes it.
+
+```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
+<a href="examples/periodic-orbit-catalog.html"><img class="tycho-poster" src="examples/periodic-orbit-catalog.png" alt="A still of the periodic-orbit catalog page"></a>
+```
+
+```{only} periodic_orbit_catalog_page
+[Open the periodic-orbit catalog page](site:examples/periodic-orbit-catalog.html).
+The interactive page has a size of {{ periodic_orbit_catalog_size }}, about {{ periodic_orbit_catalog_transfer }} to download in compressed form, and it opens separately.
+```
+
+```{only} not periodic_orbit_catalog_page
+The page is not part of this build of the documentation.
+It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file, as the docstring of its script describes.
+```
++++
+[`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)
 :::
 ::::

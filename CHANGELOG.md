@@ -15,6 +15,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - Scene format 0.6 adds `ty.surface` three-dimensional height field layers (`grid`, `rational_s`, `rational_z` causal impulse-invariant Z-transform) with grooves, slices, causal ROC shading, magma colormap, `scene.points_2d` inputs, an interactive complex pole-zero picker pad with time-domain `f(t)` / `f(kT)` preview, and `ty.roc_status` convergence readouts (#59).
 - An interactive complex domains example (`examples/s-to-z/build.py`) illustrates the continuous-to-discrete conformal map `z = exp(s * T)`, magnitude surfaces `|F(s)|` and `|F(z)|`, Fourier slices, causal region of convergence, and live pole-zero placement in standalone and slide modes (#60).
 - The viewer shows a scene from typed arrays in memory with `viewer.loadArrays(scene, arrays, {keepView})`, and it replaces arrays of this scene with `viewer.updateArrays(arrays)` (#75). A page that computes its trajectories, e.g. with a propagator compiled to WebAssembly, thus shows them without a `data.tyd`, also once per animation frame during a drag. Both methods keep the WebGL context, the panels, and the state, and they do not copy the arrays.
+- The periodic-orbit catalog example (`examples/periodic-orbit-catalog/build.py`) shows JPL's Three-Body Periodic Orbit Catalog in seven systems, with families continued by members computed with PyDyLAN, in one page that integrates the orbits that it shows (#82). Its input `periodic-orbit-catalog-input.tyd` is attached to each GitHub Release.
 
 ### Changed
 

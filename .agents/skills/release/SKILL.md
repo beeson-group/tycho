@@ -10,7 +10,7 @@ pytycho and `@beeson-group/tycho` are released together from one tag, and both p
 ## Release a version
 
 1. Set the version `X.Y.Z` in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json`, and run `python3 .github/check_versions.py`, which fails while the four disagree.
-2. Print the hashes of the example inputs with `shasum -a 256 examples/*/*-input.tyd`. Set `INPUT_SHA256` in `examples/broucke/build.py` and in `examples/manifolds/build.py` to the hashes of the `broucke-input.tyd` and the `manifolds-input.tyd` that you will attach to the release, so that each page is built only from its released input.
+2. Print the hashes of the example inputs with `shasum -a 256 examples/*/*-input.tyd`. Set `INPUT_SHA256` in `examples/broucke/build.py`, `examples/manifolds/build.py`, and `examples/periodic-orbit-catalog/build.py` to the hashes of the `broucke-input.tyd`, the `manifolds-input.tyd`, and the `periodic-orbit-catalog-input.tyd` that you will attach to the release, so that each page is built only from its released input. The input of the catalog is downloaded from the previous release, as the docstring of its `build.py` says, unless it was packed again with `examples/periodic-orbit-catalog/pack.py`.
 3. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, and start a new empty `## [Unreleased]` above it. Keep the opening paragraph of the section, with the versions of the scene document and the data container that the packages read and write. At the bottom of the file, point the link of `[Unreleased]` at `vX.Y.Z...HEAD`, and add a link for `[X.Y.Z]`.
 4. For a release candidate, i.e. a trial version published before the release, set the version to `X.Y.ZrcN` in the four files and run `cd.yml` by hand. Once a person approves the environment `testpypi`, pytycho is uploaded to TestPyPI, the test instance of PyPI. Nothing is published to npm, since a test registry does not exist on npm. Install the release candidate in a clean environment, open a page that it writes, and set the version back to `X.Y.Z`.
 5. Once the pull request with steps 1 to 3 is merged into `main`, tag `vX.Y.Z` on `main` and publish a GitHub Release from the tag, with the changelog section as its notes. If you add the notes generated on GitHub, the pull requests of Dependabot and pre-commit.ci are left out of them, as configured in `.github/release.yml`.
@@ -18,19 +18,21 @@ pytycho and `@beeson-group/tycho` are released together from one tag, and both p
 
 ## Attach the examples and the GIF
 
-Run the steps below from the repository root of a checkout of the tag, with the runtime built, the two inputs of step 2 in `examples/broucke/` and `examples/manifolds/`, and Google Chrome and ffmpeg installed.
+Run the steps below from the repository root of a checkout of the tag, with the runtime built, the three inputs of step 2 in `examples/broucke/`, `examples/manifolds/`, and `examples/periodic-orbit-catalog/`, and Google Chrome and ffmpeg installed.
 
 1. Build the example pages.
    ```sh
    uv run python examples/broucke/build.py
    uv run python examples/manifolds/build.py
    uv run python examples/s-to-z/build.py
+   uv run python examples/periodic-orbit-catalog/build.py
    ```
 2. Take the poster of each page, i.e. the still shown above the link to the page in the gallery of the docs, at 1920 by 1080 in the middle of the loop.
    ```sh
    node web/scripts/poster.mjs examples/broucke/broucke.html examples/broucke/broucke.png
    node web/scripts/poster.mjs examples/manifolds/manifolds.html examples/manifolds/manifolds.png
    node web/scripts/poster.mjs examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png
+   node web/scripts/poster.mjs examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png
    ```
 3. Convert the screen recording of the Broucke page to the GIF of the README. Claudio Vestini records this video for each release, while he uses the page in a full-screen browser, hence ask him for the file. The picture of the README is loaded from `https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif`, hence it is broken whenever this file is missing from the latest release. Add `-t SECONDS` before each `-i recording.mov` to cut the end of the recording, where the browser bar or the recording controls come into view.
    ```sh
@@ -43,6 +45,8 @@ Run the steps below from the repository root of a checkout of the tag, with the 
      examples/broucke/broucke.html examples/broucke/broucke.png examples/broucke/broucke-input.tyd \
      examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-input.tyd \
      examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png \
+     examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png \
+     examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd \
      --clobber --repo beeson-group/tycho
    gh release upload vX.Y.Z broucke.gif --repo beeson-group/tycho
    ```

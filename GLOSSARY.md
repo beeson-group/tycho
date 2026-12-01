@@ -8,9 +8,17 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Branch
+
+The part of a family that is told apart by a symmetry or a resonance, such as the northern and the southern halo orbits, or the periapsis and the apoapsis branch of a Broucke family.
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.
+
+## Catalog
+
+The periodic orbits of a page given as initial conditions, i.e. the initial state of every member of every family of every system, each with its period and its source.
 
 ## Channel
 
@@ -59,6 +67,10 @@ The trajectory sets over which a slider ranges, whose values of the slider's par
 ## Evaluator
 
 The pure function that returns what each panel draws at a frame index. One evaluator is written in Python and one in TypeScript, and both are held to the answers of the conformance corpus.
+
+## Family
+
+Periodic orbits that are continued from each other. In a catalog, a family is given by its system, its name, and, where it has them, its libration point and its branch.
 
 ## Feature
 
@@ -201,6 +213,14 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 ## Slider
 
 The control that sets an input of kind parameter or number, stopping at parameter values in a domain or sweeping continuously over `[min, max]`.
+
+## Slot
+
+One of the two selected orbits of the catalog page, the departure orbit and the arrival orbit.
+
+## Source
+
+Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN.
 
 ## Step
 

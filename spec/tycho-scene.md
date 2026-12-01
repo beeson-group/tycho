@@ -112,8 +112,8 @@ The renderer is the code that draws the page, i.e. the `<tycho-viewer>` element 
 The rules for the scene document as a whole follow.
 
 - `scene`. A reader rejects a document that is not a JSON object, or that lacks one of the required keys `format`, `version`, `frames`, `trajectory_sets`, `clock`, `panels`, and `initial`.
-- `version`. The `version` of a scene is a string `"major.minor"`, e.g. `"0.5"`.
-  Before version 1.0, a key, a value, or a feature may be renamed or removed from one minor version to the next, without an alias for the old name, and a scene of an older minor version is therefore rejected by the rules on the renamed keys and values.
+- `version`. The `version` of a scene is a string `"major.minor"`, e.g. `"0.6"`.
+  Before version 1.0, a key, a value, or a feature may be renamed or removed from one minor version to the next, without an alias for the old name, and a scene of an older minor version is therefore rejected when it uses renamed keys or values, while compatible `0.5` scenes continue to load under a `0.6` reader.
   From version 1.0 on, a minor version only adds to the format, i.e. what an earlier minor version defined is never changed or removed.
   The validator rejects a scene of another major version or of a newer minor version.
   The validator also rejects a scene whose `requires` lists a feature that it does not implement.
@@ -244,6 +244,13 @@ The rules for inputs and references follow.
 
 - `input`. A reader rejects an input without a known kind or a default, a reference to an input that is not declared, and a value that is not of its input's kind.
   A value of the wrong kind (e.g. a boolean or a string for an input of kind `parameter`, or a number for a toggle) is never cast to the right kind.
+- `number-input`. An input of kind `number` holds a bounded finite number in `[min, max]`, with finite `min < max`, an optional positive `step`, and `default` in `[min, max]`.
+  A reader rejects an input of kind `number` whose `min` is not below its `max`, whose `step` is not positive, or whose `default` lies outside `[min, max]`.
+  A value outside `[min, max]` is not of the kind of its input, and a reader rejects it under rule `input`.
+  A writer lists the feature `inputs.number` in `requires` (section 4) for a scene with an input of kind `number`.
+- `points-2d`. An input of kind `points_2d` holds a list of `[x, y]` pairs of finite numbers, with optional integer counts `min_points >= 0`, 0 by default, and `max_points >= min_points`, 6 by default, and optional bounds `[[x_min, x_max], [y_min, y_max]]`.
+  A value fits the input only when every entry is a pair of finite numbers and the list length lies in `[min_points, max_points]`.
+  A writer lists the feature `inputs.points_2d` in `requires` (section 4) for a scene with an input of kind `points_2d`.
 - `input-scope`. In a shown panel, `{"input": id}` reads the panel's value when the input is per-panel, and the shared value otherwise.
   A missing value is the input's default.
   A panel's value for a shared input is never read, and a writer rejects such a value in `initial` (section 2.8).
@@ -400,6 +407,33 @@ The rules for declared panels and layers follow.
   {"kind": "inset_box", "panel": "closeup", "color": "#ffffff", "opacity": 0.5, "width": 1, "dash": [4, 3], "min_size": 12}
   ```
 
+- `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under the conformal rolling-ribbon homotopy `h_alpha(s)`.
+  For `alpha` in `[0, 1]` and positive period `T`, write `c(alpha) = alpha * ((1 - alpha) * T + alpha)` and `w = alpha * s * T`.
+  When `alpha < 1e-5` or `|w| < 1e-4`, evaluate `h_alpha(s) = alpha + (s * T / ((1 - alpha) * T + alpha)) * (1 + w / 2 + w^2 / 6 + w^3 / 24)`, and otherwise evaluate `h_alpha(s) = alpha + (exp(w) - 1) / c(alpha)`.
+  The `alpha` of the layer is a number or a keyframed value (rule `keyframes`), and its `period` is a positive number or `{"input": id}`, which refers to an input of kind `number`.
+  Coordinates in `items` are either a finite number or `{"nyquist": k}`, which evaluates to `k * pi / T`.
+  Each item of kind `"line"` maps `samples` points uniformly from `from` to `to`, and each item of kind `"region"` maps `(nu + 1) * (nv + 1)` grid points across intervals `u` and `v` in row-major order.
+  A line has 64 samples by default and at least 2, and the `samples` of a region are `[nu, nv]`, each at least 1 and 24 by default.
+  Each evaluated point is `(x, y, 0)` in the display frame of the panel, where `x` and `y` are the real and the imaginary part of `h_alpha(s)`.
+  A reader rejects a `map` other than `"conformal_exp"`, an `alpha` outside `[0, 1]`, a `period` that is not positive or that refers to an input of another kind, and `samples` below these minimums.
+  A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
+  Any item whose `visible` toggle is false is omitted from the evaluated items list.
+  A writer lists the feature `layers.morph` in `requires` (section 4) for a scene with a `morph` layer.
+
+- `surface`. A `surface` layer evaluates a 3D height field over a 2D domain `[x0, x1] x [y0, y1]`, either from a stored 2D float32 or float64 array of shape `(ny, nx)` (`ny >= 2`, `nx >= 2`) in `data.tyd` (`kind: "grid"`) or from a rational transform (`kind: "rational_s"` or `"rational_z"`).
+  For `"rational_s"` and `"rational_z"`, `poles` refers to a `points_2d` input with `1 <= n <= 6` poles, and optional `zeros` refers to a `points_2d` input with `0 <= m <= 5` zeros and `m <= n`.
+  The `"rational_s"` surface evaluates `|g * prod(s - z_j) / prod(s - p_k)|`, and `"rational_z"` evaluates the exact causal impulse-invariant Z-transform `|F(z)|` using a companion state-space realization `(A, b, c, d_inf)`, matrix exponential `M = exp(A * T)`, denominator `Q(z) = prod(z - exp(p_k * T))`, and numerator polynomial extracted from `M` via the Cayley-Hamilton recurrence.
+  A rational surface is sampled at `nx * ny` points, where its `resolution` is `[nx, ny]`, each at least 2 and 64 by default.
+  Sample `(i, j)` lies at `x_i = x0 + i / (nx - 1) * (x1 - x0)` and `y_j = y0 + j / (ny - 1) * (y1 - y0)`, and the evaluated `heights` hold the samples row by row, with `j` as the outer index, as the rows of a stored array do.
+  Where the numerator `N` and the denominator `D` of a rational surface at a sample satisfy `|D| < 1e-12 * max(1, |N|)`, the magnitude is `1e12`, or 0 when `|N| < 1e-12` as well.
+  The evaluated layer of a rational surface also gives `sigma_max`, the largest real part of the poles, and `converges`, which is true when `sigma_max < -1e-9`, and for `"rational_z"` it gives `r_max = exp(sigma_max * T)`.
+  For raw magnitude `m >= 0`, `scale` `"linear"` uses `r = m` and `"log"` uses `r = ln(1 + m)`, after which optional `clamp` applies a smooth ceiling and `height_scale` and `grow` scale the height.
+  Under `"log"`, a stored value below 0 of a `"grid"` source is taken as 0.
+  A `clamp` with `max` `C > 0` and `softness` `w > 0` maps `r` to `max(0, C - w * ln(1 + exp((C - r) / w)))`.
+  The `height_scale` is positive and 1 by default, and `grow` is a number or a keyframed value (rule `keyframes`) in `[0, 1]`, 1 by default.
+  A reader rejects a `"grid"` source whose array is missing, is not of dtype float32 or float64, or is smaller than 2 by 2, a domain with `x0 >= x1` or `y0 >= y1`, a `resolution` below 2, `poles` or `zeros` outside the counts above, a `"rational_z"` source without a `period`, a `period` that is not positive, a `clamp` without a positive `max` and a positive `softness`, and a `height_scale` that is not positive.
+  A writer lists the feature `layers.surface` in `requires` (section 4) for a scene with a `surface` layer.
+
 The other keys of a declared panel and of its layers, such as a color, a width, an opacity, an `axes` or a `grid` layer, and every key of a camera but its `keyframes`, are for drawing only.
 They are not read in the evaluation of section 3, hence they are not covered by any case of the conformance corpus.
 A few of them still bind the data, as follows.
@@ -450,6 +484,8 @@ Each part is a string, shown as it is, or one of the following.
 
 - `{"input": id}` is the value of an input.
 - `{"parameter": name}` is the value of the named parameter for the current trajectory, and `@index` is accepted as the name.
+- `{"roc_status": {"poles": {"input": id}, "period": T}}` is a text on the region of convergence of the causal signal whose poles the input of kind `points_2d` holds.
+  The text gives `sigma_max`, `r_max`, and whether the signal `converges`, as rule `surface` defines them, and `T` is a positive number or `{"input": id}` of an input of kind `number`, 1 by default.
 - `{"attr": name, "factor": a, "offset": b}` is an attribute, as in section 2.2.
 - `{"channel": name}` is the value of the named channel at the current fraction along.
 - `{"clock": "frame_index"}` is the frame index, i.e. the remainder `i` in `[0, frame_count)`.
@@ -464,6 +500,17 @@ Readouts do not have a template language, i.e. a readout is the list of its part
 The rule for controls follows.
 
 - `control`. A reader rejects a control of an unknown kind, a control whose `input` is not declared, and a control whose input is of a kind that the control does not set.
+  A slider sets an input of kind `parameter` with a `domain`, or an input of kind `number` without a `domain`.
+  A toggle control may carry a fixed `color`, and a slider, a tabs, a toggle, a `points_2d`, or an action control may carry `show_range: [t_0, t_1]` to show the control only while the timeline lies in `[t_0, t_1]`.
+  A reader rejects a `show_range` that is not two finite times with `t_0 <= t_1`.
+  A `points_2d` control edits an input of kind `points_2d`, with optional `secondary_input` of kind `points_2d`, optional `gain_input` and `period_input` of kind `number`, optional `preset_input` of kind `choice`, optional `presets`, and optional `show_time_domain` toggle input.
+  Its `input` holds the poles of a rational function, and its `secondary_input` the zeros.
+  With `conjugate_lock`, true by default, the control starts with each point off the real axis paired with its complex conjugate.
+  Each of the `presets` carries an `id`, a `label`, 1 to 6 `poles`, optional `zeros`, at most 5 and not more than its poles, and an optional finite `gain`.
+  A reader rejects a preset outside these counts, and a preset whose `poles` or `zeros` lie outside the counts of the input that holds them.
+- `action-control`. An `action` control carries a `label`, a start time `from` (a step id or finite seconds), and a stop target `to` (a step id or finite seconds).
+  A reader rejects a `from` or a `to` that is the id of a step that the scene does not declare (rule `steps`), or a time outside `[0, L]`, where `L` is the length of a loop (section 2.11).
+  A writer lists the feature `controls.action` in `requires` (section 4) for a scene with an `action` control.
 
 ### 2.10 Export
 
@@ -522,7 +569,22 @@ The rules for the timeline follow.
   Both centers are taken at time `s`, hence a blend from a fixed window to a follow keyframe ends on the moving point.
   Before its first keyframe and after its last, the camera shows the window of this keyframe, and when a keyframe it needs lacks a center, the camera does not have a window at `s`.
   The layer at index `i` is a `trajectories` layer and `k` is an integer, and a reader rejects any other target.
-  A writer lists the feature `camera.keyframes` in `requires` for a scene with a camera with keyframes.
+  A writer lists the feature `camera.keyframes` in `requires` for a scene with a `2d` camera with keyframes.
+- `camera-keyframes-3d`. A `3d` camera may carry `keyframes`, a list of camera keyframes, each `{"at": t, "center": [x, y, z], "width": w, "azimuth": a, "elevation": e, "ease": name}`, whose times `at` are finite and nondecreasing.
+  A camera keyframe of a `3d` camera gives the view that the panel shows at its time.
+  The camera looks at `center`, a point of the display frame, from the direction `cos(e) * (cos(a) * u_1 + sin(a) * u_2) + sin(e) * u_3`.
+  Here `u_3` is the camera's `up` axis, `(u_1, u_2, u_3)` is `(x, y, z)`, `(y, z, x)`, or `(z, x, y)`, and the azimuth `a` and the elevation `e` are in degrees, with `e` in `[-90, 90]`.
+  The direction up the screen is `-sin(e) * (cos(a) * u_1 + sin(a) * u_2) + cos(e) * u_3`.
+  At `e = 90` the camera thus looks down its up axis, and the azimuth turns the picture, e.g. a camera with `up` `z` at `a = -90` shows `x` to the right and `y` up the screen, as a `2d` camera of plane `xy` does.
+  The width `w > 0` is the extent across the panel of the plane through the center that faces the camera, in units of the display frame after the camera's `stretch`.
+  The camera at time `s` blends two keyframes as rule `keyframes` blends two values, with the ease of the later keyframe.
+  The center, the azimuth, and the elevation are blended as `(1 - E) * v_i + E * v_(i+1)`, hence two azimuths that differ by more than 360 turn the camera more than once, and the width is blended as in rule `camera-keyframes`.
+  The camera thus turns by the difference of two azimuths, and not by the shorter way around.
+  From an azimuth of 179, the camera turns by 2 degrees through 180 to a keyframe at 181, and by 358 degrees through 0 to a keyframe at -179, although 181 and -179 give the same direction.
+  Before its first keyframe and after its last, the camera shows the view of this keyframe.
+  A reader rejects a `3d` camera with both `keyframes` and `auto_rotate`.
+  The view is for drawing only, and it is not part of an evaluated frame.
+  A writer lists the feature `camera.keyframes_3d` in `requires` for a scene with a `3d` camera with keyframes.
 - `label`. A `label` layer writes a text at an anchor.
   Its `text` is a string or a list of parts, the parts of a readout of section 2.9 and those of rule `timeline-parts`, read in the layer's panel.
   Its `at` is the anchor, one of the following.
@@ -584,6 +646,8 @@ All positions have three components and are float64.
 A shown panel whose camera has keyframes (rule `camera-keyframes`) also has the key `camera`, `{"center": [a, b], "width": w, "height": h}`, the window at the frame index, with `height` `null` unless the keyframes give it, or `null` when the camera does not have a window then.
 A label layer (rule `label`) gives `{"kind": "label", "position": [x, y, z]}`, the position of its anchor in the display frame or `null`.
 A points layer (rule `points`) gives `{"kind": "points", "set": id, "members": [{"index": 3, "points": [[x, y, z], ...]}]}`, the given samples of each member, with `set` `null` and `members` empty when its set query does not match any set.
+A morph layer (rule `morph`) gives `{"kind": "morph", "alpha": alpha, "items": [...]}` with each visible line as `{"kind": "line", "points": [[x, y, 0], ...]}` and each visible region as `{"kind": "region", "grid": [nu, nv], "points": [[x, y, 0], ...]}`.
+A surface layer (rule `surface`) gives `{"kind": "surface", "source": kind, "grid": [nx, ny], "heights": [...]}`, together with `sigma_max` and `converges` for `"rational_s"` and `"rational_z"`, plus `r_max`, `z_poles`, `z_num`, and `z_den` (each `[re, im]` in ascending powers of `z`) for `"rational_z"`.
 
 The example shows one shown panel `p1` in the frame `inertial` with five layers.
 The `trajectories` layer gives member 3 of the set `family-7-periapsis` as the polyline `line` with a `head`.
@@ -602,7 +666,7 @@ A layer omitted by rule `visible` does not appear in the list.
 ## 4. Features
 
 A feature is a named part of the format that is listed in `requires` (rule `version`) by a scene that uses it, so that a reader that does not implement the part rejects the scene instead of drawing it wrongly.
-The features of version 0.5 are the following.
+The features of version 0.6 are the following.
 
 - `layers.arrows` is the `arrow` layer (rule `arrow`).
 - `layers.inset_box` is the `inset_box` layer (rule `inset-box`).
@@ -610,14 +674,20 @@ The features of version 0.5 are the following.
 - `frames.origin_channel` is an origin given by a channel (rule `origin`).
 - `clock.keyframes` is the keyframes of a clock (rule `clock-keyframes`).
 - `layers.clock` is a layer clock (rule `layer-clock`).
-- `camera.keyframes` is the keyframes of a camera (rule `camera-keyframes`).
+- `camera.keyframes` is the keyframes of a `2d` camera (rule `camera-keyframes`).
+- `camera.keyframes_3d` is the keyframes of a `3d` camera (rule `camera-keyframes-3d`).
 - `layers.label` is the `label` layer (rule `label`).
 - `layers.points` is the `points` layer (rule `points`).
+- `inputs.number` is an input of kind `number` (rule `number-input`).
+- `inputs.points_2d` is an input of kind `points_2d`, and the `points_2d` control that edits it (rules `points-2d` and `control`).
+- `layers.morph` is the `morph` layer (rule `morph`).
+- `layers.surface` is the `surface` layer (rule `surface`).
+- `controls.action` is the `action` control (rule `action-control`).
 
 Several keys are not features, since a reader that ignores one of them still draws every trajectory, only at another scale, from another side, at another pace, or at another opacity.
-They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin and the opacity of a declared panel, the image of a body, the font and the gutter of the theme, and the overlays.
+They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin and the opacity of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.
 
 The following features do not exist yet.
 They are reserved here so that they can be listed in `requires` once they exist.
 They are `panels.plot`, `frames.quaternion` (an orientation from a quaternion channel), `frames.body_axis` (an axis from one body to another), `bodies.trajectory`, and `bodies.radius`.
-They are not part of version 0.5.
+They are not part of version 0.6.

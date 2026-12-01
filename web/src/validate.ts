@@ -10,7 +10,16 @@ import { Frames } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
-import { checkCameraKeyframes, checkKeyframes, checkKeyframed, isOpacity, isPositive, isShare, loopSeconds } from './evaluate/timeline.js';
+import {
+  checkCameraKeyframes,
+  checkCameraKeyframes3d,
+  checkKeyframes,
+  checkKeyframed,
+  isOpacity,
+  isPositive,
+  isShare,
+  loopSeconds,
+} from './evaluate/timeline.js';
 import {
   ID_PATTERN,
   INDEX_CHANNEL,
@@ -32,17 +41,21 @@ import {
   type InsetBoxLayer,
   type LabelLayer,
   type PointsLayer,
+  type MorphCoord,
+  type MorphLayer,
+  type SurfaceLayer,
   type LayerClock,
   type Marker,
   type ColorSpec,
+  type Control,
   type TrajectorySet,
   type TextPart,
   type Box,
 } from './scene.js';
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
-const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'playback'];
+const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
 const checkId = (id: string, what: string): void => {
@@ -63,7 +76,7 @@ const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
 const PANEL_KEYS = ['label', 'frame', 'camera', 'reference', 'layers', 'opacity', 'margin'];
 const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
-const CAMERA_3D_KEYS = ['kind', 'projection', 'up', 'stretch', 'auto_rotate'];
+const CAMERA_3D_KEYS = ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'];
 const TEXT_KEYS = ['align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity'];
 const LAYER_KEYS: Record<string, readonly string[]> = {
   trajectories: [
@@ -95,6 +108,8 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
+  morph: ['kind', 'map', 'alpha', 'period', 'items', 'opacity', 'visible'],
+  surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
 const THEME_KEYS = ['background', 'foreground', 'grid', 'font', 'gutter'];
@@ -184,6 +199,15 @@ function checkParts(scene: Scene, parts: unknown, what: string): void {
     if (typeof p === 'string') continue;
     if (p === null || typeof p !== 'object') fail('control', `${what} has a part ${JSON.stringify(p)}`);
     if ('input' in p) checkInputRef(scene, p.input, null, 'control');
+    if ('roc_status' in p) {
+      const rs = p.roc_status;
+      if (rs === null || typeof rs !== 'object') fail('control', `${what} has invalid roc_status ${JSON.stringify(rs)}`);
+      checkInputRef(scene, rs.poles.input, 'points_2d', 'control');
+      if (rs.period !== undefined && typeof rs.period !== 'number') checkInputRef(scene, rs.period.input, 'number', 'control');
+      else if (typeof rs.period === 'number' && (!Number.isFinite(rs.period) || rs.period <= 0))
+        fail('control', `${what} has nonpositive roc_status period ${rs.period}`);
+      continue;
+    }
     if ('channel' in p && p.channel === INDEX_CHANNEL) fail('control', `${what} has a channel part naming ${INDEX_CHANNEL}, which is not allowed in a readout`);
     if ('timed_text' in p) {
       if (!Array.isArray(p.timed_text)) fail('timeline-parts', `${what} has timed_text ${JSON.stringify(p.timed_text)}, not a list of [t, text] pairs`);
@@ -385,6 +409,147 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   checkColor(scene, id, layer.color);
 }
 
+function morphCoord(c: MorphCoord, id: string): void {
+  if (typeof c === 'number') {
+    if (!Number.isFinite(c)) fail('morph', `panel ${id}: a morph coordinate is ${String(c)}, not finite`);
+    return;
+  }
+  if (c === null || typeof c !== 'object' || !('nyquist' in c) || !finite(c.nyquist))
+    fail('morph', `panel ${id}: a morph coordinate is ${JSON.stringify(c)}, not a finite number or {nyquist}`);
+}
+
+function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
+  if (layer.map !== 'conformal_exp') fail('morph', `panel ${id}: morph map is ${JSON.stringify(layer.map)}, not conformal_exp`);
+  checkKeyframed(layer.alpha, `panel ${id}: a morph layer's alpha`, isOpacity, 'morph');
+  if (typeof layer.period === 'number') {
+    if (!finite(layer.period) || layer.period <= 0) fail('morph', `panel ${id}: morph period ${layer.period} is not positive`);
+  } else {
+    checkInputRef(scene, layer.period.input, 'number', 'morph');
+  }
+  checkKeyframed(layer.opacity, `panel ${id}: a morph layer's opacity`, isOpacity, 'morph');
+  if (!Array.isArray(layer.items)) fail('morph', `panel ${id}: morph items is not a list`);
+  for (const item of layer.items) {
+    if (item.visible !== undefined) checkInputRef(scene, item.visible.input, 'toggle', 'visible');
+    checkKeyframed(item.opacity, `panel ${id}: morph item opacity`, isOpacity, 'morph');
+    if (item.kind === 'line') {
+      item.from.forEach((c) => morphCoord(c, id));
+      item.to.forEach((c) => morphCoord(c, id));
+      if (item.samples !== undefined && (!Number.isInteger(item.samples) || item.samples < 2))
+        fail('morph', `panel ${id}: morph line samples ${item.samples} is less than 2`);
+      if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph line color ${item.color} is not #rrggbb`);
+      if (item.width !== undefined && (!finite(item.width) || item.width <= 0)) fail('morph', `panel ${id}: morph line width is not positive`);
+      if (item.dash !== undefined && (!Array.isArray(item.dash) || item.dash.length !== 2 || item.dash.some((d) => !finite(d) || d <= 0)))
+        fail('morph', `panel ${id}: morph line dash is invalid`);
+      checkKeyframed(item.reveal, `panel ${id}: morph line reveal`, isOpacity, 'morph');
+    } else if (item.kind === 'region') {
+      item.u.forEach((c) => morphCoord(c, id));
+      item.v.forEach((c) => morphCoord(c, id));
+      if (item.samples !== undefined && (!Array.isArray(item.samples) || item.samples.length !== 2 || item.samples.some((s) => !Number.isInteger(s) || s < 1)))
+        fail('morph', `panel ${id}: morph region samples are invalid`);
+      if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph region color ${item.color} is not #rrggbb`);
+      checkKeyframed(item.reveal, `panel ${id}: morph region reveal`, isOpacity, 'morph');
+      if (item.reveal_origin !== undefined) {
+        if (!Array.isArray(item.reveal_origin) || item.reveal_origin.length !== 2)
+          fail('morph', `panel ${id}: morph region reveal_origin must be a 2-element list`);
+        item.reveal_origin.forEach((c) => morphCoord(c, id));
+      }
+    } else fail('morph', `panel ${id}: unknown morph item kind ${JSON.stringify((item as { kind: unknown }).kind)}`);
+  }
+}
+
+type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
+
+/** Checks a preset of a `points_2d` control (rule `control`), i.e. a proper rational function within the counts of the inputs that hold it. */
+function checkPreset(scene: Scene, control: Points2dControl, preset: NonNullable<Points2dControl['presets']>[number]): void {
+  const what = `preset ${JSON.stringify(preset?.id)} of a points_2d control`;
+  const pairs = (v: unknown): v is [number, number][] => Array.isArray(v) && v.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(finite));
+  if (preset === null || typeof preset !== 'object' || !pairs(preset.poles) || (preset.zeros !== undefined && !pairs(preset.zeros)))
+    fail('control', `${what} does not hold lists of [x, y] pairs`);
+  const [poles, zeros] = [preset.poles.length, preset.zeros?.length ?? 0];
+  if (poles < 1 || poles > 6 || zeros > 5) fail('control', `${what} has ${poles} poles and ${zeros} zeros, outside [1, 6] and [0, 5]`);
+  if (zeros > poles) fail('control', `${what} has ${zeros} zeros and ${poles} poles, which is improper`);
+  if (preset.gain !== undefined && !finite(preset.gain)) fail('control', `${what} has a gain that is not finite`);
+  for (const [id, count, name] of [
+    [control.input, poles, 'poles'],
+    [control.secondary_input, zeros, 'zeros'],
+  ] as const) {
+    const def = id === undefined ? undefined : inputDef(scene, id);
+    if (def?.kind !== 'points_2d' || (name === 'zeros' && preset.zeros === undefined)) continue;
+    const [lo, hi] = [def.min_points ?? 0, def.max_points ?? 6];
+    if (count < lo || count > hi) fail('control', `${what} has ${count} ${name}, outside the counts [${lo}, ${hi}] of input ${id}`);
+  }
+}
+
+function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?: DataStore): void {
+  const src = layer.source;
+  if (src === null || typeof src !== 'object') fail('surface', `panel ${id}: surface layer lacks source`);
+  if (src.kind === 'grid') {
+    if (!(finite(src.x[0]) && finite(src.x[1]) && src.x[0] < src.x[1] && finite(src.y[0]) && finite(src.y[1]) && src.y[0] < src.y[1]))
+      fail('surface', `panel ${id}: surface grid domain is invalid`);
+    if (data !== undefined) {
+      if (!data.has(src.array)) fail('surface', `panel ${id}: surface grid array ${JSON.stringify(src.array)} is missing from data.tyd`);
+      const arr = data.array(src.array);
+      if ((arr.dtype !== 'float32' && arr.dtype !== 'float64') || arr.shape.length !== 2 || arr.shape[0]! < 2 || arr.shape[1]! < 2)
+        fail('surface', `panel ${id}: surface grid array ${src.array} must be 2d float32/float64 of at least 2x2`);
+    }
+  } else if (src.kind === 'rational_s' || src.kind === 'rational_z') {
+    checkInputRef(scene, src.poles.input, 'points_2d', 'surface');
+    // the function that the inputs default to is one that the evaluator takes
+    const polesDef = inputDef(scene, src.poles.input);
+    const poles = polesDef?.kind === 'points_2d' ? polesDef.default.length : 1;
+    if (poles < 1 || poles > 6) fail('surface', `panel ${id}: the poles of a surface default to ${poles} points, outside [1, 6]`);
+    if (src.zeros !== undefined) {
+      checkInputRef(scene, src.zeros.input, 'points_2d', 'surface');
+      const zerosDef = inputDef(scene, src.zeros.input);
+      const zeros = zerosDef?.kind === 'points_2d' ? zerosDef.default.length : 0;
+      if (zeros > 5) fail('surface', `panel ${id}: the zeros of a surface default to ${zeros} points, outside [0, 5]`);
+      if (zeros > poles) fail('surface', `panel ${id}: a surface defaults to ${zeros} zeros and ${poles} poles, which is improper`);
+    }
+    if (src.gain !== undefined && typeof src.gain !== 'number') checkInputRef(scene, src.gain.input, 'number', 'surface');
+    else if (typeof src.gain === 'number' && !finite(src.gain)) fail('surface', `panel ${id}: surface gain is not finite`);
+    if (src.kind === 'rational_z' && src.period === undefined) fail('surface', `panel ${id}: rational_z surface requires period`);
+    if (src.period !== undefined && typeof src.period !== 'number') checkInputRef(scene, src.period.input, 'number', 'surface');
+    else if (typeof src.period === 'number' && (!finite(src.period) || src.period <= 0)) fail('surface', `panel ${id}: surface period is not positive`);
+    if (!(finite(src.x[0]) && finite(src.x[1]) && src.x[0] < src.x[1] && finite(src.y[0]) && finite(src.y[1]) && src.y[0] < src.y[1]))
+      fail('surface', `panel ${id}: surface domain is invalid`);
+    if (
+      src.resolution !== undefined &&
+      (!Array.isArray(src.resolution) || src.resolution.length !== 2 || src.resolution.some((n) => !Number.isInteger(n) || n < 2))
+    )
+      fail('surface', `panel ${id}: surface resolution is invalid`);
+  } else fail('surface', `panel ${id}: unknown surface source ${JSON.stringify((src as { kind: unknown }).kind)}`);
+  if (layer.scale !== undefined && typeof layer.scale !== 'string') {
+    checkInputRef(scene, layer.scale.input, 'choice', 'surface');
+    const c = inputDef(scene, layer.scale.input);
+    if (c?.kind === 'choice' && c.values.some((v) => v !== 'linear' && v !== 'log')) fail('surface', `panel ${id}: surface scale choice must hold linear/log`);
+  } else if (typeof layer.scale === 'string' && layer.scale !== 'linear' && layer.scale !== 'log') {
+    fail('surface', `panel ${id}: surface scale is ${JSON.stringify(layer.scale)}, not linear or log`);
+  }
+  if (layer.clamp !== undefined && (!finite(layer.clamp.max) || layer.clamp.max <= 0 || !finite(layer.clamp.softness) || layer.clamp.softness <= 0))
+    fail('surface', `panel ${id}: surface clamp requires positive max and softness`);
+  if (layer.height_scale !== undefined && (!finite(layer.height_scale) || layer.height_scale <= 0))
+    fail('surface', `panel ${id}: surface height_scale must be positive`);
+  if (layer.colormap !== undefined && !COLORMAPS.includes(layer.colormap)) fail('surface', `panel ${id}: surface colormap ${layer.colormap} is unknown`);
+  if (
+    layer.color_range !== undefined &&
+    (!Array.isArray(layer.color_range) || layer.color_range.length !== 2 || !layer.color_range.every(finite) || layer.color_range[0] === layer.color_range[1])
+  )
+    fail('surface', `panel ${id}: surface color_range must be two distinct numbers`);
+  if (layer.roc?.visible !== undefined) checkInputRef(scene, layer.roc.visible.input, 'toggle', 'visible');
+  checkKeyframed(layer.roc?.opacity, `panel ${id}: surface roc opacity`, isOpacity, 'surface');
+  if (layer.slices?.continuous?.visible !== undefined) checkInputRef(scene, layer.slices.continuous.visible.input, 'toggle', 'visible');
+  checkKeyframed(layer.slices?.continuous?.opacity, `panel ${id}: continuous slice opacity`, isOpacity, 'surface');
+  if (layer.slices?.discrete?.visible !== undefined) checkInputRef(scene, layer.slices.discrete.visible.input, 'toggle', 'visible');
+  if (layer.slices?.discrete?.count !== undefined && typeof layer.slices.discrete.count !== 'number')
+    checkInputRef(scene, layer.slices.discrete.count.input, 'number', 'surface');
+  checkKeyframed(layer.slices?.discrete?.opacity, `panel ${id}: discrete slice opacity`, isOpacity, 'surface');
+  if (layer.slices?.clip !== undefined && typeof layer.slices.clip !== 'boolean') fail('surface', `panel ${id}: surface slices clip must be a boolean`);
+  if (layer.markers?.visible !== undefined) checkInputRef(scene, layer.markers.visible.input, 'toggle', 'visible');
+  checkKeyframed(layer.markers?.opacity, `panel ${id}: surface markers opacity`, isOpacity, 'surface');
+  checkKeyframed(layer.grow, `panel ${id}: a surface layer's grow`, isOpacity, 'surface');
+  checkKeyframed(layer.opacity, `panel ${id}: a surface layer's opacity`, isOpacity, 'surface');
+}
+
 /** Checks the color of a trajectories layer or of a points layer's marker (section 2.7). */
 function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): void {
   if (typeof color !== 'object') return;
@@ -499,7 +664,27 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     } else if (v!.kind === 'toggle') {
       const d: unknown = v!.default;
       if (typeof d !== 'boolean') fail('input', `toggle ${name} defaults to ${JSON.stringify(d)}, not a boolean`);
-    } else fail('input', `input ${name} has kind ${JSON.stringify((v as { kind: unknown }).kind)}, not parameter, choice, or toggle`);
+    } else if (v!.kind === 'number') {
+      if (!finite(v!.min) || !finite(v!.max) || !(v!.min < v!.max)) fail('number-input', `number input ${name} requires finite min < max`);
+      if (v!.step !== undefined && (!finite(v!.step) || v!.step <= 0)) fail('number-input', `number input ${name} requires positive step`);
+      if (!finite(v!.default) || v!.default < v!.min || v!.default > v!.max) fail('number-input', `number input ${name} default is outside [min, max]`);
+    } else if (v!.kind === 'points_2d') {
+      const minP = v!.min_points ?? 0;
+      const maxP = v!.max_points ?? 6;
+      if (!Number.isInteger(minP) || minP < 0 || !Number.isInteger(maxP) || maxP < minP)
+        fail('points-2d', `points_2d input ${name} has invalid min_points/max_points`);
+      if (v!.bounds !== undefined) {
+        const [[x0, x1], [y0, y1]] = v!.bounds;
+        if (!(finite(x0) && finite(x1) && x0 < x1 && finite(y0) && finite(y1) && y0 < y1)) fail('points-2d', `points_2d input ${name} has invalid bounds`);
+      }
+      if (
+        !Array.isArray(v!.default) ||
+        v!.default.length < minP ||
+        v!.default.length > maxP ||
+        !v!.default.every((pt) => Array.isArray(pt) && pt.length === 2 && finite(pt[0]) && finite(pt[1]))
+      )
+        fail('points-2d', `points_2d input ${name} default does not fit point bounds`);
+    } else fail('input', `input ${name} has kind ${JSON.stringify((v as { kind: unknown }).kind)}, not parameter, choice, toggle, number, or points_2d`);
   }
   const clock = scene.clock;
   if (clock.mode !== 'fraction' && clock.mode !== 'epoch') fail('clock', `the clock mode is ${JSON.stringify(clock.mode)}, not fraction or epoch`);
@@ -588,6 +773,10 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         fail('panel', `panel ${id}: a 3d camera's stretch is ${JSON.stringify(stretch)}, not three positive finite factors`);
       if (auto_rotate !== undefined && !finite(auto_rotate))
         fail('panel', `panel ${id}: a 3d camera's auto_rotate is ${JSON.stringify(auto_rotate)}, not a finite number of degrees`);
+      if (panel!.camera.keyframes !== undefined) {
+        checkCameraKeyframes3d(panel!.camera.keyframes, `the camera of panel ${id}`);
+        if (auto_rotate !== undefined) fail('camera-keyframes-3d', `panel ${id}: a 3d camera has both keyframes and auto_rotate`);
+      }
     }
     for (const layer of panel!.layers) {
       if (!LAYER_KINDS.includes(layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
@@ -597,6 +786,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       else if (layer.kind === 'inset_box') checkInsetBoxLayer(scene, id, layer);
       else if (layer.kind === 'label') checkLabelLayer(scene, id, layer);
       else if (layer.kind === 'points') checkPointsLayer(scene, id, layer);
+      else if (layer.kind === 'morph') checkMorphLayer(scene, id, layer);
+      else if (layer.kind === 'surface') checkSurfaceLayer(scene, id, layer, data);
       else if (layer.kind === 'body') {
         if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} draws ${layer.body}, which is not a body`);
         if (layer.trail !== undefined) checkTrail(id, layer.trail);
@@ -624,11 +815,48 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   }
   for (const c of scene.controls ?? []) {
     if (!CONTROL_KINDS.includes(c.kind)) fail('version', `control kind ${JSON.stringify(c.kind)} is not implemented`);
+    if ('show_range' in c && c.show_range !== undefined) {
+      if (
+        !Array.isArray(c.show_range) ||
+        c.show_range.length !== 2 ||
+        !finite(c.show_range[0]) ||
+        !finite(c.show_range[1]) ||
+        c.show_range[0] > c.show_range[1]
+      )
+        fail('control', `control show_range ${JSON.stringify(c.show_range)} is not [t0, t1]`);
+    }
     if (c.kind === 'slider') {
-      checkInputRef(scene, c.input, 'parameter', 'control');
-      checkQuery(scene, c.domain);
+      const target = inputDef(scene, c.input);
+      if (target === undefined) fail('control', `input ${JSON.stringify(c.input)} is not declared`);
+      if (target.kind === 'parameter') {
+        if (c.domain === undefined) fail('control', `slider over parameter ${c.input} lacks domain`);
+        checkQuery(scene, c.domain);
+      } else if (target.kind === 'number') {
+        if (c.domain !== undefined) fail('control', `slider over number input ${c.input} cannot have domain`);
+      } else fail('control', `input ${c.input} is a ${target.kind}, not parameter or number`);
     } else if (c.kind === 'tabs') checkInputRef(scene, c.input, 'choice', 'control');
-    else if (c.kind === 'toggle') checkInputRef(scene, c.input, 'toggle', 'control');
+    else if (c.kind === 'toggle') {
+      checkInputRef(scene, c.input, 'toggle', 'control');
+      if (c.color !== undefined && !COLOR.test(c.color)) fail('control', `toggle control color ${JSON.stringify(c.color)} is not #rrggbb`);
+    } else if (c.kind === 'points_2d') {
+      checkInputRef(scene, c.input, 'points_2d', 'control');
+      if (c.secondary_input !== undefined) checkInputRef(scene, c.secondary_input, 'points_2d', 'control');
+      if (c.gain_input !== undefined) checkInputRef(scene, c.gain_input, 'number', 'control');
+      if (c.period_input !== undefined) checkInputRef(scene, c.period_input, 'number', 'control');
+      if (c.preset_input !== undefined) checkInputRef(scene, c.preset_input, 'choice', 'control');
+      if (c.show_time_domain !== undefined) checkInputRef(scene, c.show_time_domain, 'toggle', 'control');
+      for (const preset of c.presets ?? []) checkPreset(scene, c, preset);
+    } else if (c.kind === 'action') {
+      const checkTarget = (v: unknown) => {
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v) || v < 0 || v > seconds) fail('action-control', `action time ${v} is outside [0, ${seconds}]`);
+        } else if (typeof v === 'string') {
+          if (!stepIds.has(v)) fail('action-control', `action target step ${JSON.stringify(v)} is not declared`);
+        } else fail('action-control', `action target ${JSON.stringify(v)} is not a time or step id`);
+      };
+      checkTarget(c.from);
+      checkTarget(c.to);
+    }
   }
   for (const r of scene.readouts ?? []) {
     if (r.place !== 'caption' && r.place !== 'panel') fail('control', `readout place ${JSON.stringify(r.place)} is not caption or panel`);
@@ -836,7 +1064,7 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
     }
     if (pid === first) {
       for (const c of scene.controls ?? []) {
-        if (c.kind !== 'slider') continue;
+        if (c.kind !== 'slider' || c.domain === undefined) continue;
         const sel = inputDef(scene, c.input);
         if (sel?.kind !== 'parameter' || sel.parameter === INDEX_PARAMETER) continue;
         for (const setId of querySets(scope, c.domain)) {

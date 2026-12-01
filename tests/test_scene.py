@@ -191,7 +191,7 @@ def test_a_layer_read_from_the_reference_reads_the_frame_edges_on_the_reference_
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid, read_from="reference")])
     scene.show("p", panel="v")
     doc, data = scene.to_document(), scene.to_container()
-    assert (doc["version"], doc["requires"]) == ("0.5", ["layers.read_from"])
+    assert (doc["version"], doc["requires"]) == ("0.6", ["layers.read_from"])
     assert doc["panels"]["v"]["layers"][0]["read_from"] == "reference"
     # at frame 1 of 4 the reference trajectory reads t = 0.5, halfway between rho = 1 and rho = 2 (rules `body-layer` and `read-from`)
     line = evaluate(doc, data, doc["initial"], 1)["panels"]["p"]["layers"][0]["members"][0]["line"]
@@ -306,11 +306,53 @@ def test_a_2d_camera_takes_an_aspect_and_a_3d_camera_does_not():
     scene.show("p", panel="v")
     doc = scene.to_document()
     assert doc["panels"]["v"]["camera"] == {"kind": "2d", "aspect": "free"}
-    assert doc["version"] == "0.5"
+    assert doc["version"] == "0.6"
     with pytest.raises(ty.SceneError, match=r"panel: a camera aspect is 'stretch', not one of equal, free"):
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "2d", "aspect": "stretch"})
     with pytest.raises(ty.SceneError, match=r"panel: .* camera has unknown keys \['aspect'\]"):
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "aspect": "free"})
+
+
+def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
+    jsonschema = pytest.importorskip("jsonschema")
+    scene, moving, _ = small()
+    keys = [
+        ty.camera_keyframe_3d(0, center=[1, 0, 0], width=2, azimuth=-90, elevation=90),
+        ty.camera_keyframe_3d(4, center=[0, 0, 0], width=20, azimuth=-50, elevation=30, ease="linear"),
+    ]
+    scene.panel(
+        "v", frame="root", reference=ty.reference(moving, 0), layers=[ty.trajectories(moving)], camera={"kind": "3d", "keyframes": keys}
+    )
+    scene.show("p", panel="v")
+    doc = scene.to_document()
+    assert doc["panels"]["v"]["camera"]["keyframes"][1] == {
+        "at": 4.0,
+        "center": [0.0, 0.0, 0.0],
+        "width": 20.0,
+        "azimuth": -50.0,
+        "elevation": 30.0,
+        "ease": "linear",
+    }
+    assert "camera.keyframes_3d" in doc["requires"]
+    assert "camera.keyframes" not in doc["requires"]
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
+
+    def camera(**changes):
+        return {"kind": "3d", "keyframes": [{"at": 0, "center": [0, 0, 0], "width": 1, "azimuth": 0, "elevation": 0, **changes}]}
+
+    for changes, message in (
+        ({"elevation": 91}, r"camera-keyframes-3d: the elevation of a camera keyframe is 91.0, not in \[-90, 90\]"),
+        ({"width": 0}, r"camera-keyframes-3d: the width of a camera keyframe is 0.0, not positive"),
+        ({"center": [0, 0]}, r"camera-keyframes-3d: the center of a camera keyframe is three coordinates"),
+        ({"follow": []}, r"camera-keyframes-3d: a camera keyframe of a 3d camera has unknown keys \['follow'\]"),
+    ):
+        with pytest.raises(ty.SceneError, match=message):
+            scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera=camera(**changes))
+    with pytest.raises(ty.SceneError, match=r"camera-keyframes-3d: a 3d camera has both keyframes and auto_rotate"):
+        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={**camera(), "auto_rotate": 90})
+    late = [ty.camera_keyframe_3d(t, center=[0, 0, 0], width=1, azimuth=0, elevation=0) for t in (2, 1)]
+    with pytest.raises(ty.SceneError, match=r"camera-keyframes-3d: the times of the camera keyframes decrease from 2.0 to 1.0"):
+        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "keyframes": late})
 
 
 def test_a_3d_camera_takes_a_stretch_and_an_auto_rotate_and_a_2d_camera_does_not():
@@ -448,7 +490,9 @@ def test_readouts_and_sliders_are_checked_against_the_reference_trajectory():
         "control: the slider over 'e' has trajectory set 'still' in its domain, which lacks parameter 'e'",
     ):
         assert expected in message
-    with pytest.raises(ty.SceneError, match="of input, parameter, attr, channel, clock, keyframes, timed_text, sub, and sup, not one"):
+    with pytest.raises(
+        ty.SceneError, match="of input, parameter, attr, channel, clock, keyframes, timed_text, sub, sup, and roc_status, not one"
+    ):
         scene.readout("panel", {"parameter": "e", "attr": "mu"})
     with pytest.raises(ty.SceneError, match="digits"):
         scene.readout("panel", {"parameter": "e", "digits": 0})
@@ -553,10 +597,16 @@ def test_build_embed_holds_the_element_its_blocks_and_attributes_but_not_the_run
     assert "customElements" not in embed
 
 
-def test_build_html_and_build_embed_write_the_same_element():
+def test_build_html_and_build_embed_write_the_same_element(tmp_path):
     scene = rotating_loop()
     document, data = scene.to_document(), scene.to_container()
     assert ty.build_embed(document, data, kiosk=True) in ty.build_html(document, data, runtime="", kiosk=True)
+    assert ty.build_embed(document, data, minimal="slide") in ty.build_html(document, data, runtime="", minimal="slide")
+    out = tmp_path / "slide.html"
+    scene.write_html(out, title="Slide Title", minimal="slide", runtime="")
+    page = out.read_text(encoding="utf-8")
+    assert "<title>Slide Title</title>" in page
+    assert '<tycho-viewer minimal="slide">' in page
 
 
 @pytest.mark.parametrize("attributes", [{"theme": "sepia"}, {"scene": "a.tys"}, {"data": "a.tyd"}, {"onload x": "container"}])

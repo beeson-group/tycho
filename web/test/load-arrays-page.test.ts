@@ -1,0 +1,266 @@
+// Tests in a headless Google Chrome that loadArrays and updateArrays of a viewer keep the WebGL context and, when asked, the cameras, draw
+// arrays of another length, and delete the buffers of the arrays they replace. The page shows one viewer with two panels over one
+// trajectory set. The test runs where Chrome is found, and fails in CI when it is not.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the test of arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const W = 800;
+const H = 600;
+
+// The upper half of the unit circle has 100 samples, and the whole circle has 400. A camera fitted to the half shows only a part of the lower half.
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
+html, body { margin: 0; background: #000; }
+tycho-viewer { display: block; width: ${W}px; height: ${H}px; }
+</style><script src="tycho.js"></script></head><body>
+<tycho-viewer theme="dark"></tycho-viewer>
+<script>
+const viewer = document.querySelector('tycho-viewer');
+function scene(title) {
+  const layers = [{ kind: 'trajectories', sets: { set: 's' }, members: 'all' }, { kind: 'trajectories', sets: { set: 's' }, members: 'all', width: 8, opacity: 0.5 }];
+  return {
+    format: 'tycho-scene', version: '0.2', title,
+    frames: { a: {} },
+    trajectory_sets: { s: { frame: 'a', trajectories: 1, offsets: 'off', positions: 'pos', channels: { time: { array: 'time' } } } },
+    clock: { mode: 'fraction', channels: ['time'], frame_count: 4 },
+    panels: { main: { frame: 'a', camera: { kind: '2d' }, reference: { sets: { set: 's' }, member: { index: 0 } }, layers } },
+    initial: {
+      clock: { channel: 'time' },
+      panels: { p1: { panel: 'main' }, p2: { panel: 'main' } },
+      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+    },
+  };
+}
+function arc(n, turn) {
+  const pos = new Float64Array(3 * n), time = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const th = (turn * i) / (n - 1);
+    pos[3 * i] = Math.cos(th);
+    pos[3 * i + 1] = Math.sin(th);
+    time[i] = i;
+  }
+  return { off: Uint32Array.of(0, n), pos: { data: pos, shape: [n, 3] }, time };
+}
+const half = () => arc(100, Math.PI);
+const whole = () => arc(400, 2 * Math.PI);
+// counts the buffers that the WebGL context of the viewer holds
+let buffers = 0;
+function countBuffers() {
+  const g = viewer.shadowRoot.querySelector('canvas[data-engine]').getContext('webgl2');
+  const make = g.createBuffer.bind(g), drop = g.deleteBuffer.bind(g);
+  g.createBuffer = () => (buffers++, make());
+  g.deleteBuffer = (b) => (buffers--, drop(b));
+}
+// what the camera of a shown panel shows in the plane of its 2d camera, how the camera is turned, and the direction in which it looks
+function pose(pid) {
+  const p = viewer.renderer.panels.get(pid);
+  const { x0, x1, y0, y1 } = p.view;
+  return { view: [x0, x1, y0, y1], quaternion: p.camera.quaternion.toArray(), toward: p.camera.getWorldDirection(p.camera.position.clone()).toArray() };
+}
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+async function settle() {
+  for (let k = 0; k < 3; k++) await frame();
+  // the static layers of a panel drawn again shortly after a draw are refined 150 ms later
+  await new Promise((r) => setTimeout(r, 250));
+  for (let k = 0; k < 2; k++) await frame();
+}
+</script></body></html>`;
+
+describe.skipIf(chromePath === null)('a page that shows arrays from memory', () => {
+  let chrome: Chrome;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-arrays-'));
+    await build({
+      entryPoints: [join(root, 'web/src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: join(dir, 'tycho.js'),
+      logLevel: 'error',
+    });
+    writeFileSync(join(dir, 'page.html'), PAGE);
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
+    await chrome.evaluate(
+      `new Promise((r) => { const t = () => (typeof settle === 'function' && customElements.get('tycho-viewer') ? r(1) : setTimeout(t, 30)); t(); })`,
+    );
+    await chrome.evaluate(`(async () => {
+      await viewer.loadArrays(scene('first'), half());
+      await document.fonts.ready;
+      await settle();
+      viewer.shadowRoot.querySelector('canvas[data-engine]').kept = true;
+      countBuffers();
+    })()`);
+  }, 90000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Runs `script` in the page, waits for the viewer to draw, and returns a screenshot of the panel area as a PNG in base64. */
+  async function after(script: string): Promise<string> {
+    const clip = await chrome.evaluate<{ x: number; y: number; width: number; height: number }>(`(async () => {
+      ${script};
+      await settle();
+      const r = viewer.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    })()`);
+    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })) as { data: string };
+    return data;
+  }
+
+  /** The fraction of the pixels of two screenshots that differ by more than 64 in a channel. */
+  async function differ(a: string, b: string): Promise<number> {
+    return chrome.evaluate<number>(`(async () => {
+      const read = async (s) => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + s)).blob());
+        const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        g.drawImage(image, 0, 0);
+        return g.getImageData(0, 0, image.width, image.height).data;
+      };
+      const [a, b] = await Promise.all([read('${a}'), read('${b}')]);
+      if (a.length !== b.length) return 1;
+      let far = 0;
+      for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 64) far++;
+      return far / (a.length / 4);
+    })()`);
+  }
+
+  /** Whether the viewer still draws on the canvas and the WebGL context that it had after its first scene. */
+  const sameContext = () =>
+    chrome.evaluate<boolean>(`(() => {
+      const c = viewer.shadowRoot.querySelectorAll('canvas[data-engine]');
+      return c.length === 1 && c[0].kept === true && !c[0].getContext('webgl2').isContextLost();
+    })()`);
+
+  it('keeps the WebGL context and the cameras, fits the panels when the views are not kept, and draws arrays of another length', async () => {
+    const fitted = await after('');
+    // the left panel is zoomed in at its middle
+    const at = await chrome.evaluate<{ x: number; y: number }>(`(() => {
+      const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: -300 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: W - 5, y: 5 });
+    const zoomed = await after('');
+    expect(await differ(zoomed, fitted), 'the zoom changed the picture').toBeGreaterThan(0.005);
+
+    // the whole circle has four times the samples, and the cameras stay on the half
+    const longer = await after(`await viewer.loadArrays(scene('first'), whole(), { keepView: true })`);
+    expect(await differ(longer, zoomed), 'the arrays of another length are drawn').toBeGreaterThan(0.005);
+    expect(await differ(await after(`await viewer.loadArrays(scene('first'), half(), { keepView: true })`), zoomed)).toBeLessThan(0.002);
+
+    expect(await differ(await after(`await viewer.updateArrays(whole())`), longer)).toBeLessThan(0.002);
+    expect(await differ(await after(`await viewer.updateArrays(half())`), zoomed)).toBeLessThan(0.002);
+
+    // a scene with another title has its controls and the headers of its panels built again, and the cameras stay
+    expect(await differ(await after(`await viewer.loadArrays(scene('other'), half(), { keepView: true })`), zoomed)).toBeLessThan(0.002);
+    expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('h1').textContent`)).toBe('other');
+
+    // without the views kept, both panels are fitted, to the half and then to the whole circle
+    expect(await differ(await after(`await viewer.loadArrays(scene('other'), half())`), fitted)).toBeLessThan(0.002);
+    const refitted = await after(`await viewer.loadArrays(scene('other'), whole())`);
+    expect(await differ(refitted, longer), 'the panels are fitted to the whole circle').toBeGreaterThan(0.005);
+    expect(await differ(refitted, fitted)).toBeGreaterThan(0.005);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('keeps the view of a 2d panel that a person panned and zoomed, and its camera along the normal of the plane, when the headers are built again', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    type Pose = { view: number[]; quaternion: number[]; toward: number[] };
+    const pose = () => chrome.evaluate<Pose>(`pose('p1')`);
+    const fitted = await pose();
+    const r = await chrome.evaluate<{ x: number; y: number; w: number; h: number }>(`(() => {
+      const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    })()`);
+    // a drag from the middle of the left panel pans it, and a turn of the wheel away from its middle zooms about the pointer
+    const [mx, my] = [r.x + r.w / 2, r.y + r.h / 2];
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'left', buttons: 1, clickCount: 1 });
+    for (const k of [1, 2, 3])
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 23 * k, y: my - 13 * k, button: 'left', buttons: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 69, y: my - 39, button: 'left', buttons: 0, clickCount: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x + 0.25 * r.w, y: r.y + 0.7 * r.h, deltaX: 0, deltaY: -240 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: W - 5, y: 5 });
+    await after('');
+    const moved = await pose();
+    const width = moved.view[1]! - moved.view[0]!;
+    expect(width, 'the wheel zoomed in').toBeLessThan(0.9 * (fitted.view[1]! - fitted.view[0]!));
+    expect(Math.abs(moved.view[0]! + moved.view[1]! - fitted.view[0]! - fitted.view[1]!), 'the panel was panned').toBeGreaterThan(0.1 * width);
+
+    // another title builds the top bar and the headers of the panels again, with new controls on the cameras that are kept
+    await after(`await viewer.loadArrays(scene('panned'), half(), { keepView: true })`);
+    expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('h1').textContent`)).toBe('panned');
+    const kept = await pose();
+    for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.view[k]! - moved.view[k]!), `edge ${k} of the view`).toBeLessThan(1e-12 * width);
+    for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.quaternion[k]! - moved.quaternion[k]!), `part ${k} of the quaternion`).toBeLessThan(1e-12);
+    // the camera of the plane xy looks down the z axis
+    expect(kept.toward.map((v, k) => Math.abs(v - [0, 0, -1][k]!) < 1e-12)).toEqual([true, true, true]);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('deletes the buffers of the arrays that it replaces', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    const held = await chrome.evaluate<number>('buffers');
+    const later = await chrome.evaluate<number>(`(async () => {
+      for (let k = 0; k < 40; k++) {
+        if (k % 2 === 0) await viewer.updateArrays(k % 4 === 0 ? whole() : half());
+        else await viewer.loadArrays(scene('first'), k % 4 === 1 ? whole() : half(), { keepView: true });
+        await frame();
+      }
+      await viewer.loadArrays(scene('first'), half(), { keepView: true });
+      await settle();
+      return buffers;
+    })()`);
+    expect(later).toBe(held);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('keeps the scene shown when a call is rejected', async () => {
+    const before = await after(`await viewer.loadArrays(scene('first'), half())`);
+    const rules = await chrome.evaluate<string[]>(`(async () => {
+      const rule = (p) => p.then(() => 'no error', (e) => (e instanceof tycho.TychoError ? e.rule : String(e)));
+      return [
+        await rule(viewer.loadArrays('{', half())),
+        await rule(viewer.loadArrays(scene('first'), { ...half(), time: new Float64Array(3) })),
+        await rule(viewer.updateArrays({ pos: new Float64Array(9) })),
+      ];
+    })()`);
+    expect(rules).toEqual(['scene', 'trajectory-set', 'trajectory-set']);
+    expect(await differ(await after(''), before)).toBeLessThan(0.002);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('exports a video of a scene shown from memory', async () => {
+    await after(`await viewer.loadArrays(scene('first'), whole())`);
+    // the share of the pixels of the first frame that are lit, which are those of the trajectories and of the text
+    const lit = await chrome.evaluate<number>(`(async () => {
+      const stop = new AbortController();
+      let lit = 0;
+      await viewer.exportVideo({
+        size: { width: 320, height: 240, pixelRatio: 1 }, signal: stop.signal,
+        onFrame: (f) => {
+          const d = f.getContext('2d').getImageData(0, 0, f.width, f.height).data;
+          for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) > 96) lit++;
+          lit /= d.length / 4;
+          stop.abort();
+        },
+      }).catch((e) => { if (e.name !== 'AbortError') throw e; });
+      return lit;
+    })()`);
+    expect(lit).toBeGreaterThan(0.005);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+});

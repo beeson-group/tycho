@@ -201,7 +201,7 @@ describe('validate', () => {
     }
     scene.panels.main!.camera = { kind: '2d', aspect: 'stretch' as 'free' };
     expect(rule(() => validate(scene))).toBe('panel');
-    expect(rule(() => validate(baseScene({ version: '0.6' })))).toBe('version');
+    expect(rule(() => validate(baseScene({ version: '0.7' })))).toBe('version');
   });
   it('an 3d camera takes a stretch of three positive factors and a finite turn, in a scene of version 0.3 (2.7)', () => {
     const scene = baseScene({ version: '0.3' });
@@ -216,6 +216,17 @@ describe('validate', () => {
       expect(rule(() => validate({ ...scene, panels: { main: { ...scene.panels.main!, camera: { kind: '3d', stretch: stretch as never } } } }))).toBe('panel');
     for (const turn of [NaN, Infinity, '90'])
       expect(rule(() => validate({ ...scene, panels: { main: { ...scene.panels.main!, camera: { kind: '3d', auto_rotate: turn as never } } } }))).toBe('panel');
+  });
+  it('a 3d camera takes keyframes of a center, a width, and two angles, and not together with auto_rotate (2.11)', () => {
+    const scene = baseScene({ version: '0.3' });
+    const key = { at: 0, center: [0, 0, 0], width: 2, azimuth: -90, elevation: 90 };
+    const withCamera = (camera: unknown) => ({ ...scene, panels: { main: { ...scene.panels.main!, camera: camera as never } } });
+    expect(validate(withCamera({ kind: '3d', keyframes: [key, { ...key, at: 3, elevation: 20, ease: 'smooth' }] }), data(), state())).toEqual([]);
+    for (const bad of [{ elevation: 91 }, { width: 0 }, { center: [0, 0] }, { azimuth: NaN }, { at: '1' }])
+      expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [{ ...key, ...bad }] })))).toBe('camera-keyframes-3d');
+    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [] })))).toBe('camera-keyframes-3d');
+    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [{ ...key, at: 2 }, key] })))).toBe('camera-keyframes-3d');
+    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [key], auto_rotate: 90 })))).toBe('camera-keyframes-3d');
   });
   it('a clock takes the seconds of one loop, a positive finite number, in either mode (2.6)', () => {
     const scene = baseScene({ version: '0.3' });
@@ -232,7 +243,7 @@ describe('validate', () => {
   it('a newer minor version and an unknown layer kind break version, and wrong kinds and ranges break visible and 2.7', () => {
     expect(rule(() => validate(baseScene({ version: '0.9' })))).toBe('version');
     const scene = baseScene();
-    scene.panels.main!.layers = [{ kind: 'surface' } as unknown as Layer];
+    scene.panels.main!.layers = [{ kind: 'volume' } as unknown as Layer];
     expect(rule(() => validate(scene))).toBe('version');
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('version');
     const choice = baseScene({ inputs: { c: { kind: 'choice', values: ['x'], default: 'x' } } });

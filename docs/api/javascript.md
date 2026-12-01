@@ -66,7 +66,7 @@ This bundle registers the viewer like the ES module, and it also defines `tycho`
 | `theme` | `dark` or `light`, a built-in palette that replaces the theme of the scene. The viewer follows a later change of this attribute |
 | `autoplay` | present or absent, whatever its value. When present, the viewer plays once the scene is loaded and the element is visible |
 | `kiosk` | present or absent, whatever its value. When present, the viewer hides every control and plays as with `autoplay`, which suits a slide, and it neither restores nor stores the state |
-| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand |
+| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
 
 The viewer takes each file from its child block marked `data-tycho="scene"` or `data-tycho="data"`, else from the attribute, else from the block with the id `tycho-scene` or `tycho-data`.
 A page can thus hold several viewers, each with its child blocks.
@@ -95,6 +95,8 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | Member | What it does |
 |---|---|
 | `load(sceneText, dataBytes)` | loads a scene from the text of `scene.tys` and the bytes of `data.tyd`, in place of the attributes, and returns a promise that resolves once the scene or its error shows. A load begun later takes precedence over one still decoding, whose result is then dropped |
+| `loadArrays(scene, arrays, options)` | shows a scene from typed arrays in memory, in place of the scene shown, as described under [Arrays in memory](#arrays-in-memory). It returns a promise that resolves once the viewer holds the scene, and that is rejected with a `TychoError` for a scene or arrays that break a rule |
+| `updateArrays(arrays)` | replaces the named arrays of a scene that `loadArrays` showed, and keeps the state and the view of each panel |
 | `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the values of the inputs, and the clock channel. It is `null` before a scene loads |
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
@@ -200,6 +202,66 @@ The three presets give the following sizes.
   3. It lowers this ratio in eighths until H.264 holds the size at `fps`, 30 by default, i.e. until a level of H.264 up to 5.2 takes the size and the rate and neither side exceeds 4096 pixels.
 
 When the viewer exports a video, it passes the size of its panel area to `sizePreset`.
+
+## Arrays in memory
+
+A page that computes what it shows, e.g. with a propagator compiled to WebAssembly, gives its arrays to the viewer as typed arrays, without a `data.tyd`.
+
+```js
+const n = 2000;
+const positions = new Float64Array(3 * n);
+const time = new Float64Array(n);
+// the page fills positions and time here
+const arrays = {
+  'orbit/offsets': Uint32Array.of(0, n),
+  'orbit/positions': { data: positions, shape: [n, 3] },
+  'orbit/time': time,
+};
+await viewer.loadArrays(scene, arrays);
+
+// later, e.g. at each animation frame of a drag, with the positions computed for it in the Float64Array `dragged`
+await viewer.updateArrays({ 'orbit/positions': { data: dragged, shape: [n, 3] } });
+```
+
+The method `loadArrays(scene, arrays, options)` shows a scene in place of the scene shown.
+The argument `scene` is the scene document, as an object or as its JSON text.
+The argument `arrays` is an object that maps the name of each array to an `ArrayInput`.
+An `ArrayInput` is a typed array, or `{data, shape}` for an array of more than one dimension, where `data` is a typed array of the elements in C order.
+A typed array alone is an array of one dimension.
+The dtype of an array is the one of its typed array, e.g. `float64` for a `Float64Array`.
+The typed arrays of the eight dtypes of the data container are taken, and a `Uint8ClampedArray`, a `BigInt64Array`, and a `BigUint64Array` are not.
+
+The scene and the arrays are checked as `load` checks them.
+For a scene or arrays that break a rule, the promise is rejected with a `TychoError`, and the viewer shows the scene that it showed before.
+For any other error of the check, e.g. JSON text that cannot be parsed, the promise is rejected with a `TychoError` of rule `scene`.
+The warnings go to the console, each distinct warning once, and at most 100 distinct warnings per viewer.
+
+The viewer keeps its WebGL context, its panels, and its state, i.e. the panels shown, their layout, the values of the inputs, the frame shown, and whether the clock runs.
+The state is repaired against the new scene as a stored state is, hence only the parts that do not fit the new scene are dropped.
+The top bar, the footer, and the headers of the panels are also kept when the new scene differs from the scene shown only in its trajectory sets and in the layers of its panels.
+For any other difference they are built again, which closes an open menu.
+A call with the text of the scene shown is the cheapest, since the scene is then not parsed again.
+Two scenes are compared as their JSON text, in which the order of the keys counts.
+A page that gives the scene as an object hence builds it with its keys in the same order at each call.
+
+Without options, each panel is fitted to what it draws, as after `load`.
+With `{keepView: true}`, the camera of each panel stays where it is.
+A panel that shows another declared panel or another camera than before is fitted even then.
+The scene, the state, and the views are those of the new scene once the promise resolves, and the picture is drawn in the next animation frame.
+
+The method `updateArrays(arrays)` replaces the named arrays of a scene that `loadArrays` showed, and it keeps the other arrays, the state, and the views.
+The new arrays may have other lengths, e.g. more samples per trajectory.
+The scene is checked against the arrays again, and a rejected call leaves the viewer as it was.
+The promise is also rejected when the viewer does not show a scene of `loadArrays`.
+
+The arrays are not copied, and the viewer reads them for as long as their scene is shown.
+The page must hence not write into a typed array before a later call has replaced it.
+A typed array over the memory of a WebAssembly module is detached when this memory grows, hence the page gives a new typed array, or a copy, after the memory grew.
+The image of a body is decoded once per typed array that holds its file, hence another image is given as another typed array.
+
+The state of a scene that `loadArrays` showed is neither restored from the local storage nor stored there.
+A call of either method takes precedence over a `load` that is still decoding.
+The video export works for such a scene as for any other.
 
 ## Reading and evaluating
 

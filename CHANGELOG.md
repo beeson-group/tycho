@@ -6,9 +6,18 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- A 3d camera takes keyframes, `ty.camera_keyframe_3d(at, center=, width=, azimuth=, elevation=)`, each with the point that the camera looks at, the width that the panel shows there, and the two angles of the direction that the camera looks from (#56). The camera blends them over the timeline, e.g. from a view down the up axis, which matches a 2d camera, into a tilted one.
+- `<tycho-viewer minimal="slide">` keeps the View group while hiding the playback speed selector and step navigation, locks a populated header row to a constant minimum height when controls swap, and collapses empty viewer titles (#57). `build_html` and `Scene.write_html` also take `minimal`, and `Scene.write_html` accepts `title`.
+- Scene format 0.6 adds `ty.morph` conformal homotopy layers (`ty.morph_line`, `ty.morph_region`, `ty.nyquist`), `scene.number` bounded numeric inputs, `scene.action_control` replay buttons, `show_range` visibility intervals on controls, and toggle color swatches (#58).
+- Scene format 0.6 adds `ty.surface` three-dimensional height field layers (`grid`, `rational_s`, `rational_z` causal impulse-invariant Z-transform) with grooves, slices, causal ROC shading, magma colormap, `scene.points_2d` inputs, an interactive complex pole-zero picker pad with time-domain `f(t)` / `f(kT)` preview, and `ty.roc_status` convergence readouts (#59).
+- An interactive complex domains example (`examples/s-to-z/build.py`) illustrates the continuous-to-discrete conformal map `z = exp(s * T)`, magnitude surfaces `|F(s)|` and `|F(z)|`, Fourier slices, causal region of convergence, and live pole-zero placement in standalone and slide modes (#60).
+- The viewer shows a scene from typed arrays in memory with `viewer.loadArrays(scene, arrays, {keepView})`, and it replaces arrays of this scene with `viewer.updateArrays(arrays)` (#75). A page that computes its trajectories, e.g. with a propagator compiled to WebAssembly, thus shows them without a `data.tyd`, also once per animation frame during a drag. Both methods keep the WebGL context, the panels, and the state, and they do not copy the arrays.
+
 ### Changed
 
-- In the top bar, a tabs control with nine or more choices is shown as a compact select, so that controls stay usable on phones and narrow layouts.
+- In the top bar, a tabs control with eight or more choices is shown as a compact select, so that the controls stay usable on phones and in narrow layouts (#69).
 
 ## [0.3.1] - 2026-11-21
 

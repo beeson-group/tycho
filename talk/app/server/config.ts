@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type ServerConfig = {
+  port: number;
+  host: string;
+  publicUrl: string;
+  repoRoot: string;
+  dataDir: string;
+  themesDir: string;
+  webDistDir: string;
+  currentThemeVersion: string;
+  convexUrl: string | null;
+  internalSecret: string;
+  githubClientId: string;
+  githubClientSecret: string;
+  githubOrg: string;
+  adminLogins: string[];
+  devAuth: boolean;
+  secureCookies: boolean;
+  idleEvictMs: number;
+  exportConcurrency: number;
+  warmChromeTabs: number;
+  warmChromeIdleMs: number;
+  uploadMaxBytes: number;
+  projectWarnBytes: number;
+  historyMaxBytes: number;
+  commentThreadsMax: number;
+};
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = resolve(overrides.repoRoot ?? env.SLIDES_REPO_ROOT ?? join(here, '..', '..'));
+  let currentThemeVersion = '0.9.0-beta.2';
+  try {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+    if (typeof pkg.version === 'string' && pkg.version) currentThemeVersion = pkg.version;
+  } catch {}
+  const dataDir = resolve(overrides.dataDir ?? env.SLIDES_DATA_DIR ?? join(repoRoot, 'app', '.data'));
+  const themesDir = resolve(overrides.themesDir ?? env.SLIDES_THEMES_DIR ?? join(dataDir, 'themes'));
+  const webDistDir = resolve(overrides.webDistDir ?? env.SLIDES_WEB_DIST ?? join(repoRoot, 'app', 'web', 'dist'));
+  const port = overrides.port ?? positiveInt(env.SLIDES_PORT, 8787);
+  const host = overrides.host ?? env.SLIDES_HOST ?? '127.0.0.1';
+  const publicUrl = (overrides.publicUrl ?? env.SLIDES_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/+$/, '');
+  const adminLogins = (overrides.adminLogins ?? (env.SLIDES_ADMIN_LOGINS ?? '').split(',')).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return {
+    port,
+    host,
+    publicUrl,
+    repoRoot,
+    dataDir,
+    themesDir,
+    webDistDir,
+    currentThemeVersion: overrides.currentThemeVersion ?? currentThemeVersion,
+    convexUrl: overrides.convexUrl !== undefined ? overrides.convexUrl : env.SLIDES_CONVEX_URL?.trim() || null,
+    internalSecret: overrides.internalSecret ?? env.SLIDES_INTERNAL_SECRET ?? '',
+    githubClientId: overrides.githubClientId ?? env.SLIDES_GITHUB_CLIENT_ID ?? '',
+    githubClientSecret: overrides.githubClientSecret ?? env.SLIDES_GITHUB_CLIENT_SECRET ?? '',
+    githubOrg: overrides.githubOrg ?? env.SLIDES_GITHUB_ORG ?? '',
+    adminLogins,
+    devAuth: overrides.devAuth ?? env.SLIDES_DEV_AUTH === '1',
+    secureCookies: overrides.secureCookies ?? publicUrl.startsWith('https://'),
+    idleEvictMs: overrides.idleEvictMs ?? positiveInt(env.SLIDES_IDLE_EVICT_MS, 15 * 60 * 1000),
+    exportConcurrency: overrides.exportConcurrency ?? Math.max(1, positiveInt(env.SLIDES_EXPORT_CONCURRENCY, 1)),
+    warmChromeTabs: overrides.warmChromeTabs ?? Math.max(1, positiveInt(env.SLIDES_WARM_CHROME_TABS, 1)),
+    warmChromeIdleMs: overrides.warmChromeIdleMs ?? positiveInt(env.SLIDES_WARM_CHROME_IDLE_MS, 5 * 60 * 1000),
+    uploadMaxBytes: overrides.uploadMaxBytes ?? positiveInt(env.SLIDES_UPLOAD_MAX_BYTES, 64 * 1024 * 1024),
+    projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.SLIDES_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
+    historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.SLIDES_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
+    commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.SLIDES_COMMENT_THREADS_MAX, 2000),
+  };
+}

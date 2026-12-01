@@ -1,0 +1,175 @@
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+import type { ServerConfig } from './config.ts';
+import { hashToken, type AppStore, type UserRecord } from './store.ts';
+
+export const SESSION_COOKIE = 'slides_session';
+const OAUTH_STATE_COOKIE = 'slides_oauth_state';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (k) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+export function cookieHeader(name: string, value: string, options: { maxAge?: number; secure?: boolean; httpOnly?: boolean; sameSite?: 'Lax' | 'Strict' } = {}): string {
+  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/'];
+  if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+  if (options.httpOnly !== false) parts.push('HttpOnly');
+  parts.push(`SameSite=${options.sameSite ?? 'Lax'}`);
+  if (options.secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+export function extractToken(req: IncomingMessage): { raw: string; hash: string; via: 'cookie' | 'bearer' } | null {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')) {
+    const raw = auth.slice(7).trim();
+    if (raw) return { raw, hash: hashToken(raw), via: 'bearer' };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[SESSION_COOKIE];
+  if (raw) return { raw, hash: hashToken(raw), via: 'cookie' };
+  return null;
+}
+
+export function sameOriginAllowed(req: IncomingMessage, config: ServerConfig): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const host = req.headers.host;
+  if (host && (origin === `http://${host}` || origin === `https://${host}`)) return true;
+  if (origin === config.publicUrl) return true;
+  return false;
+}
+
+export async function currentUser(req: IncomingMessage, store: AppStore): Promise<{ user: UserRecord; tokenHash: string; via: 'cookie' | 'bearer' } | null> {
+  const token = extractToken(req);
+  if (!token) return null;
+  const user = await store.whoami(token.hash);
+  return user ? { user, tokenHash: token.hash, via: token.via } : null;
+}
+
+export function buildGithubAuthUrl(config: ServerConfig, inviteToken?: string): { url: string; stateCookie: string } {
+  const nonce = randomBytes(16).toString('base64url');
+  const payload = JSON.stringify({ nonce, invite: inviteToken || '' });
+  const encodedState = Buffer.from(payload, 'utf8').toString('base64url');
+  const params = new URLSearchParams({
+    client_id: config.githubClientId,
+    redirect_uri: `${config.publicUrl}/api/auth/github/callback`,
+    scope: 'read:user user:email read:org',
+    state: encodedState,
+  });
+  return {
+    url: `https://github.com/login/oauth/authorize?${params.toString()}`,
+    stateCookie: cookieHeader(OAUTH_STATE_COOKIE, encodedState, { maxAge: 600, secure: config.secureCookies }),
+  };
+}
+
+export async function finishGithubOAuth(
+  req: IncomingMessage,
+  code: string,
+  state: string,
+  config: ServerConfig,
+  store: AppStore,
+): Promise<{ user: UserRecord; sessionCookie: string; clearStateCookie: string }> {
+  const cookies = parseCookies(req.headers.cookie);
+  if (!state || cookies[OAUTH_STATE_COOKIE] !== state) throw new Error('invalid OAuth state');
+  let inviteToken = '';
+  try {
+    const parsed = JSON.parse(Buffer.from(state, 'base64url').toString('utf8'));
+    if (typeof parsed.invite === 'string') inviteToken = parsed.invite;
+  } catch {}
+  const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: config.githubClientId,
+      client_secret: config.githubClientSecret,
+      code,
+      redirect_uri: `${config.publicUrl}/api/auth/github/callback`,
+    }),
+  });
+  const tokenJson = (await tokenRes.json()) as { access_token?: string; error_description?: string };
+  if (!tokenJson.access_token) throw new Error(tokenJson.error_description || 'GitHub OAuth token exchange failed');
+
+  const ghHeaders = { Authorization: `Bearer ${tokenJson.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'beeson-slides-web' };
+  const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
+  if (!userRes.ok) throw new Error('GitHub user lookup failed');
+  const profile = (await userRes.json()) as { id: number; login: string; name?: string | null; email?: string | null; avatar_url?: string | null };
+
+  let isOrgMember = false;
+  if (config.githubOrg) {
+    const orgRes = await fetch(`https://api.github.com/user/memberships/orgs/${encodeURIComponent(config.githubOrg)}`, { headers: ghHeaders });
+    if (orgRes.ok) {
+      const mem = (await orgRes.json()) as { state?: string };
+      isOrgMember = mem.state === 'active';
+    }
+  }
+
+  const login = profile.login.toLowerCase();
+  const isBootstrapAdmin = config.adminLogins.includes(login);
+  const rawSession = randomBytes(32).toString('base64url');
+  const { user } = await store.authenticateOAuth({
+    provider: 'github',
+    externalId: String(profile.id),
+    login,
+    name: profile.name?.trim() || profile.login,
+    email: profile.email ?? undefined,
+    avatarUrl: profile.avatar_url ?? undefined,
+    isOrgMember,
+    isBootstrapAdmin,
+    inviteToken: inviteToken || undefined,
+    sessionTokenHash: hashToken(rawSession),
+    sessionExpiresAt: Date.now() + SESSION_TTL_MS,
+  });
+
+  return {
+    user,
+    sessionCookie: cookieHeader(SESSION_COOKIE, rawSession, { maxAge: Math.floor(SESSION_TTL_MS / 1000), secure: config.secureCookies }),
+    clearStateCookie: cookieHeader(OAUTH_STATE_COOKIE, '', { maxAge: 0, secure: config.secureCookies }),
+  };
+}
+
+export async function devSignIn(
+  input: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean },
+  config: ServerConfig,
+  store: AppStore,
+): Promise<{ user: UserRecord; sessionCookie: string }> {
+  const login = input.login.trim().toLowerCase();
+  if (!login) throw new Error('login is required');
+  const rawSession = randomBytes(32).toString('base64url');
+  const { user } = await store.authenticateOAuth({
+    provider: 'local',
+    externalId: login,
+    login,
+    name: input.name?.trim() || login,
+    isOrgMember: input.isOrgMember ?? false,
+    isBootstrapAdmin: config.adminLogins.includes(login),
+    inviteToken: input.inviteToken || undefined,
+    sessionTokenHash: hashToken(rawSession),
+    sessionExpiresAt: Date.now() + SESSION_TTL_MS,
+  });
+  return {
+    user,
+    sessionCookie: cookieHeader(SESSION_COOKIE, rawSession, { maxAge: Math.floor(SESSION_TTL_MS / 1000), secure: config.secureCookies }),
+  };
+}
+
+export function generateCliToken(): { raw: string; hash: string } {
+  const raw = `slides_${randomBytes(24).toString('base64url')}`;
+  return { raw, hash: hashToken(raw) };
+}

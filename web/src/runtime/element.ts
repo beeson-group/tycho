@@ -1012,6 +1012,13 @@ export class TychoViewerElement extends Base {
       this.invalidate();
       return;
     }
+    // playTo goes on to its step when the new scene has the step at the same time, and the clock runs on without a stop otherwise
+    const stop = this.stopAt;
+    if (stop !== null && stop.index >= 0) {
+      const was = old!.steps![stop.index]!;
+      const index = (scene.steps ?? []).findIndex((st) => st.id === was.id && st.at === was.at);
+      this.stopAt = index < 0 ? null : { ...stop, index };
+    }
     if (JSON.stringify(scene.clock) !== JSON.stringify(old!.clock)) {
       store.setFrameCount(scene.clock.frame_count);
       this.seekFrame(store.frame);

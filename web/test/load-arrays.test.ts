@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArrayInput } from '../src/container';
 import { TychoError } from '../src/errors';
 import { TychoViewerElement } from '../src/runtime/element';
+import { loopSeconds } from '../src/runtime/readouts';
 import type { Scene } from '../src/scene';
 import { byClass, FakeDocument, FakeElement, installDom } from './dom-shim';
 import { baseScene, encodeTyd } from './helpers';
@@ -403,6 +404,35 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('cancels a stop of playTo at a step that the new scene does not have, and stops at a step that it has at the same time', async () => {
+    const L = loopSeconds(scene().clock);
+    const { v } = await shown(scene({ steps: [{ id: 'old', at: L / 4 }] }));
+    v.dispatchEvent = vi.fn();
+    v.playTo('old');
+    await v.loadArrays(scene({ steps: [{ id: 'new', at: 0.75 * L }] }), arrays(), { keepView: true });
+    v.tick(v.anchor.time + 500 * L);
+    expect(v.playing).toBe(true);
+    expect(v.dispatchEvent).not.toHaveBeenCalled();
+
+    await v.loadArrays(scene({ steps: [{ id: 'old', at: L / 4 }] }), arrays(), { keepView: true });
+    v.seek(0);
+    v.playTo('old');
+    await v.loadArrays(
+      scene({
+        steps: [
+          { id: 'first', at: 0.1 * L },
+          { id: 'old', at: L / 4 },
+        ],
+      }),
+      arrays(),
+      { keepView: true },
+    );
+    v.tick(v.anchor.time + 500 * L);
+    expect(v.playing).toBe(false);
+    expect(v.time).toBeCloseTo(L / 4, 6);
+    expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 1, at: L / 4 }]);
   });
 
   it('shows a scene after a load that failed', async () => {

@@ -239,6 +239,8 @@ The warnings go to the console, each distinct warning once, and at most 100 dist
 The viewer keeps its WebGL context, its panels, and its state, i.e. the panels shown, their layout, the values of the inputs, the frame shown, and whether the clock runs.
 The state is repaired against the new scene as a stored state is, hence only the parts that do not fit the new scene are dropped.
 A clock channel that the new scene lacks is replaced by the channel of its initial state, and the rest of the state is kept.
+When the new scene has the same clock and the step of a `playTo` under way, with the same id at the same time, the viewer still pauses at this step.
+Otherwise the clock runs on without a pause.
 The top bar, the footer, and the headers of the panels are also kept when the new scene differs from the scene shown only in its trajectory sets and in the layers of its panels.
 For any other difference they are built again, which closes an open menu.
 A call with the text of the scene shown is the cheapest, since the scene is then not parsed again.

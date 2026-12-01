@@ -207,7 +207,7 @@ A stroke of fewer than three samples is removed on release.
 On release, the closing rule decides whether the sketch is closed, where L is the length of the stroke on the screen.
 
 1. A stroke whose last quarter crosses its first quarter is closed at the crossing, and the two tails beyond the crossing are cut off. Where the quarters cross more than once, the first crossing along the last quarter is taken.
-2. Otherwise, a stroke that ends within the closing radius of its start is closed. The closing radius is 8 % of L, and 16 px at least. The tail of the stroke is cut off after the sample of its last quarter that is nearest to the start, so that a stroke which runs on beside its start is not doubled there.
+2. Otherwise, a stroke that ends within the closing radius of its start is closed. The closing radius is 8 % of L, and 16 px at least. The tail of the stroke is cut off at the point of its last quarter that is nearest to the start, so that a stroke which runs on beside its start is not doubled there.
 3. Any other stroke stays open, and so does every stroke with L below 64 px.
 
 While a release would close the stroke, a ring of the closing radius is drawn around its start.

@@ -394,7 +394,7 @@ describe('the closing rule', () => {
     }
     return out;
   };
-  it('cuts the tail of a stroke that runs on beside its start, after the sample of its last quarter that is nearest to the start', () => {
+  it('cuts the tail of a stroke that runs on beside its start, at the point of its last quarter that is nearest to the start', () => {
     // the stroke is drawn 6 % past its start and does not cross it, and it is at its nearest to the start after one turn, 2 px inside
     const over = inward(1.06);
     const c = closure(over)!;
@@ -409,6 +409,13 @@ describe('the closing rule', () => {
     const fit = fitStroke(c.samples, true);
     expect([...fit.points]).toEqual([...fitStroke(closure(inward(1))!.samples, true).points]);
     expect(fit.points.length / 2).toBeLessThan(fitStroke(over, true).points.length / 4);
+  });
+  it('cuts the tail of a stroke between two samples where the point of its last quarter that is nearest to the start lies between them', () => {
+    // the stroke is about 232 px long, and its last segment passes 10 px over its start, at (0, 10)
+    const c = closure([0, 0, 60, 0, 60, 60, -12, 10, 12, 10])!;
+    expect(c.how).toBe('gap');
+    expect([...c.samples]).toEqual([0, 0, 60, 0, 60, 60, -12, 10, 0, 10]);
+    expect(c.gap).toBe(10);
   });
   it('leaves a stroke open whose end is outside of the closing radius, also when its last quarter passes near its start', () => {
     // the stroke passes 2 px from its start after one turn, and ends a fifth of a turn later, about 175 px from its start

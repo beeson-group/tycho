@@ -34,7 +34,7 @@ export interface Closure {
   how: 'crossing' | 'gap';
   /**
    * The samples of the closed stroke. After a crossing they start at the crossing, and the tails are left out. A stroke that ends near
-   * its start is cut after the sample of its last quarter that is nearest to the start.
+   * its start is cut at the point of its last quarter that is nearest to the start, which ends the samples.
    */
   samples: Float64Array;
   /** The distance in px from the end of the stroke to its start. A stroke that ends near its start is measured after its cut, and a crossing before it. */
@@ -302,7 +302,7 @@ export function ends(samples: ArrayLike<number>): { gap: number; radius: number 
 /**
  * Applies the closing rule to the samples of a stroke, and returns null for a stroke that stays open. A stroke is closed where its
  * last quarter first crosses its first quarter, and both tails are cut at the crossing. Otherwise it is closed when it ends within the
- * closing radius of its start, and its tail is cut after the sample of its last quarter that is nearest to the start, so that a stroke
+ * closing radius of its start, and its tail is cut at the point of its last quarter that is nearest to the start, so that a stroke
  * which runs on beside its start is not doubled there. The quarters are measured along the stroke.
  */
 export function closure(samples: ArrayLike<number>): Closure | null {
@@ -364,9 +364,35 @@ export function closure(samples: ArrayLike<number>): Closure | null {
     return { how: 'crossing', samples: out, gap: from(m - 1), radius };
   }
   if (from(m - 1) > radius) return null;
-  let last = m - 1;
-  for (let i = m - 2; i > tail; i--) if (from(i) <= from(last)) last = i;
-  return { how: 'gap', samples: Float64Array.from(samples).subarray(0, 2 * last + 2), gap: from(last), radius };
+  // the point at the fraction `at` of the segment `cut` is the nearest to the start, and the earliest along the stroke of points as near
+  let cut = m - 2;
+  let at = 1;
+  let gap = from(m - 1);
+  for (let j = m - 2; j >= tail; j--) {
+    const qx = samples[2 * j];
+    const qy = samples[2 * j + 1];
+    const wx = samples[2 * j + 2] - qx;
+    const wy = samples[2 * j + 3] - qy;
+    if (wx === 0 && wy === 0) continue;
+    const t0 = j === tail ? ((3 * length) / 4 - s[j]) / (s[j + 1] - s[j]) : 0;
+    const t = Math.min(1, Math.max(t0, ((samples[0] - qx) * wx + (samples[1] - qy) * wy) / (wx * wx + wy * wy)));
+    const d = Math.hypot(qx + t * wx - samples[0], qy + t * wy - samples[1]);
+    if (d > gap) continue;
+    cut = j;
+    at = t;
+    gap = d;
+  }
+  if (at === 1) {
+    cut++;
+    at = 0;
+  }
+  const out = new Float64Array(2 * cut + (at > 0 ? 4 : 2));
+  for (let k = 0; k < 2 * cut + 2; k++) out[k] = samples[k];
+  if (at > 0) {
+    out[2 * cut + 2] = samples[2 * cut] + at * (samples[2 * cut + 2] - samples[2 * cut]);
+    out[2 * cut + 3] = samples[2 * cut + 1] + at * (samples[2 * cut + 3] - samples[2 * cut + 1]);
+  }
+  return { how: 'gap', samples: out, gap, radius };
 }
 
 /** Keeps the first point and every point that is at least 2 px from the last one kept. The last point is kept when the first would be alone. */

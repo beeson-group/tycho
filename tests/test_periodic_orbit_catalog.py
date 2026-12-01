@@ -43,6 +43,21 @@ fetch = _load("fetch")
 bifurcations = _load("bifurcations")
 
 
+@pytest.fixture(scope="session")
+def sample_input(tmp_path_factory) -> Path:
+    """The input container that ``pack.py`` writes from the sample, with its bifurcations."""
+    path = tmp_path_factory.mktemp("sample") / "sample-input.tyd"
+    pack.pack(SAMPLE, None, path)
+    return path
+
+
+@pytest.fixture
+def without_bifurcations(monkeypatch):
+    """Packs without the integrations of ``bifurcations.py``, for the tests of the order, the mirror images, and the added members."""
+    for module in (pack, build.load_pack()):
+        monkeypatch.setattr(module, "find_bifurcations", lambda branches, _systems, _map: {key: [] for key in branches})
+
+
 def _family(s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The states, periods, and Jacobi constants of a made-up planar family along the parameter ``s`` in [0, 1], whose Jacobi
     constant has a turning point at ``s = 0.6``."""
@@ -106,6 +121,7 @@ def test_duplicates_and_second_initial_states_of_one_orbit_are_removed():
     assert np.array_equal(np.unique(stands_for), kept)
 
 
+@pytest.mark.usefixtures("without_bifurcations")
 def test_a_mirrored_branch_is_not_stored_and_a_perturbed_one_is(tmp_path):
     folder = _sample_copy(tmp_path, "earth-moon_halo_L1_N", "earth-moon_halo_L1_S")
     meta = pack.pack(folder, None, tmp_path / "mirrored.tyd")
@@ -124,6 +140,7 @@ def test_a_mirrored_branch_is_not_stored_and_a_perturbed_one_is(tmp_path):
     assert "earth-moon/halo/L1/S/state" in Container.read(tmp_path / "stored.tyd").names
 
 
+@pytest.mark.usefixtures("without_bifurcations")
 def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_path):
     folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
     alone = pack.pack(folder, None, tmp_path / "alone.tyd")["branches"][0]
@@ -234,6 +251,7 @@ def test_packing_refuses_a_continuation_from_inside_the_branch(tmp_path):
     assert not out.exists()
 
 
+@pytest.mark.usefixtures("without_bifurcations")
 def test_a_mirror_uses_the_partners_continuation_without_reading_its_own(tmp_path, capsys):
     folder = _sample_copy(tmp_path, "earth-moon_halo_L1_N", "earth-moon_halo_L1_S")
     added = tmp_path / "added"
@@ -289,18 +307,17 @@ def test_an_added_file_requires_a_jpl_answer_with_members(tmp_path, empty_answer
         pack.pack(folder, added, tmp_path / "out.tyd")
 
 
+@pytest.mark.usefixtures("without_bifurcations")
 def test_the_sample_can_be_built_with_a_pinned_default_input(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
     assert build.build_sample(tmp_path, runtime="").is_file()
 
 
-def test_only_the_default_input_is_checked_against_the_release_hash(tmp_path, monkeypatch):
-    local = tmp_path / "local.tyd"
-    pack.pack(SAMPLE, None, local)
+def test_only_the_default_input_is_checked_against_the_release_hash(tmp_path, monkeypatch, sample_input):
     monkeypatch.setattr(build, "INPUT", tmp_path / "release.tyd")
-    build.INPUT.write_bytes(local.read_bytes())
+    build.INPUT.write_bytes(sample_input.read_bytes())
     monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
-    assert build.read_input(local).meta["catalog"]["branches"]
+    assert build.read_input(sample_input).meta["catalog"]["branches"]
     with pytest.raises(SystemExit, match="SHA-256"):
         build.read_input(build.INPUT)
 
@@ -435,8 +452,31 @@ def test_the_whole_catalog_is_thinned_to_about_the_cap_per_branch(tmp_path):
     for branch in branches:
         if not branch["mirror_of"]:
             assert branch["count"] == len(data.array(f"{branch['key']}/period")) == min(branch["whole"], build.MEMBERS)
+        assert all(0 <= b["at"] <= branch["count"] - 1 for b in branch["bifurcations"])
 
 
+@pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
+@pytest.mark.parametrize(
+    ("family", "born", "jacobi"),
+    [
+        ("lyapunov/L1", "halo/L1/N", 3.1744),
+        ("lyapunov/L2", "halo/L2/N", 3.1521),
+        ("lyapunov/L1", "axial/L1", 3.0214),
+        ("lyapunov/L2", "axial/L2", 3.0138),
+        ("vertical/L1", "axial/L1", 2.9918),
+        ("vertical/L2", "axial/L2", 2.9671),
+    ],
+)
+def test_the_input_has_the_known_bifurcations_of_the_earth_moon_system(family, born, jacobi):
+    data = Container.read(INPUT)
+    branch = next(b for b in data.meta["catalog"]["branches"] if b["key"] == f"earth-moon/{family}")
+    at = [b["at"] for b in branch["bifurcations"] if f"earth-moon/{born}" in b["into"]]
+    assert len(at) == 1
+    values = data.array(f"earth-moon/{family}/jacobi")
+    assert abs(np.interp(at[0], np.arange(len(values)), values) - jacobi) < 1e-4
+
+
+@pytest.mark.usefixtures("without_bifurcations")
 def test_planarity_is_determined_by_the_family_definition(tmp_path):
     folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
     path = folder / "earth-moon_lyapunov_L1.json"
@@ -588,12 +628,53 @@ def test_a_complex_pair_of_indices_does_not_cross():
     assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[]) == []
 
 
-def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp_path):
-    packed = tmp_path / "sample-input.tyd"
-    pack.pack(SAMPLE, None, packed)
-    build.build(packed, tmp_path, runtime="")
-    source, data = Container.read(packed), Container.read(tmp_path / "periodic-orbit-catalog.tyd")
+def test_a_bifurcation_is_placed_among_the_kept_members_of_its_piece():
+    keep = np.array([0, 10, 20, 30])
+    places = {0.0: "tangent", 5.0: "doubling", 12.5: "tripling", 17.25: "quadrupling", 30.0: "doubling"}
+    found = [{"at": at, "type": kind, "into": ["a/b"]} for at, kind in places.items()]
+    assert [b["at"] for b in build.on_kept(found, keep, [])] == [0.0, 0.5, 1.25, 1.725, 3.0]
+    assert [(b["type"], b["into"]) for b in build.on_kept(found, keep, [])] == [(kind, ["a/b"]) for kind in places.values()]
+    # members 0 to 14 are one piece and members 15 to 30 another. a place is moved to the nearest kept member of its piece
+    assert [b["at"] for b in build.on_kept(found, keep, [15])] == [0.0, 0.5, 1.0, 2.0, 3.0]
+    # the piece of members 12 to 18 does not have a kept member, and its bifurcations are left out
+    assert [b["at"] for b in build.on_kept(found, keep, [12, 19])] == [0.0, 0.5, 3.0]
+    assert [b["at"] for b in build.on_kept(found, np.arange(31), [15])] == [b["at"] for b in found]
+
+
+def test_a_run_of_bifurcations_of_one_type_within_two_kept_members_is_one_bifurcation():
+    keep = np.arange(0, 101, 10)
+    places = {"tangent": (12.0, 18.0, 27.0, 41.0, 95.0), "doubling": (13.0, 55.0), "fold": (52.0,)}
+    found = sorted(({"at": at, "type": kind, "into": []} for kind, ats in places.items() for at in ats), key=lambda b: b["at"])
+    kept = [(b["at"], b["type"]) for b in build.on_kept(found, keep, [])]
+    # the tangent bifurcations at 18 and 27 and the fold at 52 each follow a tangent one within two kept members
+    assert kept == [(1.2, "tangent"), (1.3, "doubling"), (4.1, "tangent"), (5.5, "doubling"), (9.5, "tangent")]
+    assert len(build.on_kept(found, np.arange(101), [])) == len(found)
+
+
+def test_the_page_takes_its_bifurcations_from_the_input(tmp_path, monkeypatch, sample_input):
+    source = Container.read(sample_input)
+    made_up = {"at": 20.5, "type": "quadrupling", "into": ["earth-moon/lyapunov/L1"]}
+    for entry in source.meta["catalog"]["branches"]:
+        entry["bifurcations"] = [made_up] if entry["key"].startswith("earth-moon/vertical") else []
+    monkeypatch.setattr(build, "read_input", lambda _path: source)
+    build.build(sample_input, tmp_path, members=5, runtime="")
+    branches = {b["key"]: b for b in Container.read(tmp_path / "periodic-orbit-catalog.tyd").meta["catalog"]["branches"]}
+    keep = build.kept(source, "earth-moon/vertical/L4", 5, "arc")
+    at = float(np.interp(20.5, keep, np.arange(len(keep))))
+    assert at != 20.5
+    # a mirrored branch is thinned as its partner is
+    for key in ("earth-moon/vertical/L4", "earth-moon/vertical/L5"):
+        assert branches[key]["bifurcations"] == [{**made_up, "at": pytest.approx(at, abs=1e-3)}]
+    assert branches["earth-moon/lyapunov/L1"]["bifurcations"] == []
+
+
+def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp_path, sample_input):
+    build.build(sample_input, tmp_path, runtime="")
+    source, data = Container.read(sample_input), Container.read(tmp_path / "periodic-orbit-catalog.tyd")
     branches = {b["key"]: b for b in data.meta["catalog"]["branches"]}
+    # every member of the sample is kept, hence every bifurcation stays at its place
+    packed = {b["key"]: b["bifurcations"] for b in source.meta["catalog"]["branches"]}
+    assert packed == {key: b["bifurcations"] for key, b in branches.items()}
     lyapunov = branches["earth-moon/lyapunov/L1"]["bifurcations"]
     halo = [b for b in lyapunov if b["into"]]
     assert len(halo) == 1
@@ -602,7 +683,7 @@ def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp
     jacobi = np.interp(halo[0]["at"], np.arange(41), source.array("earth-moon/lyapunov/L1/jacobi"))
     assert abs(jacobi - 3.174) < 2e-3
     for b in branches.values():
-        for bifurcation in b.get("bifurcations", []):
+        for bifurcation in b["bifurcations"]:
             assert set(bifurcation) == {"at", "type", "into"}
             assert 0 <= bifurcation["at"] <= b["count"] - 1
             assert bifurcation["type"] in {"tangent", "fold", "doubling", "tripling", "quadrupling"}

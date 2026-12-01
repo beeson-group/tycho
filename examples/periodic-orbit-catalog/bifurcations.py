@@ -1,7 +1,7 @@
 """The bifurcations of the family branches of the periodic orbit catalog, for the parameter panel of its page.
 
-This module is imported by ``build.py``, which calls ``find`` once per system with the members that it keeps. The module imports only
-NumPy.
+This module is imported by ``pack.py``, which calls ``find`` once per system with all members of every branch, and stores the
+result in the input of ``build.py``. The module imports only NumPy.
 
 Monodromy: the state of every member and its state transition matrix are integrated over one period in the circular restricted
 three-body problem (CR3BP), with the 5(4) pair of Dormand and Prince in adaptive steps. The members of a branch are integrated
@@ -213,7 +213,7 @@ def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Cal
 
     Each key of ``branches`` maps to the ``state``, ``period``, ``jacobi``, ``stability``, and ``pieces`` of its branch. Each key of
     ``mirrors`` is a branch that is the mirror image of the branch it maps to, and its crossings are taken from this branch. The
-    integrations are run with ``map``, in chunks of at most ``CHUNK`` members, and ``build.py`` passes the ``map`` of a process pool.
+    integrations are run with ``map``, in chunks of at most ``CHUNK`` members, and ``pack.py`` passes the ``map`` of a process pool.
     """
     chunks = [(key, start) for key in branches if key not in mirrors for start in range(0, len(branches[key]["period"]), CHUNK)]
     parts = map(

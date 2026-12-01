@@ -129,7 +129,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
 
   it('arranges its panels again when its width crosses the width of a phone', async () => {
     await open(1440, 900, false);
-    const resize = async (width: number, height: number): Promise<{ panels: string[]; minimal: boolean; colorbars: boolean; tab: string }> => {
+    const resize = async (
+      width: number,
+      height: number,
+    ): Promise<{ panels: string[]; minimal: boolean; colored: boolean; colorbars: boolean; tab: string }> => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return run(`
         await new Promise((r) => setTimeout(r, 200));
@@ -139,13 +142,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         return {
           panels: Object.values(v.state.panels).map((p) => p.panel),
           minimal: v.hasAttribute('minimal'),
-          colorbars: typeof v.scene.panels.rotating.layers[0].color !== 'string',
+          colored: v.scene.panels.rotating.layers[0].color.parameter === 'value',
+          colorbars: [...v.shadowRoot.querySelectorAll('.cbars')].some((e) => e.getClientRects().length > 0),
           tab: document.body.dataset.tab,
         };`);
     };
-    expect(await resize(1440, 900)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colorbars: true, tab: 'chart' });
-    expect(await resize(390, 844)).toEqual({ panels: ['rotating'], minimal: true, colorbars: false, tab: 'chart' });
-    expect(await resize(844, 390)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colorbars: true, tab: 'chart' });
+    expect(await resize(1440, 900)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colored: true, colorbars: true, tab: 'chart' });
+    expect(await resize(390, 844)).toEqual({ panels: ['rotating'], minimal: true, colored: true, colorbars: false, tab: 'chart' });
+    expect(await resize(844, 390)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colored: true, colorbars: true, tab: 'chart' });
     expect(await errors()).toEqual([]);
   });
 
@@ -407,6 +411,28 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         expect(made.sets).toContain('pinned-a');
         expect(made.pinned).toBe(1);
         expect(made.keys).toContain('pinned-a/positions');
+      });
+
+      it('colors the family by the chosen parameter, with the colorbars of the viewer only on a desktop', async () => {
+        const colors = await run<{ by: string; color: { parameter?: string; range?: number[] }; bars: number; cbars: number }[]>(`
+          const v = document.querySelector('tycho-viewer');
+          const shown = (e) => e.getClientRects().length > 0;
+          const out = [];
+          for (const by of ['period', 'stability', 'jacobi']) {
+            await set(document.querySelector('select[name=color]'), by);
+            const layer = Object.values(v.scene.panels)[0].layers.find((l) => l.kind === 'trajectories' && l.sets.set === 'family-a');
+            const cbars = [...v.shadowRoot.querySelectorAll('.cbars')];
+            out.push({ by, color: layer.color, bars: cbars.filter(shown).length, cbars: cbars.length });
+          }
+          return out;`);
+        expect(await errors()).toEqual([]);
+        for (const c of colors) {
+          expect(c.color.parameter).toBe('value');
+          // the rule that hides the colorbars of a phone depends on this class name of the runtime
+          expect(c.cbars).toBeGreaterThan(0);
+          expect(c.bars > 0).toBe(!phone);
+        }
+        expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
       it('repeats only the first revolutions of a much shorter orbit, and says so under the viewer', async () => {

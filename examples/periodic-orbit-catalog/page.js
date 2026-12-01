@@ -296,8 +296,7 @@ function sceneOf() {
         kind: 'trajectories',
         sets: { set: `family-${l.id}` },
         members: 'all',
-        // a colorbar cannot be turned off, and two of them cover the orbits in a panel as narrow as a phone
-        color: view.wide ? { parameter: 'value', colormap: l.colormap, range: coloring(l).range, truncate: palette.truncate } : palette[l.id],
+        color: { parameter: 'value', colormap: l.colormap, range: coloring(l).range, truncate: palette.truncate },
         opacity: 0.2,
         width: 1,
         highlight: { input: `near-${l.id}`, width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
@@ -385,6 +384,10 @@ const FIT = 4;
 const stale = { level: FIT, lanes: new Set(), frame: 0, busy: false, searches: 0, waiting: [] };
 let viewer = null;
 let loaded = false;
+// The viewer cannot turn a colorbar off, and two of them cover the orbits in a panel as narrow as a phone. There the legend of each
+// slot stands for them. The rule depends on the class name `cbars` of the runtime.
+const NO_COLORBARS = new CSSStyleSheet();
+NO_COLORBARS.replaceSync('.cbars { display: none; }');
 
 function mark(level, l) {
   stale.level = Math.max(stale.level, level);
@@ -404,6 +407,7 @@ async function flush() {
     if (level >= SCENE) {
       // the arrays come first, since the scene counts the trajectories that they hold
       const arrays = allArrays();
+      if (!loaded) viewer.shadowRoot.adoptedStyleSheets = view.wide ? [] : [NO_COLORBARS];
       await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
       loaded = true;
     } else if (level > 0) {

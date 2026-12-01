@@ -499,6 +499,24 @@ function setText(e: HTMLElement, text: string): void {
 
 const stop = (ev: Event) => ev.stopPropagation();
 
+/**
+ * Calls `move` at each move of the pointer that `handle` captured, and `end` once when the pointer is released, cancelled, or lost
+ * by `handle`, or when the returned function is called. `end` is passed true only after a release. A move of a mouse without a
+ * button down also ends it, since a release outside the window is not always dispatched to `handle`.
+ */
+function follow(handle: HTMLElement, move: (e: PointerEvent) => void, end: (released: boolean) => void): () => void {
+  const types = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+  const done = (e: PointerEvent | null) => {
+    handle.removeEventListener('pointermove', moved);
+    for (const t of types) handle.removeEventListener(t, done);
+    end(e?.type === 'pointerup');
+  };
+  const moved = (e: PointerEvent) => (e.pointerType === 'mouse' && e.buttons === 0 ? done(e) : move(e));
+  handle.addEventListener('pointermove', moved);
+  for (const t of types) handle.addEventListener(t, done);
+  return () => done(null);
+}
+
 /** A button that shows only an icon, named for assistive technology and in a tooltip. */
 function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): HTMLButtonElement {
   const b = el('button', cls);
@@ -786,6 +804,8 @@ export class TychoViewerElement extends Base {
     channel: { set(id: string): void } | null;
   } | null = null;
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
+  /** Ends the drag of a panel or a chip in progress without a drop. A drag must be ended when the panels are built again under it. */
+  private endDrag: (() => void) | null = null;
   /** Closes the export row when it is open, and returns whether it was open. */
   private closeExport: (() => boolean) | null = null;
 
@@ -1053,6 +1073,7 @@ export class TychoViewerElement extends Base {
     this.renderer?.setScene(scene, this.geometry, keepView);
     if (rebuilt) {
       this.closeMenu(false);
+      this.endDrag?.();
       for (const pid of [...this.panelDom.keys()]) this.removePanelDom(pid);
       this.lastPanels = null;
       this.lastLayout = null;
@@ -2781,15 +2802,7 @@ export class TychoViewerElement extends Base {
       const ratio = ratioAt(g, e.clientX - r.left, e.clientY - r.top, GUTTER);
       this.store!.update((s) => withLayout(s, withRatio(s.layout, path, ratio)));
     };
-    const up = () => {
-      handle.classList.remove('active');
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', up);
-      handle.removeEventListener('pointercancel', up);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up);
-    handle.addEventListener('pointercancel', up);
+    follow(handle, move, () => handle.classList.remove('active'));
   }
 
   // colorbars, one of which can set a parameter input
@@ -2871,15 +2884,8 @@ export class TychoViewerElement extends Base {
         const r = grad.getBoundingClientRect();
         set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
       };
-      const up = () => {
-        grad.removeEventListener('pointermove', at);
-        grad.removeEventListener('pointerup', up);
-        grad.removeEventListener('pointercancel', up);
-      };
       at(ev);
-      grad.addEventListener('pointermove', at);
-      grad.addEventListener('pointerup', up);
-      grad.addEventListener('pointercancel', up);
+      follow(grad, at, () => {});
     });
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
@@ -2927,6 +2933,7 @@ export class TychoViewerElement extends Base {
     if (ev.button !== 0 || this.store === null) return;
     ev.preventDefault();
     this.closeMenu(false);
+    this.endDrag?.();
     const sx = ev.clientX;
     const sy = ev.clientY;
     const shadow = this.shadowRoot!;
@@ -2964,24 +2971,20 @@ export class TychoViewerElement extends Base {
         zone === 'left' ? '0 50% 0 0' : zone === 'right' ? '0 0 0 50%' : zone === 'top' ? '0 0 50% 0' : zone === 'bottom' ? '50% 0 0 0' : '0';
       setText(dom.dropLabel, dropText(payload, zone));
     };
-    const up = (e: PointerEvent) => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', up);
-      handle.removeEventListener('pointercancel', up);
+    this.endDrag = follow(handle, move, (released) => {
+      this.endDrag = null;
       clear();
       const dragged = ghost !== null;
       ghost?.remove();
       chip.classList.remove('source');
       this.root.classList.remove('dragging');
+      if (!released) return;
       if (!dragged) {
-        if (payload.kind !== 'panel' && e.type === 'pointerup') this.addPanel(payload);
+        if (payload.kind !== 'panel') this.addPanel(payload);
         return;
       }
       if (target) this.dropOn(target.id, target.zone, payload);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up);
-    handle.addEventListener('pointercancel', up);
+    });
   }
 
   private dropOn(targetId: string, zone: DropZone, payload: DragPayload): void {

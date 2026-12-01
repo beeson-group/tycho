@@ -1,5 +1,6 @@
 // Tests in a headless Google Chrome that loadArrays and updateArrays of a viewer keep the WebGL context and, when asked, the cameras, draw
-// arrays of another length, and delete the buffers of the arrays they replace. The page shows one viewer with two panels over one
+// arrays of another length, and delete the buffers of the arrays they replace, and that a drag of a panel by its header ends without a
+// drop when its release is missed. The page shows one viewer with two panels over one
 // trajectory set. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -513,5 +514,84 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     })()`);
     expect(lit).toBeGreaterThan(0.005);
     expect(await sameContext()).toBe(true);
+  }, 120000);
+
+  it('ends a drag of a panel header without a drop when the release is missed, the capture is lost, or the panels are built again', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    const mouse = (type: string, x: number, y: number, buttons: number) =>
+      chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    // a point of an element, at `fx` of its width from the left and halfway down
+    const at = (selector: string, fx: number) =>
+      chrome.evaluate<{ x: number; y: number }>(`(() => {
+        const r = viewer.shadowRoot.querySelector('${selector}').getBoundingClientRect();
+        return { x: r.left + ${fx} * r.width, y: r.top + r.height / 2 };
+      })()`);
+    const shown = () =>
+      chrome.evaluate<{ ghost: boolean; dragging: boolean; marker: boolean; layout: string }>(`({
+        ghost: viewer.shadowRoot.querySelector('.ghost') !== null,
+        dragging: viewer.shadowRoot.querySelector('.root').classList.contains('dragging'),
+        marker: [...viewer.shadowRoot.querySelectorAll('.drop')].some((d) => !d.hidden),
+        layout: JSON.stringify(viewer.state.layout),
+      })`);
+    const layout = (await shown()).layout;
+    const still = { ghost: false, dragging: false, marker: false, layout };
+    // the header of the left panel is pressed, and the mouse is moved 40 px and then to the center of the right panel, where a release swaps them
+    const press = async () => {
+      const from = await at('.panel[data-id="p1"] .pheader', 0.02);
+      const to = await at('.panel[data-id="p2"]', 0.5);
+      await mouse('mousePressed', from.x, from.y, 1);
+      await mouse('mouseMoved', from.x + 40, from.y, 1);
+      await mouse('mouseMoved', to.x, to.y, 1);
+      expect(await shown()).toEqual({ ghost: true, dragging: true, marker: true, layout });
+      return to;
+    };
+    const release = async (to: { x: number; y: number }) => {
+      await mouse('mouseReleased', to.x, to.y, 0);
+      expect(await shown(), 'a release after the drag ended does not drop').toEqual(still);
+    };
+
+    // a browser moves a mouse without a button down after a release outside the window
+    let to = await press();
+    await chrome.evaluate(`viewer.shadowRoot.querySelector('.pheader').dispatchEvent(
+      new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: ${to.x}, clientY: ${to.y}, bubbles: true, composed: true }))`);
+    expect(await shown(), 'a move without a button down').toEqual(still);
+    await release(to);
+
+    to = await press();
+    await chrome.evaluate(`viewer.shadowRoot.querySelector('.pheader').releasePointerCapture(1)`);
+    await mouse('mouseMoved', to.x + 5, to.y, 1);
+    expect(await shown(), 'a lost pointer capture').toEqual(still);
+    await release(to);
+
+    // a scene with an input builds the controls and the panels again
+    to = await press();
+    await chrome.evaluate(`viewer.loadArrays(toggled('first'), half(), { keepView: true })`);
+    await mouse('mouseMoved', to.x + 5, to.y, 1);
+    expect(await shown(), 'panels built again').toEqual(still);
+    await release(to);
+
+    // a release over the right panel swaps the two
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    to = await press();
+    await mouse('mouseReleased', to.x, to.y, 0);
+    const swapped = await shown();
+    expect({ ...swapped, layout: '' }).toEqual({ ...still, layout: '' });
+    expect(swapped.layout).not.toBe(layout);
+
+    // a touch, whose buttons stay 1 while the finger is down, drags the panel back
+    await after('');
+    // touch events are dispatched to the page at its next frame
+    const touch = async (type: string, x: number, y: number) => {
+      await chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      await chrome.evaluate('frame().then(frame)');
+    };
+    const from = await at('.panel[data-id="p2"] .pheader', 0.02);
+    to = await at('.panel[data-id="p1"]', 0.5);
+    await touch('touchStart', from.x, from.y);
+    await touch('touchMove', from.x + 40, from.y);
+    await touch('touchMove', to.x, to.y);
+    expect(await shown()).toEqual({ ghost: true, dragging: true, marker: true, layout: swapped.layout });
+    await touch('touchEnd', to.x, to.y);
+    expect(await shown()).toEqual(still);
   }, 120000);
 });

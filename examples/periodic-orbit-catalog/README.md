@@ -55,6 +55,8 @@ The default tolerance, $10^{-12}$, was chosen from the measurements below. For t
 
 With $10^{-12}$, 99% of the orbits are closed to less than $10^{-8}$ length units, and the slowest orbit of the sample takes about 3 ms. The largest closure is $10^{-5}$ at every tolerance from $10^{-10}$ on. It is the closure of one member of the Sun-Earth axial family at L5, whose initial state in JPL's data is not closer to a periodic orbit. The value of `jacobi` differs from the Jacobi constant in JPL's data by at most $7 \times 10^{-15}$.
 
+The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method propagated 37 orbits at a tolerance of $10^{-13}$. Of them, 23 are members of JPL's catalog and 14 are members that PyDyLAN added, and all 7 systems are among them. After half a period and after one period, every entry of the state of `propagate` differs from the one of PyDyLAN by less than $3 \times 10^{-10}$. The orbits are in `web/test/periodic-orbit-catalog.pydylan.json`, and the test of the module holds the difference below $10^{-9}$.
+
 ## Sampling
 
 The samples of `propagate` are the ends of the accepted steps, which lie close together where the motion is fast. With `maxSamples`, every k-th end is kept, for the smallest k that fits, and the last end is always kept. With `minSamples`, every step is cut into equal parts by the dense output of the pair, which is of order 4.

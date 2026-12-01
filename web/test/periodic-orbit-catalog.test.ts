@@ -28,6 +28,12 @@ interface Fixture {
 }
 const fixture = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.fixture.json', import.meta.url), 'utf-8')) as Fixture;
 
+/** Orbits that PyDyLAN propagated, each with its state after half the period and after the full period. */
+interface Reference {
+  orbits: { system: string; family: string; source: string; mass_ratio: number; state: number[]; period: number; half_state: number[]; full_state: number[] }[];
+}
+const reference = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.pydylan.json', import.meta.url), 'utf-8')) as Reference;
+
 /** The mass ratio of the system of a branch of the fixture. */
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
 
@@ -156,6 +162,24 @@ describe('the integrator', () => {
     expect(refined.time.length).toBe(4 * coarse.steps + 1);
     for (let r = 0; r < refined.time.length; r++) expect(Math.abs(jacobi(refined.states, mu, 6 * r) - row[6]!)).toBeLessThan(1e-5);
     for (let r = 0; r < coarse.time.length; r++) expect(refined.time[4 * r]).toBe(coarse.time[r]);
+  });
+
+  it('gives the states of PyDyLAN after half a period and after a period within 1e-9, for JPL members and for members that PyDyLAN added', () => {
+    // PyDyLAN propagated these orbits with its Dormand-Prince 8(7) method at a tolerance of 1e-13
+    expect(reference.orbits.filter((o) => o.source === 'jpl').length).toBeGreaterThan(20);
+    expect(reference.orbits.filter((o) => o.source === 'pydylan').length).toBeGreaterThan(10);
+    expect(new Set(reference.orbits.map((o) => o.system)).size).toBe(7);
+    for (const o of reference.orbits) {
+      const name = `${o.system}/${o.family}, period ${o.period}`;
+      for (const [duration, state] of [
+        [o.period / 2, o.half_state],
+        [o.period, o.full_state],
+      ] as const) {
+        const orbit = propagate(o.state, o.mass_ratio, duration);
+        const last = orbit.states.subarray(orbit.states.length - 6);
+        for (let i = 0; i < 6; i++) expect(Math.abs(last[i]! - state[i]!), name).toBeLessThan(1e-9);
+      }
+    }
   });
 
   it('throws for a state at a body, where the equations of motion are singular', () => {

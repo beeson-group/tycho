@@ -131,6 +131,10 @@ interface PanelBoard {
 interface Held {
   pid: string;
   pointer: number;
+  /** `mouse`, `touch`, or `pen`. */
+  pointerType: string;
+  /** Where the pointer was last, in CSS px of the page. */
+  client: [number, number];
   /** What the panel showed when it was last drawn during the gesture. */
   plane: PanelPlane;
   dirty: boolean;
@@ -165,7 +169,6 @@ interface Drag extends Held {
 
 interface Pull extends Held {
   kind: 'pull';
-  pointerType: string;
   /** The origin and the pointer, along the axes of the camera in the display frame. */
   origin: [number, number];
   at: [number, number];
@@ -444,9 +447,11 @@ export class Board {
   }
 
   private down(ev: PointerEvent): void {
-    if (this.gesture !== null) {
+    const g = this.gesture;
+    if (g !== null) {
       // a second finger ends the gesture, and the camera controls then have both fingers
-      const other = ev.pointerId !== this.gesture.pointer;
+      const other = ev.pointerId !== g.pointer;
+      if (other && g.pointerType === 'touch') this.handOver(g);
       this.cancel();
       if (other) return;
     }
@@ -459,10 +464,10 @@ export class Board {
     if (p === null) return;
     const [x, y] = this.where(ev);
     if (x < p.rect.x || x > p.rect.x + p.rect.w || y < p.rect.y || y > p.rect.y + p.rect.h) return;
-    const held = { pid, pointer: ev.pointerId, plane: p, dirty: false };
+    const held = { pid, pointer: ev.pointerId, pointerType: ev.pointerType, client: [ev.clientX, ev.clientY] as [number, number], plane: p, dirty: false };
     const [a, c] = planar(p, [x, y]);
     if (b.mode === 'pull') {
-      this.gesture = { kind: 'pull', ...held, pointerType: ev.pointerType, origin: [a!, c!], at: [a!, c!] };
+      this.gesture = { kind: 'pull', ...held, origin: [a!, c!], at: [a!, c!] };
       this.host.invalidate();
       this.pullEvent(this.gesture, 'start');
       return;
@@ -505,6 +510,7 @@ export class Board {
   private move(ev: PointerEvent): void {
     const g = this.gesture;
     if (g === null || ev.pointerId !== g.pointer) return;
+    g.client = [ev.clientX, ev.clientY];
     const p = this.shows(g);
     if (g.kind === 'stroke') {
       const coalesced = ev.getCoalescedEvents?.() ?? [];
@@ -607,6 +613,16 @@ export class Board {
       refit(s, p, px.length === 2 ? [px[0]!, px[1]!, px[0]!, px[1]!] : px);
     }
     this.sketchEvent(g.pid, 'remove', false, s);
+  }
+
+  /**
+   * Tells the camera controls of the panel of a gesture that its pointer is pressed. Controls that were made after the press, as by a load,
+   * did not see it, and controls that saw it do not do anything with the event.
+   */
+  private handOver(g: Held): void {
+    const { pointer: pointerId, pointerType, client } = g;
+    const press = { pointerId, pointerType, isPrimary: true, clientX: client[0], clientY: client[1], button: 0, buttons: 1 };
+    this.bodies.get(g.pid)?.dispatchEvent(new PointerEvent('pointerdown', press));
   }
 
   /** Ends the gesture under way without its result, as a second finger, a change of the mode, and the removal of the viewer from the page do. */

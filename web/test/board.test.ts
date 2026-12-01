@@ -1016,6 +1016,37 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(pull.every((e) => e.pointerType === 'touch')).toBe(true);
   }, 60000);
 
+  it('gives both fingers to the camera when a second finger is pressed during a pull that a load kept', async () => {
+    await open('page.html', true);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    const a: [number, number] = [cx - 40, cy];
+    await touch('touchStart', [a]);
+    await touch('touchMove', [[a[0] - 5, a[1]]]);
+    await frames();
+    await chrome.evaluate(`v.load(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
+      tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`);
+    await frames(3);
+    const fitted = await view();
+    await touch('touchMove', [[a[0] - 10, a[1]]]);
+    await frames();
+    const a1: [number, number] = [a[0] - 10, a[1]];
+    const b: [number, number] = [cx + 40, cy];
+    await touch('touchStart', [a1, b]);
+    for (let i = 1; i <= 10; i++)
+      await touch('touchMove', [
+        [a1[0] - 5 * i, a1[1]],
+        [b[0] + 5 * i, b[1]],
+      ]);
+    await frames();
+    await touch('touchEnd', []);
+    await frames();
+    const pull = await events<PullEvent>();
+    expect(pull.map((e) => e.phase)).toEqual(['start', ...pull.slice(1, -1).map(() => 'move'), 'cancel']);
+    const zoomed = await view();
+    expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.8 * (fitted.x1 - fitted.x0));
+  }, 60000);
+
   it('cancels the pull of a viewer that is removed from the page, and draws the next pull with a fresh finger once the viewer is back', async () => {
     await open('page.html', true);
     await call(`v.setBoardMode('p1', 'pull')`);

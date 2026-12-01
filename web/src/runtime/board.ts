@@ -130,6 +130,8 @@ interface PanelBoard {
 /** What every gesture keeps. */
 interface Held {
   pid: string;
+  /** The board on which the gesture is drawn. The events of the gesture are written along its axes, also once the board is dropped. */
+  board: PanelBoard;
   pointer: number;
   /** `mouse`, `touch`, or `pen`. */
   pointerType: string;
@@ -262,17 +264,18 @@ export class Board {
 
   /**
    * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera or another plane now.
-   * The page is told that the gesture under way is canceled and that the sketches are gone.
    * The camera of a panel that stays shown gets the left mouse button and one finger back.
+   * The page is then told that the gesture under way is canceled and that the sketches are gone. A listener may give the panel a new board
+   * at once, hence the dropped board is gone by then.
    */
   keep(): void {
     for (const [pid, b] of this.boards) {
       const shown = this.host.shown(pid);
       if (shown !== null && shown.declared === b.declared && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) continue;
-      if (this.gesture?.pid === pid) this.cancel();
       this.boards.delete(pid);
       this.host.renderer()?.setBoard(pid, false);
       this.bodies.get(pid)?.classList.remove('board');
+      if (this.gesture?.pid === pid) this.cancel();
       if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
     }
   }
@@ -463,7 +466,15 @@ export class Board {
     if (p === null) return;
     const [x, y] = this.where(ev);
     if (x < p.rect.x || x > p.rect.x + p.rect.w || y < p.rect.y || y > p.rect.y + p.rect.h) return;
-    const held = { pid, pointer: ev.pointerId, pointerType: ev.pointerType, client: [ev.clientX, ev.clientY] as [number, number], plane: p, dirty: false };
+    const held = {
+      pid,
+      board: b,
+      pointer: ev.pointerId,
+      pointerType: ev.pointerType,
+      client: [ev.clientX, ev.clientY] as [number, number],
+      plane: p,
+      dirty: false,
+    };
     const [a, c] = planar(p, [x, y]);
     if (b.mode === 'pull') {
       this.gesture = { kind: 'pull', ...held, origin: [a!, c!], at: [a!, c!] };
@@ -554,7 +565,7 @@ export class Board {
     if (g.kind === 'drag') {
       if (!g.moved) return;
       this.place(g, p);
-      this.sketchEvent(g.pid, 'edit', false, g.sketch);
+      this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
       return;
     }
     if (g.samples.length < 6) {
@@ -567,10 +578,9 @@ export class Board {
     s.closed = rule !== null;
     s.join = rule === null ? null : { how: rule.how, gap: rule.gap, radius: rule.radius };
     refit(s, p, rule?.samples ?? px);
-    const b = this.boards.get(g.pid)!;
-    b.sketches.push(s);
-    b.active = s.id;
-    this.sketchEvent(g.pid, 'add', false, s);
+    g.board.sketches.push(s);
+    g.board.active = s.id;
+    this.sketchEvent(g.pid, 'add', false, s, g.board);
   }
 
   /** Once per animation frame in which the pointer moved, fits the stroke again or moves the control point, and tells the page. */
@@ -584,14 +594,14 @@ export class Board {
     } else if (g.kind === 'drag') {
       this.place(g, p);
       g.sent = true;
-      this.sketchEvent(g.pid, 'edit', true, g.sketch);
+      this.sketchEvent(g.pid, 'edit', true, g.sketch, g.board);
     } else if (g.samples.length >= 6) {
       const px = pixels(p, g.samples);
       // a stroke grows by a few samples per frame, hence the search starts at the number of control points of the last fit, which passes in most frames
       refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
       g.ring = closure(px)?.radius ?? null;
-      this.sketchEvent(g.pid, 'add', true, g.sketch);
+      this.sketchEvent(g.pid, 'add', true, g.sketch, g.board);
     }
   }
 
@@ -611,7 +621,7 @@ export class Board {
       const px = pixels(p, g.samples);
       refit(s, p, px.length === 2 ? [px[0]!, px[1]!, px[0]!, px[1]!] : px);
     }
-    this.sketchEvent(g.pid, 'remove', false, s);
+    this.sketchEvent(g.pid, 'remove', false, s, g.board);
   }
 
   /**
@@ -645,7 +655,7 @@ export class Board {
       g.sketch.points.set(g.before);
       const p = g.plane;
       g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
-      if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch);
+      if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
     }
   }
 
@@ -662,8 +672,7 @@ export class Board {
   }
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
-    const axes = this.boards.get(g.pid)?.axes;
-    if (axes === undefined) return;
+    const axes = g.board.axes;
     // the plane is read again before every phase but 'cancel', which is given on the panel where the pull was drawn
     const p = g.plane;
     const lift = (a: number, c: number): [number, number, number] => {

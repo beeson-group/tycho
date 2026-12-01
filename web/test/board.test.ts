@@ -1274,6 +1274,43 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', [cx - 28, cy + 84]);
   }, 60000);
 
+  it('gives a panel a new board when a listener of the last event of its dropped board sets its mode and adds a sketch', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseMoved', [cx + 30, cy - 36]);
+    await frames();
+    await chrome.evaluate(`document.addEventListener('tycho-pull', (e) => {
+      if (e.detail.phase !== 'cancel') return;
+      v.setBoardMode('p1', 'sketch');
+      window.added = plain(v.addSketch('p1', [0, 0, 0, 2, 0, 3], { closed: false, pixelsPerUnit: 12 }));
+    })`);
+    // the scene and the arrays of the page, with the plane xz in the panel
+    await chrome.evaluate(`(async () => {
+      const scene = JSON.parse(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')));
+      const data = await tycho.Container.parse(tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'));
+      scene.panels.v.camera = { kind: '2d', plane: 'xz' };
+      await v.loadArrays(scene, Object.fromEntries(data.names().map((name) => [name, data.array(name)])), { keepView: true });
+    })()`);
+    await frames(3);
+    await mouse('mouseReleased', [cx + 30, cy - 36]);
+    await frames();
+    const added = await call<Read>(`added`);
+    expect(added.controlPoints.slice(-3)).toEqual([expect.closeTo(2, 9), 0, expect.closeTo(3, 9)]);
+    const log = await events<SketchEvent | PullEvent>();
+    expect(log.map((e) => ('phase' in e ? e.phase : e.change))).toEqual(['start', 'move', 'cancel', 'add']);
+    expect((log[3] as SketchEvent).sketch).toEqual(added);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([added]);
+    // the left mouse button draws on the new board, along x and z
+    const before = await view();
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    const drawn = (await events<SketchEvent>()).pop()!;
+    expect(drawn).toMatchObject({ panel: 'p1', change: 'add', live: false });
+    expect(drawn.sketch!.controlPoints.filter((_, i) => i % 3 === 1).every((y) => y === 0)).toBe(true);
+    expect(await view()).toEqual(before);
+  }, 60000);
+
   it('gives the left mouse button back to the camera of a panel that stays shown without its board', async () => {
     await open('two.html');
     await call(`v.setBoardMode('p1', 'sketch')`);

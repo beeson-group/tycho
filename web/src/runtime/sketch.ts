@@ -18,8 +18,6 @@ const MIN_CONTROL_POINTS = DEGREE + 1;
 /** The search for the number of control points tests every number up to this one, and hence finds the fewest that fit. */
 const ONE_AT_A_TIME = 64;
 const END_WEIGHT = 1e3;
-/** The number of segments of the first quarter of a stroke in each run whose bounds the closing rule tests before the segments. */
-const RUN = 32;
 const SMOOTHING = 1e-4;
 
 /** A spline that was fitted to the samples of a stroke. */
@@ -324,32 +322,26 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   while (head + 1 < m - 1 && s[head + 1] < length / 4) head++;
   let tail = m - 2;
   while (tail > 0 && s[tail] > (3 * length) / 4) tail--;
-  // the bounds of each run of head segments, as x0, x1, y0, and y1, spare a tail segment the tests against the segments of runs that it does not reach
-  const bounds = new Float64Array(4 * (Math.floor(head / RUN) + 1));
-  for (let r = 0; r < bounds.length; r += 4) {
-    bounds.set([Infinity, -Infinity, Infinity, -Infinity], r);
-    for (let i = (r / 4) * RUN; i <= Math.min((r / 4) * RUN + RUN, head + 1); i++) {
-      bounds[r] = Math.min(bounds[r], samples[2 * i]);
-      bounds[r + 1] = Math.max(bounds[r + 1], samples[2 * i]);
-      bounds[r + 2] = Math.min(bounds[r + 2], samples[2 * i + 1]);
-      bounds[r + 3] = Math.max(bounds[r + 3], samples[2 * i + 1]);
-    }
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i <= head + 1; i++) {
+    x0 = Math.min(x0, samples[2 * i]);
+    x1 = Math.max(x1, samples[2 * i]);
+    y0 = Math.min(y0, samples[2 * i + 1]);
+    y1 = Math.max(y1, samples[2 * i + 1]);
   }
   for (let j = Math.max(tail, 2); j < m - 1; j++) {
     const qx = samples[2 * j];
     const qy = samples[2 * j + 1];
     const wx = samples[2 * j + 2] - qx;
     const wy = samples[2 * j + 3] - qy;
-    const [x0, x1, y0, y1] = [Math.min(qx, qx + wx), Math.max(qx, qx + wx), Math.min(qy, qy + wy), Math.max(qy, qy + wy)];
+    if (Math.max(qx, qx + wx) < x0 || Math.min(qx, qx + wx) > x1 || Math.max(qy, qy + wy) < y0 || Math.min(qy, qy + wy) > y1) continue;
     let first = Infinity;
     let at = -1;
     let along = 0;
     for (let i = 0; i <= Math.min(head, j - 2); i++) {
-      const r = (4 * i) / RUN;
-      if (i % RUN === 0 && (x1 < bounds[r] || x0 > bounds[r + 1] || y1 < bounds[r + 2] || y0 > bounds[r + 3])) {
-        i += RUN - 1;
-        continue;
-      }
       const px = samples[2 * i];
       const py = samples[2 * i + 1];
       const rx = samples[2 * i + 2] - px;
@@ -428,8 +420,11 @@ export function subsample(samples: ArrayLike<number>, most: number): ArrayLike<n
   const m = samples.length >> 1;
   const step = Math.ceil((m - 1) / (most - 1));
   if (step <= 1) return samples;
-  const out: number[] = [];
-  for (let i = 0; i < m - 1; i += step) out.push(samples[2 * i], samples[2 * i + 1]);
-  out.push(samples[2 * m - 2], samples[2 * m - 1]);
+  const out = new Float64Array(2 * Math.ceil((m - 1) / step) + 2);
+  for (let k = 0; k < out.length; k += 2) {
+    const i = Math.min(k * step, 2 * m - 2);
+    out[k] = samples[i];
+    out[k + 1] = samples[i + 1];
+  }
   return out;
 }

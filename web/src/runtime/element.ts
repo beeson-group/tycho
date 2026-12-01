@@ -641,12 +641,12 @@ function reducedMotion(): boolean {
 }
 
 /**
- * A scene without its trajectory sets and without the layers of its panels, as JSON. The top bar, the footer, and the headers of the
- * panels are built from this part of the scene alone.
+ * A scene without its trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels, as JSON. The top
+ * bar, the footer, and the headers of the panels are built from this part of the scene alone, and the rest is written into them in place.
  */
 function controlsKey(scene: Scene): string {
-  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, layers: null }]);
-  return JSON.stringify({ ...scene, trajectory_sets: null, panels });
+  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, label: null, layers: null }]);
+  return JSON.stringify({ ...scene, title: null, clock: { ...scene.clock, seconds: null }, trajectory_sets: null, panels });
 }
 
 /** The distinct warnings of `loadArrays` that a viewer writes to the console. A page may give a scene with another warning at every frame. */
@@ -773,6 +773,8 @@ export class TychoViewerElement extends Base {
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
   private addChips: HTMLElement[] = [];
+  /** The template of each chip of the Add panel group, with the elements that show its label. */
+  private addLabels: { template: Template; label: HTMLElement; caret: HTMLButtonElement }[] = [];
   private addButton: HTMLButtonElement | null = null;
   private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
@@ -1029,7 +1031,7 @@ export class TychoViewerElement extends Base {
   /**
    * Shows `scene` over `data` in place of the scene shown. The renderer, the store, and the state that `scene` can use stay. The top
    * bar, the footer, and the headers of the panels stay as well, unless `scene` differs from the scene shown in more than its
-   * trajectory sets and the layers of its panels.
+   * trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels.
    */
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {
     if (this.shadowRoot === null) this.buildShell();
@@ -1060,6 +1062,9 @@ export class TychoViewerElement extends Base {
       this.titleEl.textContent = scene.title ?? '';
       this.buildTopBar();
       this.buildFooter();
+    } else if (scene !== old) {
+      setText(this.titleEl, scene.title ?? '');
+      this.relabelAddGroup();
     }
     if (fresh) {
       this.start();
@@ -2353,6 +2358,7 @@ export class TychoViewerElement extends Base {
     const group = el('div', 'chips');
     group.appendChild(el('span', 'k', 'Add panel'));
     this.addChips = [];
+    this.addLabels = [];
     for (const t of items) {
       const c = buildChip(t.label, 'menu');
       c.body.setAttribute('role', 'button');
@@ -2370,6 +2376,7 @@ export class TychoViewerElement extends Base {
       caret.addEventListener('click', () => this.openMenu(caret, this.chipEntries(t)));
       group.appendChild(c.root);
       this.addChips.push(c.root);
+      this.addLabels.push({ template: t, label: c.label, caret });
     }
     const fallback = el('button', 'btn');
     fallback.type = 'button';
@@ -2387,6 +2394,23 @@ export class TychoViewerElement extends Base {
     this.addEl.append(group, fallback);
     this.addGroup = group;
     this.addButton = fallback;
+    this.fitAddGroup();
+  }
+
+  /** Writes the labels of the declared panels into the chips of the Add panel group, which stay, and closes a menu that names a panel. */
+  private relabelAddGroup(): void {
+    const templates = this.templates();
+    let changed = false;
+    for (const [i, { template, label, caret }] of this.addLabels.entries()) {
+      const text = templates[i]!.label;
+      if (template.label === text) continue;
+      template.label = text;
+      label.textContent = text;
+      caret.setAttribute('aria-label', `${text}: placement`);
+      changed = true;
+    }
+    if (!changed) return;
+    this.closeMenu(false);
     this.fitAddGroup();
   }
 

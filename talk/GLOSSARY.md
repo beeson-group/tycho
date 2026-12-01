@@ -192,7 +192,7 @@ Avoid "lock", which is the command Lock of the Arrange menu.
 
 The person who started a session. The edit command runs on the host machine, and `index.html` is written in the talk folder of the host.
 
-Avoid "owner", and avoid "computer of the host".
+Avoid "owner" for the host of a session, and avoid "computer of the host".
 
 ## Image
 
@@ -368,6 +368,10 @@ The view of the speaker during the show, with the current slide, the next slide,
 
 Avoid "presenter display".
 
+## Project
+
+The top-level workspace container listed in the web app dashboard, holding one talk (or later one poster).
+
 ## Reach
 
 The height at the bottom edge of the window within which a pointer opens the band of the scrubber. It is higher for a finger than for a mouse.
@@ -433,6 +437,10 @@ Avoid "window", "dialog", and "pane" for a sheet. A dialog of a session that is 
 The deck played one step at a time, full screen, as the Slide Show of PowerPoint.
 
 Avoid "slideshow".
+
+## Show link
+
+An optional per-project unauthenticated URL for presenting or sharing a talk without logging in, without editing or commenting.
 
 ## Slide
 
@@ -518,9 +526,9 @@ Avoid "named version".
 
 ## Talk
 
-The work of a speaker in one folder made from the template, i.e. the deck and the files next to it.
+The work of a speaker in one talk project, i.e. the deck and the files next to it.
 
-Avoid "presentation" and "project".
+Avoid "presentation".
 
 ## Talk folder
 
@@ -585,6 +593,10 @@ Avoid "strand", and avoid "record" for a trajectory. The attribute `data-strands
 A state of the deck kept by the edit command during a session, with its time and the people who changed the deck since the version before, and listed in Version History.
 
 Avoid "revision", "snapshot", and "checkpoint".
+
+## Viewer
+
+A logged-in member of a project who can view, present, export, and leave comments without modifying the talk.
 
 ## Window
 

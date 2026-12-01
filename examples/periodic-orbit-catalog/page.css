@@ -11,7 +11,7 @@
   --row: 28px;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #050505;
   --fg: #f2f2ef;
@@ -38,9 +38,9 @@ body {
   background: var(--bg);
   color: var(--fg);
   font:
-    13px/1.4 "Avenir Next",
-    "Segoe UI Variable Text",
-    "Segoe UI",
+    13px/1.4 'Avenir Next',
+    'Segoe UI Variable Text',
+    'Segoe UI',
     system-ui,
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -73,7 +73,7 @@ h2 {
 
 select,
 button,
-input[type="number"] {
+input[type='number'] {
   font: inherit;
   color: inherit;
   background: var(--surface);
@@ -112,7 +112,7 @@ select:disabled {
   outline-offset: 1px;
 }
 
-input[type="checkbox"] {
+input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
@@ -199,12 +199,12 @@ input[type="checkbox"] {
   color: var(--dim);
   font:
     italic 600 12px/1 Georgia,
-    "Times New Roman",
+    'Times New Roman',
     serif;
 }
 
 .info::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: -10px;
 }
@@ -312,6 +312,10 @@ tycho-viewer {
   grid-template-columns: minmax(0, 1fr) 84px 84px;
   align-items: center;
   gap: 6px;
+}
+
+.range .name > span {
+  min-width: 56px;
 }
 
 .range input {
@@ -492,15 +496,15 @@ thead button:not(.info) {
   color: inherit;
 }
 
-thead th[aria-sort="ascending"] button:not(.info)::after {
-  content: " \2191";
+thead th[aria-sort='ascending'] button:not(.info)::after {
+  content: ' \2191';
 }
 
-thead th[aria-sort="descending"] button:not(.info)::after {
-  content: " \2193";
+thead th[aria-sort='descending'] button:not(.info)::after {
+  content: ' \2193';
 }
 
-thead th:not([aria-sort="none"]) button:not(.info) {
+thead th:not([aria-sort='none']) button:not(.info) {
   color: var(--fg);
 }
 
@@ -579,42 +583,39 @@ tbody td button {
   }
 
   /* a: the form in a narrow column on the left, the viewer in the middle, the member and the parameter panel on the right */
-  body[data-layout="a"] #first {
-    grid-template: "choose stage look" minmax(0, 1fr) / 288px minmax(
-        0,
-        1fr
-      ) 400px;
+  body[data-layout='a'] #first {
+    grid-template: 'choose stage look' minmax(0, 1fr) / 288px minmax(0, 1fr) 400px;
   }
 
-  body[data-layout="a"] #choose {
+  body[data-layout='a'] #choose {
     border-right: 1px solid var(--line);
     overflow-y: auto;
   }
 
-  body[data-layout="a"] #choose .field {
+  body[data-layout='a'] #choose .field {
     grid-template-columns: 96px minmax(0, 1fr);
     align-items: center;
     gap: 8px;
   }
 
-  body[data-layout="a"] #look {
+  body[data-layout='a'] #look {
     border-left: 1px solid var(--line);
   }
 
   /* b: the form as one bar across the top, the viewer on the left two thirds, the parameter panel on the right third */
-  body[data-layout="b"] #first {
+  body[data-layout='b'] #first {
     grid-template:
-      "choose choose" auto
-      "stage chart" minmax(0, 1fr)
-      "member chart" auto
+      'choose choose' auto
+      'stage chart' minmax(0, 1fr)
+      'member chart' auto
       / minmax(0, 2fr) minmax(0, 1fr);
   }
 
-  body[data-layout="b"] #look {
+  body[data-layout='b'] #look {
     display: contents;
   }
 
-  body[data-layout="b"] #choose {
+  body[data-layout='b'] #choose {
     flex-flow: row wrap;
     align-items: end;
     gap: 8px 24px;
@@ -622,49 +623,48 @@ tbody td button {
     border-bottom: 1px solid var(--line);
   }
 
-  body[data-layout="b"] h1 {
+  body[data-layout='b'] h1 {
     line-height: var(--control);
   }
 
-  body[data-layout="b"] :is(#menus, #display) {
+  body[data-layout='b'] :is(#menus, #display) {
     display: flex;
     gap: 10px;
   }
 
-  body[data-layout="b"] [data-field="system"] {
+  body[data-layout='b'] [data-field='system'] {
     width: 168px;
   }
 
-  body[data-layout="b"] [data-field="family"] {
+  body[data-layout='b'] [data-field='family'] {
     width: 184px;
   }
 
-  body[data-layout="b"]
-    :is([data-field="libr"], [data-field="branch"], [data-field="color"]) {
+  body[data-layout='b'] :is([data-field='libr'], [data-field='branch'], [data-field='color']) {
     width: 108px;
   }
 
-  body[data-layout="b"] [data-field="preview"] {
+  body[data-layout='b'] [data-field='preview'] {
     width: 72px;
   }
 
-  body[data-layout="b"] #filters {
+  body[data-layout='b'] #filters {
     display: flex;
     flex-basis: 100%;
     align-items: center;
     gap: 8px 24px;
   }
 
-  body[data-layout="b"] .range {
+  body[data-layout='b'] .range {
     grid-template-columns: 64px 92px 92px;
   }
 
-  body[data-layout="b"] .count {
+  body[data-layout='b'] .count {
     min-width: 96px;
     margin-left: 0;
   }
 
-  body[data-layout="b"] #member {
+  body[data-layout='b'] #member {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 24px;
@@ -672,61 +672,61 @@ tbody td button {
     border-top: 1px solid var(--line);
   }
 
-  body[data-layout="b"] #member .values {
+  body[data-layout='b'] #member .values {
     grid-template-columns: 96px 52px 104px 116px 92px;
     gap: 16px;
   }
 
-  body[data-layout="b"] #member .pair {
+  body[data-layout='b'] #member .pair {
     display: grid;
     gap: 0;
     justify-content: stretch;
   }
 
-  body[data-layout="b"] #member dt {
+  body[data-layout='b'] #member dt {
     font-size: 12px;
   }
 
-  body[data-layout="b"] #member dd {
+  body[data-layout='b'] #member dd {
     text-align: left;
   }
 
-  body[data-layout="b"] #chart {
+  body[data-layout='b'] #chart {
     border-top: 0;
     border-left: 1px solid var(--line);
   }
 
   /* c: the viewer on the left from top to bottom, and on the right one column with the form above the parameter panel */
-  body[data-layout="c"] #first {
+  body[data-layout='c'] #first {
     grid-template:
-      "stage choose" auto
-      "stage look" minmax(0, 1fr)
+      'stage choose' auto
+      'stage look' minmax(0, 1fr)
       / minmax(0, 1fr) 448px;
   }
 
-  body[data-layout="c"] :is(#choose, #look) {
+  body[data-layout='c'] :is(#choose, #look) {
     border-left: 1px solid var(--line);
   }
 
-  body[data-layout="c"] #choose {
+  body[data-layout='c'] #choose {
     gap: 10px;
     padding-bottom: 10px;
   }
 
-  body[data-layout="c"] #menus {
+  body[data-layout='c'] #menus {
     grid-template-columns: 1fr 1fr;
   }
 
-  body[data-layout="c"] #display {
+  body[data-layout='c'] #display {
     grid-template-columns: auto 1fr 1fr;
   }
 
-  body[data-layout="c"] #member {
+  body[data-layout='c'] #member {
     padding: 10px 14px;
     border-top: 1px solid var(--line);
   }
 
-  body[data-layout="c"] #member .values {
+  body[data-layout='c'] #member .values {
     grid-template-columns: 1fr 1fr;
   }
 }

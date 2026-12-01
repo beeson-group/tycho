@@ -4,8 +4,11 @@ and the page built from the sample of JPL's answers in ``examples/periodic-orbit
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import shutil
+import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +33,7 @@ def _load(name: str):
 
 pack = _load("pack")
 build = _load("build")
+fetch = _load("fetch")
 
 
 def _family(s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -223,3 +227,17 @@ def test_the_whole_catalog_is_thinned_to_about_the_cap_per_branch(tmp_path):
     for branch in branches:
         if not branch["mirror_of"]:
             assert branch["count"] == len(data.array(f"{branch['key']}/period")) <= build.MEMBERS + 1
+
+
+def test_a_request_that_the_api_refuses_as_bad_stops_the_download_and_is_not_kept(tmp_path, monkeypatch):
+    asked = []
+
+    def refuse(request, **_):
+        asked.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", Message(), io.BytesIO(b'{"message": "invalid query"}'))
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(fetch.time, "sleep", lambda _seconds: None)
+    assert fetch.main(["--cache", str(tmp_path), "--system", "earth-moon"]) == 1
+    assert len(asked) == 1
+    assert list(tmp_path.iterdir()) == []

@@ -9,9 +9,10 @@ the member count, and the SHA-256 of every answer are written to ``<cache>/manif
 
 The rules that JPL sets for its APIs are kept. One request is sent at a time, with a pause between two requests.
 After an error the script waits, at first for 10 s and then twice as long each time, and it stops after five
-errors in a row. The User-Agent header names this script, the version of pytycho, and the address of the TyCHO
-repository. A person who runs the script may add a contact with the environment variable ``TYCHO_FETCH_CONTACT``,
-whose value is appended to the header. The page of the example never calls the API.
+errors in a row. It stops at once when the API refuses a request as bad (status 400), and it does not keep this
+answer. The User-Agent header names this script, the version of pytycho, and the address of the TyCHO repository.
+A person who runs the script may add a contact with the environment variable ``TYCHO_FETCH_CONTACT``, whose value
+is appended to the header. The page of the example never calls the API.
 
 The script imports only pytycho, for its version, and the standard library::
 
@@ -100,22 +101,17 @@ def file_name(query: dict[str, str]) -> str:
 
 
 def download(url: str, agent: str) -> bytes:
-    """Returns one answer of the API, also an answer with the status 400, which the API gives for a branch that it does not have."""
+    """Returns one answer of the API."""
     request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=300) as response:
-            return response.read()
-    except urllib.error.HTTPError as error:
-        if error.code == 400:
-            return error.read()
-        raise
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return response.read()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Downloads JPL's Three-Body Periodic Orbit Catalog into a cache folder.")
     parser.add_argument("--cache", type=Path, default=HERE / "data" / "jpl", help="the folder that keeps the answers")
     parser.add_argument("--system", action="append", choices=SYSTEMS, help="download only this system (may be given several times)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.cache.mkdir(parents=True, exist_ok=True)
     manifest_path = args.cache / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
@@ -136,6 +132,9 @@ def main() -> int:
                 reason = getattr(error, "reason", None)
                 if isinstance(reason, ssl.SSLCertVerificationError):
                     print(f"the API's certificate was not verified ({reason}). See SSL_CERT_FILE in the docstring.", file=sys.stderr)
+                    return 1
+                if isinstance(error, urllib.error.HTTPError) and error.code == 400:
+                    print(f"the API refused {url} as a bad request: {error.read().decode(errors='replace')}", file=sys.stderr)
                     return 1
                 errors += 1
                 if errors >= ERRORS_IN_A_ROW:

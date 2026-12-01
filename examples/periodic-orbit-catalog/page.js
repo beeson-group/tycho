@@ -53,6 +53,23 @@ const PALETTE = {
   light: { ink: '#141413', dim: '#77756f', truncate: [0, 0.95] },
 };
 
+// the planets and the Sun after the pairs of solar-system-matlab, the lighter on the dark page and the darker on the light page
+const BODY_COLOR = {
+  Sun: ['#ffcc33', '#fc9601'],
+  Earth: ['#56b4e9', '#56b4e9'],
+  Moon: ['#999999', '#999999'],
+  Mars: ['#e27b58', '#663926'],
+  Phobos: ['#8a7f73', '#5e544a'],
+  Jupiter: ['#d39c7e', '#90614d'],
+  Europa: ['#c8b48c', '#8a7650'],
+  Saturn: ['#a49b72', '#7b7869'],
+  Enceladus: ['#dfeaf0', '#7f9aa8'],
+  Titan: ['#d9a441', '#a8701c'],
+};
+
+/** The color of a body by its name on the dark or the light page, and the ink for a body without its own. */
+const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1] ?? PALETTE[theme].ink;
+
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
 /** An element with its attributes, its listeners (keys that start with `on`), and its children. */
@@ -342,8 +359,8 @@ function sceneOf(arrays) {
       'inertial-secondary': frame(`inertial, ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
     },
     bodies: {
-      primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: palette.ink },
-      secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: palette.ink },
+      primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: bodyColor(primary, view.theme) },
+      secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: bodyColor(secondary, view.theme) },
       ...Object.fromEntries(
         L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
       ),
@@ -1263,4 +1280,4 @@ phone.addEventListener('change', () => {
 });
 
 /** What a test or the console of the browser reads: the catalog, the family, the choices of the person, the coloring, and `idle()`. */
-globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring };
+globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring, bodyColor };

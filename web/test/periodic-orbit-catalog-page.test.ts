@@ -468,6 +468,26 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.option).toBe('stability');
       });
 
+      it('draws each body in its own color, after the theme', async () => {
+        const seen = await run<{ shown: string[]; table: Record<string, string[]> }>(`
+          const v = document.querySelector('tycho-viewer');
+          const names = ['Sun', 'Earth', 'Moon', 'Mars', 'Phobos', 'Jupiter', 'Europa', 'Saturn', 'Enceladus', 'Titan'];
+          return {
+            shown: [v.scene.bodies.primary.color, v.scene.bodies.secondary.color],
+            table: Object.fromEntries(names.map((n) => [n, ['dark', 'light'].map((t) => catalogPage.bodyColor(n, t))])),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.shown).toEqual(['#56b4e9', '#999999']);
+        expect(seen.table.Earth).toEqual(['#56b4e9', '#56b4e9']);
+        expect(seen.table.Moon).toEqual(['#999999', '#999999']);
+        expect(seen.table.Mars).toEqual(['#e27b58', '#663926']);
+        expect(seen.table.Sun).toEqual(['#ffcc33', '#fc9601']);
+        for (const [name, [dark, light]] of Object.entries(seen.table)) {
+          expect(dark, name).toMatch(/^#[0-9a-f]{6}$/);
+          expect(light, name).toMatch(/^#[0-9a-f]{6}$/);
+        }
+      });
+
       it('filters the members by a range of the period', async () => {
         const filtered = await run<{ all: number; left: number; max: string; count: string; table: string; inside: boolean; after: number }>(`
           const { slot, ui } = catalogPage;

@@ -810,6 +810,29 @@ def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
         ty.trajectories("closed", color={"parameter": "e", "colormap": {"input": e, "map": {"x": "viridis"}}})
 
 
+TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
+
+
+def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():
+    look = ty.Scene().choice("look", ["closed", "open"])
+    over_e = ty.trajectories("a", color={"parameter": "e", "colormap": tuple(TEAL), "truncate": (1.0, 0.0)})
+    assert over_e["color"] == {"parameter": "e", "colormap": TEAL, "truncate": [1.0, 0.0]}
+    by_look = ty.trajectories("a", color={"parameter": "e", "colormap": {"input": look, "map": {"closed": "viridis", "open": TEAL[:2]}}})
+    assert by_look["color"]["colormap"]["map"] == {"closed": "viridis", "open": TEAL[:2]}
+    marker = ty.marker(color={"colormap": np.array(TEAL), "channel": "t"})
+    assert marker["color"]["colormap"] == TEAL
+    surface = ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap=TEAL)
+    assert surface["colormap"] == TEAL
+    with pytest.raises(ty.SceneError, match=r"^panel: a color of the colormap of .* is 'teal', not a #rrggbb color"):
+        ty.trajectories("a", color={"parameter": "e", "colormap": ["#004552", "teal"]})
+    with pytest.raises(ty.SceneError, match=r"^panel: the colormap of .* at 'open' is \['#004552'\], not a name or at least two colors"):
+        ty.trajectories("a", color={"parameter": "e", "colormap": {"input": look, "map": {"closed": "viridis", "open": ["#004552"]}}})
+    with pytest.raises(ty.SceneError, match=r"^surface: a color of a surface colormap is '#00455'"):
+        ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap=["#00455", "#ccf1eb"])
+    with pytest.raises(ty.SceneError, match=r"^surface: a surface colormap is .jet., not one of viridis"):
+        ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap="jet")
+
+
 def test_drawing_options_kernel_taper_head_axes_and_grid():
     scene, _ = periodic_pair()
     e = scene.parameter("e", parameter="e")

@@ -83,6 +83,7 @@ import {
   gradientCss,
   gradientStops,
   hexRgb,
+  isByChoice,
   isThreshold,
   mixHex,
   sceneTheme,
@@ -597,7 +598,7 @@ export interface PanelPlan {
 
 /** A layer's color with a colormap keyed on a choice (section 2.7) resolved by the panel's value of the choice (rule `input-scope`). */
 export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): ColorSpec | undefined {
-  if (spec === undefined || typeof spec === 'string' || isThreshold(spec) || typeof spec.colormap === 'string') return spec;
+  if (spec === undefined || typeof spec === 'string' || isThreshold(spec) || !isByChoice(spec.colormap)) return spec;
   const by = spec.colormap;
   if (inputDef(scope.scene, by.input)?.kind !== 'choice') fail('panel', `the colormap is keyed on ${by.input}, which is not a choice`);
   const value = inputValue(scope, by.input);
@@ -2118,7 +2119,7 @@ class BodyDraw implements Draw {
   readonly size: number;
   /** The body's position at the last frame, for its label, or null when the reference does not match any set. */
   at: THREE.Vector3 | null = null;
-  /** True when the body's label was hidden under the label of another body when the labels were last placed. */
+  /** True when the body's label was hidden under the label or the disc of another body when the labels were last placed. */
   collided = false;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
@@ -3496,21 +3497,23 @@ export class PanelAreaRenderer implements ContextHolder {
   /**
    * The labels of a panel at the last frame, in CSS pixels from the panel's corner. They are the tick
    * numbers and axis titles of a 2d camera, the axis titles at the tips of axes laid out from the
-   * box, and the body labels beside their discs. An axis title under a shown body label is hidden,
-   * since the body label is the name of the disc beside it. A body label that would cover the colorbars
+   * box, and the body labels beside their discs. A tick number or an axis title under a shown body label is hidden,
+   * since the body label is the name of the disc beside it. The title of an axis along the line of sight is hidden, since its tip is drawn
+   * beside the origin. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
-   * Of two body labels that overlap where they are placed, only the label of the larger disc is shown, or the label of
-   * the earlier body layer when the two discs have the same size. The hidden label is shown again once it is `LABEL_CLEAR` px clear.
+   * A body is ranked above another by its larger disc, or by its earlier body layer when the two discs have the same size. A body label
+   * over the label or the disc of a body ranked above is hidden, and is shown again once it is `LABEL_CLEAR` px clear of both.
    */
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
     if (p.plan === null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
-    const titles: Item[] = [];
-    const bodies: { item: Item; draw: BodyDraw; index: number }[] = [];
+    // the tick numbers and the axis titles, which are hidden under a shown body label
+    const under: Item[] = [];
+    const bodies: { item: Item; disc: number[] | null; draw: BodyDraw; index: number }[] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
-    const { normal } = cameraBasis(p.cameraSpec);
+    const sight = p.camera.getWorldDirection(new THREE.Vector3());
     const k = stretchOf(p.cameraSpec);
     const ox = p.rect.x - p.outer.x;
     const oy = p.rect.y - p.outer.y;
@@ -3533,7 +3536,7 @@ export class PanelAreaRenderer implements ContextHolder {
       for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy)) {
         const item = { ...l, x: l.x + ox, y: l.y + oy, hidden: false };
         items.push(item);
-        if (l.kind === 'title') titles.push(item);
+        under.push(item);
       }
     }
     for (const [index, d] of p.draws) {
@@ -3542,29 +3545,35 @@ export class PanelAreaRenderer implements ContextHolder {
           const name = axisTitle(names[i], undefined);
           const factor = k.getComponent(i);
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
-          titles.push(add(title, tip, 4, p.cameraSpec.kind === '2d' && Math.abs(tip.clone().normalize().dot(normal)) > 0.99));
+          under.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
         const item = add(d.label, d.at, d.size / 2 + 3, false);
+        const r = d.size / 2;
+        const cx = item.x - r - 3;
+        // a disc is left out when its body is behind the camera or its label is off the panel
+        const disc = item.hidden ? null : [cx - r, item.y - r, cx + r, item.y + r];
         if (bars !== null && labelOver(item, bars)) {
           items.pop();
           const left = add(d.label, d.at, -(d.size / 2 + 3), false);
           left.align = 'end';
-          bodies.push({ item: left, draw: d, index });
-        } else bodies.push({ item, draw: d, index });
+          bodies.push({ item: left, disc, draw: d, index });
+        } else bodies.push({ item, disc, draw: d, index });
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
     const shown: (readonly number[])[] = [];
-    for (const { item, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
+    const above: (readonly number[])[] = [];
+    for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
       const box = labelBox(item);
       const clear = draw.collided ? LABEL_CLEAR : 0;
-      draw.collided = !item.hidden && shown.some((s) => boxesOverlap(box, s, clear));
+      draw.collided = !item.hidden && (shown.some((s) => boxesOverlap(box, s, clear)) || above.some((s) => boxesOverlap(box, s, clear)));
       if (draw.collided) item.hidden = true;
       else if (!item.hidden) shown.push(box);
+      if (disc !== null) above.push(disc);
     }
     if (shown.length > 0)
-      for (const t of titles) {
+      for (const t of under) {
         const box = labelBox(t);
         if (shown.some((s) => boxesOverlap(box, s))) t.hidden = true;
       }

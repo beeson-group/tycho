@@ -58,6 +58,11 @@ const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross'
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
+/** Whether `c` is a colormap, i.e. a name or a list of at least two #rrggbb colors (section 2.7). */
+const isColormap = (c: unknown): boolean =>
+  typeof c === 'string' ? COLORMAPS.includes(c) : Array.isArray(c) && c.length >= 2 && c.every((x) => typeof x === 'string' && COLOR.test(x));
+const NOT_A_COLORMAP = `not one of ${COLORMAPS.join(', ')} or a list of at least two #rrggbb colors`;
+
 const checkId = (id: string, what: string): void => {
   if (!ID_PATTERN.test(id)) fail('identifier', `${what} ${JSON.stringify(id)} does not match [A-Za-z0-9_.-]+`);
 };
@@ -529,7 +534,8 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
     fail('surface', `panel ${id}: surface clamp requires positive max and softness`);
   if (layer.height_scale !== undefined && (!finite(layer.height_scale) || layer.height_scale <= 0))
     fail('surface', `panel ${id}: surface height_scale must be positive`);
-  if (layer.colormap !== undefined && !COLORMAPS.includes(layer.colormap)) fail('surface', `panel ${id}: surface colormap ${layer.colormap} is unknown`);
+  if (layer.colormap !== undefined && !isColormap(layer.colormap))
+    fail('surface', `panel ${id}: the surface colormap ${JSON.stringify(layer.colormap)} is ${NOT_A_COLORMAP}`);
   if (
     layer.color_range !== undefined &&
     (!Array.isArray(layer.color_range) || layer.color_range.length !== 2 || !layer.color_range.every(finite) || layer.color_range[0] === layer.color_range[1])
@@ -563,7 +569,7 @@ function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): voi
       fail('timeline', `panel ${id}: a threshold color has ${JSON.stringify(c.colors)} for ${t.length} thresholds, not one #rrggbb color more than thresholds`);
   } else {
     const cmap = color.colormap;
-    if (typeof cmap === 'object' && cmap !== null) {
+    if (typeof cmap === 'object' && cmap !== null && !Array.isArray(cmap)) {
       // a colormap keyed on a choice gives a colormap for every value of the choice, and only for these values
       checkInputRef(scene, cmap.input, 'choice', 'panel');
       const values = (inputDef(scene, cmap.input) as { values: string[] }).values;
@@ -572,9 +578,8 @@ function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): voi
       const extra = keys.filter((k) => !values.includes(k));
       if (missing.length > 0) fail('panel', `panel ${id}: a colormap keyed on ${cmap.input} does not name a colormap for ${JSON.stringify(missing)}`);
       if (extra.length > 0) fail('panel', `panel ${id}: a colormap keyed on ${cmap.input} maps ${JSON.stringify(extra)}, which are not its values`);
-      for (const k of keys)
-        if (!COLORMAPS.includes(cmap.map[k]!)) fail('panel', `panel ${id}: the colormap ${JSON.stringify(cmap.map[k])} is not one of ${COLORMAPS.join(', ')}`);
-    } else if (!COLORMAPS.includes(cmap)) fail('panel', `panel ${id}: the colormap ${JSON.stringify(cmap)} is not one of ${COLORMAPS.join(', ')}`);
+      for (const k of keys) if (!isColormap(cmap.map[k])) fail('panel', `panel ${id}: the colormap ${JSON.stringify(cmap.map[k])} is ${NOT_A_COLORMAP}`);
+    } else if (!isColormap(cmap)) fail('panel', `panel ${id}: the colormap ${JSON.stringify(cmap)} is ${NOT_A_COLORMAP}`);
     if ('parameter' in color === 'channel' in color) fail('panel', `panel ${id}: a colormap color names both or neither of parameter and channel`);
   }
 }

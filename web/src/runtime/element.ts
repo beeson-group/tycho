@@ -500,6 +500,24 @@ function setText(e: HTMLElement, text: string): void {
 
 const stop = (ev: Event) => ev.stopPropagation();
 
+/**
+ * Calls `move` at each move of the pointer that `handle` captured, and `end` once when the pointer is released, cancelled, or lost
+ * by `handle`, or when the returned function is called. `end` is passed true only after a release. A move of a mouse without a
+ * button down also ends it, since a release outside the window is not always dispatched to `handle`.
+ */
+function follow(handle: HTMLElement, move: (e: PointerEvent) => void, end: (released: boolean) => void): () => void {
+  const types = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+  const done = (e: PointerEvent | null) => {
+    handle.removeEventListener('pointermove', moved);
+    for (const t of types) handle.removeEventListener(t, done);
+    end(e?.type === 'pointerup');
+  };
+  const moved = (e: PointerEvent) => (e.pointerType === 'mouse' && e.buttons === 0 ? done(e) : move(e));
+  handle.addEventListener('pointermove', moved);
+  for (const t of types) handle.addEventListener(t, done);
+  return () => done(null);
+}
+
 /** A button that shows only an icon, named for assistive technology and in a tooltip. */
 function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): HTMLButtonElement {
   const b = el('button', cls);
@@ -642,12 +660,12 @@ function reducedMotion(): boolean {
 }
 
 /**
- * A scene without its trajectory sets and without the layers of its panels, as JSON. The top bar, the footer, and the headers of the
- * panels are built from this part of the scene alone.
+ * A scene without its trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels, as JSON. The top
+ * bar, the footer, and the headers of the panels are built from this part of the scene alone, and the rest is written into them in place.
  */
 function controlsKey(scene: Scene): string {
-  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, layers: null }]);
-  return JSON.stringify({ ...scene, trajectory_sets: null, panels });
+  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, label: null, layers: null }]);
+  return JSON.stringify({ ...scene, title: null, clock: { ...scene.clock, seconds: null }, trajectory_sets: null, panels });
 }
 
 /** The distinct warnings of `loadArrays` that a viewer writes to the console. A page may give a scene with another warning at every frame. */
@@ -774,6 +792,8 @@ export class TychoViewerElement extends Base {
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
   private addChips: HTMLElement[] = [];
+  /** The template of each chip of the Add panel group, with the elements that show its label. */
+  private addLabels: { template: Template; label: HTMLElement; caret: HTMLButtonElement }[] = [];
   private addButton: HTMLButtonElement | null = null;
   private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
@@ -785,6 +805,8 @@ export class TychoViewerElement extends Base {
     channel: { set(id: string): void } | null;
   } | null = null;
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
+  /** Ends the drag of a panel or a chip in progress without a drop. A drag must be ended when the panels are built again under it. */
+  private endDrag: (() => void) | null = null;
   /** Closes the export row when it is open, and returns whether it was open. */
   private closeExport: (() => boolean) | null = null;
 
@@ -1038,7 +1060,7 @@ export class TychoViewerElement extends Base {
   /**
    * Shows `scene` over `data` in place of the scene shown. The renderer, the store, and the state that `scene` can use stay. The top
    * bar, the footer, and the headers of the panels stay as well, unless `scene` differs from the scene shown in more than its
-   * trajectory sets and the layers of its panels.
+   * trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels.
    */
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {
     if (this.shadowRoot === null) this.buildShell();
@@ -1060,6 +1082,7 @@ export class TychoViewerElement extends Base {
     this.renderer?.setScene(scene, this.geometry, keepView);
     if (rebuilt) {
       this.closeMenu(false);
+      this.endDrag?.();
       for (const pid of [...this.panelDom.keys()]) this.removePanelDom(pid);
       this.lastPanels = null;
       this.lastLayout = null;
@@ -1069,6 +1092,9 @@ export class TychoViewerElement extends Base {
       this.titleEl.textContent = scene.title ?? '';
       this.buildTopBar();
       this.buildFooter();
+    } else if (scene !== old) {
+      setText(this.titleEl, scene.title ?? '');
+      this.relabelAddGroup();
     }
     if (fresh) {
       this.start();
@@ -2376,6 +2402,7 @@ export class TychoViewerElement extends Base {
     const group = el('div', 'chips');
     group.appendChild(el('span', 'k', 'Add panel'));
     this.addChips = [];
+    this.addLabels = [];
     for (const t of items) {
       const c = buildChip(t.label, 'menu');
       c.body.setAttribute('role', 'button');
@@ -2393,6 +2420,7 @@ export class TychoViewerElement extends Base {
       caret.addEventListener('click', () => this.openMenu(caret, this.chipEntries(t)));
       group.appendChild(c.root);
       this.addChips.push(c.root);
+      this.addLabels.push({ template: t, label: c.label, caret });
     }
     const fallback = el('button', 'btn');
     fallback.type = 'button';
@@ -2410,6 +2438,23 @@ export class TychoViewerElement extends Base {
     this.addEl.append(group, fallback);
     this.addGroup = group;
     this.addButton = fallback;
+    this.fitAddGroup();
+  }
+
+  /** Writes the labels of the declared panels into the chips of the Add panel group, which stay, and closes a menu that names a panel. */
+  private relabelAddGroup(): void {
+    const templates = this.templates();
+    let changed = false;
+    for (const [i, { template, label, caret }] of this.addLabels.entries()) {
+      const text = templates[i]!.label;
+      if (template.label === text) continue;
+      template.label = text;
+      label.textContent = text;
+      caret.setAttribute('aria-label', `${text}: placement`);
+      changed = true;
+    }
+    if (!changed) return;
+    this.closeMenu(false);
     this.fitAddGroup();
   }
 
@@ -2780,15 +2825,7 @@ export class TychoViewerElement extends Base {
       const ratio = ratioAt(g, e.clientX - r.left, e.clientY - r.top, GUTTER);
       this.store!.update((s) => withLayout(s, withRatio(s.layout, path, ratio)));
     };
-    const up = () => {
-      handle.classList.remove('active');
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', up);
-      handle.removeEventListener('pointercancel', up);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up);
-    handle.addEventListener('pointercancel', up);
+    follow(handle, move, () => handle.classList.remove('active'));
   }
 
   // colorbars, one of which can set a parameter input
@@ -2870,15 +2907,8 @@ export class TychoViewerElement extends Base {
         const r = grad.getBoundingClientRect();
         set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
       };
-      const up = () => {
-        grad.removeEventListener('pointermove', at);
-        grad.removeEventListener('pointerup', up);
-        grad.removeEventListener('pointercancel', up);
-      };
       at(ev);
-      grad.addEventListener('pointermove', at);
-      grad.addEventListener('pointerup', up);
-      grad.addEventListener('pointercancel', up);
+      follow(grad, at, () => {});
     });
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
@@ -2926,6 +2956,7 @@ export class TychoViewerElement extends Base {
     if (ev.button !== 0 || this.store === null) return;
     ev.preventDefault();
     this.closeMenu(false);
+    this.endDrag?.();
     const sx = ev.clientX;
     const sy = ev.clientY;
     const shadow = this.shadowRoot!;
@@ -2963,24 +2994,20 @@ export class TychoViewerElement extends Base {
         zone === 'left' ? '0 50% 0 0' : zone === 'right' ? '0 0 0 50%' : zone === 'top' ? '0 0 50% 0' : zone === 'bottom' ? '50% 0 0 0' : '0';
       setText(dom.dropLabel, dropText(payload, zone));
     };
-    const up = (e: PointerEvent) => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', up);
-      handle.removeEventListener('pointercancel', up);
+    this.endDrag = follow(handle, move, (released) => {
+      this.endDrag = null;
       clear();
       const dragged = ghost !== null;
       ghost?.remove();
       chip.classList.remove('source');
       this.root.classList.remove('dragging');
+      if (!released) return;
       if (!dragged) {
-        if (payload.kind !== 'panel' && e.type === 'pointerup') this.addPanel(payload);
+        if (payload.kind !== 'panel') this.addPanel(payload);
         return;
       }
       if (target) this.dropOn(target.id, target.zone, payload);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up);
-    handle.addEventListener('pointercancel', up);
+    });
   }
 
   private dropOn(targetId: string, zone: DropZone, payload: DragPayload): void {

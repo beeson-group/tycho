@@ -1012,6 +1012,31 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect([captions(v), exportParts(v), v.closeExport]).toEqual([['Playback', 'View'], [], null]);
       expect(typeof v.exportVideo).toBe('function');
     });
+    it('cancels a running export when noexport removes its capsule, whose Cancel button is then gone', async () => {
+      const g = globalThis as Record<string, unknown>;
+      g.VideoEncoder = class {};
+      g.VideoFrame = class {};
+      try {
+        const { v, host } = await live();
+        let signal: AbortSignal | undefined;
+        v.exportVideo = (options: { signal: AbortSignal }) => {
+          signal = options.signal;
+          return new Promise(() => undefined);
+        };
+        const footer = v.footer as FakeElement;
+        byClass(footer, 'disclose')[0]!.click();
+        byTag(footer, 'button')
+          .find((b) => b.textContent === 'Start')!
+          .click();
+        expect(signal?.aborted).toBe(false);
+        host.setAttribute('noexport', '');
+        v.attributeChangedCallback('noexport', null, '');
+        expect(signal?.aborted).toBe(true);
+      } finally {
+        delete g.VideoEncoder;
+        delete g.VideoFrame;
+      }
+    });
     it('links a colorbar to its parameter input in kiosk mode too, so that a click on the bar of a kiosk page sets the eccentricity', async () => {
       const { v } = await live({ kiosk: '' });
       const bars: Colorbar[] = [{ label: 'eccentricity', gradient: 'linear-gradient(red, blue)', stops: [], lo: 0, hi: 1, marker: 0.5, band: null }];

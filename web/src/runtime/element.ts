@@ -820,6 +820,8 @@ export class TychoViewerElement extends Base {
   private lastLayout: Layout | null = null;
   /** Restates the export's length when the speed changes. */
   private refreshExport: (() => void) | null = null;
+  /** Cancels the export that was started from the footer, if one is running. */
+  private cancelExport: (() => void) | null = null;
   /** The capsule, the options bar, and the note of the video export in the footer. */
   private exportParts: HTMLElement[] = [];
 
@@ -846,7 +848,10 @@ export class TychoViewerElement extends Base {
 
   attributeChangedCallback(name: string): void {
     if (name !== 'noexport') this.applyTheme();
-    else if (this.store !== null) this.placeExport();
+    else if (this.store !== null) {
+      this.cancelExport?.();
+      this.placeExport();
+    }
   }
 
   private buildShell(): void {
@@ -2028,6 +2033,7 @@ export class TychoViewerElement extends Base {
     this.exportParts = [];
     this.closeExport = null;
     this.refreshExport = null;
+    this.cancelExport = null;
     if (!this.hasAttribute('noexport')) this.buildExport();
   }
 
@@ -2190,7 +2196,8 @@ export class TychoViewerElement extends Base {
           meter.hidden = true;
         });
     });
-    cancel.addEventListener('click', () => running?.abort());
+    this.cancelExport = () => running?.abort();
+    cancel.addEventListener('click', this.cancelExport);
     bar.append(size, fps, loops, info, start, progress, cancel, close);
     this.footer.append(bar);
     this.exportParts.push(bar);

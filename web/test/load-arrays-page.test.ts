@@ -398,6 +398,8 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       v.raf = 0;
       v.schedule = () => {};
       const r = v.renderer;
+      // static layers that are drawn twice within 100 ms are drawn without antialiasing the second time, hence the pictures would depend on the clock
+      r.coarseDrags = false;
       const g = context(v);
       const picture = (w) => {
         for (let k = 0; k < 2; k++) r.renderAt(v.store.state, 0.6, w, 540, 1);

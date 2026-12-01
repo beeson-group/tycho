@@ -26,7 +26,7 @@ repos:
       - id: rst-inline-touching-normal
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.17.3"
+    rev: "v0.17.6"
     hooks:
       - id: ruff-check
         args: ["--fix", "--show-fixes"]
@@ -42,7 +42,7 @@ repos:
 
   # prettier runs in check mode, since the TypeScript follows web/.prettierrc.json and is reformatted by hand
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: "v3.9.10"
+    rev: "v3.10.1"
     hooks:
       - id: prettier
         entry: prettier --check --ignore-unknown
@@ -79,6 +79,6 @@ repos:
       - id: check-readthedocs
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: "v1.32.0"
+    rev: "v1.33.1"
     hooks:
       - id: zizmor

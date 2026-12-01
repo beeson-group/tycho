@@ -650,7 +650,15 @@ function checked<T>(read: () => T): T {
   try {
     return read();
   } catch (e) {
-    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${e instanceof Error ? e.message : String(e)}`);
+    if (e instanceof TychoError) throw e;
+    let why: string;
+    try {
+      why = `${e instanceof Error ? e.message : String(e)}`;
+    } catch {
+      // e.g. an object without a prototype
+      why = 'a value was thrown that has no text';
+    }
+    throw new TychoError('scene', `the scene and its arrays cannot be read: ${why}`);
   }
 }
 

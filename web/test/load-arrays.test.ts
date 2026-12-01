@@ -290,7 +290,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect((e as TychoError).message).toMatch(/loadArrays/);
   });
 
-  it('rejects with a TychoError of rule scene when the arrays throw an error of another type, or a value that is not an error', async () => {
+  it('rejects with a TychoError of rule scene when the arrays throw an error of another type, or a value that is not an error or has no text', async () => {
     const { v, renderer } = await shown();
     const before = v.geometry;
     const thrower = (thrown: unknown): Record<string, ArrayInput> =>
@@ -304,6 +304,8 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
       [new RangeError('the memory is gone'), /the memory is gone/],
       [null, /null/],
       ['gone', /gone/],
+      [Object.create(null), /cannot be read: a value was thrown that has no text/],
+      [Object.assign(new Error(), { message: Symbol('gone') }), /cannot be read: a value was thrown that has no text/],
     ] as const) {
       for (const call of [v.loadArrays(scene(), thrower(thrown)), v.updateArrays(thrower(thrown))]) {
         const e = await rejection(call);

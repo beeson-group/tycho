@@ -687,9 +687,9 @@ export type Layer =
        */
       height_scale?: number;
       /**
-       * The height ramp colormap name, "cividis" by default.
+       * The colormap of the height ramp is "cividis" by default.
        */
-      colormap?: ColormapName;
+      colormap?: Colormap;
       /**
        * The height interval [lo, hi] mapped onto the colormap, where lo > hi reverses the ramp.
        *
@@ -1456,6 +1456,13 @@ export type MemberRef =
  */
 export type ColormapName = 'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds';
 /**
+ * A colormap is a name, or a list of at least two colors, which lie at equal steps from 0 for the first color to 1 for the last, and between which red, green, and blue are each interpolated linearly.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colormap".
+ */
+export type Colormap = ColormapName | [Color, Color, ...Color[]];
+/**
  * A color is a fixed color, a colormap over a parameter or a channel, or a color by thresholds of a channel.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -1469,9 +1476,9 @@ export type ColorSpec =
        */
       parameter: Name;
       /**
-       * The colormap is a name or is picked by an input of kind choice.
+       * The colormap is given, or it is picked by an input of kind choice.
        */
-      colormap: ColormapName | ColormapByChoice;
+      colormap: Colormap | ColormapByChoice;
       /**
        * This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.
        *
@@ -1493,9 +1500,9 @@ export type ColorSpec =
        */
       channel: Name;
       /**
-       * The colormap is a name or is picked by an input of kind choice.
+       * The colormap is given, or it is picked by an input of kind choice.
        */
-      colormap: ColormapName | ColormapByChoice;
+      colormap: Colormap | ColormapByChoice;
       /**
        * This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.
        *
@@ -2456,10 +2463,10 @@ export interface ColormapByChoice {
    */
   input: Id;
   /**
-   * Every value of the choice, and only these values, is given a colormap name.
+   * Every value of the choice, and only these values, is given a colormap.
    */
   map: {
-    [k: string]: ColormapName | undefined;
+    [k: string]: Colormap | undefined;
   };
 }
 /**

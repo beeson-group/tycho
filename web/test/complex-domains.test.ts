@@ -182,6 +182,15 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const badClip = structuredClone(withIrisAndClip);
     (badClip.panels.main!.layers[1] as { slices?: Record<string, unknown> }).slices!.clip = 'yes';
     expect(() => validate(badClip, data)).toThrow(TychoError);
+
+    const surface = (colormap: unknown) => {
+      const scene = structuredClone(withIrisAndClip);
+      (scene.panels.main!.layers[1] as { colormap?: unknown }).colormap = colormap;
+      return () => validate(scene, data);
+    };
+    expect(surface(['#004552', '#ccf1eb'])).not.toThrow();
+    expect(surface(['#004552'])).toThrow(TychoError);
+    expect(surface(['#004552', 'teal'])).toThrow(TychoError);
   });
 
   it('formats roc_status readouts and copies points_2d arrays cleanly on withInput', () => {

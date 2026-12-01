@@ -108,7 +108,17 @@
        "members": "all",
        "marker": {
         "color": {
-         "colormap": "magma",
+         "colormap": [
+          "#004552",
+          "#005b68",
+          "#00717d",
+          "#008993",
+          "#00a1a8",
+          "#00babd",
+          "#56d0cc",
+          "#95e1da",
+          "#ccf1eb"
+         ],
          "channel": "t",
          "truncate": [
           1.0,
@@ -258,7 +268,17 @@
        "members": "all",
        "marker": {
         "color": {
-         "colormap": "magma",
+         "colormap": [
+          "#004552",
+          "#005b68",
+          "#00717d",
+          "#008993",
+          "#00a1a8",
+          "#00babd",
+          "#56d0cc",
+          "#95e1da",
+          "#ccf1eb"
+         ],
          "channel": "t",
          "truncate": [
           1.0,
@@ -663,7 +683,17 @@
        "members": "all",
        "marker": {
         "color": {
-         "colormap": "magma",
+         "colormap": [
+          "#004552",
+          "#005b68",
+          "#00717d",
+          "#008993",
+          "#00a1a8",
+          "#00babd",
+          "#56d0cc",
+          "#95e1da",
+          "#ccf1eb"
+         ],
          "channel": "t",
          "truncate": [
           1.0,

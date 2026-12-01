@@ -27,6 +27,8 @@ from pytycho.container import ContainerWriter
 
 HERE = Path(__file__).resolve().parent
 TOL = 1e-12
+# a colormap given as a list of colors, the teal of the periodic-orbit catalog
+TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
 
 def rz(a):
@@ -1057,7 +1059,7 @@ def revolutions():
         fan.add(np.array([[j, 0.0], [j, 1.0]]), channels={"a": [0.0, 0.1 * (j + 1)]}, parameters={"e": 0.1 * j})
     frame = scene.choice("frame", ["rot", "inertial"], default="inertial", scope="per_panel")
     e = scene.parameter("e", parameter="e", default=0.2)
-    by_frame = {"parameter": "e", "colormap": {"input": frame, "map": {"rot": "viridis", "inertial": "plasma"}}}
+    by_frame = {"parameter": "e", "colormap": {"input": frame, "map": {"rot": "viridis", "inertial": TEAL}}}
     scene.clock("fraction", channels=["@index", "a"], frame_count=24, revolutions=n)
     scene.panel(
         "v",
@@ -2171,9 +2173,7 @@ def timeline():
     layers = [
         ty.trajectories(a, reveal="grow", head=True),
         ty.trajectories(a, reveal="grow", head=True, clock=tau),
-        ty.points(
-            pts, reveal="grow", before="hidden", marker=ty.marker(color={"colormap": "magma", "channel": "t", "truncate": [1.0, 0.0]})
-        ),
+        ty.points(pts, reveal="grow", before="hidden", marker=ty.marker(color={"colormap": TEAL, "channel": "t", "truncate": [1.0, 0.0]})),
         ty.points(
             pts,
             reveal="grow",

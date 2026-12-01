@@ -440,7 +440,8 @@ A few of them still bind the data, as follows.
 A color over a `channel` or a `parameter`, and a color by thresholds of a channel, need the layer's set to carry the channel or the parameter, as rule `transform-channels` asks for the channel of a transform.
 This holds for the `color` of a `trajectories` layer and for the color of the marker of a `points` layer, which takes the same forms.
 The thresholds of a color by thresholds increase strictly, and the color has one entry in `colors` more than there are thresholds.
-A colormap given by an input of kind `choice` maps every value of the choice to a colormap name, and only these values, and a writer and a reader reject any other map.
+A colormap is a name or a list of at least two colors, and a writer and a reader reject a list with a color that is not `#rrggbb`.
+A colormap given by an input of kind `choice` maps every value of the choice to a colormap, and only these values, and a writer and a reader reject any other map.
 A `highlight` refers to an input of kind `parameter`, held to rule `members` like a member reference.
 
 ### 2.8 State

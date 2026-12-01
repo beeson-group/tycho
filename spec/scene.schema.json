@@ -826,6 +826,21 @@
         "reds"
       ]
     },
+    "colormap": {
+      "description": "A colormap is a name, or a list of at least two colors, which lie at equal steps from 0 for the first color to 1 for the last, and between which red, green, and blue are each interpolated linearly.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/colormapName"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/color"
+          },
+          "minItems": 2
+        }
+      ]
+    },
     "colormapByChoice": {
       "description": "The colormap is picked by the panel's value of an input of kind choice.",
       "type": "object",
@@ -840,11 +855,11 @@
           "$ref": "#/$defs/id"
         },
         "map": {
-          "description": "Every value of the choice, and only these values, is given a colormap name.",
+          "description": "Every value of the choice, and only these values, is given a colormap.",
           "type": "object",
           "minProperties": 1,
           "additionalProperties": {
-            "$ref": "#/$defs/colormapName"
+            "$ref": "#/$defs/colormap"
           }
         }
       }
@@ -982,10 +997,10 @@
               "$ref": "#/$defs/name"
             },
             "colormap": {
-              "description": "The colormap is a name or is picked by an input of kind choice.",
+              "description": "The colormap is given, or it is picked by an input of kind choice.",
               "anyOf": [
                 {
-                  "$ref": "#/$defs/colormapName"
+                  "$ref": "#/$defs/colormap"
                 },
                 {
                   "$ref": "#/$defs/colormapByChoice"
@@ -1028,10 +1043,10 @@
               "$ref": "#/$defs/name"
             },
             "colormap": {
-              "description": "The colormap is a name or is picked by an input of kind choice.",
+              "description": "The colormap is given, or it is picked by an input of kind choice.",
               "anyOf": [
                 {
-                  "$ref": "#/$defs/colormapName"
+                  "$ref": "#/$defs/colormap"
                 },
                 {
                   "$ref": "#/$defs/colormapByChoice"
@@ -1924,8 +1939,8 @@
               "exclusiveMinimum": 0
             },
             "colormap": {
-              "description": "The height ramp colormap name, \"cividis\" by default.",
-              "$ref": "#/$defs/colormapName"
+              "description": "The colormap of the height ramp is \"cividis\" by default.",
+              "$ref": "#/$defs/colormap"
             },
             "color_range": {
               "description": "The height interval [lo, hi] mapped onto the colormap, where lo > hi reverses the ramp.",

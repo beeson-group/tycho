@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
-import { colormapPosition, hexRgb, mixHex } from '../src/runtime/colors';
+import { colormap, colormapCss } from '../src/runtime/colormaps';
+import { colormapPosition, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
   formatNumber,
@@ -160,6 +161,27 @@ describe('colors', () => {
     expect(colormapPosition(-5, [0, 10])).toBe(0);
     expect(colormapPosition(5, [0, 10], [0.5, 1])).toBe(0.75);
     expect(colormapPosition(3, [3, 3])).toBe(0.5);
+  });
+});
+
+describe('a colormap given as a list of colors', () => {
+  const teal = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
+  it('places its colors at equal steps and interpolates between them as a named colormap is', () => {
+    expect(colormapCss(teal, 0)).toBe('rgb(0,69,82)');
+    expect(colormapCss(teal, 1 / 8)).toBe('rgb(0,91,104)');
+    expect(colormapCss(teal, 1)).toBe('rgb(204,241,235)');
+    expect(colormapCss(teal, 2)).toBe('rgb(204,241,235)');
+    expect(colormap(['#000000', '#ffffff'], 0.25)).toEqual([0.25, 0.25, 0.25]);
+    expect(colormapCss(['#ff0000', '#0000ff'], 0.5)).toBe('rgb(128,0,128)');
+  });
+  it('gives the colorbar the gradient of its list, reversed by a truncate with a > b', () => {
+    const scale = { id: teal, name: 'e', perTrajectory: true, values: [0, 1], range: [0, 1] as [number, number], truncate: [0, 1] as [number, number] };
+    expect(gradientStops(scale, 9).map(([, css]) => css)).toEqual(teal.map((_, i) => colormapCss(teal, i / 8)));
+    const reversed = gradientStops({ ...scale, truncate: [1, 0.5] }, 2);
+    expect(reversed).toEqual([
+      [0, 'rgb(204,241,235)'],
+      [1, 'rgb(0,161,168)'],
+    ]);
   });
 });
 

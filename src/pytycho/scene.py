@@ -382,14 +382,23 @@ def _has_head(layer: Mapping[str, Any]) -> bool:
     return head is True or isinstance(head, Mapping)
 
 
+def _named_colormap(value: Any, what: str, rule: str) -> Any:
+    """A colormap name, or a list of at least two #rrggbb colors (section 2.7)."""
+    if isinstance(value, str):
+        return _enum(value, COLORMAPS, f"{rule}: {what}")
+    if isinstance(value, (Sequence, np.ndarray)) and not isinstance(value, (bytes, Mapping)) and len(value) >= 2:
+        return [str(_color(c, f"{rule}: a color of {what}")) for c in value]
+    raise SceneError(f"{rule}: {what} is {value!r}, not a name or at least two colors")
+
+
 def _colormap(value: Any, what: str) -> Any:
-    """A colormap name, or ``{"input": choice, "map": {value: name}}`` (section 2.7)."""
+    """A colormap, or ``{"input": choice, "map": {value: colormap}}`` (section 2.7)."""
     if not isinstance(value, Mapping):
-        return _enum(value, COLORMAPS, f"panel: the colormap of {what}")
+        return _named_colormap(value, f"the colormap of {what}", "panel")
     if set(value) != {"input", "map"} or not isinstance(value["map"], Mapping) or not value["map"]:
-        raise SceneError(f"panel: the colormap of {what} is a name or a dict of input and a nonempty map, not {value!r}")
+        raise SceneError(f"panel: the colormap of {what} is a colormap or a dict of input and a nonempty map, not {value!r}")
     names = {
-        _text(_id(k), f"a value of the choice keying {what}"): _enum(v, COLORMAPS, f"panel: the colormap of {what} at {_id(k)!r}")
+        _text(_id(k), f"a value of the choice keying {what}"): _named_colormap(v, f"the colormap of {what} at {_id(k)!r}", "panel")
         for k, v in value["map"].items()
     }
     return {"input": _input_ref(value["input"], f"panel: the colormap of {what}", "choice")["input"], "map": names}
@@ -1193,7 +1202,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         if "height_scale" in layer:
             out["height_scale"] = _positive(layer["height_scale"], "surface height_scale", "surface")
         if "colormap" in layer:
-            out["colormap"] = _enum(layer["colormap"], COLORMAPS, "surface: a surface colormap")
+            out["colormap"] = _named_colormap(layer["colormap"], "a surface colormap", "surface")
         if "color_range" in layer:
             cr = _pair(layer["color_range"], "surface color_range", "surface")
             if cr[0] == cr[1]:
@@ -1459,6 +1468,9 @@ def trajectories(
 ) -> dict[str, Any]:
     """A trajectories layer. A ``trail`` fraction implies ``reveal="trail"``.
 
+    ``color`` is a ``#rrggbb`` color or a colormap over a parameter or a channel, e.g. ``{"colormap": "viridis", "parameter": "e"}``.
+    A colormap is the name of a matplotlib colormap or a list of at least two colors, e.g. ``["#004552", "#56d0cc", "#ccf1eb"]``,
+    which the viewer interpolates at equal steps.
     ``taper`` gives the fractions of the layer's width and opacity left at the tail of the trail, as
     ``(width, opacity)`` or as a dict. ``head`` is True or a dict of ``color`` and ``size``.
     ``read_from="reference"`` transforms every sample in the context of the reading of the panel's reference trajectory rather than
@@ -1790,7 +1802,7 @@ def surface(
     scale: Any = None,
     clamp: Mapping[str, float] | None = None,
     height_scale: float | None = None,
-    colormap: str | None = None,
+    colormap: str | Sequence[str] | None = None,
     color_range: Sequence[float] | None = None,
     grooves: Mapping[str, Any] | None = None,
     roc: Mapping[str, Any] | None = None,

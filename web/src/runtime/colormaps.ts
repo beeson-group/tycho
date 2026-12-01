@@ -2,12 +2,15 @@
  * Small colormap lookup tables, sampled from matplotlib's maps, for coloring
  * family members by their continuation parameter. The two single-hue maps are
  * restricted to their brighter half so that the low end stays visible on black.
+ * A colormap may also be given as a list of `#rrggbb` colors, which are its stops.
  */
+import type { ColormapName } from '../scene.js';
 
-export type ColormapId = 'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds';
+/** A colormap given by its name or as a list of at least two `#rrggbb` colors. */
+export type ColormapId = ColormapName | readonly string[];
 
 // prettier-ignore
-const STOPS: Record<ColormapId, number[][]> = {
+const STOPS: Record<ColormapName, number[][]> = {
   viridis: [
     [0.267, 0.005, 0.329], [0.283, 0.141, 0.458], [0.254, 0.265, 0.53], [0.207, 0.372, 0.553],
     [0.164, 0.471, 0.558], [0.128, 0.567, 0.551], [0.135, 0.659, 0.518], [0.267, 0.749, 0.441],
@@ -32,9 +35,25 @@ const STOPS: Record<ColormapId, number[][]> = {
   reds: [[0.72, 0.1, 0.1], [0.89, 0.27, 0.2], [0.98, 0.5, 0.36], [0.99, 0.7, 0.58], [1.0, 0.86, 0.78]],
 };
 
-/** The color of the colormap `id` at the position `t`, clamped to [0, 1], as RGB components in [0, 1] written into `out`. */
+// the stops of each list, parsed once, since a scene's lists are kept for as long as the scene
+const LISTED = new WeakMap<readonly string[], number[][]>();
+
+function stopsOf(id: ColormapId): number[][] {
+  if (typeof id === 'string') return STOPS[id];
+  let stops = LISTED.get(id);
+  if (stops === undefined) {
+    stops = id.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
+    LISTED.set(id, stops);
+  }
+  return stops;
+}
+
+/**
+ * The color of the colormap `id` at the position `t`, clamped to [0, 1], as RGB components in [0, 1] written into `out`. The stops
+ * of a colormap lie at equal steps, and each component is interpolated linearly between them.
+ */
 export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0]): number[] {
-  const stops = STOPS[id];
+  const stops = stopsOf(id);
   const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
   const i = Math.min(stops.length - 2, Math.floor(x));
   const u = x - i;

@@ -83,6 +83,7 @@ import {
   gradientCss,
   gradientStops,
   hexRgb,
+  isByChoice,
   isThreshold,
   mixHex,
   sceneTheme,
@@ -597,7 +598,7 @@ export interface PanelPlan {
 
 /** A layer's color with a colormap keyed on a choice (section 2.7) resolved by the panel's value of the choice (rule `input-scope`). */
 export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): ColorSpec | undefined {
-  if (spec === undefined || typeof spec === 'string' || isThreshold(spec) || typeof spec.colormap === 'string') return spec;
+  if (spec === undefined || typeof spec === 'string' || isThreshold(spec) || !isByChoice(spec.colormap)) return spec;
   const by = spec.colormap;
   if (inputDef(scope.scene, by.input)?.kind !== 'choice') fail('panel', `the colormap is keyed on ${by.input}, which is not a choice`);
   const value = inputValue(scope, by.input);

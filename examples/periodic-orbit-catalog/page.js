@@ -9,8 +9,8 @@ const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
-// one hue, teal, from dark to pale
-const COLORMAP = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
+// turbo, sampled at ten equal steps
+const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
 /** The parameters of a member that the page shows, each with its label, its explanation, and its unit. */
 const PARAMETER = {
@@ -48,8 +48,8 @@ const TIP = {
 };
 
 const PALETTE = {
-  dark: { accent: '#00b9bc', ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.3, 1] },
-  light: { accent: '#006c78', ink: '#141413', dim: '#77756f', truncate: [0, 0.62] },
+  dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
+  light: { ink: '#141413', dim: '#77756f', truncate: [0, 0.95] },
 };
 
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
@@ -207,7 +207,7 @@ function familyArrays(length) {
 }
 
 function orbitArrays(length) {
-  return packSet('orbit', [boldOrbit()], length);
+  return { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
 }
 
 /** The surfaces of the two bodies as three circles each, in the rotating frame. */
@@ -298,10 +298,11 @@ function sceneOf(arrays) {
   });
   const { label, unit: unitName, range } = coloring();
   const value = { array: 'family/value', label, ...(unitName ? { unit: unitName } : {}) };
+  const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     ...(drawn.checked.size > 0 ? { checked: set('checked', drawn.checked.size) } : {}),
-    orbit: set('orbit', 1),
+    orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
     surfaces: { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' },
   };
   const layers = (inertial) => [
@@ -309,23 +310,14 @@ function sceneOf(arrays) {
       kind: 'trajectories',
       sets: { set: 'family' },
       members: 'all',
-      color: { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate },
-      opacity: 0.2,
+      color: familyColor,
+      opacity: 0.35,
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(drawn.checked.size > 0 ? [{ kind: 'trajectories', sets: { set: 'checked' }, members: 'all', color: palette.accent, opacity: 0.85, width: 1.5 }] : []),
-    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, color: palette.accent, width: 2.5 },
-    {
-      kind: 'trajectories',
-      sets: { set: 'orbit' },
-      members: { index: 0 },
-      reveal: 'trail',
-      trail: { fraction: 0.06 },
-      head: { color: palette.accent, size: 11, edge: palette.ink, edge_width: 1.5 },
-      color: palette.ink,
-      width: 2,
-    },
+    ...(drawn.checked.size > 0 ? [{ kind: 'trajectories', sets: { set: 'checked' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
+    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, color: familyColor, width: 2.5, head: { size: 11, edge: palette.ink, edge_width: 1.5 } },
+    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, reveal: 'trail', trail: { fraction: 0.06 }, color: palette.ink, width: 2 },
     { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.7, width: 1 },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
@@ -863,7 +855,6 @@ function drawChart() {
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   const style = getComputedStyle(document.body);
   const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
-  const { accent } = PALETTE[view.theme];
   const u = unit();
   const branch = slot.branch;
   g.font = `12px ${style.fontFamily}`;
@@ -929,7 +920,7 @@ function drawChart() {
     g.fillStyle = shadeCss(i);
     g.fillRect(x - 1.5, y - 1.5, 3, 3);
   });
-  g.strokeStyle = accent;
+  g.strokeStyle = ink;
   g.lineWidth = 1.5;
   for (const i of drawn.checked) {
     const [x, y] = at(i);
@@ -946,7 +937,7 @@ function drawChart() {
   g.stroke();
   g.globalAlpha = 1;
   g.lineWidth = 2;
-  g.fillStyle = accent;
+  g.fillStyle = ink;
   g.beginPath();
   g.arc(x, y, 3, 0, 2 * Math.PI);
   g.fill();

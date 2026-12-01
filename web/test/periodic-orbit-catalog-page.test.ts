@@ -640,9 +640,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(made.after).not.toContain('checked');
       });
 
-      it('colors the family by the chosen parameter, with one colorbar that is titled as the parameter', async () => {
+      it('colors the family and the chosen orbit by the chosen parameter, with one colorbar that is titled as the parameter', async () => {
+        interface Color {
+          parameter?: string;
+          colormap?: string[];
+          range?: number[];
+        }
         const colors = await run<
-          { by: string; color: { parameter?: string; colormap?: string[]; range?: number[] }; label: string; bars: number; moved: string[] }[]
+          { by: string; color: Color; bold: Color; label: string; boldLabel: string; value: number; boldValue: number; bars: number; moved: string[] }[]
         >(`
           const v = document.querySelector('tycho-viewer');
           const shown = (e) => e.getClientRects().length > 0;
@@ -651,14 +656,29 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           for (const by of ['period', 'stability', 'jacobi']) {
             await set(control('color'), by);
             const layer = v.scene.panels.rotating.layers.find((l) => l.kind === 'trajectories' && l.sets.set === 'family');
-            const { label, unit } = v.scene.trajectory_sets.family.parameters.value;
-            out.push({ by, color: layer.color, label: [label, unit].filter(Boolean).join(' '), bars: [...v.shadowRoot.querySelectorAll('.cbars')].filter(shown).length, moved: moved(before) });
+            const bold = v.scene.panels.rotating.layers.find((l) => l.kind === 'trajectories' && l.sets.set === 'orbit' && l.reveal === undefined);
+            const titled = (p) => [p.label, p.unit].filter(Boolean).join(' ');
+            const sent = __calls.findLast((c) => c.arrays['orbit/value']).arrays['orbit/value'];
+            out.push({
+              by,
+              color: layer.color,
+              bold: bold.color,
+              label: titled(v.scene.trajectory_sets.family.parameters.value),
+              boldLabel: titled(v.scene.trajectory_sets.orbit.parameters.value),
+              value: catalogPage.coloring().value(catalogPage.slot.member),
+              boldValue: sent[0],
+              bars: [...v.shadowRoot.querySelectorAll('.cbars')].filter(shown).length,
+              moved: moved(before),
+            });
           }
           return out;`);
         expect(await errors()).toEqual([]);
         for (const c of colors) {
           expect(c.color.parameter).toBe('value');
-          expect(c.color.colormap).toEqual(['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb']);
+          expect(c.color.colormap).toEqual(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']);
+          expect(c.bold).toEqual(c.color);
+          expect(c.boldLabel).toBe(c.label);
+          expect(c.boldValue).toBe(c.value);
           expect(c.bars).toBe(1);
           expect(c.moved).toEqual([]);
         }

@@ -6,7 +6,7 @@
   --surface: #f1eee7;
   --line: #dcd8ce;
   --dim: #6b6963;
-  --accent: #006c78;
+  --accent: #1560bd;
   --control: 30px;
   --row: 28px;
 }
@@ -18,7 +18,7 @@
   --surface: #131312;
   --line: #2c2c29;
   --dim: #9a9a94;
-  --accent: #00b9bc;
+  --accent: #5aa9ff;
 }
 
 @media (pointer: coarse) {

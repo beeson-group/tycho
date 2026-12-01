@@ -19,6 +19,7 @@ import {
   fitBox,
   kernelOpacity,
   labelBox,
+  layerLabelBox,
   labelOver,
   labelsOverlap,
   axisTitle,
@@ -709,16 +710,17 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
 type Disc = { label: string; at: [number, number]; size?: number };
 
 /**
- * A panel of 400 by 400 CSS pixels under a 2d camera, planned and fitted without WebGL. One trajectory is drawn from
- * (`box[0]`, `box[0]`) to (`box[1]`, `box[1]`), then one body layer per entry of `discs`, in their order, and the axes with `axes`.
- * With `show(width, x)`, the camera is moved to a window `width` wide around (x, 0).
+ * A panel of `side` by `side` CSS pixels under a 2d camera, planned and fitted without WebGL. One trajectory is drawn from
+ * (`box[0]`, `box[0]`) to (`box[1]`, `box[1]`), then one body layer per entry of `discs`, in their order, the axes with `axes`, and
+ * the layers of `more`. With `show(width, x)`, the camera is moved to a window `width` wide around (x, 0).
  */
-function discsPanel(discs: Disc[], box: [number, number], axes = false) {
+function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400) {
   const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
   const scene = baseScene({ version: '0.3', bodies: Object.fromEntries(discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label }])) });
   scene.panels.main!.camera = { kind: '2d', plane: 'xy' };
   scene.panels.main!.layers.push(...discs.map((d, i): Layer => ({ kind: 'body', body: `b${i}`, ...(d.size === undefined ? {} : { size: d.size }) })));
   if (axes) scene.panels.main!.layers.push({ kind: 'axes' });
+  scene.panels.main!.layers.push(...more);
   const data = new MemoryStore()
     .add('off', [0, 2], 'uint32')
     .add('pos', [
@@ -730,7 +732,7 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false) {
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), lastState: null });
   const p = stage.panel('p1');
-  p.rect = { x: 0, y: 0, w: 400, h: 400 };
+  p.rect = { x: 0, y: 0, w: side, h: side };
   p.outer = { ...p.rect };
   stage.replan(p, scene.initial);
   stage.fit(p);
@@ -757,8 +759,8 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false) {
 }
 
 /** A panel of `discsPanel` at one world unit per pixel, in which a disc at (x, y) is drawn x px from the left edge and 200 - y px from the top edge. */
-function pixelPanel(discs: Disc[], axes = false) {
-  const panel = discsPanel(discs, [-200, 200], axes);
+function pixelPanel(discs: Disc[], axes = false, more: Layer[] = []) {
+  const panel = discsPanel(discs, [-200, 200], axes, more);
   panel.show(400, 200);
   return panel;
 }
@@ -907,6 +909,79 @@ describe('a tick number under the label of a body', () => {
     expect(shown()).toContain('AA');
     expect(shown()).not.toContain('BB');
     expect(ticks(stage, p)).toContain('100');
+  });
+});
+
+describe('a tick number under the text of a label layer', () => {
+  const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
+  const ticks = (stage: any, p: any) =>
+    stage
+      .labelItems(p)
+      .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
+      .map((l: { text: string }) => l.text);
+  it('is hidden, as 0.5 of the x row under L5 at a point of a frame, in a panel 390 px wide (issue 113)', () => {
+    // a window 2.02 wide is drawn at 193 px per unit. the text L5 thus starts 289 px from the left edge and is centered 362 px
+    // from the top edge, over the tick number 0.5, which is centered at (291.5, 362)
+    const l5: Layer = { kind: 'label', text: 'L5', at: { point: [0.488, -0.866, 0], frame: 'a' } };
+    const { stage, p, show } = discsPanel([], [-1, 1], true, [l5], 390);
+    show(2.02, 0);
+    expect(ticks(stage, p)).toEqual(['−0.5', '0.0']);
+    // the label of the panel's video frame is hidden as well
+    expect(
+      stage
+        .labels('p1')
+        .filter(row)
+        .map((l: { text: string }) => l.text),
+    ).toEqual(['−0.5', '0.0']);
+  });
+  it('is hidden under a text at a place on the screen, and under a text that its offset moves over it', () => {
+    // in a panel of `pixelPanel`, the tick number 100 covers 89.5 px to 110.5 px of the row 372 px from the top edge
+    const over = (layer: Layer) => {
+      const { stage, p } = pixelPanel([], true, [layer]);
+      return !ticks(stage, p).includes('100');
+    };
+    expect(over({ kind: 'label', text: 'L5', at: { screen: [0.25, 0.93] } })).toBe(true);
+    // a text of 15 px that starts at 60 px ends before the tick number, and it is moved 30 px to the right by its offset
+    expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] } })).toBe(false);
+    expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] }, offset: [30, 0] })).toBe(true);
+  });
+  it('is shown while the text is not drawn, at an opacity of 0', () => {
+    const { stage, p } = pixelPanel([], true, [{ kind: 'label', text: 'L5', at: { point: [100, -172, 0] }, opacity: 0 }]);
+    expect(ticks(stage, p)).toEqual(['100', '200', '300']);
+  });
+  it('is found from a box estimated from the text, which follows the size, the alignment, the offset, and the box of the layer', () => {
+    const at = { screen: [0, 0] as [number, number] };
+    const near = (b: number[]) => b.map((v) => expect.closeTo(v, 9));
+    // a text of two characters is 14 * 13 / 12 px long at the default size of 13 px, and 0.984 * 13 px tall
+    const [w, h] = [(14 * 13) / 12, 0.984 * 13];
+    expect(layerLabelBox({ kind: 'label', text: 'L5', at })).toEqual(near([0, -h / 2, w, h / 2]));
+    expect(layerLabelBox({ kind: 'label', text: 'L5', at, align: 'end', baseline: 'bottom', offset: [4, -6] })).toEqual(near([4 - w, -6 - h, 4, -6]));
+    // the pad of a box is 4 px by default
+    expect(layerLabelBox({ kind: 'label', text: 'L5', at, size: 12, baseline: 'top', box: { fill: '#000000' } })).toEqual(near([-4, -4, 18, 0.984 * 12 + 4]));
+    // the second line of a text is set 1.15 sizes below the first one, and the box is as wide as the longer line
+    expect(layerLabelBox({ kind: 'label', text: 'L5\nEarth', at, size: 12, baseline: 'top' })).toEqual(near([0, 0, 35, (0.984 + 1.15) * 12]));
+    // a subscript counts as its text, and a part that shows a value is left out
+    expect(layerLabelBox({ kind: 'label', text: ['L', { sub: '5' }, { clock: 'time' }], at })).toEqual(near([0, -h / 2, w, h / 2]));
+    expect(layerLabelBox({ kind: 'label', text: [{ clock: 'time' }], at })).toBeNull();
+  });
+});
+
+describe('an axis title under the text of a label layer', () => {
+  // in a panel of `pixelPanel` with the axes, the x title is centered at (200, 390), 10 px above the bottom edge
+  const titles = (layer: Layer) => {
+    const { stage, p } = pixelPanel([], true, [layer]);
+    return stage
+      .labelItems(p)
+      .filter((l: { kind?: string; hidden: boolean }) => l.kind === 'title' && !l.hidden)
+      .map((l: { text: string }) => l.text);
+  };
+  it('is hidden, as the x title under L5 written just left of its center, and the y title is kept', () => {
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -190, 0] } })).toEqual(['y']);
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['x', 'y']);
+  });
+  it('is shown while the text is not drawn, as for an anchor just below the bottom edge', () => {
+    // the anchor is 2 px below the bottom edge, outside the plot, and the box of the text would be 0.9 px deep into the box of the x title
+    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['x', 'y']);
   });
 });
 

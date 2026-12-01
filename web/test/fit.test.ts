@@ -691,6 +691,168 @@ describe('an axis title under the label of a body', () => {
   });
 });
 
+type Disc = { label: string; at: [number, number]; size?: number };
+
+/**
+ * A panel of 400 by 400 CSS pixels under a 2d camera, planned and fitted without WebGL. One trajectory is drawn from
+ * (`box[0]`, `box[0]`) to (`box[1]`, `box[1]`), then one body layer per entry of `discs`, in their order, and the axes with `axes`.
+ * With `show(width, x)`, the camera is moved to a window `width` wide around (x, 0).
+ */
+function discsPanel(discs: Disc[], box: [number, number], axes = false) {
+  const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
+  const scene = baseScene({ version: '0.3', bodies: Object.fromEntries(discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label }])) });
+  scene.panels.main!.camera = { kind: '2d', plane: 'xy' };
+  scene.panels.main!.layers.push(...discs.map((d, i): Layer => ({ kind: 'body', body: `b${i}`, ...(d.size === undefined ? {} : { size: d.size }) })));
+  if (axes) scene.panels.main!.layers.push({ kind: 'axes' });
+  const data = new MemoryStore()
+    .add('off', [0, 2], 'uint32')
+    .add('pos', [
+      [box[0], box[0]],
+      [box[1], box[1]],
+    ])
+    .add('time', [0, 1]);
+  const geometry = new GeometryCache(scene, data);
+  const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
+  const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), lastState: null });
+  const p = stage.panel('p1');
+  p.rect = { x: 0, y: 0, w: 400, h: 400 };
+  p.outer = { ...p.rect };
+  stage.replan(p, scene.initial);
+  stage.fit(p);
+  const place = () => {
+    stage.follow(p);
+    stage.advance(p, scene.initial, 0);
+    // outside a render, the matrix that projects a label is updated by hand
+    p.camera.updateMatrixWorld();
+  };
+  place();
+  const show = (width: number, x: number) => {
+    p.camera.zoom = (p.camera.right - p.camera.left) / width;
+    p.camera.position.x = x;
+    p.camera.position.y = 0;
+    p.camera.updateProjectionMatrix();
+    place();
+  };
+  const shown = () =>
+    stage
+      .labelItems(p)
+      .filter((l: { hidden: boolean }) => !l.hidden)
+      .map((l: { text: string }) => l.text);
+  return { stage, p, show, shown };
+}
+
+/** A panel of `discsPanel` at one world unit per pixel, in which a disc at (x, y) is drawn x px from the left edge and 200 - y px from the top edge. */
+function pixelPanel(discs: Disc[], axes = false) {
+  const panel = discsPanel(discs, [-200, 200], axes);
+  panel.show(400, 200);
+  return panel;
+}
+
+describe('the label of a body under the label of another body', () => {
+  // the Saturn-Enceladus system of the circular restricted three-body problem at the mass ratio mu, in nondimensional units.
+  // the libration points L1 and L2 are 0.004 from Enceladus
+  const mu = 1.9e-7;
+  const system = () =>
+    discsPanel(
+      [
+        { label: 'L1', at: [1 - mu - 0.004, 0], size: 4 },
+        { label: 'L2', at: [1 - mu + 0.004, 0], size: 4 },
+        { label: 'Saturn', at: [-mu, 0], size: 10 },
+        { label: 'Enceladus', at: [1 - mu, 0], size: 6 },
+      ],
+      [-1.2, 1.2],
+    );
+  it('is hidden when its disc is the smaller one, as L1 and L2 are beside Enceladus when the whole system is shown', () => {
+    const { stage, shown } = system();
+    expect(shown()).toEqual(['Saturn', 'Enceladus']);
+    // the shown labels of the panel, as the renderer gives them
+    expect(stage.labels('p1').map((l: { text: string }) => l.text)).toEqual(['Saturn', 'Enceladus']);
+  });
+  it('is shown again once the two do not overlap, as after a zoom to Enceladus, and is hidden again after a zoom out', () => {
+    const { show, shown } = system();
+    // 0.004 is 80 px of a window 0.02 wide, and the label of Enceladus ends 69 px right of its disc
+    show(0.02, 1 - mu);
+    expect(shown()).toEqual(['L1', 'L2', 'Enceladus']);
+    show(2.64, 0);
+    expect(shown()).toEqual(['Saturn', 'Enceladus']);
+  });
+  it('is hidden when the two discs have the same size and its body layer is the later one of the panel', () => {
+    const discs = (first: number, second: number): Disc[] => [
+      { label: 'first', at: [100, 0], size: first },
+      { label: 'second', at: [110, 0], size: second },
+    ];
+    expect(pixelPanel(discs(4, 4)).shown()).toEqual(['first']);
+    expect(pixelPanel(discs(4, 6)).shown()).toEqual(['second']);
+    expect(pixelPanel(discs(6, 4)).shown()).toEqual(['first']);
+  });
+  it('is shown when the other label is hidden itself', () => {
+    // the label AAAA ends 34 px right of its disc, over the label BBBB. the label CCCC overlaps only the label BBBB
+    const { shown } = pixelPanel([
+      { label: 'AAAA', at: [100, 0], size: 6 },
+      { label: 'BBBB', at: [120, 0], size: 4 },
+      { label: 'CCCC', at: [140, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['AAAA', 'CCCC']);
+  });
+  it('is hidden as well where a label is set to the left of its disc, clear of the colorbars', () => {
+    // the colorbars are 338 px to 392 px from the left edge. the label of a disc of size 8 at 334 px would start at 341 px.
+    // it is set to end at 327 px instead, over the label of a disc at 300 px
+    const bars = { header: 0, bars: { right: 10, top: 20, width: 50, height: 300 } };
+    const items = (far: number) => {
+      const { stage, p } = pixelPanel([
+        { label: 'far', at: [300, 0], size: far },
+        { label: 'near', at: [334, 0], size: 8 },
+      ]);
+      p.clearance = bars;
+      return stage
+        .labelItems(p)
+        .filter((l: { hidden: boolean }) => !l.hidden)
+        .map((l: { text: string; align?: string }) => [l.text, l.align ?? 'start']);
+    };
+    expect(items(4)).toEqual([['near', 'end']]);
+    expect(items(10)).toEqual([['far', 'start']]);
+    // two labels that are both set to the left are compared where they are drawn
+    const stacked = pixelPanel([
+      { label: 'above', at: [334, 5], size: 8 },
+      { label: 'below', at: [334, 0], size: 8 },
+    ]);
+    stacked.p.clearance = bars;
+    expect(stacked.shown()).toEqual(['above']);
+  });
+  it('does not hide an axis title while it is hidden itself', () => {
+    // the label BB is over the x title, 10 px above the bottom edge. the label AA is over the label BB and clear of the x title
+    const { stage, p } = pixelPanel(
+      [
+        { label: 'AA', at: [176, -180], size: 6 },
+        { label: 'BB', at: [190, -190], size: 4 },
+      ],
+      true,
+    );
+    const items = stage.labelItems(p);
+    const [x, aa, bb] = ['x', 'AA', 'BB'].map((text) => items.find((l: { text: string }) => l.text === text));
+    expect([labelsOverlap(x, aa), labelsOverlap(x, bb), labelsOverlap(aa, bb)]).toEqual([false, true, true]);
+    expect([x.hidden, aa.hidden, bb.hidden]).toEqual([false, false, true]);
+  });
+  it('returns once it is 2 px clear of the shown labels, so that it does not flicker at the edge of an overlap', () => {
+    // the label A is 7 px long, and both labels start 5 px right of their discs, which are 8 world units apart. the label B
+    // thus starts 3200 / width - 7 px right of the end of the label A in a window `width` wide
+    const { show, shown } = pixelPanel([
+      { label: 'A', at: [196, 0], size: 4 },
+      { label: 'B', at: [204, 0], size: 4 },
+    ]);
+    // two labels 1 px apart are both shown as long as neither was hidden
+    expect(shown()).toEqual(['A', 'B']);
+    show(500, 200);
+    expect(shown()).toEqual(['A']);
+    show(400, 200);
+    expect(shown()).toEqual(['A']);
+    show(340, 200);
+    expect(shown()).toEqual(['A', 'B']);
+    show(400, 200);
+    expect(shown()).toEqual(['A', 'B']);
+  });
+});
+
 describe('the revolutions of a reveal-none layer (revolutions)', () => {
   it('draw a pass each, where the revolutions coincide as where they do not, as the evaluator draws every revolution', () => {
     const c = loadCorpus('revolutions');

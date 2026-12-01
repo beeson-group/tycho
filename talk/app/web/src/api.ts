@@ -1,0 +1,198 @@
+export type User = {
+  id: string;
+  login: string;
+  name: string;
+  email?: string;
+  avatarUrl?: string;
+  role: 'admin' | 'member';
+  status: 'active' | 'disabled';
+};
+
+export type ProjectRole = 'admin' | 'owner' | 'editor' | 'viewer';
+
+export type Project = {
+  id: string;
+  slug: string;
+  title: string;
+  kind: 'talk' | 'poster';
+  ownerId: string;
+  themeVersion: string;
+  showLinkEnabled: boolean;
+  showLinkToken?: string;
+  githubRepo?: string;
+  githubBranch?: string;
+  autoBackupMinutes?: number;
+  sizeBytes: number;
+  updatedAt: number;
+  role: ProjectRole;
+};
+
+export type PendingInvite = {
+  projectId: string;
+  slug: string;
+  title: string;
+  kind: 'talk' | 'poster';
+  role: 'owner' | 'editor' | 'viewer';
+  invitedBy: string;
+  createdAt: number;
+};
+
+export type Member = {
+  userId: string;
+  login: string;
+  name: string;
+  avatarUrl?: string;
+  role: 'owner' | 'editor' | 'viewer';
+  status: 'pending' | 'accepted';
+};
+
+export type FileEntry = {
+  path: string;
+  size: number;
+  mtimeMs: number;
+  kind: 'deck' | 'tex' | 'bib' | 'figure' | 'media' | 'other';
+};
+
+export type AppConfig = {
+  githubEnabled: boolean;
+  devAuth: boolean;
+  currentThemeVersion: string;
+  availableThemeVersions: string[];
+  limits: {
+    idleEvictMs: number;
+    exportConcurrency: number;
+    warmChromeTabs: number;
+    uploadMaxBytes: number;
+    projectWarnBytes: number;
+  };
+};
+
+export type ExportJob = {
+  id: string;
+  projectId: string;
+  format: 'pdf' | 'pptx' | 'single' | 'zip';
+  mode: 'dark' | 'light';
+  status: 'queued' | 'running' | 'done' | 'failed';
+  progress: number;
+  message?: string;
+  fileName?: string;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    ...init,
+    headers: {
+      ...(init.body && typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { error: text };
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: string } | null)?.error || `Request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  config: () => request<AppConfig>('/api/config'),
+  me: () => request<{ user: User | null }>('/api/auth/me'),
+  devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>
+    request<{ user: User }>('/api/auth/dev-login', { method: 'POST', body: JSON.stringify(body) }),
+  logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  listCliTokens: () => request<{ tokens: { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number }[] }>('/api/auth/cli-tokens'),
+  createCliToken: (name: string) => request<{ id: string; token: string }>('/api/auth/cli-tokens', { method: 'POST', body: JSON.stringify({ name }) }),
+  revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  dashboard: () =>
+    request<{ projects: Project[]; pendingInvites: PendingInvite[]; currentThemeVersion: string; projectWarnBytes: number }>('/api/projects'),
+  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
+    request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
+  getProject: (id: string) =>
+    request<{ project: Project; currentThemeVersion: string; upgradeAvailable: boolean; sizeWarning: boolean; projectWarnBytes: number }>(
+      `/api/projects/${encodeURIComponent(id)}`,
+    ),
+  updateProject: (id: string, body: { title?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number }) =>
+    request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  duplicateProject: (id: string, title?: string) =>
+    request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),
+
+  respondInvite: (projectId: string, action: 'accept' | 'decline') =>
+    request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/invite/respond`, { method: 'POST', body: JSON.stringify({ action }) }),
+  listMembers: (projectId: string) => request<{ members: Member[] }>(`/api/projects/${encodeURIComponent(projectId)}/shares`),
+  shareProject: (projectId: string, login: string, role: 'editor' | 'viewer') =>
+    request<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: JSON.stringify({ login, role }) }),
+  revokeMember: (projectId: string, userId: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+  setShowLink: (projectId: string, enabled: boolean, rotate = false) =>
+    request<{ showLinkEnabled: boolean; showLinkToken: string | null; url: string | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/show-link`,
+      { method: 'POST', body: JSON.stringify({ enabled, rotate }) },
+    ),
+
+  previewUpgrade: (projectId: string) =>
+    request<{ currentVersion: string; targetVersion: string; hits: { rule: string; count: number }[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
+    ),
+  runUpgrade: (projectId: string, targetVersion?: string) =>
+    request<{ previousVersion: string; themeVersion: string; hits: { rule: string; count: number }[]; texUpdated: boolean }>(
+      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
+      { method: 'POST', body: JSON.stringify({ targetVersion }) },
+    ),
+
+  listFiles: (projectId: string) =>
+    request<{ files: FileEntry[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
+  readFile: (projectId: string, path: string) =>
+    request<{ path: string; isText: boolean; size: number; text?: string; base64?: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
+    ),
+  writeFile: (projectId: string, path: string, content: string | Blob) =>
+    request<{ ok: true; path: string; size: number }>(
+      `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
+      { method: 'PUT', body: content },
+    ),
+  renameFile: (projectId: string, from: string, to: string) =>
+    request<{ ok: true; from: string; to: string }>(`/api/projects/${encodeURIComponent(projectId)}/files-rename`, {
+      method: 'POST',
+      body: JSON.stringify({ from, to }),
+    }),
+  deleteFile: (projectId: string, path: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'DELETE',
+    }),
+  transferSlide: (targetProjectId: string, sourceProjectId: string, slideHtml: string) =>
+    request<{ slideHtml: string; copiedMedia: { from: string; to: string }[]; copiedFigures: { from: string; to: string }[]; addedCitations: string[]; addedMacros: string[] }>(
+      `/api/projects/${encodeURIComponent(targetProjectId)}/transfer-slide`,
+      { method: 'POST', body: JSON.stringify({ sourceProjectId, slideHtml }) },
+    ),
+
+  listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
+  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
+    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
+
+  adminUsers: () => request<{ users: User[] }>('/api/admin/users'),
+  adminSetUserStatus: (userId: string, status: 'active' | 'disabled') =>
+    request<{ ok: true }>(`/api/admin/users/${encodeURIComponent(userId)}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
+  adminProjects: () => request<{ projects: (Project & { ownerName: string; ownerLogin: string })[] }>('/api/admin/projects'),
+  adminReassign: (projectId: string, newOwnerId: string) =>
+    request<{ ok: true }>(`/api/admin/projects/${encodeURIComponent(projectId)}/reassign`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }),
+  adminAllowlist: () => request<{ allowlist: { id: string; login: string; note?: string; createdAt: number }[] }>('/api/admin/allowlist'),
+  adminAddAllowlist: (login: string, note?: string) =>
+    request<{ id: string }>('/api/admin/allowlist', { method: 'POST', body: JSON.stringify({ login, note }) }),
+  adminRemoveAllowlist: (id: string) => request<{ ok: true }>(`/api/admin/allowlist/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  adminInvites: () => request<{ invites: { id: string; token: string; maxUses: number; usedCount: number; revoked: boolean; createdAt: number }[] }>('/api/admin/invites'),
+  adminCreateInvite: (maxUses: number, expiresInDays?: number) =>
+    request<{ id: string; token: string; url: string }>('/api/admin/invites', { method: 'POST', body: JSON.stringify({ maxUses, expiresInDays }) }),
+  adminRevokeInvite: (id: string) => request<{ ok: true }>(`/api/admin/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};

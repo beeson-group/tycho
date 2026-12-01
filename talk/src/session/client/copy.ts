@@ -293,13 +293,14 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
       const m = mergePatches(theirs, ours, side, copy.base, false, side);
       return { text: apply(copy.base, m.patches), conflicts: m.conflicts };
     };
-    const side: Side = into(s.mine, 'ours').conflicts.length ? await ask(client, copy.base, copy.mine, s.mine) : 'ours';
+    let customResolved: string | null = null;
+    const side: Side = into(s.mine, 'ours').conflicts.length ? await ask(client, copy.base, copy.mine, s.mine, (resolved) => (customResolved = resolved)) : 'ours';
     if (client.ended) return;
     for (const f of files) client.shell.media.adopt(f.path, f.blob);
     st.restored = client.shell.changedSlides(copy.base, copy.mine);
     const now = client.snapshot() ?? s;
-    const mine = into(now.mine, side).text;
-    client.rewrite((text) => into(text, side).text);
+    const mine = customResolved ?? into(now.mine, side).text;
+    client.rewrite((text) => customResolved ?? into(text, side).text);
     st.stored = true;
     await run('readwrite', (store) => {
       for (const r of taken) store.delete(r.id);

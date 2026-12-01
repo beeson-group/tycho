@@ -391,7 +391,7 @@ function parameterLabels(scene: Scene, param: string): Set<string> {
 /**
  * The parameter input that a colorbar of the declared panel `panel` sets. It is found from the bar's label, through a trajectory
  * layer colored by a parameter whose label the bar carries and a shared input of kind parameter over the
- * same parameter. The stops come from the parameter input's slider domain, else from the layer's sets.
+ * same parameter. The stops of its keys come from the parameter input's slider domain, else from the layer's sets.
  * The result is null when a matching layer or a matching parameter input does not exist.
  */
 export function colorbarLink(scene: Scene, panel: Panel, barLabel: string): ColorbarLink | null {
@@ -408,7 +408,22 @@ export function colorbarLink(scene: Scene, panel: Panel, barLabel: string): Colo
   return null;
 }
 
-/** The index of the stop nearest the value at `t` in [0, 1] along a bar from `lo` to `hi`, or -1 when `stops` is empty. */
-export function stopAt(stops: readonly number[], lo: number, hi: number, t: number): number {
-  return nearestStop(stops, lo + Math.min(1, Math.max(0, t)) * (hi - lo));
+/** The value at `t` in [0, 1] along a bar from `lo` to `hi`, with `t` clamped to [0, 1], as a range input gives it. */
+export function barValue(lo: number, hi: number, t: number): number {
+  return t <= 0 ? lo : t >= 1 ? hi : lo + t * (hi - lo);
+}
+
+/**
+ * The end numbers of a bar from `lo` to `hi`. Two integers are written as they are, as for an iterate count. Other ends are written to
+ * at least three significant digits, and to as many as show their difference to one significant digit, as a tick number shows its step.
+ */
+export function barEnds(lo: number, hi: number): [string, string] {
+  if (Number.isInteger(lo) && Number.isInteger(hi)) return [formatNumber(lo), formatNumber(hi)];
+  const span = Math.abs(hi - lo);
+  const scale = Math.max(Math.abs(lo), Math.abs(hi));
+  let digits = span > 0 ? Math.min(17, Math.max(3, Math.floor(Math.log10(scale)) - Math.floor(Math.log10(span) + 1e-9) + 1)) : 3;
+  for (; ; digits++) {
+    const ends: [string, string] = [formatNumber(lo, digits), formatNumber(hi, digits)];
+    if (lo === hi || ends[0] !== ends[1] || digits >= 17) return ends;
+  }
 }

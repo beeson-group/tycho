@@ -18,7 +18,8 @@ import {
   readoutText,
   readoutTiles,
   sliderStops,
-  stopAt,
+  barEnds,
+  barValue,
 } from '../src/runtime/readouts';
 import { mergeColorbars, type Colorbar } from '../src/runtime/overlay';
 import { loopSeconds } from '../src/evaluate/timeline';
@@ -270,13 +271,22 @@ describe('a colorbar as a slider', () => {
     expect(chosenColormap(teal)).toBe(teal);
     expect(chosenColormap({ input: 'frame', map: { rotating: teal } })).toBe(teal);
   });
-  it('picks the stop nearest the value under the pointer, clamped to the bar', () => {
-    const stops = [0, 0.1, 0.25, 0.5];
-    expect(stopAt(stops, 0, 0.5, 0.45)).toBe(2);
-    expect(stopAt(stops, 0, 0.5, 0.1)).toBe(0);
-    expect(stopAt(stops, 0, 0.5, -3)).toBe(0);
-    expect(stopAt(stops, 0, 0.5, 7)).toBe(3);
-    expect(stopAt([], 0, 1, 0.5)).toBe(-1);
+  it('takes the value under the pointer, clamped to the bar, as a range input does', () => {
+    expect(barValue(0, 0.5, 0.45)).toBe(0.225);
+    expect(barValue(0.2, 1, 0.5)).toBeCloseTo(0.6, 15);
+    expect(barValue(0.2, 1, -3)).toBe(0.2);
+    expect(barValue(0.2, 1, 7)).toBe(1);
+    expect(barValue(3, 3, 0.4)).toBe(3);
+  });
+  it('writes the two ends of a bar with as many significant digits as show their difference, and at least three', () => {
+    expect(barEnds(0, 1)).toEqual(['0', '1']);
+    expect(barEnds(0, 0.9)).toEqual(['0.00', '0.900']);
+    expect(barEnds(3.000034, 3.000132)).toEqual(['3.00003', '3.00013']);
+    expect(barEnds(-1.0000001, -1)).toEqual(['−1.0000001', '−1.0000000']);
+    expect(barEnds(3.00004, 3.00006)).toEqual(['3.00004', '3.00006']);
+    expect(barEnds(0.0123, 0.0124)).toEqual(['0.0123', '0.0124']);
+    expect(barEnds(2.9999951, 3.0000049)).toEqual(['2.999995', '3.000005']);
+    expect(barEnds(0.5, 0.5)).toEqual(['0.500', '0.500']);
   });
 });
 
@@ -603,7 +613,11 @@ describe('the chrome under a DOM stand-in', () => {
       bars[0]!.hi = 0.9;
       v.syncBars('pulsating', dom);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.00']);
-      bars[0]!.hi = 1;
+      // the ends of a narrow range read differently
+      [bars[0]!.lo, bars[0]!.hi] = [3.000034, 3.000132];
+      v.syncBars('pulsating', dom);
+      expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['3.00013', '3.00003']);
+      [bars[0]!.lo, bars[0]!.hi] = [0, 1];
       v.syncBars('pulsating', dom);
       // the kernel's band is shaded over the bar, and the marker sits above it
       const band = one('cbar-k', grad);
@@ -622,8 +636,11 @@ describe('the chrome under a DOM stand-in', () => {
         scene.controls![2] as Extract<Control, { kind: 'slider' }>,
       );
       expect(stops.length).toBeGreaterThan(1);
-      v.setFromBar('pulsating', dom.barDom[0], 1);
-      expect((v.state as State).inputs!.e).toBe(stops[stops.length - 1]);
+      // a drag sets the value under the pointer, between the stops, and a key steps to the next stop
+      v.setFromBar(dom.barDom[0], 0.37);
+      expect((v.state as State).inputs!.e).toBe(0.37);
+      v.setFromBar(dom.barDom[0], 1);
+      expect((v.state as State).inputs!.e).toBe(1);
       grad.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
       expect((v.state as State).inputs!.e).toBe(stops[stops.length - 2]);
       grad.dispatchEvent({ type: 'keydown', key: 'Home' });
@@ -1227,9 +1244,11 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(events()).toEqual([{ id: 'e', value: stops[1], panel: null }]);
 
       const bar = v.panelDom.get('pulsating').barDom[0];
-      v.setFromBar('pulsating', bar, 1);
-      expect(events()).toEqual([{ id: 'e', value: stops.at(-1), panel: null }]);
-      v.setFromBar('pulsating', bar, 1);
+      v.setFromBar(bar, 0.37);
+      expect(events()).toEqual([{ id: 'e', value: 0.37, panel: null }]);
+      v.setFromBar(bar, 1);
+      expect(events()).toEqual([{ id: 'e', value: 1, panel: null }]);
+      v.setFromBar(bar, 1);
       expect(events()).toEqual([]);
       bar.grad.dispatchEvent({ type: 'keydown', key: 'Home' });
       expect(events()).toEqual([{ id: 'e', value: stops[0], panel: null }]);

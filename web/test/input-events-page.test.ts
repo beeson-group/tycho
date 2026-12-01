@@ -84,30 +84,50 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     expect(await told()).toEqual([]);
   });
 
-  it('tells the page each member that a drag of the mouse reaches, and goes on while the page answers with updateArrays', async () => {
+  /** Expects the values of the events since the last call to be near `want`, to the precision of a pixel of the bar. */
+  const toldNear = async (want: number[]): Promise<void> => {
+    const values = (await told()).map((e) => e.value);
+    expect(values).toHaveLength(want.length);
+    values.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 2));
+  };
+  /** Expects the input, the bar, and the rosette that the page drew to show `r`, to the precision of a pixel of the bar. */
+  const showsNear = async (r: number): Promise<void> => {
+    const s = await shown();
+    expect(s.r).toBeCloseTo(r, 2);
+    expect([s.now, s.drawn, s.kept]).toEqual([s.r, expect.closeTo(s.r!, 12), true]);
+  };
+
+  it('tells the page the value under a drag of the mouse, between the members, and goes on while the page answers with updateArrays', async () => {
     await open();
     await mouse('mousePressed', 0.5);
-    expect((await told()).map(({ id, value, panel }) => ({ id, value, panel }))).toEqual([{ id: 'r', value: 0.6, panel: null }]);
-    expect(await shown()).toEqual({ r: 0.6, drawn: expect.closeTo(0.6, 12), now: 0.6, kept: true });
-    await mouse('mouseMoved', 0.76);
-    await mouse('mouseMoved', 0.76);
+    expect((await told()).map(({ id, panel }) => ({ id, panel }))).toEqual([{ id: 'r', panel: null }]);
+    await showsNear(0.6);
+    await mouse('mouseMoved', 0.53);
+    await mouse('mouseMoved', 0.56);
     await mouse('mouseMoved', 1.4);
-    expect((await told()).map((e) => e.value)).toEqual([0.8, 1]);
-    expect(await shown()).toEqual({ r: 1, drawn: expect.closeTo(1, 12), now: 1, kept: true });
+    await toldNear([0.624, 0.648, 1]);
+    expect((await shown()).r).toBe(1);
     await mouse('mouseMoved', -0.2);
     await mouse('mouseReleased', -0.2);
     expect((await told()).map((e) => e.value)).toEqual([0.2]);
     // the drag is over, hence a move of the released mouse does not set the input
     await mouse('mouseMoved', 0.5);
     expect(await told()).toEqual([]);
-    expect(await shown()).toEqual({ r: 0.2, drawn: expect.closeTo(0.2, 12), now: 0.2, kept: true });
+    await showsNear(0.2);
+  });
+
+  it('marks on the bar the member nearest the value under the pointer', async () => {
+    await open();
+    await mouse('mousePressed', 0.53);
+    await mouse('mouseReleased', 0.53);
+    await toldNear([0.624]);
+    expect(await chrome.evaluate(`parseFloat(bar().querySelector('i').style.bottom)`)).toBe(50);
   });
 
   it('fires the event at most once per animation frame during a drag', async () => {
     await open();
-    // a press at the member that is selected does not change the input
     await mouse('mousePressed', 0.02);
-    expect(await told()).toEqual([]);
+    await toldNear([0.216]);
     // fifteen moves within one task of the page, up the bar. Chrome sends the moves of a real pointer once per animation frame
     await chrome.evaluate(`(() => {
       const r = bar().getBoundingClientRect();
@@ -118,10 +138,10 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     })()`);
     await frames(3);
     const events = await told();
-    expect(events.map((e) => e.value)).toEqual([0.4, 1]);
+    expect(events.map((e) => e.value)).toEqual([expect.closeTo(0.44, 9), 1]);
     expect(events[1]!.frameNo).toBeGreaterThan(events[0]!.frameNo);
     await mouse('mouseReleased', 1);
-    expect(await shown()).toEqual({ r: 1, drawn: expect.closeTo(1, 12), now: 1, kept: true });
+    await showsNear(1);
   });
 
   it('tells the page each member that a key of the bar reaches', async () => {
@@ -147,7 +167,7 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     expect(await chrome.evaluate(`(() => { try { viewer.setInput('r', 'wide'); } catch (e) { return e.rule; } })()`)).toBe('input');
   });
 
-  it('tells the page each member that a finger reaches on the bar of a phone', async () => {
+  it('tells the page the value that a finger reaches on the bar of a phone', async () => {
     await open(true);
     const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', t?: number): Promise<void> => {
       const points = t === undefined ? [] : [{ ...(await along(t)), id: 0 }];
@@ -158,11 +178,7 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await touch('touchMove', 0.76);
     await touch('touchMove', 1.3);
     await touch('touchEnd');
-    expect((await told()).map(({ id, value, panel }) => ({ id, value, panel }))).toEqual([
-      { id: 'r', value: 0.6, panel: null },
-      { id: 'r', value: 0.8, panel: null },
-      { id: 'r', value: 1, panel: null },
-    ]);
-    expect(await shown()).toEqual({ r: 1, drawn: expect.closeTo(1, 12), now: 1, kept: true });
+    await toldNear([0.6, 0.808, 1]);
+    await showsNear(1);
   });
 });

@@ -235,6 +235,8 @@ These are the knots of a clamped uniform spline, which starts on the first contr
 A closed sketch of n control points has n + 7 knots, namely the integers from 0 to n + 6.
 These are the knots of the spline whose control points are the n control points of the sketch followed by the first three of them again.
 This spline runs once around the closed curve from the parameter 3 to the parameter n + 3, and it is as smooth where its end meets its start as anywhere else.
+The first and the second derivative of a sketch along its parameter are continuous, hence so are its tangent and its curvature wherever the first derivative is not zero.
+Control points that fold back, e.g. after a drag, can make the first derivative zero at a point, at which the sketch has a cusp.
 A B-spline evaluator of another library hence takes the knots as they are, and the control points of a closed sketch with the first three appended.
 
 The viewer sends the event `tycho-sketch` when a sketch changes, with `detail: {panel, change, live, sketch, join, error}`.

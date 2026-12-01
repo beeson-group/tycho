@@ -349,11 +349,14 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     if (route === 'single') {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
+      const asked = query.get('mode');
+      if (asked !== null && asked !== 'dark' && asked !== 'light') return error(400, 'mode must be dark or light');
+      const mode = asked === 'dark' || asked === 'light' ? asked : undefined;
       dropZip(client);
       const tex = deriveTex(root, authority.text);
       let built;
       try {
-        built = await singleOf(root, authority.text, tex.sources && !tex.unread.length ? tex.text : null, ZIP_MAX);
+        built = await singleOf(root, authority.text, tex.sources && !tex.unread.length ? tex.text : null, ZIP_MAX, mode);
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);

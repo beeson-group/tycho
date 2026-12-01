@@ -57,8 +57,9 @@ async function hello(t, port, key, name) {
   return token;
 }
 
-async function download(port, key, token) {
-  const made = await raw(port, 'POST', `${api(key, 'single')}?token=${token}`, { body: '' });
+async function download(port, key, token, mode) {
+  const query = mode ? `token=${token}&mode=${mode}` : `token=${token}`;
+  const made = await raw(port, 'POST', `${api(key, 'single')}?${query}`, { body: '' });
   assert.equal(made.status, 200, made.text);
   const { id, size, name, missing } = made.json();
   const pieces = [];
@@ -258,5 +259,35 @@ test('the single web page of a deck with each built-in backdrop of a data file, 
     assert.equal(state.text.trim(), backdrop);
     assert.equal(state.backdrops[0], true, `the ${backdrop} backdrop is drawn`);
   }
+  assert.deepEqual(page.errors, []);
+});
+
+test('a single web page exported with mode opens in that mode even over local storage, and refuses an unknown mode', { timeout: 180_000 }, async (t) => {
+  const { root, talk } = testTalk(t);
+  const running = await start({ folder: talk, port: 0, log: () => {} });
+  t.after(() => running.close());
+  const host = await hello(t, running.port, running.key, 'Host');
+  const bad = await raw(running.port, 'POST', `${api(running.key, 'single')}?token=${host}&mode=sepia`, { body: '' });
+  assert.equal(bad.status, 400);
+  const { bytes } = await download(running.port, running.key, host, 'light');
+  const html = bytes.toString('utf8');
+  assert.match(html, /<html[^>]*\bdata-theme="light"/);
+  assert.match(html, /<script>window\.beesonMode = "light"; window\.beesonFiles = \{/);
+  const file = join(root, 'light.html');
+  writeFileSync(file, bytes);
+
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `try { localStorage.setItem('beeson-theme', 'dark'); } catch {}`,
+  });
+  await page.goto(deckUrl(file, 'still'));
+  await page.waitFor('window.Reveal?.isReady?.()', 120_000);
+  await page.evaluate(deckSettled);
+  assert.equal(await page.evaluate('Beeson.theme.get()'), 'light');
+  await page.goto(deckUrl(file, 'still&theme=dark'));
+  await page.waitFor('window.Reveal?.isReady?.()', 120_000);
+  assert.equal(await page.evaluate('Beeson.theme.get()'), 'dark');
   assert.deepEqual(page.errors, []);
 });

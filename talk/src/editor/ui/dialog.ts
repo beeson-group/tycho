@@ -31,6 +31,18 @@ dialog.beeson-edit-dialog button:focus-visible { outline: 3px solid var(--ed-foc
 dialog.beeson-edit-dialog :is(input, select, textarea):focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 0; }
 dialog.beeson-edit-dialog.form label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 dialog.beeson-edit-dialog.form input[type="number"] { width: 7ch; font: inherit; padding: 2px 6px; border: 1px solid var(--ed-control-line, var(--ed-line)); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); }
+dialog.beeson-edit-dialog .beeson-export-mode { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+dialog.beeson-edit-dialog .beeson-export-mode[hidden] { display: none; }
+dialog.beeson-edit-dialog .beeson-export-mode .label { flex: 0 0 auto; font-weight: 500; color: var(--ed-text); }
+dialog.beeson-edit-dialog .beeson-export-mode .seg { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
+dialog.beeson-edit-dialog .beeson-export-mode .seg button { position: relative; flex: 1; min-width: 0; min-height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 6px; font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; cursor: default; }
+dialog.beeson-edit-dialog .beeson-export-mode .seg button[aria-checked="true"] { background: var(--ed-select); color: var(--ed-on-select); }
+dialog.beeson-edit-dialog .beeson-export-mode .seg button:not(:disabled):not([aria-checked="true"]):hover { background: var(--ed-hover); }
+dialog.beeson-edit-dialog .beeson-export-mode .seg button:disabled { opacity: 0.4; }
+dialog.beeson-edit-dialog .command { margin: 0 0 16px; padding: 8px 10px; border-radius: 6px; background: var(--ed-pressed); }
+@media (pointer: coarse), (hover: none) {
+  dialog.beeson-edit-dialog .beeson-export-mode .seg button { min-height: 36px; }
+}
 [data-beside] { --arrow: 50%; }
 [data-beside]::before { content: ""; position: absolute; width: 12px; height: 12px; box-sizing: border-box; background: inherit; border: 0 solid; border-color: inherit; transform: rotate(45deg); pointer-events: none; }
 [data-beside="below"]::before { top: -7px; left: calc(var(--arrow) - 6px); border-width: 1px 0 0 1px; }
@@ -39,7 +51,7 @@ dialog.beeson-edit-dialog.form input[type="number"] { width: 7ch; font: inherit;
 [data-beside="left"]::before { right: -7px; top: calc(var(--arrow) - 6px); border-width: 1px 1px 0 0; }
 `;
 
-const FOCUSABLE = 'button:not([disabled]):not([hidden]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]):not([hidden]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 let returnPressesDefault = false;
 
@@ -107,6 +119,7 @@ export class Dialog {
     this.row.replaceChildren(...buttons.map((b) => {
       const el = make('button', b.primary ? 'primary' : '', b.label);
       el.type = 'button';
+      el.value = b.value;
       if (b.title) el.title = b.title;
       el.addEventListener('click', () => {
         if (!this.options.stay?.includes(b.value)) this.close(b.value);
@@ -168,6 +181,90 @@ export async function ask(options: DialogOptions, focus?: string): Promise<strin
 }
 
 export const host = (): HTMLElement => document.querySelector<HTMLElement>('dialog.beeson-edit-dialog[open]') ?? document.body;
+
+export type ExportMode = 'dark' | 'light';
+export type ModePicker = {
+  el: HTMLElement;
+  get(): ExportMode;
+  set(mode: ExportMode): void;
+  setDisabled(disabled: boolean): void;
+};
+
+export const currentMode = (): ExportMode => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+
+const SVG = 'http://www.w3.org/2000/svg';
+const modeGlyph = (mode: ExportMode): SVGSVGElement => {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z');
+  path.setAttribute('fill', mode === 'dark' ? 'currentColor' : 'none');
+  if (mode === 'light') {
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.6');
+  }
+  svg.append(path);
+  return svg;
+};
+
+export function modePicker(initial: ExportMode = currentMode(), onChange?: (mode: ExportMode) => void): ModePicker {
+  let value: ExportMode = initial;
+  const el = make('div', 'beeson-export-mode');
+  const label = make('span', 'label', 'Mode');
+  label.id = `beeson-export-mode-${Math.random().toString(36).slice(2, 8)}`;
+  const seg = make('div', 'seg');
+  seg.setAttribute('role', 'radiogroup');
+  seg.setAttribute('aria-labelledby', label.id);
+  const options: { mode: ExportMode; text: string; button: HTMLButtonElement }[] = [
+    { mode: 'dark', text: 'Dark', button: make('button') },
+    { mode: 'light', text: 'Light', button: make('button') },
+  ];
+  const sync = () => {
+    for (const o of options) {
+      const on = o.mode === value;
+      o.button.setAttribute('aria-checked', String(on));
+      o.button.tabIndex = on ? 0 : -1;
+    }
+  };
+  const choose = (mode: ExportMode, moveFocus = false) => {
+    const changed = mode !== value;
+    value = mode;
+    sync();
+    if (moveFocus) options.find((o) => o.mode === mode)?.button.focus();
+    if (changed) onChange?.(mode);
+  };
+  for (const o of options) {
+    o.button.type = 'button';
+    o.button.setAttribute('role', 'radio');
+    o.button.dataset.mode = o.mode;
+    o.button.append(modeGlyph(o.mode), make('span', '', o.text));
+    o.button.addEventListener('click', () => choose(o.mode));
+    seg.append(o.button);
+  }
+  seg.addEventListener('keydown', (ev) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+    if (options.some((o) => o.button.disabled)) return;
+    ev.preventDefault();
+    choose(value === 'dark' ? 'light' : 'dark', true);
+  });
+  sync();
+  el.append(label, seg);
+  return {
+    el,
+    get: () => value,
+    set: (mode) => {
+      value = mode;
+      sync();
+    },
+    setDisabled: (disabled) => {
+      for (const o of options) o.button.disabled = disabled;
+    },
+  };
+}
 
 export type Side = 'below' | 'above' | 'right' | 'left';
 

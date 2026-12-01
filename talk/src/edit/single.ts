@@ -81,7 +81,7 @@ export class Single {
 
 export type Built = { single: Single; missing: string[] };
 
-export async function singleOf(root: string, html: string, tex: string | null, limit: number): Promise<Built> {
+export async function singleOf(root: string, html: string, tex: string | null, limit: number, mode?: 'dark' | 'light'): Promise<Built> {
   const tokens = tokenize(html);
   const missing: string[] = [];
   const edits: { start: number; end: number; parts: (string | Buffer | Found)[] }[] = [];
@@ -159,8 +159,19 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   const attr = (attrs: Attr[], name: string) => attrs.find((a) => a.name === name)?.value ?? null;
 
   let head = -1;
+  let themed = false;
   for (const t of tokens) {
     if (t.type !== 'start') continue;
+    if (mode && !themed && t.name === 'html') {
+      themed = true;
+      const existing = t.attrs.find((a) => a.name === 'data-theme');
+      if (existing) {
+        if (existing.value !== mode) edits.push({ start: existing.start, end: existing.end, parts: [`data-theme="${mode}"`] });
+      } else {
+        const at = t.selfClosing ? t.end - 2 : t.end - 1;
+        edits.push({ start: at, end: at, parts: [` data-theme="${mode}"`] });
+      }
+    }
     if (head < 0 && t.name !== 'html') head = t.name === 'head' ? t.end : t.start;
     const names = t.name === 'link' && LINKED.test((attr(t.attrs, 'rel') ?? '').trim().split(/\s+/)[0] ?? '') ? ['href'] : (LOADED[t.name] ?? []);
     const style = t.name === 'link' && /(^|\s)stylesheet(\s|$)/i.test(attr(t.attrs, 'rel') ?? '');
@@ -198,7 +209,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     }
   }
 
-  const boot: (string | Buffer | Found)[] = ['<script>window.beesonFiles = {'];
+  const boot: (string | Buffer | Found)[] = [mode ? `<script>window.beesonMode = ${JSON.stringify(mode)}; window.beesonFiles = {` : '<script>window.beesonFiles = {'];
   for (const [key, content] of files) boot.push(`${JSON.stringify(key)}: "data:text/javascript;base64,`, content, '",');
   boot.push('};</script>');
   edits.push({ start: Math.max(0, head), end: Math.max(0, head), parts: boot });

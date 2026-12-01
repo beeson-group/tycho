@@ -823,8 +823,9 @@ describe('the key of each menu item runs it', () => {
     });
   }
 
-  const card = (page, name) => page.evaluate(`(() => { const d = document.querySelector('dialog.beeson-edit-dialog.${name}'); return d && !d.hidden && d.open ? { text: d.textContent, code: d.querySelector('code')?.textContent ?? null, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent) } : null; })()`);
+  const card = (page, name) => page.evaluate(`(() => { const d = document.querySelector('dialog.beeson-edit-dialog.${name}'); return d && !d.hidden && d.open ? { text: d.textContent, code: d.querySelector('code')?.textContent ?? null, mode: d.querySelector('.beeson-export-mode [aria-checked="true"]')?.dataset.mode ?? null, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent) } : null; })()`);
   const cardButton = (page, name, label) => rect(page, `[...document.querySelectorAll('dialog.beeson-edit-dialog.${name} .row button')].find((b) => b.textContent === ${js(label)})`);
+  const modeButton = (page, name, mode) => rect(page, `document.querySelector('dialog.beeson-edit-dialog.${name} .beeson-export-mode [data-mode="${mode}"]')`);
 
   async function exportPowerPoint(page) {
     await openBar(page, 'File');
@@ -838,24 +839,45 @@ describe('the key of each menu item runs it', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`File > Export To > PowerPoint… shows the command that writes the file, and copies it (${platform})`, async (t) => {
+    test(`File > Export To > PowerPoint… shows the command with Mode, updates it when switching modes, and copies it (${platform})`, async (t) => {
       const page = await load(t, platform);
+      await page.evaluate(`Beeson.theme.set('dark'), true`);
+      await settle(page);
       await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
       assert.deepEqual(await exportPowerPoint(page), ['PDF…', 'Editable HTML…', 'PowerPoint…']);
       const shown = await card(page, 'pptx');
-      assert.ok(shown, 'the card of PowerPoint… is not open');
-      assert.equal(shown.code, 'npm run pptx -- test-deck.html');
+      assert.ok(shown, 'the dialog of PowerPoint… is not open');
+      assert.equal(shown.mode, 'dark');
+      assert.equal(shown.code, 'npm run pptx -- --mode dark test-deck.html');
       assert.match(shown.text, /saved test-deck\.html/);
       assert.deepEqual(shown.buttons, ['Copy Command', 'Close']);
       await page.evaluate(`navigator.clipboard.writeText('nothing').then(() => true)`);
       await clickText(page, await cardButton(page, 'pptx', 'Copy Command'));
       await settle(page);
-      assert.equal(await page.evaluate('navigator.clipboard.readText()'), 'npm run pptx -- test-deck.html');
-      assert.ok(await card(page, 'pptx'), 'Copy Command closes the card');
+      assert.equal(await page.evaluate('navigator.clipboard.readText()'), 'npm run pptx -- --mode dark test-deck.html');
+      assert.deepEqual((await card(page, 'pptx'))?.buttons, ['Copied', 'Close']);
+      await clickText(page, await modeButton(page, 'pptx', 'light'));
+      await settle(page);
+      const light = await card(page, 'pptx');
+      assert.equal(light?.mode, 'light');
+      assert.equal(light?.code, 'npm run pptx -- --mode light test-deck.html');
+      assert.deepEqual(light?.buttons, ['Copy Command', 'Close']);
+      await clickText(page, await cardButton(page, 'pptx', 'Copy Command'));
+      await settle(page);
+      assert.equal(await page.evaluate('navigator.clipboard.readText()'), 'npm run pptx -- --mode light test-deck.html');
+      await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.pptx .beeson-export-mode [data-mode="light"]').focus(), true`);
+      await press(page, 'ArrowLeft');
+      await settle(page);
+      assert.equal((await card(page, 'pptx'))?.mode, 'dark');
+      assert.equal((await card(page, 'pptx'))?.code, 'npm run pptx -- --mode dark test-deck.html');
       await press(page, 'Escape');
       await settle(page);
-      assert.equal(await card(page, 'pptx'), null, 'Esc does not close the card');
+      assert.equal(await card(page, 'pptx'), null, 'Esc does not close the dialog');
+      await page.evaluate(`Beeson.theme.set('light'), true`);
+      await settle(page);
       await exportPowerPoint(page);
+      assert.equal((await card(page, 'pptx'))?.mode, 'light');
+      assert.equal((await card(page, 'pptx'))?.code, 'npm run pptx -- --mode light test-deck.html');
       await clickText(page, await cardButton(page, 'pptx', 'Close'));
       await settle(page);
       assert.equal(await card(page, 'pptx'), null);
@@ -865,6 +887,8 @@ describe('the key of each menu item runs it', () => {
 
     test(`File > Export To > PowerPoint… with unsaved changes asks to save first, as Present does (${platform})`, async (t) => {
       const page = await load(t, platform);
+      await page.evaluate(`Beeson.theme.set('dark'), true`);
+      await settle(page);
       await clickText(page, await wordAt(page, 'your'));
       await type(page, 'q');
       await settle(page);
@@ -883,7 +907,7 @@ describe('the key of each menu item runs it', () => {
       await exportPowerPoint(page);
       await clickText(page, await cardButton(page, 'ask', 'Export the saved file'));
       await settle(page);
-      assert.equal((await card(page, 'pptx'))?.code, 'npm run pptx -- test-deck.html');
+      assert.equal((await card(page, 'pptx'))?.code, 'npm run pptx -- --mode dark test-deck.html');
       await press(page, 'Escape');
       await settle(page);
       assert.equal(await render(page), edited, 'the edits are not kept');

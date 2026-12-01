@@ -4,10 +4,11 @@ import { pair, renderDeck, type Pairing } from '../render.ts';
 import { mathLookup } from '../math.ts';
 import { coverSentences } from '../overflow.ts';
 import { make, store, stored } from '../ui/dom.ts';
-import { Dialog, host } from '../ui/dialog.ts';
+import { currentMode, Dialog, host, modePicker, type ExportMode } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
 import { forget, loadRecents, pageOf, recentsOfPage, remember, type Recent } from './recent.ts';
 import { startShow, writeDeck } from '../show.ts';
+import { tokenize } from '../tokens.ts';
 
 type PickerOptions = { types?: { description: string; accept: Record<string, string[]> }[]; multiple?: boolean; suggestedName?: string };
 type Pickers = {
@@ -157,9 +158,18 @@ export function install(app: App): void {
 
   const ask = new Dialog({ title: 'The deck has unsaved changes', text: '', buttons: [], className: 'ask' });
 
+  let pptxName = 'index.html';
   const pptxCommand = make('code');
-  const pptxBody = make('p');
-  pptxBody.append(pptxCommand);
+  const pptxLine = make('p', 'command');
+  pptxLine.append(pptxCommand);
+  const updatePptxCommand = () => {
+    pptxCommand.textContent = `npm run pptx -- --mode ${pptxMode.get()}${pptxName === 'index.html' ? '' : ` ${pptxName}`}`;
+    const copy = pptxDialog.buttons.get('copy');
+    if (copy) copy.textContent = 'Copy Command';
+  };
+  const pptxMode = modePicker(currentMode(), updatePptxCommand);
+  const pptxBody = make('div');
+  pptxBody.append(pptxMode.el, pptxLine);
   const pptxDialog = new Dialog({
     title: 'Export to PowerPoint',
     text: '',
@@ -180,6 +190,63 @@ export function install(app: App): void {
           app.report();
         },
       );
+    },
+  });
+
+  const pdfMode = modePicker();
+  let pdfWindow: Window | null = null;
+  const takePdfWindow = (): Window | null => {
+    const win = pdfWindow;
+    pdfWindow = null;
+    return win;
+  };
+  const pdfDialog = new Dialog({
+    title: 'Export to PDF',
+    text: '',
+    body: pdfMode.el,
+    buttons: [
+      { label: 'Export', title: 'Open the print view in a new tab', value: 'export', primary: true },
+      { label: 'Cancel', value: 'cancel' },
+    ],
+    className: 'export-pdf',
+    onButton: (value) => {
+      if (value === 'export') pdfWindow = window.open(deckAddress(['print-pdf', 'still'], { theme: pdfMode.get() }), '_blank');
+    },
+  });
+
+  type HtmlPick = Promise<{ to: FileSystemFileHandle } | { error: unknown }>;
+  const htmlMode = modePicker();
+  let htmlPick: HtmlPick | null = null;
+  let htmlText = '';
+  const takeHtmlPick = (): HtmlPick | null => {
+    const pick = htmlPick;
+    htmlPick = null;
+    return pick;
+  };
+  const htmlDialog = new Dialog({
+    title: 'Export to Editable HTML',
+    text: '',
+    body: htmlMode.el,
+    buttons: [
+      { label: 'Export', title: 'Save a copy of the deck', value: 'export', primary: true },
+      { label: 'Cancel', value: 'cancel' },
+    ],
+    className: 'export-html',
+    onButton: (value) => {
+      if (value !== 'export') return;
+      try {
+        htmlText = withHtmlMode(render(), htmlMode.get());
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      if (pickers.showSaveFilePicker) {
+        htmlPick = pickers.showSaveFilePicker({ suggestedName: fileName(), types: SAVE_TYPES }).then((to) => ({ to }), (error) => ({ error }));
+      } else {
+        const also = download(fileName(), htmlText);
+        app.note = { text: `A copy of the deck is in your downloads${also ? `. ${also}` : ''}`, warn: false };
+        app.report();
+      }
     },
   });
 
@@ -372,10 +439,11 @@ export function install(app: App): void {
     location.reload();
   }
 
-  function deckAddress(extra: string[] = []): string {
+  function deckAddress(extra: string[] = [], values: Record<string, string> = {}): string {
     const params = new URLSearchParams(location.search);
     for (const name of ['edit', 'session', 'v']) params.delete(name);
     for (const name of extra) params.set(name, '');
+    for (const [name, value] of Object.entries(values)) params.set(name, value);
     const query = params.toString().replace(/=(?=&|$)/g, '');
     return `${pageOf()}${query ? `?${query}` : ''}`;
   }
@@ -391,7 +459,16 @@ export function install(app: App): void {
 
   async function exportPdf(action: 'export' | 'print' = 'export'): Promise<void> {
     if (!(await savedFirst(action))) return;
-    const win = window.open(deckAddress(['print-pdf', 'still']), '_blank');
+    let win: Window | null;
+    if (action === 'print') {
+      win = window.open(deckAddress(['print-pdf', 'still'], { theme: currentMode() }), '_blank');
+    } else {
+      pdfMode.set(currentMode());
+      pdfDialog.text.textContent = `Open the print view of ${fileName()} in a new tab, with one page per step. In its print dialog, choose Save as PDF.`;
+      pdfWindow = null;
+      if ((await pdfDialog.open('export')) !== 'export') return;
+      win = takePdfWindow();
+    }
     const key = display('Mod+P', app.platform);
     const then = action === 'print' ? 'choose a printer' : 'choose Save as PDF';
     if (!win) {
@@ -409,12 +486,11 @@ export function install(app: App): void {
 
   async function exportPptx(): Promise<void> {
     if (!(await savedFirst('pptx'))) return;
-    const name = app.handle?.name ?? fileName();
-    const where = location.protocol === 'file:' && name === fileName() ? `, i.e. ${folder()}` : '';
-    pptxCommand.textContent = name === 'index.html' ? 'npm run pptx' : `npm run pptx -- ${name}`;
-    pptxDialog.text.textContent = `Run this command in the folder of the deck${where}. slides.pptx is then written from the saved ${name}, with one click per step.`;
-    const copy = pptxDialog.buttons.get('copy');
-    if (copy) copy.textContent = 'Copy Command';
+    pptxName = app.handle?.name ?? fileName();
+    const where = location.protocol === 'file:' && pptxName === fileName() ? `, i.e. ${folder()}` : '';
+    pptxMode.set(currentMode());
+    updatePptxCommand();
+    pptxDialog.text.textContent = `Run this command in the folder of the deck${where}. slides.pptx is then written from the saved ${pptxName}, with one click per step.`;
     await pptxDialog.open('copy');
   }
 
@@ -424,21 +500,20 @@ export function install(app: App): void {
       app.report();
       return;
     }
-    const text = render();
-    if (pickers.showSaveFilePicker) {
-      let to: FileSystemFileHandle;
-      try {
-        to = await pickers.showSaveFilePicker({ suggestedName: fileName(), types: SAVE_TYPES });
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        throw error;
-      }
-      const also = await write(to, text);
-      app.note = { text: `Exported a copy of the deck to ${to.name} at ${clock()}${also ? `. ${also}` : ''}`, warn: false };
-    } else {
-      const also = download(fileName(), text);
-      app.note = { text: `A copy of the deck is in your downloads${also ? `. ${also}` : ''}`, warn: false };
+    htmlMode.set(currentMode());
+    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits, in the chosen mode. The open deck keeps its file.`;
+    htmlPick = null;
+    htmlText = '';
+    if ((await htmlDialog.open('export')) !== 'export') return;
+    const pending = takeHtmlPick();
+    if (!pending) return;
+    const picked = await pending;
+    if ('error' in picked) {
+      if (picked.error instanceof DOMException && picked.error.name === 'AbortError') return;
+      throw picked.error;
     }
+    const also = await write(picked.to, htmlText);
+    app.note = { text: `Exported a copy of the deck to ${picked.to.name} at ${clock()}${also ? `. ${also}` : ''}`, warn: false };
     app.report();
   }
 
@@ -621,6 +696,18 @@ export function install(app: App): void {
     if (!app.session && app.state === 'loaded') app.markDirty();
   });
   window.addEventListener('beforeunload', (ev) => { if (app.dirty && !app.session) ev.preventDefault(); });
+}
+
+export function withHtmlMode(html: string, mode: ExportMode): string {
+  const tag = tokenize(html).find((t) => t.type === 'start' && t.name === 'html');
+  if (!tag || tag.type !== 'start') return html;
+  const existing = tag.attrs.find((a) => a.name === 'data-theme');
+  if (existing) {
+    if (existing.value === mode) return html;
+    return `${html.slice(0, existing.start)}data-theme="${mode}"${html.slice(existing.end)}`;
+  }
+  const at = tag.selfClosing ? tag.end - 2 : tag.end - 1;
+  return `${html.slice(0, at)} data-theme="${mode}"${html.slice(at)}`;
 }
 
 export function keepSlide(app: App): void {

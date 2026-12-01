@@ -668,17 +668,23 @@ test('a guest downloads the single web page through the relay with its last edit
   await caretAtEnd(guest, H2('Figures'));
   await type(guest, ' and a guest');
   await choose(guest, ['File', 'Export To', 'Single Web Page…']);
+  await guest.waitFor(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open]')].some((d) => d.querySelector('h3')?.textContent === 'Single Web Page' && d.querySelector('.beeson-export-mode [aria-checked="true"]')?.dataset.mode === 'dark')`, 10_000);
+  await press(guest, `document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode [data-mode="light"]')`);
+  await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode [aria-checked="true"]')?.dataset.mode === 'light'`, 10_000);
+  await press(guest, BUTTON('Download'));
   const single = await downloaded(dir, `${NAME}.html`);
   const told = `${NAME}.html holds the whole talk. Open it with a double click, without the talk folder and without a network.`;
   await guest.waitFor(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open]')].some((d) => d.querySelector('h3')?.textContent === 'Single Web Page' && d.querySelector('p').textContent === ${JSON.stringify(told)})`, 60_000);
   assert.deepEqual(await guest.evaluate('window.__saved'), [`${NAME}.html`]);
   const html = single.toString('utf8');
   assert.match(html, /<h2>Figures are first class citizens, too and a guest<\/h2>/);
+  assert.match(html, /<html[^>]*\bdata-theme="light"/);
+  assert.match(html, /window\.beesonMode = "light";/);
   await until(() => relay.held() === 0, 'the relay to hold no bytes');
 
   const hello = await fetch(`http://127.0.0.1:${server.edit.port}/${server.edit.key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Host' }) });
   const { token } = await hello.json();
-  const made = await (await fetch(`http://127.0.0.1:${server.edit.port}/${server.edit.key}/.session/single?token=${token}`, { method: 'POST' })).json();
+  const made = await (await fetch(`http://127.0.0.1:${server.edit.port}/${server.edit.key}/.session/single?token=${token}&mode=light`, { method: 'POST' })).json();
   const pieces = [];
   for (let at = 0; at < made.size; at += 2 * MB) pieces.push(Buffer.from(await (await fetch(`http://127.0.0.1:${server.edit.port}/${server.edit.key}/.session/single/${made.id}?token=${token}&at=${at}`)).arrayBuffer()));
   assert.ok(Buffer.concat(pieces).equals(single), 'the guest gets the bytes of the host');
@@ -692,6 +698,7 @@ test('a guest downloads the single web page through the relay with its last edit
   await page.goto(deckUrl(join(alone, `${NAME}.html`), '?still'));
   await page.waitFor('window.Reveal?.isReady?.()', 120_000);
   await page.evaluate(deckSettled);
+  assert.equal(await page.evaluate('Beeson.theme.get()'), 'light');
   assert.equal(await page.evaluate('Reveal.getTotalSlides()'), 3);
   assert.ok(await page.evaluate(`[...document.querySelectorAll('.reveal h2')].some((h) => h.textContent === 'Figures are first class citizens, too and a guest')`));
   assert.deepEqual(page.errors, []);

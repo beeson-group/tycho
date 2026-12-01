@@ -1048,7 +1048,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors.filter((e) => !e.includes('offline')), []);
     });
 
-    test(`File > Export To > PDF… prints the print view of the saved deck with a page per step (${platform})`, async (t) => {
+    test(`File > Export To > PDF… prompts for Mode and prints the print view of the saved deck with a page per step (${platform})`, async (t) => {
       const page = await load(t, platform);
       assert.deepEqual((await menuLabels(page, 'File')).slice(-4), ['|', '{Export To}', '|', 'Print…']);
       assert.deepEqual(await menuLabels(page, 'File', 'Export To'), ['PDF…', 'Editable HTML…', 'PowerPoint…']);
@@ -1065,20 +1065,32 @@ describe('Paste and Match Style and Open Recent', () => {
       };
     })()`);
       await choose(page, 'File', 'Export To', 'PDF…');
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-pdf[open]')`);
+      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-pdf .beeson-export-mode [aria-checked="true"]')?.dataset.mode`), 'dark');
+      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-pdf [data-mode="light"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      await cardButton(page, 'export-pdf', 'Export');
       await page.waitFor('window.__printed === 1', 60000);
       const url = new URL(await page.evaluate('window.__url'));
       assert.equal(url.pathname, `/${LAYOUTS}`);
-      assert.deepEqual([...url.searchParams.keys()].sort(), ['edit-platform', 'print-pdf', 'still']);
+      assert.deepEqual([...url.searchParams.keys()].sort(), ['edit-platform', 'print-pdf', 'still', 'theme']);
+      assert.equal(url.searchParams.get('theme'), 'light');
+      assert.equal(await page.evaluate('window.__view.document.documentElement.dataset.theme'), 'light');
       const pages = await page.evaluate(`window.__view.document.querySelectorAll('.pdf-page').length`);
       assert.match((await status(page)).message, /^The print view of editor-layouts\.html is open in a new tab, with one page per step/);
       await page.evaluate('window.__view.close()');
       const print = await browser.newPage();
       t.after(() => print.close().catch(() => {}));
-      await printView(print, `${server.origin}/${LAYOUTS}?print-pdf&still`);
+      await printView(print, `${server.origin}/${LAYOUTS}?print-pdf&still&theme=light`);
       assert.equal(pages, await print.evaluate(`document.querySelectorAll('.pdf-page').length`));
       const slides = await page.evaluate('Reveal.getTotalSlides()');
       assert.ok(pages > slides, `${pages} pages for the ${slides} slides of the deck`);
       await page.send('Page.bringToFront');
+
+      await choose(page, 'File', 'Export To', 'PDF…');
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-pdf[open]')`);
+      await cardButton(page, 'export-pdf', 'Cancel');
+      await page.waitFor(`!document.querySelector('dialog.beeson-edit-dialog.export-pdf[open]')`);
+      assert.equal(await page.evaluate('window.__printed'), 1);
 
       const step = '<p class="small fragment" data-fragment-index="3">A small paragraph.</p>';
       const edited = step.replace('paragraph.</p>', 'paragraph!</p>');
@@ -1100,7 +1112,10 @@ describe('Paste and Match Style and Open Recent', () => {
         buttons: ['Save and export', 'Export the saved file', 'Cancel'],
       });
       await cardButton(page, 'ask', 'Export the saved file');
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-pdf[open]')`);
+      await cardButton(page, 'export-pdf', 'Export');
       await page.waitFor('window.__printed === 2', 60000);
+      assert.equal(new URL(await page.evaluate('window.__url')).searchParams.get('theme'), 'dark');
       assert.deepEqual(await page.evaluate(`[...new Set([...window.__view.document.querySelectorAll('p.small')].map((p) => p.textContent))]`), ['A small paragraph.']);
       await page.evaluate('window.__view.close()');
       await page.send('Page.bringToFront');
@@ -1109,21 +1124,35 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`File > Export To > Editable HTML… writes a copy of the deck with its edits, and the deck keeps its file (${platform})`, async (t) => {
+    test(`File > Export To > Editable HTML… writes a copy of the deck with its edits in the chosen mode, and the deck keeps its file (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const name = `export-${platform}.html`;
+      const darkName = `export-${platform}-dark.html`;
+      const lightName = `export-${platform}-light.html`;
       await page.evaluate(`(async () => {
       const root = await navigator.storage.getDirectory();
-      window.showSaveFilePicker = async (o) => { window.__suggested = o.suggestedName; return root.getFileHandle(${js(name)}, { create: true }); };
+      window.__target = ${js(darkName)};
+      window.showSaveFilePicker = async (o) => { window.__suggested = o.suggestedName; return root.getFileHandle(window.__target, { create: true }); };
     })()`);
       await caretInParagraph(page);
       await type(page, '!');
       await choose(page, 'File', 'Export To', 'Editable HTML…');
-      await page.waitFor(`(async () => { try { return (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(name)})).getFile()).size > 0; } catch { return false; } })()`);
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-html[open]')`);
+      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-html .beeson-export-mode [aria-checked="true"]')?.dataset.mode`), 'dark');
+      await cardButton(page, 'export-html', 'Export');
+      await page.waitFor(`(async () => { try { return (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(darkName)})).getFile()).size > 0; } catch { return false; } })()`);
       const edited = page.source.replace(PARAGRAPH, PARAGRAPH.replace('inline.</p>', 'inline.!</p>'));
-      const copy = await page.evaluate(`(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(name)})).getFile()).text())()`);
+      const copy = await page.evaluate(`(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(darkName)})).getFile()).text())()`);
       assert.equal(copy, edited);
       assert.equal(await page.evaluate('window.__suggested'), 'editor-layouts.html');
+
+      await page.evaluate(`window.__target = ${js(lightName)}`);
+      await choose(page, 'File', 'Export To', 'Editable HTML…');
+      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-html[open]')`);
+      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-html [data-mode="light"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      await cardButton(page, 'export-html', 'Export');
+      await page.waitFor(`(async () => { try { return (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(lightName)})).getFile()).size > 0; } catch { return false; } })()`);
+      const lightCopy = await page.evaluate(`(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(lightName)})).getFile()).text())()`);
+      assert.equal(lightCopy, edited.replace('data-theme="dark"', 'data-theme="light"'));
       assert.equal((await status(page)).dirty, true);
       assert.equal(readFileSync(LAYOUTS, 'utf8'), page.source);
       await roundTrip(page, [[PARAGRAPH, PARAGRAPH.replace('inline.</p>', 'inline.!</p>')]]);

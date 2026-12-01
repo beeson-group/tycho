@@ -6,13 +6,14 @@ import type { Port } from '../../editor/session/port.ts';
 import type { PresenceHooks, Shape } from '../../editor/session/presence.ts';
 import type { SlideHooks } from '../../editor/session/slides.ts';
 import type { CommentsTab } from '../../editor/shell/shell.ts';
-import type { Dialog, DialogOptions } from '../../editor/ui/dialog.ts';
+import type { Dialog, DialogOptions, ExportMode, ModePicker } from '../../editor/ui/dialog.ts';
 import type { MenuItem, MenuOptions, OpenMenu } from '../../editor/ui/menu.ts';
 
 export type Handover = {
   app: App;
   port: Port;
   dialog(options: DialogOptions): Dialog;
+  modePicker(initial?: ExportMode, onChange?: (mode: ExportMode) => void): ModePicker;
   icon(name: string, size?: number): SVGSVGElement;
   bar: HTMLElement;
   download(text: string): void;

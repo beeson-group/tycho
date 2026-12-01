@@ -692,6 +692,20 @@ describe('an axis title under the label of a body', () => {
   });
 });
 
+describe('an axis title at the tip of an axis along the line of sight', () => {
+  // the Moon is far from every tip, so that no title is hidden under its label
+  const far = (): [number, number, number] => [10, 1, 1];
+  it('is hidden under a 3d camera that looks down the z axis, at an elevation of 90, where the tip of z is beside the origin', () => {
+    const { stage, p, shown } = moonPanel({ kind: '3d', keyframes: [{ at: 0, center: [5, 0.5, 0], width: 16, azimuth: -90, elevation: 90 }] }, far);
+    stage.keyed3d(p, 0);
+    p.camera.updateMatrixWorld();
+    expect(shown()).toEqual(['x', 'y', 'Moon']);
+  });
+  it('is shown under a 3d camera that looks across the axis', () => {
+    expect(moonPanel({ kind: '3d' }, far).shown()).toEqual(['x', 'y', 'z', 'Moon']);
+  });
+});
+
 type Disc = { label: string; at: [number, number]; size?: number };
 
 /**
@@ -851,6 +865,84 @@ describe('the label of a body under the label of another body', () => {
     expect(shown()).toEqual(['A', 'B']);
     show(400, 200);
     expect(shown()).toEqual(['A', 'B']);
+  });
+});
+
+describe('a tick number under the label of a body', () => {
+  // in a panel of `pixelPanel` with the axes, the x tick numbers 100, 200, and 300 are centered 28 px above the bottom edge, at
+  // y = -172. the y tick column ends 44 px from the left edge
+  const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
+  const ticks = (stage: any, p: any) =>
+    stage
+      .labelItems(p)
+      .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
+      .map((l: { text: string }) => l.text);
+  it('is hidden, as 100 of the x row under the label of Saturn just left of it, and the other ticks and the titles are kept', () => {
+    const { stage, p, shown } = pixelPanel([{ label: 'Saturn', at: [90, -172], size: 4 }], true);
+    expect(ticks(stage, p)).not.toContain('100');
+    expect(ticks(stage, p)).toEqual(expect.arrayContaining(['200', '300']));
+    expect(shown()).toEqual(expect.arrayContaining(['x', 'y', 'Saturn']));
+    // the label of the panel's video frame is hidden as well
+    expect(
+      stage
+        .labels('p1')
+        .filter(row)
+        .map((l: { text: string }) => l.text),
+    ).toEqual(['200', '300']);
+  });
+  it('is hidden in the y column, as 0 under the label of L3 set over it', () => {
+    const { stage, p } = pixelPanel([{ label: 'L3', at: [30, 0], size: 4 }], true);
+    const zero = stage.labelItems(p).find((l: { kind?: string; text: string }) => l.kind === 'tick' && l.text === '0');
+    expect(zero.hidden).toBe(true);
+  });
+  it('is shown when the label of the body is hidden itself, under the label of a larger disc', () => {
+    // the label BB is over the tick 100. the label AA is over the label BB and clear of the tick
+    const { stage, p, shown } = pixelPanel(
+      [
+        { label: 'AA', at: [80, -158], size: 6 },
+        { label: 'BB', at: [94, -168], size: 4 },
+      ],
+      true,
+    );
+    expect(shown()).toContain('AA');
+    expect(shown()).not.toContain('BB');
+    expect(ticks(stage, p)).toContain('100');
+  });
+});
+
+describe('the label of a body over the disc of another body', () => {
+  it('is hidden when the other disc is the larger one, as L1 beside the Moon, and is shown over a smaller disc', () => {
+    // the label L1 runs from 101 px to 115 px, over the disc of the Moon from 109 px to 115 px. the label of the Moon starts at 118 px
+    const discs = (moon: number, l1: number): Disc[] => [
+      { label: 'Moon', at: [112, 4], size: moon },
+      { label: 'L1', at: [96, 0], size: l1 },
+    ];
+    expect(pixelPanel(discs(6, 4)).shown()).toEqual(['Moon']);
+    expect(pixelPanel(discs(4, 6)).shown()).toEqual(['Moon', 'L1']);
+  });
+  it('is hidden when the two discs have the same size and its body layer is the later one of the panel', () => {
+    const { shown } = pixelPanel([
+      { label: 'Moon', at: [112, 4], size: 4 },
+      { label: 'L1', at: [97, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['Moon']);
+  });
+  it('returns once it is 2 px clear of the disc, so that it does not flicker at its edge', () => {
+    // the label A ends 12 px right of its disc, 16 world units left of the center of a disc 10 px wide. in a window `width` wide around
+    // x = 200, it ends 17 - 6400 / width px left of the edge of the disc
+    const { show, shown } = pixelPanel([
+      { label: 'B', at: [200, 0], size: 10 },
+      { label: 'A', at: [184, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['B']);
+    show(340, 200);
+    expect(shown()).toEqual(['B']);
+    show(320, 200);
+    expect(shown()).toEqual(['B', 'A']);
+    show(370, 200);
+    expect(shown()).toEqual(['B', 'A']);
+    show(400, 200);
+    expect(shown()).toEqual(['B']);
   });
 });
 

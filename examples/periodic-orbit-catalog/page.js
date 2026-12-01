@@ -1,6 +1,13 @@
-// The page of the periodic-orbit catalog. It builds the whole body around one <tycho-viewer>, reads the catalog from the block
-// #catalog-data, and hands the viewer the orbits that it propagates. build.py joins catalog.js and this file into one module.
-import { Catalog, Slot, units, branchName, spread, statesCsv, splineCurve, resample, tile } from './catalog.js';
+// The page of the periodic orbit catalog. The whole body is built here around one <tycho-viewer>. The catalog is read from the block
+// #catalog-data, and the viewer is handed the orbits that are propagated here. build.py joins catalog.js and this file into one module.
+import {
+  Catalog,
+  Slot,
+  units,
+  branchName,
+  spread,
+  statesCsv,
+} from "./catalog.js";
 
 /* global tycho */
 
@@ -8,141 +15,231 @@ import { Catalog, Slot, units, branchName, spread, statesCsv, splineCurve, resam
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
-const PHONE = '(max-width: 760px)';
+const PHONE = "(max-width: 760px)";
+const COLORMAP = "blues";
 
-const PROPERTY = {
-  jacobi: { name: 'Jacobi constant', log: false, unit: () => '' },
-  period: { name: 'Period', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
-  stability: { name: 'Stability index', log: true, unit: () => '' },
-  x: { name: 'x of the initial state', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+/** The parameters of a member that the page shows, each with its label, its explanation, and its unit. */
+const PARAMETER = {
+  jacobi: {
+    name: "C",
+    tip: "The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².",
+    log: false,
+    unit: () => "",
+  },
+  period: {
+    name: "T",
+    tip: "The period of the orbit.",
+    log: false,
+    unit: (u) => u.timeUnit,
+    factor: (u) => u.time,
+  },
+  stability: {
+    name: "stability",
+    tip: "The stability index, (|λ| + 1/|λ|)/2 for the largest eigenvalue λ of the monodromy matrix. It is 1 for a linearly stable orbit.",
+    log: true,
+    unit: () => "",
+  },
+  x: {
+    name: "x0",
+    tip: "The x of the initial state.",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+  },
+};
+
+/** The explanations of the controls and the values that are not parameters. */
+const TIP = {
+  libr: "The libration point of the family. The menu is disabled for a family without one.",
+  branch:
+    "The part of the family, by its symmetry or by its resonance p:q. The menu is disabled for a family without branches.",
+  units:
+    "DU is the distance between the two bodies. The rotating frame turns by 1 rad in 1 TU.",
+  color:
+    "The parameter that colors the family in the viewer and the points of the parameter panel. A wide range of the stability is colored by its logarithm.",
+  preview:
+    "The number of members drawn faintly behind the selected one, spread evenly over the filtered members.",
+  filters:
+    "Only the members inside every range are kept in the slider, the family, the parameter panel, and the table. An empty field does not bound.",
+  count: "The members that the filters keep, of the members of the branch.",
+  member: "The members in the order of continuation along the family.",
+  source:
+    "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
+  chart:
+    "One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.",
+  check: "The checked members are drawn together in the viewer.",
+  members:
+    "The checked members as CSV, or every member in the table when none is checked.",
+  states: "The selected member propagated over one period, as CSV.",
+  kept: "The members of the branch in this page, after the thinning.",
+  jpl: "The members of the branch in JPL's catalog, before the thinning.",
+  added:
+    "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
+  mirror:
+    "A branch that is the mirror image of another branch is computed from it.",
+  pieces: "A piece is a stretch of the family between two gaps.",
 };
 
 const PALETTE = {
-  dark: { a: '#ff7262', b: '#5aa9ff', ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.2, 0.85] },
-  light: { a: '#c4321f', b: '#1560bd', ink: '#141413', dim: '#77756f', truncate: [0.4, 1] },
+  dark: {
+    accent: "#5aa9ff",
+    ink: "#f2f2ef",
+    dim: "#8d8d88",
+    truncate: [0.2, 0.85],
+  },
+  light: {
+    accent: "#1560bd",
+    ink: "#141413",
+    dim: "#77756f",
+    truncate: [0.4, 1],
+  },
 };
 
-const PROPERTIES_SET = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected', 'open']);
+const DOM_PROPERTIES = new Set([
+  "text",
+  "value",
+  "checked",
+  "disabled",
+  "hidden",
+  "selected",
+]);
 
 /** An element with its attributes, its listeners (keys that start with `on`), and its children. */
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
-    if (key === 'text') node.textContent = value;
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (PROPERTIES_SET.has(key)) node[key] = value;
+    if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (DOM_PROPERTIES.has(key)) node[key] = value;
     else node.setAttribute(key, value);
   }
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined));
+  node.append(
+    ...children.flat().filter((child) => child !== null && child !== undefined),
+  );
   return node;
 }
 
-/** A number as a readout shows it, with `digits` significant digits. */
+/** A number as it is shown in a field or in a range, with at most `digits` significant digits. */
 function show(value, digits = 6) {
-  if (!Number.isFinite(value)) return '';
+  if (!Number.isFinite(value)) return "";
   const size = Math.abs(value);
-  if (size !== 0 && (size < 1e-4 || size >= 1e9)) return value.toExponential(digits - 1);
+  if (size !== 0 && (size < 1e-4 || size >= 1e9))
+    return value.toExponential(digits - 1);
   return String(Number(value.toPrecision(digits)));
 }
 
-/** The map of a property from its values between `lo` and `hi` onto [0, 1], logarithmic for a wide range of the stability index. */
-function scaleOf(property, lo, hi) {
-  const log = PROPERTY[property].log && lo > 0 && hi / lo >= 30;
+/** A number as it is shown in a readout or in the table, with `digits` significant digits, so that its width stays the same. */
+function fixed(value, digits) {
+  if (!Number.isFinite(value)) return "";
+  const size = Math.abs(value);
+  if (size !== 0 && (size < 1e-4 || size >= 10 ** digits))
+    return value.toExponential(digits - 1);
+  return value.toPrecision(digits);
+}
+
+/** The map of a parameter from its values between `lo` and `hi` onto [0, 1], logarithmic for a wide range of the stability. */
+function scaleOf(parameter, lo, hi) {
+  const log = PARAMETER[parameter].log && lo > 0 && hi / lo >= 30;
   const f = log ? Math.log10 : (v) => v;
   const [a, b] = [f(lo), f(hi)];
   return { log, lo, hi, to: (v) => (b > a ? (f(v) - a) / (b - a) : 0.5) };
 }
 
-const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
+/** The label of a parameter with its unit, as the title of an axis, a filter, or a column. */
+function titled(parameter, u) {
+  const name = PARAMETER[parameter].unit(u);
+  return `${PARAMETER[parameter].name}${name ? ` (${name})` : ""}`;
+}
+
+const container = await tycho.Container.parse(
+  tycho.decodeEmbedded(document.getElementById("catalog-data").textContent),
+);
 const catalog = new Catalog(container);
-const query = new URLSearchParams(location.search);
 const phone = matchMedia(PHONE);
-const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+const darkScheme = matchMedia("(prefers-color-scheme: dark)");
 
 const view = {
-  system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
   dimensional: false,
-  colorBy: 'jacobi',
+  colorBy: "jacobi",
   count: 30,
-  chart: { x: 'jacobi', y: 'stability' },
-  tableSlot: 0,
-  sort: { key: 'member', down: false },
-  tab: phone.matches ? 'orbits' : 'chart',
-  theme: darkScheme.matches ? 'dark' : 'light',
-  /** The drawing of the person, with its slot, the member to draw, and what was measured, or null. */
-  sketch: null,
+  chart: { x: "jacobi", y: "stability" },
+  sort: { key: "member", down: false },
+  theme: darkScheme.matches ? "dark" : "light",
 };
 
-/** The page's side of one slot: its colors, what it shows, and the orbits that it has propagated. */
-function lane(id, name, colormap, wish) {
-  return {
-    id,
-    name,
-    colormap,
-    slot: new Slot(catalog, { system: view.system, ...wish }),
-    shown: true,
-    pinned: new Set(),
-    faint: new Map(),
-    bold: null,
-    extents: {},
-    positions: new Int32Array(0),
-    ui: {},
-  };
-}
-const lanes = [lane('a', 'Departure', 'reds', { family: 'halo', libr: 1, branch: 'N' }), lane('b', 'Arrival', 'blues', { family: 'lyapunov', libr: 2 })];
+/** The family that is shown, with its filters and its selected member. */
+const slot = new Slot(catalog, {
+  system: catalog.systems.some((s) => s.id === "earth-moon")
+    ? "earth-moon"
+    : catalog.systems[0].id,
+  family: "halo",
+  libr: 1,
+  branch: "N",
+});
 
-const system = () => catalog.system(view.system);
+/** What is drawn of the family: the checked members, the propagated orbits, and the places of the previewed members. */
+const drawn = {
+  checked: new Set(),
+  faint: new Map(),
+  bold: null,
+  extents: {},
+  positions: new Int32Array(0),
+};
+
+const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
-const shownLanes = () => lanes.filter((l) => l.shown);
 
-function extentOf(l, property) {
-  return (l.extents[property] ??= l.slot.branch.extent(property));
+function extentOf(parameter) {
+  return (drawn.extents[parameter] ??= slot.branch.extent(parameter));
 }
 
-/** The place of member `i` of a lane in the colormap of its family, in [0, 1]. */
-function shade(l, i) {
-  const [lo, hi] = extentOf(l, view.colorBy);
-  return scaleOf(view.colorBy, lo, hi).to(l.slot.branch.value(view.colorBy, i));
+/** The place of member `i` in the colormap of the family, in [0, 1]. */
+function shade(i) {
+  const [lo, hi] = extentOf(view.colorBy);
+  return scaleOf(view.colorBy, lo, hi).to(slot.branch.value(view.colorBy, i));
 }
 
-/** How the viewer colors the family of a lane: the value of a member, the range of the values, and the title and the unit of its colorbar. */
-function coloring(l) {
+/** How the family is colored in the viewer: the value of a member, the range of the values, and the title and the unit of the colorbar. */
+function coloring() {
   const u = unit();
-  const property = view.colorBy;
-  const factor = PROPERTY[property].factor?.(u) ?? 1;
-  const [lo, hi] = extentOf(l, property);
-  const log = scaleOf(property, lo, hi).log;
+  const parameter = view.colorBy;
+  const factor = PARAMETER[parameter].factor?.(u) ?? 1;
+  const [lo, hi] = extentOf(parameter);
+  const log = scaleOf(parameter, lo, hi).log;
   const f = log ? Math.log10 : (v) => v * factor;
-  const name = PROPERTY[property].name;
+  const name = PARAMETER[parameter].name;
   return {
-    value: (i) => f(l.slot.branch.value(property, i)),
+    value: (i) => f(slot.branch.value(parameter, i)),
     range: [f(lo), hi > lo ? f(hi) : f(lo) + 1],
-    label: log ? `log10 of the ${name.toLowerCase()}` : name,
-    unit: PROPERTY[property].unit(u),
+    label: log ? `log10 ${name}` : name,
+    unit: PARAMETER[parameter].unit(u),
   };
 }
 
-function shadeCss(l, i) {
+function shadeCss(i) {
   const [from, to] = PALETTE[view.theme].truncate;
-  return tycho.colormapCss(l.colormap, from + shade(l, i) * (to - from));
+  return tycho.colormapCss(COLORMAP, from + shade(i) * (to - from));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The orbits and the arrays of the viewer
+// The orbits and the arrays of the viewer.
 
-function faintOrbit(l, i) {
-  let orbit = l.faint.get(i);
+function faintOrbit(i) {
+  let orbit = drawn.faint.get(i);
   if (orbit === undefined) {
-    if (l.faint.size > 600) l.faint.clear();
-    orbit = l.slot.branch.orbit(i, FAINT);
-    l.faint.set(i, orbit);
+    if (drawn.faint.size > 600) drawn.faint.clear();
+    orbit = slot.branch.orbit(i, FAINT);
+    drawn.faint.set(i, orbit);
   }
   return orbit;
 }
 
-function boldOrbit(l) {
-  if (l.bold?.member !== l.slot.member) l.bold = { member: l.slot.member, orbit: l.slot.branch.orbit(l.slot.member, BOLD) };
-  return l.bold.orbit;
+function boldOrbit() {
+  if (drawn.bold?.member !== slot.member)
+    drawn.bold = {
+      member: slot.member,
+      orbit: slot.branch.orbit(slot.member, BOLD),
+    };
+  return drawn.bold.orbit;
 }
 
 /** The arrays of one trajectory set, with the positions in the units shown and the nondimensional time, which is the angle of the rotating frame. */
@@ -154,62 +251,58 @@ function packSet(name, orbits, length) {
   let at = 0;
   orbits.forEach((orbit, k) => {
     for (let r = 0; r < orbit.time.length; r++, at++) {
-      for (let c = 0; c < 3; c++) positions[3 * at + c] = orbit.states[6 * r + c] * length;
+      for (let c = 0; c < 3; c++)
+        positions[3 * at + c] = orbit.states[6 * r + c] * length;
       time[at] = orbit.time[r];
     }
     offsets[k + 1] = at;
   });
-  return { [`${name}/offsets`]: offsets, [`${name}/positions`]: { data: positions, shape: [total, 3] }, [`${name}/time`]: time };
-}
-
-/** The distance of every previewed member from the selected one, counted in filtered members, which lights the neighbors of the selection. */
-function offsetArrays(l) {
-  const at = l.slot.position;
-  return { [`family-${l.id}/offset`]: Float64Array.from(l.positions, (p) => p - at) };
-}
-
-function familyArrays(l, length) {
-  const members = l.slot.members;
-  l.positions = members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
-  const indices = members.length > 0 ? Array.from(l.positions, (p) => members[p]) : [l.slot.member];
-  const arrays = {
-    ...packSet(
-      `family-${l.id}`,
-      indices.map((i) => faintOrbit(l, i)),
-      length,
-    ),
-    [`family-${l.id}/value`]: Float64Array.from(indices, coloring(l).value),
-    ...offsetArrays(l),
+  return {
+    [`${name}/offsets`]: offsets,
+    [`${name}/positions`]: { data: positions, shape: [total, 3] },
+    [`${name}/time`]: time,
   };
-  if (l.pinned.size > 0)
+}
+
+/** The distance of every previewed member from the selected one, counted in filtered members, by which the neighbors of the selection are lit. */
+function offsetArrays() {
+  const at = slot.position;
+  return { "family/offset": Float64Array.from(drawn.positions, (p) => p - at) };
+}
+
+function familyArrays(length) {
+  const members = slot.members;
+  drawn.positions =
+    members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
+  const indices =
+    members.length > 0
+      ? Array.from(drawn.positions, (p) => members[p])
+      : [slot.member];
+  const arrays = {
+    ...packSet("family", indices.map(faintOrbit), length),
+    "family/value": Float64Array.from(indices, coloring().value),
+    ...offsetArrays(),
+  };
+  if (drawn.checked.size > 0)
     Object.assign(
       arrays,
-      packSet(
-        `pinned-${l.id}`,
-        [...l.pinned].map((i) => faintOrbit(l, i)),
-        length,
-      ),
+      packSet("checked", [...drawn.checked].map(faintOrbit), length),
     );
   return arrays;
 }
 
 function orbitArrays(length) {
-  const shown = shownLanes();
-  const periods = shown.map((l) => l.slot.branch.period[l.slot.member]);
-  const span = Math.max(...periods);
-  // the two slots run over the same time, which is the longer of their periods
-  const tiles = shown.map((l) => tile(boldOrbit(l), span));
-  const longest = shown[periods.indexOf(span)].name.toLowerCase();
-  const rests = (l, k) =>
-    `The ${l.name.toLowerCase()} orbit is repeated ${tiles[k].revolutions} times, and its marker then rests until the ${longest} orbit has ended its period.`;
-  ui.rest.textContent = shown.flatMap((l, k) => (tiles[k].rests ? [rests(l, k)] : [])).join(' ');
-  ui.rest.hidden = ui.rest.textContent === '';
-  return Object.assign({}, ...shown.map((l, k) => packSet(`orbit-${l.id}`, [tiles[k]], length)));
+  return packSet("orbit", [boldOrbit()], length);
 }
 
 /** The surfaces of the two bodies as three circles each, in the rotating frame. */
 function surfaceArrays(length) {
-  const { mass_ratio: mu, lunit, radius_primary: r1, radius_secondary: r2 } = system();
+  const {
+    mass_ratio: mu,
+    lunit,
+    radius_primary: r1,
+    radius_secondary: r2,
+  } = system();
   const circles = [];
   const n = 48;
   for (const [center, radius] of [
@@ -229,20 +322,11 @@ function surfaceArrays(length) {
       }
       circles.push({ time: new Float64Array(n + 1), states });
     }
-  const { 'surfaces/time': unused, ...arrays } = packSet('surfaces', circles, length);
-  return arrays;
-}
-
-/** The drawing of the person as one closed trajectory in the xy plane of the rotating frame. */
-function sketchArrays(length) {
-  const { curve } = view.sketch;
-  const n = curve.length / 2;
-  const states = new Float64Array(6 * (n + 1));
-  for (let k = 0; k <= n; k++) {
-    states[6 * k] = curve[2 * (k % n)];
-    states[6 * k + 1] = curve[2 * (k % n) + 1];
-  }
-  const { 'sketch/time': unused, ...arrays } = packSet('sketch', [{ time: new Float64Array(n + 1), states }], length);
+  const { "surfaces/time": unused, ...arrays } = packSet(
+    "surfaces",
+    circles,
+    length,
+  );
   return arrays;
 }
 
@@ -251,147 +335,234 @@ function allArrays() {
   return Object.assign(
     orbitArrays(length),
     surfaceArrays(length),
-    view.sketch?.curve ? sketchArrays(length) : {},
-    ...shownLanes().map((l) => familyArrays(l, length)),
+    familyArrays(length),
   );
 }
 
-// the Sun, the Earth, and the Moon take an article, and the other bodies of the catalog do not
-const the = (body) => (['Sun', 'Earth', 'Moon'].includes(body) ? `the ${body}` : body);
-
-/** The scene of the viewer for the current system, units, theme, and shown slots. Its keys are written in the same order at each call. */
+/** The scene of the viewer for the current system, units, and theme. Its keys are written in the same order at each call. */
 function sceneOf() {
   const { mass_ratio: mu, primary, secondary, L } = system();
   const u = unit();
   const palette = PALETTE[view.theme];
-  const shown = shownLanes();
-  const set = (id) => ({
-    frame: 'rotating',
-    trajectories: 0,
+  const set = (id, trajectories) => ({
+    frame: "rotating",
+    trajectories,
     offsets: `${id}/offsets`,
     positions: `${id}/positions`,
     channels: { time: { array: `${id}/time` } },
   });
-  const sets = {};
-  for (const l of shown) {
-    const { label, unit: unitName } = coloring(l);
-    const value = { array: `family-${l.id}/value`, label, ...(unitName ? { unit: unitName } : {}) };
-    sets[`family-${l.id}`] = { ...set(`family-${l.id}`), trajectories: l.positions.length, parameters: { value, offset: { array: `family-${l.id}/offset` } } };
-    if (l.pinned.size > 0) sets[`pinned-${l.id}`] = { ...set(`pinned-${l.id}`), trajectories: l.pinned.size };
-    sets[`orbit-${l.id}`] = { ...set(`orbit-${l.id}`), trajectories: 1 };
-  }
-  sets.surfaces = { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' };
-  const drawing = view.sketch?.drawing === true;
-  const drawn = view.sketch?.curve ? true : false;
-  if (drawn) sets.sketch = { frame: 'rotating', trajectories: 1, offsets: 'sketch/offsets', positions: 'sketch/positions' };
-
-  // while the person draws, the orbits are not shown. their layers stay without opacity, since the panels are fitted to them
-  const hidden = shown.flatMap((l) => [
-    { kind: 'trajectories', sets: { set: `family-${l.id}` }, members: 'all', color: palette[l.id], opacity: 0, width: 1 },
-    { kind: 'trajectories', sets: { set: `orbit-${l.id}` }, members: { index: 0 }, color: palette[l.id], opacity: 0, width: 1 },
-  ]);
-  const orbits = (inertial) => [
-    ...shown.flatMap((l) => [
-      {
-        kind: 'trajectories',
-        sets: { set: `family-${l.id}` },
-        members: 'all',
-        color: { parameter: 'value', colormap: l.colormap, range: coloring(l).range, truncate: palette.truncate },
-        opacity: 0.2,
-        width: 1,
-        highlight: { input: `near-${l.id}`, width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
-      },
-      ...(l.pinned.size > 0
-        ? [{ kind: 'trajectories', sets: { set: `pinned-${l.id}` }, members: 'all', color: palette[l.id], opacity: 0.85, width: 1.5 }]
-        : []),
-    ]),
-    ...shown.flatMap((l) => [
-      { kind: 'trajectories', sets: { set: `orbit-${l.id}` }, members: { index: 0 }, color: palette[l.id], width: 2.5 },
-      {
-        kind: 'trajectories',
-        sets: { set: `orbit-${l.id}` },
-        members: { index: 0 },
-        reveal: 'trail',
-        trail: { fraction: 0.06 },
-        head: { color: palette[l.id], size: 11, edge: palette.ink, edge_width: 1.5 },
-        color: palette.ink,
-        width: 2,
-      },
-    ]),
-    ...(drawn && !inertial
-      ? [{ kind: 'trajectories', sets: { set: 'sketch' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, dash: [7, 5], width: 2 }]
-      : []),
-  ];
+  const { label, unit: unitName, range } = coloring();
+  const value = {
+    array: "family/value",
+    label,
+    ...(unitName ? { unit: unitName } : {}),
+  };
+  const sets = {
+    family: {
+      ...set("family", drawn.positions.length),
+      parameters: { value, offset: { array: "family/offset" } },
+    },
+    ...(drawn.checked.size > 0
+      ? { checked: set("checked", drawn.checked.size) }
+      : {}),
+    orbit: set("orbit", 1),
+    surfaces: {
+      frame: "rotating",
+      trajectories: 6,
+      offsets: "surfaces/offsets",
+      positions: "surfaces/positions",
+    },
+  };
   const layers = (inertial) => [
-    ...(drawing ? hidden : orbits(inertial)),
-    { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.7, width: 1 },
-    { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
-    { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
-    ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),
-    { kind: 'axes' },
-    { kind: 'grid' },
+    {
+      kind: "trajectories",
+      sets: { set: "family" },
+      members: "all",
+      color: {
+        parameter: "value",
+        colormap: COLORMAP,
+        range,
+        truncate: palette.truncate,
+      },
+      opacity: 0.2,
+      width: 1,
+      highlight: {
+        input: "near",
+        width: 1,
+        opacity: 0.75,
+        kernel: { width: 0.07, opacity: 0.75 },
+      },
+    },
+    ...(drawn.checked.size > 0
+      ? [
+          {
+            kind: "trajectories",
+            sets: { set: "checked" },
+            members: "all",
+            color: palette.accent,
+            opacity: 0.85,
+            width: 1.5,
+          },
+        ]
+      : []),
+    {
+      kind: "trajectories",
+      sets: { set: "orbit" },
+      members: { index: 0 },
+      color: palette.accent,
+      width: 2.5,
+    },
+    {
+      kind: "trajectories",
+      sets: { set: "orbit" },
+      members: { index: 0 },
+      reveal: "trail",
+      trail: { fraction: 0.06 },
+      head: {
+        color: palette.accent,
+        size: 11,
+        edge: palette.ink,
+        edge_width: 1.5,
+      },
+      color: palette.ink,
+      width: 2,
+    },
+    {
+      kind: "trajectories",
+      sets: { set: "surfaces" },
+      members: "all",
+      read_from: "reference",
+      fit: false,
+      color: palette.ink,
+      opacity: 0.7,
+      width: 1,
+    },
+    {
+      kind: "body",
+      body: "primary",
+      ...(inertial ? { trail: { fraction: 1 } } : {}),
+      size: 8,
+    },
+    {
+      kind: "body",
+      body: "secondary",
+      ...(inertial ? { trail: { fraction: 1 } } : {}),
+      size: 6,
+    },
+    ...L.map((_, k) => ({ kind: "body", body: `L${k + 1}`, size: 4 })),
+    { kind: "axes" },
+    { kind: "grid" },
   ];
-  const reference = { sets: { set: `orbit-${shown[0].id}` }, member: { index: 0 } };
-  const frame = (label, rest) => ({ label, axes: ['x', 'y', 'z'], unit: u.lengthUnit, ...rest });
-  const panel = (label, frameId, camera, inertial) => ({ label, frame: frameId, camera, reference, layers: layers(inertial) });
-  const first = { kind: 'panel', id: 'p1' };
-  // a drawing is made and shown in the xy plane, which a phone shows in place of the 3d panel for as long as the drawing is kept
-  const only = view.sketch === null ? 'rotating' : 'rotating-xy';
+  const reference = { sets: { set: "orbit" }, member: { index: 0 } };
+  const frame = (label, rest) => ({
+    label,
+    axes: ["x", "y", "z"],
+    unit: u.lengthUnit,
+    ...rest,
+  });
+  const panel = (label, frameId, inertial) => ({
+    label,
+    frame: frameId,
+    camera: { kind: "3d" },
+    reference,
+    layers: layers(inertial),
+  });
 
   return {
-    format: 'tycho-scene',
+    format: "tycho-scene",
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-    requires: ['layers.read_from'],
+    requires: ["layers.read_from"],
     frames: {
-      rotating: frame('Rotating frame'),
-      inertial: frame('Inertial frame', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
-      'inertial-primary': frame(`Inertial frame, centered on ${the(primary)}`, { parent: 'inertial', origin: { body: 'primary' } }),
-      'inertial-secondary': frame(`Inertial frame, centered on ${the(secondary)}`, { parent: 'inertial', origin: { body: 'secondary' } }),
+      rotating: frame("rotating"),
+      inertial: frame("inertial", {
+        parent: "rotating",
+        rotation: { axis: "z", angle: { channel: "time" } },
+      }),
+      "inertial-primary": frame(`inertial, ${primary}`, {
+        parent: "inertial",
+        origin: { body: "primary" },
+      }),
+      "inertial-secondary": frame(`inertial, ${secondary}`, {
+        parent: "inertial",
+        origin: { body: "secondary" },
+      }),
     },
     bodies: {
-      primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: palette.ink },
-      secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: palette.ink },
+      primary: {
+        label: primary,
+        frame: "rotating",
+        position: [-mu * u.length, 0, 0],
+        color: palette.ink,
+      },
+      secondary: {
+        label: secondary,
+        frame: "rotating",
+        position: [(1 - mu) * u.length, 0, 0],
+        color: palette.ink,
+      },
       ...Object.fromEntries(
-        L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
+        L.map((p, k) => [
+          `L${k + 1}`,
+          {
+            label: `L${k + 1}`,
+            frame: "rotating",
+            position: p.map((v) => v * u.length),
+            color: palette.dim,
+          },
+        ]),
       ),
     },
     trajectory_sets: sets,
-    inputs: Object.fromEntries(shown.map((l) => [`near-${l.id}`, { kind: 'parameter', parameter: 'offset', default: 0 }])),
-    clock: { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 },
-    panels: {
-      rotating: panel('Rotating frame', 'rotating', { kind: '3d' }, false),
-      'rotating-xy': panel('xy plane', 'rotating', { kind: '2d', plane: 'xy' }, false),
-      'inertial-primary': panel(`Inertial frame, centered on ${the(primary)}`, 'inertial-primary', { kind: '3d' }, true),
-      'inertial-secondary': panel(`Inertial frame, centered on ${the(secondary)}`, 'inertial-secondary', { kind: '3d' }, true),
+    inputs: { near: { kind: "parameter", parameter: "offset", default: 0 } },
+    clock: {
+      mode: "fraction",
+      channels: ["time"],
+      frame_count: 720,
+      seconds: 12,
     },
-    controls: [{ kind: 'playback' }],
-    readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
+    panels: {
+      rotating: panel("rotating", "rotating", false),
+      "inertial-primary": panel(
+        `inertial, ${primary}`,
+        "inertial-primary",
+        true,
+      ),
+      "inertial-secondary": panel(
+        `inertial, ${secondary}`,
+        "inertial-secondary",
+        true,
+      ),
+    },
+    controls: [{ kind: "playback" }],
+    readouts: [
+      {
+        place: "caption",
+        parts: [
+          "t = ",
+          { channel: "time", factor: u.time, digits: 4 },
+          ` ${u.timeUnit}`,
+        ],
+      },
+    ],
     initial: {
-      clock: { channel: 'time' },
-      panels: view.wide ? { p1: { panel: 'rotating' }, p2: { panel: 'rotating-xy' } } : { p1: { panel: only } },
-      layout: view.wide ? { kind: 'split', dir: 'row', ratio: 0.58, a: first, b: { kind: 'panel', id: 'p2' } } : first,
+      clock: { channel: "time" },
+      panels: { p1: { panel: "rotating" } },
+      layout: { kind: "panel", id: "p1" },
     },
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Updates of the viewer. A change marks what it made stale, and the next animation frame hands the viewer the arrays once.
+// Updates of the viewer. A change marks what became stale, and the viewer is handed the arrays once, in the next animation frame.
 
 const ORBIT = 1;
-const FAMILY = 2;
-const SCENE = 3;
-const FIT = 4;
-const stale = { level: FIT, lanes: new Set(), frame: 0, busy: false, searches: 0, waiting: [] };
+const SCENE = 2;
+const FIT = 3;
+const stale = { level: FIT, frame: 0, busy: false, waiting: [] };
 let viewer = null;
 let loaded = false;
-// The viewer cannot turn a colorbar off, and two of them cover the orbits in a panel as narrow as a phone. There the legend of each
-// slot stands for them. The rule depends on the class name `cbars` of the runtime.
-const NO_COLORBARS = new CSSStyleSheet();
-NO_COLORBARS.replaceSync('.cbars { display: none; }');
 
-function mark(level, l) {
+function mark(level) {
   stale.level = Math.max(stale.level, level);
-  if (l !== undefined) stale.lanes.add(l);
   if (stale.frame === 0) stale.frame = requestAnimationFrame(flush);
 }
 
@@ -400,22 +571,21 @@ async function flush() {
   if (stale.busy || viewer === null) return;
   stale.busy = true;
   const level = loaded ? stale.level : FIT;
-  const marked = [...stale.lanes];
   stale.level = 0;
-  stale.lanes.clear();
   try {
     if (level >= SCENE) {
-      // the arrays come first, since the scene counts the trajectories that they hold
+      // the arrays come first, since the trajectories of the scene are counted from them
       const arrays = allArrays();
-      if (!loaded) viewer.shadowRoot.adoptedStyleSheets = view.wide ? [] : [NO_COLORBARS];
-      await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
+      await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, {
+        keepView: level < FIT,
+      });
       loaded = true;
     } else if (level > 0) {
-      const { length } = unit();
-      const families = level === FAMILY ? marked.filter((l) => l.shown) : [];
-      await viewer.updateArrays(Object.assign(orbitArrays(length), ...shownLanes().map(offsetArrays), ...families.map((l) => familyArrays(l, length))));
+      await viewer.updateArrays(
+        Object.assign(orbitArrays(unit().length), offsetArrays()),
+      );
     }
-    say('');
+    say("");
   } catch (error) {
     say(error.message);
   }
@@ -426,11 +596,11 @@ async function flush() {
 }
 
 function rest() {
-  if (stale.level > 0 || stale.busy || stale.frame !== 0 || stale.searches > 0) return;
+  if (stale.level > 0 || stale.busy || stale.frame !== 0) return;
   for (const done of stale.waiting.splice(0)) done();
 }
 
-/** Resolves once the viewer shows every change made so far, and the page has compared a drawing with its branch. */
+/** Resolves once every change made so far is shown in the viewer. */
 function idle() {
   return new Promise((done) => {
     stale.waiting.push(done);
@@ -438,521 +608,501 @@ function idle() {
   });
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The page
+// The explanations. Each is a tooltip of the control or the value that it explains, shown under the pointer of a mouse and at the
+// focus of the keyboard. On a touch screen the same text is opened with the small "i" beside the label.
 
 const ui = {};
+ui.tip = el("div", { id: "tip", role: "tooltip", hidden: true });
+let explained = null;
+
+function showTip(anchor) {
+  if (!anchor.dataset.tip) return hideTip();
+  explained = anchor;
+  ui.tip.textContent = anchor.dataset.tip;
+  ui.tip.hidden = false;
+  const box = anchor.getBoundingClientRect();
+  const { width, height } = ui.tip.getBoundingClientRect();
+  const below = box.bottom + 6 + height <= innerHeight;
+  ui.tip.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
+  ui.tip.style.top = `${below ? box.bottom + 6 : Math.max(8, box.top - height - 6)}px`;
+}
+
+function hideTip() {
+  explained = null;
+  ui.tip.hidden = true;
+}
+
+/** Makes `text` the explanation of `node`, and returns the "i" that opens it on a touch screen. */
+function explain(node, text, name) {
+  node.dataset.tip = text;
+  return el("button", {
+    type: "button",
+    class: "info",
+    text: "i",
+    "aria-label": `About ${name}`,
+    onclick: (event) => {
+      event.stopPropagation();
+      if (explained === node) hideTip();
+      else showTip(node);
+    },
+  });
+}
+
+document.addEventListener("pointerover", (event) => {
+  if (event.pointerType !== "mouse") return;
+  const anchor = event.target.closest?.("[data-tip]") ?? null;
+  if (anchor === explained) return;
+  if (anchor === null) hideTip();
+  else showTip(anchor);
+});
+document.addEventListener(
+  "pointerdown",
+  (event) => event.target.closest?.(".info") || hideTip(),
+  true,
+);
+document.addEventListener("focusin", (event) => {
+  const anchor = event.target.matches?.(":focus-visible")
+    ? event.target.closest("[data-tip]")
+    : null;
+  if (anchor !== null) showTip(anchor);
+});
+document.addEventListener("focusout", hideTip);
+document.addEventListener(
+  "keydown",
+  (event) => event.key === "Escape" && hideTip(),
+);
+document.addEventListener("scroll", hideTip, { capture: true, passive: true });
+document.documentElement.addEventListener("pointerleave", hideTip);
+
+// The controls of the first screen.
 
 function say(text) {
   ui.status.textContent = text;
-  ui.status.hidden = text === '';
+  ui.status.hidden = text === "";
 }
 
-function select(name, label, onchange) {
-  const control = el('select', { name, onchange: () => onchange(control.value) });
-  return { control, field: el('label', { class: 'field' }, el('span', { text: label }), control) };
+/** A labeled control, with its explanation when it has one. */
+function field(name, label, control, tip) {
+  control.id = `f-${name}`;
+  const node = el("div", { class: "field", "data-field": name });
+  const title = el(
+    "span",
+    { class: "name" },
+    el("label", { for: control.id, text: label }),
+    tip ? explain(node, tip, label) : null,
+  );
+  if (tip) control.setAttribute("aria-description", tip);
+  node.append(title, control);
+  return node;
+}
+
+function select(name, label, onchange, tip) {
+  const control = el("select", {
+    name,
+    onchange: () => onchange(control.value),
+  });
+  return { control, field: field(name, label, control, tip) };
 }
 
 function fill(control, options, value) {
-  control.replaceChildren(...options.map(([id, text]) => el('option', { value: String(id), text, selected: String(id) === String(value) })));
-}
-
-function segmented(name, label, options, value, onchange) {
-  return el(
-    'fieldset',
-    { class: 'segmented', id: name },
-    el('legend', { text: label }),
-    options.map(([id, text]) =>
-      el('label', {}, el('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onchange(id) }), el('span', { text })),
-    ),
-  );
-}
-
-function buildBar() {
-  const systems = select('system', 'System', (id) => {
-    view.system = id;
-    for (const l of lanes) moved(l, { system: id });
-    syncAbout();
-  });
-  fill(
-    systems.control,
-    catalog.systems.map((s) => [s.id, s.name]),
-    view.system,
-  );
-  ui.status = el('p', { class: 'status', role: 'status', hidden: true });
-  return el(
-    'header',
-    { class: 'bar' },
-    el('h1', { text: document.title }),
-    systems.field,
-    segmented(
-      'units',
-      'Units',
-      [
-        ['lu', 'LU, TU'],
-        ['km', 'km, days'],
-      ],
-      'lu',
-      (id) => {
-        view.dimensional = id === 'km';
-        // the points of a board are in the units shown
-        if (view.sketch?.drawing) dropSketch();
-        for (const l of lanes) syncLane(l);
-        syncTable(true);
-        syncAbout();
-        mark(FIT);
-      },
-    ),
-    ui.status,
-  );
-}
-
-function buildDisplay() {
-  const color = select('color', 'Family colored by', (id) => {
-    view.colorBy = id;
-    for (const l of lanes) {
-      syncLegend(l);
-      mark(SCENE, l);
-    }
-  });
-  fill(
-    color.control,
-    ['jacobi', 'period', 'stability'].map((p) => [p, PROPERTY[p].name]),
-    view.colorBy,
-  );
-  const count = select('preview', 'Family preview', (n) => {
-    view.count = Number(n);
-    for (const l of lanes) mark(SCENE, l);
-  });
-  fill(
-    count.control,
-    PREVIEWS.map((n) => [n, `${n} members`]),
-    view.count,
-  );
-  return el('div', { class: 'display' }, color.field, count.field);
-}
-
-function buildLane(l) {
-  const u = l.ui;
-  const menu = (name, label, key, read) => {
-    const made = select(name, label, (value) => moved(l, { [key]: read(value) }));
-    u[name] = made.control;
-    u[`${name}Field`] = made.field;
-    return made.field;
-  };
-  u.shown = el('input', {
-    type: 'checkbox',
-    name: 'shown',
-    checked: true,
-    onchange: () => {
-      l.shown = u.shown.checked;
-      for (const other of lanes) other.ui.shown.disabled = other.shown && shownLanes().length === 1;
-      mark(SCENE, l);
-    },
-  });
-  const step = (by) => () => picked(l, l.slot.members[Math.min(Math.max(l.slot.position + by, 0), l.slot.members.length - 1)]);
-  u.member = el('input', {
-    type: 'range',
-    name: 'member',
-    min: '0',
-    step: '1',
-    'aria-label': `Member of the ${l.name.toLowerCase()} family`,
-    oninput: () => picked(l, l.slot.members[Number(u.member.value)]),
-  });
-  u.where = el('p', { class: 'where' });
-  u.values = el('dl', { class: 'values' });
-  u.legend = el('div', { class: 'legend' });
-  u.count = el('span', { class: 'count' });
-  u.filters = {};
-  const rows = ['period', 'jacobi', 'stability'].map((property) => {
-    const bound = (word, side) =>
-      el('input', {
-        type: 'number',
-        step: 'any',
-        inputmode: 'decimal',
-        name: `${property}-${word}`,
-        'aria-label': `${PROPERTY[property].name}, ${word}`,
-        oninput: (event) => bounded(l, property, side, event.target.value),
-      });
-    u.filters[property] = { label: el('span'), low: bound('lowest', 0), high: bound('highest', 1) };
-    return el('div', { class: 'range' }, u.filters[property].label, u.filters[property].low, u.filters[property].high);
-  });
-  return el(
-    'section',
-    { class: 'slot', 'data-slot': l.id, 'aria-label': `${l.name} orbit` },
-    el(
-      'header',
-      {},
-      el('h2', { text: `${l.name} orbit` }),
-      el('div', { class: 'tools' }, el('label', { class: 'check' }, u.shown, el('span', { text: 'Show' }))),
-    ),
-    el(
-      'div',
-      { class: 'menus' },
-      menu('family', 'Family', 'family', String),
-      menu('libr', 'Libration point', 'libr', Number),
-      menu('branch', 'Branch', 'branch', String),
-    ),
-    el(
-      'div',
-      { class: 'member' },
-      el('button', { type: 'button', 'aria-label': 'Previous member', text: '‹', onclick: step(-1) }),
-      u.member,
-      el('button', { type: 'button', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
-    ),
-    u.where,
-    u.values,
-    u.legend,
-    buildDraw(l),
-    el(
-      'details',
-      { class: 'filters' },
-      el('summary', {}, el('span', { text: 'Filter the members' }), u.count),
-      rows,
-      el('button', {
-        type: 'button',
-        text: 'Clear the filters',
-        onclick: () => {
-          for (const f of Object.values(u.filters)) f.low.value = f.high.value = '';
-          filtered(l, {});
-        },
+  // a menu that does not apply to the family keeps its place, and is disabled
+  control.disabled = options.length === 0;
+  const shown = options.length === 0 ? [["", "–"]] : options;
+  control.replaceChildren(
+    ...shown.map(([id, text]) =>
+      el("option", {
+        value: String(id),
+        text,
+        selected: String(id) === String(value),
       }),
     ),
   );
 }
 
-/** A slot moved to another branch, or to another system. */
-function moved(l, wish) {
-  const before = l.slot.record;
-  l.slot.choose(wish);
-  if (l.slot.record !== before) {
-    if (view.sketch?.lane === l) dropSketch();
-    l.pinned.clear();
-    l.faint.clear();
-    l.bold = null;
-    l.extents = {};
-    for (const f of Object.values(l.ui.filters)) f.low.value = f.high.value = '';
+function segmented(name, label, options, value, onchange, tip) {
+  const group = el(
+    "div",
+    { class: "segmented", id: name, role: "radiogroup", "aria-label": label },
+    options.map(([id, text]) =>
+      el(
+        "label",
+        {},
+        el("input", {
+          type: "radio",
+          name,
+          value: id,
+          checked: id === value,
+          onchange: () => onchange(id),
+        }),
+        el("span", { text }),
+      ),
+    ),
+  );
+  const node = el("div", { class: "field", "data-field": name });
+  node.append(
+    el(
+      "span",
+      { class: "name" },
+      el("span", { text: label }),
+      explain(node, tip, label),
+    ),
+    group,
+  );
+  return node;
+}
+
+/** A label and its value in a list of readouts. The pair has an explanation when `tip` is a text, and an empty text is one that is written later. */
+function pair(term, tip) {
+  const value = el("dd");
+  const node = el("div", { class: "pair" });
+  const info = tip === undefined ? null : explain(node, tip, term);
+  node.append(el("dt", {}, el("span", { text: term }), info), value);
+  return { node, value, info };
+}
+
+function buildMenus() {
+  const menu = (name, label, key, read, tip) => {
+    const made = select(
+      name,
+      label,
+      (value) => moved({ [key]: read(value) }),
+      tip,
+    );
+    ui[name] = made.control;
+    return made.field;
+  };
+  return el(
+    "div",
+    { id: "menus" },
+    menu("system", "System", "system", String),
+    menu("family", "Family", "family", String),
+    menu("libr", "Libration point", "libr", Number, TIP.libr),
+    menu("branch", "Branch", "branch", String, TIP.branch),
+  );
+}
+
+function buildDisplay() {
+  const color = select(
+    "color",
+    "Color",
+    (id) => {
+      view.colorBy = id;
+      mark(SCENE);
+    },
+    TIP.color,
+  );
+  fill(
+    color.control,
+    ["jacobi", "period", "stability"].map((p) => [p, PARAMETER[p].name]),
+    view.colorBy,
+  );
+  const count = select(
+    "preview",
+    "Preview",
+    (n) => {
+      view.count = Number(n);
+      mark(SCENE);
+    },
+    TIP.preview,
+  );
+  fill(
+    count.control,
+    PREVIEWS.map((n) => [n, String(n)]),
+    view.count,
+  );
+  const switched = (id) => {
+    view.dimensional = id === "km";
+    syncChoice();
+    syncTable(true);
+    syncAbout();
+    mark(FIT);
+  };
+  return el(
+    "div",
+    { id: "display" },
+    segmented(
+      "units",
+      "Units",
+      [
+        ["du", "DU, TU"],
+        ["km", "km, days"],
+      ],
+      "du",
+      switched,
+      TIP.units,
+    ),
+    color.field,
+    count.field,
+  );
+}
+
+function buildFilters() {
+  ui.filters = {};
+  const rows = ["period", "jacobi", "stability"].map((parameter) => {
+    const { name, tip } = PARAMETER[parameter];
+    const bound = (word, side) =>
+      el("input", {
+        type: "number",
+        step: "any",
+        inputmode: "decimal",
+        name: `${parameter}-${word}`,
+        "aria-label": `${name}, ${word}`,
+        oninput: (event) => bounded(parameter, side, event.target.value),
+      });
+    const row = el("div", { class: "range" });
+    const made = {
+      label: el("span"),
+      low: bound("lowest", 0),
+      high: bound("highest", 1),
+    };
+    ui.filters[parameter] = made;
+    row.append(
+      el("span", { class: "name" }, made.label, explain(row, tip, name)),
+      made.low,
+      made.high,
+    );
+    return row;
+  });
+  ui.count = el("span");
+  const head = el("header");
+  const kept = el("span", { class: "count" }, ui.count);
+  kept.append(explain(kept, TIP.count, "the count"));
+  const title = el("h2", { text: "Filters" });
+  title.append(explain(title, TIP.filters, "the filters"));
+  head.append(
+    title,
+    kept,
+    el("button", {
+      type: "button",
+      name: "clear",
+      text: "Clear",
+      onclick: () => {
+        for (const f of Object.values(ui.filters))
+          f.low.value = f.high.value = "";
+        filtered({});
+      },
+    }),
+  );
+  return el("section", { id: "filters", "aria-label": "Filters" }, head, rows);
+}
+
+function buildMember() {
+  const step = (by) => () =>
+    picked(
+      slot.members[
+        Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)
+      ],
+    );
+  ui.member = el("input", {
+    type: "range",
+    name: "member",
+    min: "0",
+    step: "1",
+    "aria-label": "Member of the family",
+    oninput: () => picked(slot.members[Number(ui.member.value)]),
+  });
+  ui.values = {};
+  const pairs = [
+    ["member", "member", TIP.member],
+    ["source", "source", TIP.source],
+    ...["jacobi", "period", "stability"].map((p) => [
+      p,
+      PARAMETER[p].name,
+      PARAMETER[p].tip,
+    ]),
+  ].map(([id, term, tip]) => {
+    const made = pair(term, tip);
+    made.node.dataset.value = id;
+    ui.values[id] = made.value;
+    return made.node;
+  });
+  return el(
+    "section",
+    { id: "member", "aria-label": "Member" },
+    el(
+      "div",
+      { class: "slider" },
+      el("button", {
+        type: "button",
+        name: "previous",
+        "aria-label": "Previous member",
+        text: "‹",
+        onclick: step(-1),
+      }),
+      ui.member,
+      el("button", {
+        type: "button",
+        name: "next",
+        "aria-label": "Next member",
+        text: "›",
+        onclick: step(1),
+      }),
+    ),
+    el("dl", { class: "values" }, pairs),
+  );
+}
+
+/** The family was moved to another branch, or to another system. */
+function moved(wish) {
+  const before = slot.record;
+  slot.choose(wish);
+  if (slot.record !== before) {
+    drawn.checked.clear();
+    drawn.faint.clear();
+    drawn.bold = null;
+    drawn.extents = {};
   }
-  syncLane(l);
+  syncChoice();
   syncTable(true);
   syncAbout();
-  mark(FIT, l);
+  mark(FIT);
 }
 
 /**
- * A bound of a filter was edited. Only this bound changes. The other bounds stay as they are in `slot.ranges`, since their fields show
- * them rounded, and in the units shown.
+ * A bound of a filter was edited. Only this bound changes. The other bounds stay as they are in `slot.ranges`, since they are shown
+ * rounded in their fields, and in the units shown.
  */
-function bounded(l, property, side, text) {
-  const factor = PROPERTY[property].factor?.(unit()) ?? 1;
-  const range = [...(l.slot.ranges[property] ?? [undefined, undefined])];
-  range[side] = text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text) / factor;
-  filtered(l, { ...l.slot.ranges, [property]: range });
+function bounded(parameter, side, text) {
+  const factor = PARAMETER[parameter].factor?.(unit()) ?? 1;
+  const range = [...(slot.ranges[parameter] ?? [undefined, undefined])];
+  range[side] =
+    text.trim() === "" || !Number.isFinite(Number(text))
+      ? undefined
+      : Number(text) / factor;
+  filtered({ ...slot.ranges, [parameter]: range });
 }
 
-function filtered(l, ranges) {
-  l.slot.filter(ranges);
-  for (const i of [...l.pinned]) if (!l.slot.members.includes(i)) l.pinned.delete(i);
-  syncSelection(l);
+function filtered(ranges) {
+  slot.filter(ranges);
+  for (const i of [...drawn.checked])
+    if (!slot.members.includes(i)) drawn.checked.delete(i);
+  syncSelection();
   syncTable(true);
-  mark(SCENE, l);
+  mark(SCENE);
 }
 
 /** A member was selected, by the slider, in the table, or in the parameter panel. */
-function picked(l, i) {
+function picked(i) {
   if (i === undefined) return;
-  l.slot.select(i);
-  syncSelection(l);
+  slot.select(i);
+  syncSelection();
   syncTable(false);
   mark(ORBIT);
 }
 
-function syncLane(l) {
-  const { families, points, branches } = l.slot.choices();
-  const { family, libr, branch } = l.slot.record;
+/** Writes the menus and the filters for the branch and the units shown. */
+function syncChoice() {
+  const { families, points, branches } = slot.choices();
+  const { system: systemId, family, libr, branch } = slot.record;
   fill(
-    l.ui.family,
+    ui.system,
+    catalog.systems.map((s) => [s.id, s.name]),
+    systemId,
+  );
+  fill(
+    ui.family,
     families.map((f) => [f.id, f.name]),
     family,
   );
   fill(
-    l.ui.libr,
+    ui.libr,
     points.map((p) => [p, `L${p}`]),
     libr,
   );
   fill(
-    l.ui.branch,
+    ui.branch,
     branches.map((b) => [b, branchName(b)]),
     branch,
   );
-  l.ui.librField.hidden = points.length === 0;
-  l.ui.branchField.hidden = branches.length === 0;
   const u = unit();
-  for (const [property, f] of Object.entries(l.ui.filters)) {
-    const factor = PROPERTY[property].factor?.(u) ?? 1;
-    const [lo, hi] = extentOf(l, property);
-    const name = PROPERTY[property].unit(u);
-    f.label.textContent = `${PROPERTY[property].name}${name ? ` (${name})` : ''}`;
+  for (const [parameter, f] of Object.entries(ui.filters)) {
+    const factor = PARAMETER[parameter].factor?.(u) ?? 1;
+    const [lo, hi] = extentOf(parameter);
+    f.label.textContent = titled(parameter, u);
     f.low.placeholder = show(lo * factor, 5);
     f.high.placeholder = show(hi * factor, 5);
-    const range = l.slot.ranges[property] ?? [];
-    f.low.value = typeof range[0] === 'number' ? show(range[0] * factor, 8) : '';
-    f.high.value = typeof range[1] === 'number' ? show(range[1] * factor, 8) : '';
+    const range = slot.ranges[parameter] ?? [];
+    f.low.value =
+      typeof range[0] === "number" ? show(range[0] * factor, 8) : "";
+    f.high.value =
+      typeof range[1] === "number" ? show(range[1] * factor, 8) : "";
   }
-  syncLegend(l);
-  syncSelection(l);
+  syncSelection();
 }
 
-function syncLegend(l) {
-  const u = unit();
-  const [lo, hi] = extentOf(l, view.colorBy);
-  const factor = PROPERTY[view.colorBy].factor?.(u) ?? 1;
-  const [from, to] = PALETTE[view.theme].truncate;
-  const stops = Array.from({ length: 9 }, (_, k) => tycho.colormapCss(l.colormap, from + (k / 8) * (to - from)));
-  const name = PROPERTY[view.colorBy].unit(u);
-  l.ui.legend.replaceChildren(
-    el('span', { text: show(lo * factor, 5) }),
-    el('i', {
-      style: `background: linear-gradient(to right, ${stops.join(', ')})`,
-      title: `${PROPERTY[view.colorBy].name}${scaleOf(view.colorBy, lo, hi).log ? ', on a logarithmic scale' : ''}`,
-    }),
-    el('span', { text: `${show(hi * factor, 5)}${name ? ` ${name}` : ''}` }),
-  );
-}
-
-function syncSelection(l) {
-  const { slot } = l;
+function syncSelection() {
   const u = unit();
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
-  l.ui.member.max = String(Math.max(n - 1, 0));
-  l.ui.member.value = String(slot.position);
-  l.ui.member.disabled = n < 2;
-  l.ui.count.textContent = `${n} of ${slot.branch.count}`;
-  l.ui.where.textContent = n === 0 ? 'The filters do not leave any member.' : `Member ${slot.member + 1} of ${slot.branch.count}, from ${m.source}`;
-  l.ui.values.replaceChildren(
-    ...[
-      ['Jacobi constant', show(m.jacobi, 8)],
-      ['Period', `${show(m.period * u.time, 7)} ${u.timeUnit}`],
-      ['Stability index', show(m.stability, 6)],
-    ].flatMap(([term, text]) => [el('dt', { text: term }), el('dd', { text })]),
-  );
-  syncDraw();
+  ui.member.max = String(Math.max(n - 1, 0));
+  ui.member.value = String(slot.position);
+  ui.member.disabled = n < 2;
+  ui.count.textContent = `${n} of ${slot.branch.count}`;
+  ui.values.member.textContent = `${slot.member + 1} of ${slot.branch.count}`;
+  ui.values.source.textContent = m.source;
+  ui.values.jacobi.textContent = fixed(m.jacobi, 8);
+  ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
+  ui.values.stability.textContent = fixed(m.stability, 6);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The drawing test. The person hides the orbits, draws a member of a planar family on the board of the xy panel, and reads how far
-// the drawing is from this member and from the nearest member of the branch.
-
-/** The key of the panel of the viewer that shows the xy plane of the rotating frame, on which the person draws. */
-const boardKey = () => Object.entries(viewer.state?.panels ?? {}).find(([, shown]) => shown.panel === 'rotating-xy')?.[0];
-
-function buildDraw(l) {
-  const u = l.ui;
-  const button = (text, onclick) => el('button', { type: 'button', text, onclick });
-  u.drawStart = button('Draw it yourself', () => startSketch(l));
-  u.drawHint = el('p');
-  u.drawUndo = button('Undo', () => viewer.undoSketch(boardKey()));
-  u.drawWipe = button('Clear', () => viewer.clearSketches(boardKey()));
-  u.drawTools = el('div', { class: 'row' }, u.drawUndo, u.drawWipe, button('Show the orbits', showOrbits));
-  u.drawOwn = el('p');
-  u.drawNearest = el('p');
-  u.drawPick = button('', () => {
-    const { index } = view.sketch.found;
-    if (!l.slot.members.includes(index)) {
-      for (const f of Object.values(u.filters)) f.low.value = f.high.value = '';
-      filtered(l, {});
-    }
-    picked(l, index);
-  });
-  u.drawResult = el('div', { class: 'result' }, u.drawOwn, u.drawNearest, el('div', { class: 'row' }, u.drawPick, button('Clear', dropSketch)));
-  u.draw = el('div', { class: 'draw', role: 'group', 'aria-label': 'Drawing test' }, u.drawStart, u.drawHint, u.drawTools, u.drawResult);
-  return u.draw;
-}
-
-function syncDraw() {
-  const { length, lengthUnit } = unit();
-  const far = (d) => `${show(d.mean * length, 3)} ${lengthUnit} on average and ${show(d.largest * length, 3)} ${lengthUnit} at most`;
-  for (const l of lanes) {
-    const u = l.ui;
-    const sketch = view.sketch?.lane === l ? view.sketch : null;
-    const drawing = sketch?.drawing === true;
-    u.draw.hidden = sketch === null && catalog.families.find((f) => f.id === l.slot.record.family)?.planar !== true;
-    u.drawStart.hidden = sketch !== null;
-    u.drawStart.disabled = view.sketch?.drawing === true;
-    u.drawHint.hidden = u.drawTools.hidden = !drawing;
-    u.drawResult.hidden = sketch === null || drawing;
-    if (drawing) {
-      const none = (viewer?.sketches?.[boardKey()] ?? []).length === 0;
-      u.drawHint.textContent = `Draw member ${sketch.target + 1} as one closed curve in the xy plane. The orbits are hidden until you show them.`;
-      u.drawUndo.disabled = u.drawWipe.disabled = none;
-    } else if (sketch !== null && sketch.found === null) {
-      u.drawOwn.textContent = `Comparing your drawing with the ${l.slot.branch.count} members of this branch.`;
-      u.drawNearest.hidden = u.drawPick.hidden = true;
-    } else if (sketch !== null && !Number.isFinite(sketch.found.mean)) {
-      // no member of the branch could be propagated
-      u.drawOwn.textContent = `Your drawing could not be compared with the ${l.slot.branch.count} members of this branch.`;
-      u.drawNearest.hidden = u.drawPick.hidden = true;
-    } else if (sketch !== null) {
-      const { target, own, found } = sketch;
-      const count = l.slot.branch.count;
-      u.drawNearest.hidden = false;
-      u.drawOwn.textContent = Number.isFinite(own.mean)
-        ? `Your drawing is ${far(own)} from member ${target + 1}, which you drew.`
-        : `Your drawing could not be compared with member ${target + 1}, which you drew.`;
-      u.drawNearest.textContent =
-        found.index === target
-          ? `Member ${target + 1} is also the nearest of the ${count} members of this branch.`
-          : `The nearest of the ${count} members of this branch is member ${found.index + 1}, with the Jacobi constant ${show(l.slot.branch.jacobi[found.index], 8)}. Your drawing is ${far(found)} from it.`;
-      u.drawPick.textContent = `Select member ${found.index + 1}`;
-      u.drawPick.hidden = l.slot.member === found.index;
-    }
-  }
-}
-
-/** Hides the orbits and turns the xy panel into a board. The selected member of the slot is the one to draw. */
-async function startSketch(l) {
-  dropSketch();
-  const sketch = { lane: l, target: l.slot.member, drawing: true, curve: null, own: null, found: null, switched: false };
-  view.sketch = sketch;
-  syncDraw();
-  mark(SCENE);
-  await idle();
-  if (view.sketch !== sketch) return;
-  if (boardKey() === undefined) {
-    // the person closed the xy panel, or the page is as narrow as a phone. the first arrangement of the scene has the panel
-    sketch.switched = true;
-    viewer.reset();
-  }
-  viewer.setBoardMode(boardKey(), 'sketch');
-  syncDraw();
-  l.ui.draw.scrollIntoView({ block: 'nearest' });
-}
-
-/** Ends the board, shows the orbits again under the drawing, and compares the drawing with the members of the branch. */
-function showOrbits() {
-  const sketch = view.sketch;
-  const key = boardKey();
-  const drawn = key === undefined ? undefined : viewer.sketches[key]?.at(-1);
-  if (drawn === undefined) return dropSketch();
-  try {
-    const closed = drawn.closed ? drawn : viewer.closeSketch(key, drawn.id);
-    const { length } = unit();
-    sketch.curve = resample(splineCurve(closed.controlPoints), 256).map((v) => v / length);
-  } catch (error) {
-    return say(error.message);
-  }
-  viewer.clearSketches(key);
-  viewer.setBoardMode(key, 'off');
-  sketch.drawing = false;
-  syncDraw();
-  sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
-  mark(SCENE);
-  compare(sketch);
-}
-
-/**
- * Compares the drawing with the members of its branch. The search of a branch of long orbits takes seconds on a slow machine. It is
- * therefore run for about 12 ms at a time, and between two such runs the browser draws a frame and answers the person.
- */
-async function compare(sketch) {
-  const { branch } = sketch.lane.slot;
-  const search = branch.search(sketch.curve);
-  let step = { done: false };
-  stale.searches++;
-  while (!step.done) {
-    await new Promise((done) => setTimeout(done));
-    // the person may have cleared the drawing or chosen another branch meanwhile
-    if (view.sketch !== sketch || sketch.lane.slot.branch !== branch) break;
-    const end = performance.now() + 12;
-    while (!step.done && performance.now() < end) step = search.next();
-  }
-  stale.searches--;
-  if (step.done) {
-    try {
-      sketch.own = branch.distance(sketch.target, sketch.curve);
-    } catch {
-      sketch.own = { mean: Infinity, largest: Infinity };
-    }
-    sketch.found = step.value;
-    syncDraw();
-    sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
-  }
-  rest();
-}
-
-/** Removes the drawing and what the page states about it, and ends the board when the person is still drawing. */
-function dropSketch() {
-  const sketch = view.sketch;
-  if (sketch === null) return;
-  const key = boardKey();
-  if (sketch.drawing && key !== undefined) {
-    viewer.clearSketches(key);
-    viewer.setBoardMode(key, 'off');
-  }
-  view.sketch = null;
-  syncDraw();
-  mark(SCENE);
-  // a phone gets its 3d panel back
-  if (sketch.switched && !view.wide) idle().then(() => view.sketch === null && viewer.reset());
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The parameter panel, one property of the members against another
+// The parameter panel, one parameter of the members against another.
 
 function buildChart() {
-  const axis = (key, label) => {
-    const made = select(`chart-${key}`, label, (property) => {
-      view.chart[key] = property;
+  const axis = (key) => {
+    const made = select(`chart-${key}`, key, (parameter) => {
+      view.chart[key] = parameter;
       drawChart();
     });
     fill(
       made.control,
-      Object.keys(PROPERTY).map((p) => [p, PROPERTY[p].name]),
+      Object.keys(PARAMETER).map((p) => [p, PARAMETER[p].name]),
       view.chart[key],
     );
     return made.field;
   };
-  ui.chart = el('canvas', {
-    tabindex: '0',
-    role: 'img',
-    'aria-label':
-      'The members of the two families, one property against another. A click selects the nearest member, and the arrow keys step through the members.',
+  ui.chart = el("canvas", {
+    tabindex: "0",
+    role: "img",
+    "aria-label": `Parameter panel. ${TIP.chart}`,
   });
-  ui.chartBox = el('div', { class: 'chart-box' }, ui.chart);
+  ui.chartBox = el("div", { class: "chart-box" }, ui.chart);
   const pick = (event) => {
     const box = ui.chart.getBoundingClientRect();
     const [x, y] = [event.clientX - box.left, event.clientY - box.top];
+    const hit = ui.hits;
     let best = null;
-    for (const hit of ui.hits ?? [])
-      for (let k = 0; k < hit.members.length; k++) {
-        const d = (hit.px[k] - x) ** 2 + (hit.py[k] - y) ** 2;
-        if (best === null || d < best.d) best = { d, lane: hit.lane, i: hit.members[k] };
-      }
-    if (best !== null && best.d < 48 ** 2) {
-      view.tableSlot = lanes.indexOf(best.lane);
-      picked(best.lane, best.i);
+    for (let k = 0; k < (hit?.members.length ?? 0); k++) {
+      const d = (hit.px[k] - x) ** 2 + (hit.py[k] - y) ** 2;
+      if (best === null || d < best.d) best = { d, i: hit.members[k] };
     }
+    if (best !== null && best.d < 48 ** 2) picked(best.i);
   };
-  ui.chart.addEventListener('pointerdown', (event) => {
+  ui.chart.addEventListener("pointerdown", (event) => {
     ui.chart.setPointerCapture(event.pointerId);
     pick(event);
   });
-  ui.chart.addEventListener('pointermove', (event) => {
+  ui.chart.addEventListener("pointermove", (event) => {
     if (ui.chart.hasPointerCapture(event.pointerId)) pick(event);
   });
-  ui.chart.addEventListener('keydown', (event) => {
-    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+  ui.chart.addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[
+      event.key
+    ];
     if (by === undefined) return;
     event.preventDefault();
-    const { slot } = lanes[view.tableSlot];
-    picked(lanes[view.tableSlot], slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
+    picked(
+      slot.members[
+        Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)
+      ],
+    );
   });
   new ResizeObserver(drawChart).observe(ui.chartBox);
+  const title = el("h2", { text: "Parameters" });
+  title.append(explain(title, TIP.chart, "the parameter panel"));
   return el(
-    'section',
-    { class: 'pane', id: 'chart', 'aria-label': 'Parameters' },
-    el('div', { class: 'toolbar' }, axis('x', 'Across'), axis('y', 'Up')),
+    "section",
+    { id: "chart", "aria-label": "Parameters" },
+    el("header", {}, title, axis("x"), axis("y")),
     ui.chartBox,
   );
 }
@@ -960,17 +1110,39 @@ function buildChart() {
 function ticksOf(scale, count) {
   if (scale.log) {
     const out = [];
-    for (let e = Math.ceil(Math.log10(scale.lo) - 1e-9); e <= Math.log10(scale.hi) + 1e-9; e++) out.push(10 ** e);
-    return { values: out, text: (v) => v.toLocaleString('en-US') };
+    for (
+      let e = Math.ceil(Math.log10(scale.lo) - 1e-9);
+      e <= Math.log10(scale.hi) + 1e-9;
+      e++
+    )
+      out.push(10 ** e);
+    return { values: out, text: (v) => v.toLocaleString("en-US") };
   }
   const span = scale.hi - scale.lo || Math.abs(scale.lo) || 1;
   const raw = span / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = power * (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
+  const step =
+    power *
+    (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
   const values = [];
-  for (let k = Math.ceil(scale.lo / step); k * step <= scale.hi + 1e-9 * step; k++) values.push(k * step);
-  const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
-  return { values, text: (v) => v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
+  for (
+    let k = Math.ceil(scale.lo / step);
+    k * step <= scale.hi + 1e-9 * step;
+    k++
+  )
+    values.push(k * step);
+  const decimals = Math.min(
+    Math.max(0, -Math.floor(Math.log10(step) + 1e-9)),
+    12,
+  );
+  return {
+    values,
+    text: (v) =>
+      v.toLocaleString("en-US", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      }),
+  };
 }
 
 function drawChart() {
@@ -980,49 +1152,61 @@ function drawChart() {
   const ratio = devicePixelRatio || 1;
   canvas.width = Math.round(box.width * ratio);
   canvas.height = Math.round(box.height * ratio);
-  const g = canvas.getContext('2d');
+  const g = canvas.getContext("2d");
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   const style = getComputedStyle(document.body);
-  const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
-  const palette = PALETTE[view.theme];
+  const [ink, dim, line] = ["--fg", "--dim", "--line"].map((name) =>
+    style.getPropertyValue(name).trim(),
+  );
+  const { accent } = PALETTE[view.theme];
   const u = unit();
-  const shown = shownLanes();
-  const font = `12px ${style.fontFamily}`;
-  g.font = font;
+  const branch = slot.branch;
+  g.font = `12px ${style.fontFamily}`;
 
-  const axis = (property) => {
-    const factor = PROPERTY[property].factor?.(u) ?? 1;
-    const extents = shown.map((l) => extentOf(l, property));
-    const lo = Math.min(...extents.map((e) => e[0])) * factor;
-    const hi = Math.max(...extents.map((e) => e[1])) * factor;
-    const name = PROPERTY[property].unit(u);
-    return { property, factor, scale: scaleOf(property, lo, hi), title: `${PROPERTY[property].name}${name ? ` (${name})` : ''}` };
+  const axis = (parameter) => {
+    const factor = PARAMETER[parameter].factor?.(u) ?? 1;
+    const [lo, hi] = extentOf(parameter);
+    return {
+      parameter,
+      factor,
+      scale: scaleOf(parameter, lo * factor, hi * factor),
+      title: titled(parameter, u),
+    };
   };
   const [ax, ay] = [axis(view.chart.x), axis(view.chart.y)];
   const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));
-  const left = Math.max(44, ...yTicks.values.map((v) => g.measureText(yTicks.text(v)).width + 14));
-  const plot = { left, top: 12, right: box.width - 16, bottom: box.height - 40 };
+  // the left edge of the plot is fixed, so that the plot keeps its place when the numbers of the ticks change their width
+  const plot = {
+    left: 64,
+    top: 12,
+    right: box.width - 16,
+    bottom: box.height - 40,
+  };
   const xTicks = ticksOf(ax.scale, Math.floor((plot.right - plot.left) / 90));
   const pad = 0.04;
-  const px = (v) => plot.left + (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
-  const py = (v) => plot.bottom - (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
+  const px = (v) =>
+    plot.left +
+    (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
+  const py = (v) =>
+    plot.bottom -
+    (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
 
   g.clearRect(0, 0, box.width, box.height);
   g.strokeStyle = line;
   g.fillStyle = dim;
   g.lineWidth = 1;
-  g.textBaseline = 'middle';
-  g.textAlign = 'right';
+  g.textBaseline = "middle";
+  g.textAlign = "right";
   for (const v of yTicks.values) {
     const y = Math.round(py(v)) + 0.5;
     g.beginPath();
     g.moveTo(plot.left, y);
     g.lineTo(plot.right, y);
     g.stroke();
-    g.fillText(yTicks.text(v), plot.left - 8, y);
+    g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 12);
   }
-  g.textBaseline = 'top';
-  g.textAlign = 'center';
+  g.textBaseline = "top";
+  g.textAlign = "center";
   for (const v of xTicks.values) {
     const x = Math.round(px(v)) + 0.5;
     g.beginPath();
@@ -1033,220 +1217,288 @@ function drawChart() {
   }
   g.fillStyle = ink;
   g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
-  g.textAlign = 'left';
-  g.textBaseline = 'top';
+  g.textAlign = "left";
   g.fillText(ay.title, plot.left + 6, plot.top + 2);
 
-  ui.hits = [];
-  for (const l of shown) {
-    const { slot } = l;
-    const branch = slot.branch;
-    const at = (i) => [px(branch.value(ax.property, i) * ax.factor), py(branch.value(ay.property, i) * ay.factor)];
-    if (slot.members.length < branch.count) {
-      g.fillStyle = dim;
-      g.globalAlpha = 0.35;
-      for (let i = 0; i < branch.count; i++) {
-        const [x, y] = at(i);
-        g.fillRect(x - 1, y - 1, 2, 2);
-      }
-      g.globalAlpha = 1;
-    }
-    const hit = { lane: l, members: slot.members, px: new Float32Array(slot.members.length), py: new Float32Array(slot.members.length) };
-    slot.members.forEach((i, k) => {
+  const at = (i) => [
+    px(branch.value(ax.parameter, i) * ax.factor),
+    py(branch.value(ay.parameter, i) * ay.factor),
+  ];
+  if (slot.members.length < branch.count) {
+    g.fillStyle = dim;
+    g.globalAlpha = 0.35;
+    for (let i = 0; i < branch.count; i++) {
       const [x, y] = at(i);
-      hit.px[k] = x;
-      hit.py[k] = y;
-      g.fillStyle = shadeCss(l, i);
-      g.fillRect(x - 1.5, y - 1.5, 3, 3);
-    });
-    ui.hits.push(hit);
-    g.strokeStyle = palette[l.id];
-    g.lineWidth = 1.5;
-    for (const i of l.pinned) {
-      const [x, y] = at(i);
-      g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+      g.fillRect(x - 1, y - 1, 2, 2);
     }
-  }
-  for (const l of shown) {
-    const branch = l.slot.branch;
-    const x = px(branch.value(ax.property, l.slot.member) * ax.factor);
-    const y = py(branch.value(ay.property, l.slot.member) * ay.factor);
-    g.strokeStyle = palette[l.id];
-    g.globalAlpha = 0.45;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(Math.round(x) + 0.5, plot.top);
-    g.lineTo(Math.round(x) + 0.5, plot.bottom);
-    g.moveTo(plot.left, Math.round(y) + 0.5);
-    g.lineTo(plot.right, Math.round(y) + 0.5);
-    g.stroke();
     g.globalAlpha = 1;
-    g.lineWidth = 2;
-    g.fillStyle = palette[l.id];
-    g.beginPath();
-    g.arc(x, y, 3, 0, 2 * Math.PI);
-    g.fill();
-    g.beginPath();
-    g.arc(x, y, 8, 0, 2 * Math.PI);
-    g.stroke();
   }
+  ui.hits = {
+    members: slot.members,
+    px: new Float32Array(slot.members.length),
+    py: new Float32Array(slot.members.length),
+  };
+  slot.members.forEach((i, k) => {
+    const [x, y] = at(i);
+    ui.hits.px[k] = x;
+    ui.hits.py[k] = y;
+    g.fillStyle = shadeCss(i);
+    g.fillRect(x - 1.5, y - 1.5, 3, 3);
+  });
+  g.strokeStyle = accent;
+  g.lineWidth = 1.5;
+  for (const i of drawn.checked) {
+    const [x, y] = at(i);
+    g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+  }
+  const [x, y] = at(slot.member);
+  g.globalAlpha = 0.45;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(Math.round(x) + 0.5, plot.top);
+  g.lineTo(Math.round(x) + 0.5, plot.bottom);
+  g.moveTo(plot.left, Math.round(y) + 0.5);
+  g.lineTo(plot.right, Math.round(y) + 0.5);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.lineWidth = 2;
+  g.fillStyle = accent;
+  g.beginPath();
+  g.arc(x, y, 3, 0, 2 * Math.PI);
+  g.fill();
+  g.beginPath();
+  g.arc(x, y, 8, 0, 2 * Math.PI);
+  g.stroke();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The table of the members, of which only the rows in view are in the document
+// The table of the members, of which only the rows in view are in the document. The columns have fixed widths, in CSS pixels.
 
 const COLUMNS = [
-  ['member', 'Member', () => '', (m) => String(m.index + 1)],
-  ...['x', 'y', 'z', 'vx', 'vy', 'vz'].map((name, j) => [
-    name,
-    `${name}0`,
-    (u) => (j < 3 ? u.lengthUnit : u.velocityUnit),
-    (m, u) => show(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
-  ]),
-  ['jacobi', 'Jacobi constant', () => '', (m) => show(m.jacobi, 9)],
-  ['period', 'Period', (u) => u.timeUnit, (m, u) => show(m.period * u.time, 8)],
-  ['stability', 'Stability index', () => '', (m) => show(m.stability, 7)],
-  ['source', 'Source', () => '', (m) => m.source],
+  {
+    id: "member",
+    title: () => "member",
+    text: (m) => String(m.index + 1),
+    width: 76,
+  },
+  ...["x", "y", "z", "vx", "vy", "vz"].map((name, j) => ({
+    id: name,
+    title: (u) => `${name}0 (${j < 3 ? u.lengthUnit : u.velocityUnit})`,
+    text: (m, u) => fixed(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
+    width: 144,
+  })),
+  ...["jacobi", "period", "stability"].map((p) => ({
+    id: p,
+    title: (u) => titled(p, u),
+    text: (m, u) => fixed(m[p] * (PARAMETER[p].factor?.(u) ?? 1), 8),
+    tip: PARAMETER[p].tip,
+    width: 120,
+  })),
+  {
+    id: "source",
+    title: () => "source",
+    text: (m) => m.source,
+    tip: TIP.source,
+    width: 84,
+  },
 ];
+const CHECK_WIDTH = 64;
 
 function buildTable() {
-  ui.tableSlot = segmented(
-    'table-slot',
-    'Members of',
-    lanes.map((l, k) => [String(k), l.name]),
-    '0',
-    (k) => {
-      view.tableSlot = Number(k);
-      syncTable(true);
-    },
+  ui.tableCount = el("span", { class: "count" });
+  ui.head = el("tr");
+  ui.rows = el("tbody");
+  const widths = [CHECK_WIDTH, ...COLUMNS.map((c) => c.width)];
+  const table = el(
+    "table",
+    { style: `min-width: ${widths.reduce((sum, w) => sum + w, 0)}px` },
+    el(
+      "colgroup",
+      {},
+      widths.map((w) => el("col", { style: `width: ${w}px` })),
+    ),
+    el("thead", {}, ui.head),
+    ui.rows,
   );
-  ui.tableNote = el('span', { class: 'note' });
-  ui.head = el('tr');
-  ui.rows = el('tbody');
-  ui.scroller = el('div', { class: 'scroller', onscroll: () => renderRows() }, el('table', {}, el('thead', {}, ui.head), ui.rows));
+  ui.scroller = el(
+    "div",
+    { class: "scroller", onscroll: () => renderRows() },
+    table,
+  );
   new ResizeObserver(() => renderRows()).observe(ui.scroller);
   const download = (name, text) => {
-    const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
+    const link = el("a", {
+      href: URL.createObjectURL(new Blob([text], { type: "text/csv" })),
+      download: name,
+    });
     link.click();
     URL.revokeObjectURL(link.href);
   };
-  const stem = () => lanes[view.tableSlot].slot.record.key.replaceAll('/', '-');
-  return el(
-    'section',
-    { class: 'pane', id: 'table', 'aria-label': 'Table' },
-    el(
-      'div',
-      { class: 'toolbar' },
-      ui.tableSlot,
-      ui.tableNote,
-      el('button', {
-        type: 'button',
-        name: 'download-members',
-        text: 'Download initial conditions',
-        title: 'The checked members as CSV, or every member in the table when none is checked',
-        onclick: () => {
-          const l = lanes[view.tableSlot];
-          const indices = l.pinned.size > 0 ? [...l.pinned].sort((a, b) => a - b) : l.slot.members;
-          download(`${stem()}-initial-conditions.csv`, l.slot.branch.csv(indices, unit()));
-        },
+  const stem = () => slot.record.key.replaceAll("/", "-");
+  const button = (name, text, tip, onclick) => {
+    const node = el(
+      "span",
+      { class: "action" },
+      el("button", {
+        type: "button",
+        name,
+        text,
+        "aria-description": tip,
+        onclick,
       }),
-      el('button', {
-        type: 'button',
-        name: 'download-states',
-        text: 'Download states of the orbit',
-        title: 'The selected member propagated over one period, as CSV',
-        onclick: () => {
-          const { slot } = lanes[view.tableSlot];
-          download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit()));
+    );
+    node.append(explain(node, tip, text));
+    return node;
+  };
+  return el(
+    "section",
+    { id: "table", "aria-label": "Table" },
+    el(
+      "header",
+      {},
+      el("h2", { text: "Table" }),
+      ui.tableCount,
+      button(
+        "download-members",
+        "Initial conditions (CSV)",
+        TIP.members,
+        () => {
+          const indices =
+            drawn.checked.size > 0
+              ? [...drawn.checked].sort((a, b) => a - b)
+              : slot.members;
+          download(
+            `${stem()}-initial-conditions.csv`,
+            slot.branch.csv(indices, unit()),
+          );
         },
+      ),
+      button("download-states", "States of the orbit (CSV)", TIP.states, () => {
+        download(
+          `${stem()}-member-${slot.member + 1}-states.csv`,
+          statesCsv(slot.branch.orbit(slot.member), unit()),
+        );
       }),
     ),
     ui.scroller,
   );
 }
 
-/** Fills the table for its slot. With `reorder`, the rows are sorted again, as after a change of the members or of the units. */
+/** Fills the table. With `reorder`, the rows are sorted again, as after a change of the members or of the units. */
 function syncTable(reorder) {
-  const l = lanes[view.tableSlot];
-  const { slot } = l;
-  for (const input of ui.tableSlot.querySelectorAll('input')) input.checked = Number(input.value) === view.tableSlot;
-  ui.scroller.dataset.slot = l.id;
   if (reorder || ui.order === undefined) {
     const u = unit();
     const branch = slot.branch;
     const { key, down } = view.sort;
-    const column = ['x', 'y', 'z', 'vx', 'vy', 'vz'].indexOf(key);
+    const column = ["x", "y", "z", "vx", "vy", "vz"].indexOf(key);
     const value =
-      key === 'member' ? (i) => i : key === 'source' ? (i) => branch.source[i] : column >= 0 ? (i) => branch.state[6 * i + column] : (i) => branch[key][i];
-    ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
+      key === "member"
+        ? (i) => i
+        : key === "source"
+          ? (i) => branch.source[i]
+          : column >= 0
+            ? (i) => branch.state[6 * i + column]
+            : (i) => branch[key][i];
+    ui.order = Array.from(slot.members).sort(
+      (a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b),
+    );
+    const shown = el("th", { scope: "col" }, el("span", { text: "show" }));
+    shown.append(explain(shown, TIP.check, "the column show"));
     ui.head.replaceChildren(
-      el('th', { scope: 'col', text: 'Show' }),
-      ...COLUMNS.map(([id, name, unitName]) =>
-        el(
-          'th',
-          { scope: 'col', 'aria-sort': key === id ? (down ? 'descending' : 'ascending') : 'none' },
-          el('button', {
-            type: 'button',
-            text: `${name}${unitName(u) ? ` (${unitName(u)})` : ''}`,
+      shown,
+      ...COLUMNS.map(({ id, title, tip }) => {
+        const cell = el(
+          "th",
+          {
+            scope: "col",
+            "aria-sort":
+              key === id ? (down ? "descending" : "ascending") : "none",
+          },
+          el("button", {
+            type: "button",
+            text: title(u),
             onclick: () => {
               view.sort = { key: id, down: key === id && !down };
               syncTable(true);
             },
           }),
-        ),
-      ),
+        );
+        if (tip) cell.append(explain(cell, tip, title(u)));
+        return cell;
+      }),
     );
   }
-  const checked = l.pinned.size;
-  ui.tableNote.textContent = `${ui.order.length} members${checked > 0 ? `, ${checked} checked` : ''}`;
-  // the rows are written first, since the table cannot scroll to the selected member before it has its height
+  ui.tableCount.textContent = `${ui.order.length} members, ${drawn.checked.size} checked`;
+  // the rows are written first, since the table cannot be scrolled to the selected member before it has its height
   renderRows();
   const at = ui.order.indexOf(slot.member);
   const height = rowHeight();
   const [top, tall] = [ui.scroller.scrollTop, ui.scroller.clientHeight];
-  if (at < 0 || tall === 0 || (at * height >= top && (at + 3) * height <= top + tall)) return;
+  if (
+    at < 0 ||
+    tall === 0 ||
+    (at * height >= top && (at + 3) * height <= top + tall)
+  )
+    return;
   ui.scroller.scrollTop = Math.max(0, (at + 1.5) * height - tall / 2);
   renderRows();
 }
 
-const rowHeight = () => parseFloat(getComputedStyle(ui.scroller).getPropertyValue('--row')) || 28;
+const rowHeight = () =>
+  parseFloat(getComputedStyle(ui.scroller).getPropertyValue("--row")) || 28;
 
 function renderRows() {
   const order = ui.order ?? [];
-  const l = lanes[view.tableSlot];
-  const branch = l.slot.branch;
+  const branch = slot.branch;
   const u = unit();
   const height = rowHeight();
   const first = Math.max(0, Math.floor(ui.scroller.scrollTop / height) - 6);
-  const last = Math.min(order.length, first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12);
-  const spacer = (rows) => el('tr', { class: 'spacer', 'aria-hidden': 'true', style: `height: ${rows * height}px` });
+  const last = Math.min(
+    order.length,
+    first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12,
+  );
+  const spacer = (rows) =>
+    el("tr", {
+      class: "spacer",
+      "aria-hidden": "true",
+      style: `height: ${rows * height}px`,
+    });
   const rows = [];
   for (let k = first; k < last; k++) {
     const i = order[k];
     const m = branch.member(i);
-    const check = el('input', {
-      type: 'checkbox',
-      checked: l.pinned.has(i),
-      'aria-label': `Show member ${i + 1} in the viewer`,
+    const check = el("input", {
+      type: "checkbox",
+      checked: drawn.checked.has(i),
+      "aria-label": `Show member ${i + 1} in the viewer`,
       onchange: () => {
-        if (check.checked) l.pinned.add(i);
-        else l.pinned.delete(i);
+        if (check.checked) drawn.checked.add(i);
+        else drawn.checked.delete(i);
         syncTable(false);
-        mark(SCENE, l);
+        mark(SCENE);
       },
     });
     rows.push(
       el(
-        'tr',
+        "tr",
         {
-          class: i === l.slot.member ? 'selected' : '',
-          'aria-selected': String(i === l.slot.member),
-          'data-member': String(i),
-          onclick: (event) => event.target !== check && picked(l, i),
+          class: i === slot.member ? "selected" : "",
+          "aria-selected": String(i === slot.member),
+          "data-member": String(i),
+          onclick: (event) => event.target !== check && picked(i),
         },
-        el('td', {}, check),
-        COLUMNS.map(([id, , , text]) =>
-          el('td', {}, id === 'member' ? el('button', { type: 'button', text: text(m, u), 'aria-label': `Select member ${i + 1}` }) : text(m, u)),
+        el("td", {}, check),
+        COLUMNS.map(({ id, text }) =>
+          el(
+            "td",
+            {},
+            id === "member"
+              ? el("button", {
+                  type: "button",
+                  text: text(m, u),
+                  "aria-label": `Select member ${i + 1}`,
+                })
+              : text(m, u),
+          ),
         ),
       ),
     );
@@ -1254,132 +1506,178 @@ function renderRows() {
   ui.rows.replaceChildren(spacer(first), ...rows, spacer(order.length - last));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The system, the limits of the families, and the credits
+// The system, the family, and the credits, below the table.
+
+/** A list of readouts from rows of `[term, tip]`. With `write`, the values are written in the same order, each as a text or as `[text, tip]`. */
+function readouts(rows) {
+  const pairs = rows.map(([term, tip]) => pair(term, tip));
+  const list = el(
+    "dl",
+    { class: "values" },
+    pairs.map((p) => p.node),
+  );
+  const write = (values) =>
+    values.forEach((value, k) => {
+      const [text, tip] = Array.isArray(value) ? value : [value];
+      pairs[k].value.textContent = text;
+      if (!Array.isArray(value)) return;
+      pairs[k].node.dataset.tip = tip ?? "";
+      pairs[k].info.style.visibility = tip ? "" : "hidden";
+    });
+  return { list, write, pairs };
+}
 
 function buildAbout() {
-  ui.about = el('div', { class: 'about' });
-  return el('section', { class: 'pane', id: 'about', 'aria-label': 'System and credits' }, ui.about);
+  const meta = catalog.meta;
+  const added =
+    meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
+  const thinning = meta.thinning
+    ? `each family branch is thinned to at most ${meta.thinning.members} members`
+    : "the families are thinned";
+  ui.systemName = el("h2");
+  ui.aboutSystem = readouts([
+    ["mass ratio"],
+    ["DU"],
+    ["TU"],
+    [""],
+    [""],
+    ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`]),
+  ]);
+  ui.familyName = el("h2");
+  ui.aboutFamily = readouts([
+    ["members", TIP.kept],
+    ["JPL", TIP.jpl],
+    ["DyLAN", TIP.added],
+    ["mirror of", TIP.mirror],
+    ["pieces", TIP.pieces],
+    ...["period", "jacobi", "stability"].map((p) => [
+      PARAMETER[p].name,
+      PARAMETER[p].tip,
+    ]),
+    ["first end", ""],
+    ["last end", ""],
+  ]);
+  return el(
+    "footer",
+    { id: "about" },
+    el(
+      "section",
+      { "aria-label": "System" },
+      ui.systemName,
+      ui.aboutSystem.list,
+    ),
+    el(
+      "section",
+      { "aria-label": "Family" },
+      ui.familyName,
+      ui.aboutFamily.list,
+    ),
+    el(
+      "section",
+      { class: "credits", "aria-label": "Credits" },
+      el("h2", { text: "Credits" }),
+      el(
+        "p",
+        {},
+        `Data: NASA/JPL Solar System Dynamics, retrieved on ${meta.retrieved}, from the `,
+        el("a", { href: meta.address, rel: "noopener", text: meta.title }),
+        ` (${meta.address}).`,
+      ),
+      el("p", {
+        text: `Changes to JPL's data: ${thinning}, the branches that mirror another branch are computed from it${added ? ", and the members with the source DyLAN are added past the ends of the families of JPL. The added members are computed with PyDyLAN" : ""}.`,
+      }),
+      el("p", {
+        text: "JPL calls the length unit LU. It is written DU in this page.",
+      }),
+      el("p", {
+        text: "The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.",
+      }),
+    ),
+  );
 }
 
 function syncAbout() {
   const s = system();
   const u = unit();
-  const list = (pairs) =>
-    el(
-      'dl',
-      {},
-      pairs.flatMap(([term, text]) => [el('dt', { text: term }), el('dd', { text })]),
-    );
-  const point = (p) => `${show(p[0] * u.length, 9)}, ${show(p[1] * u.length, 9)}${u.dimensional ? ' km' : ''}`;
-  const family = (l) => {
-    const r = l.slot.record;
-    const limits = r.limits ?? {};
-    const name = [catalog.families.find((f) => f.id === r.family)?.name, r.libr === null ? null : `L${r.libr}`, branchName(r.branch) || null]
+  const point = (p) =>
+    `${fixed(p[0] * u.length, 9)}, ${fixed(p[1] * u.length, 9)}${u.dimensional ? " km" : ""}`;
+  ui.systemName.textContent = s.name;
+  ui.aboutSystem.pairs[3].node.querySelector("dt span").textContent =
+    `${s.primary} radius`;
+  ui.aboutSystem.pairs[4].node.querySelector("dt span").textContent =
+    `${s.secondary} radius`;
+  ui.aboutSystem.write([
+    show(s.mass_ratio, 10),
+    `${show(s.lunit, 10)} km`,
+    `${show(s.tunit, 10)} s = ${show(s.tunit / 86400, 8)} d`,
+    `${show(s.radius_primary, 7)} km`,
+    `${show(s.radius_secondary, 7)} km`,
+    ...s.L.map(point),
+  ]);
+
+  const r = slot.record;
+  const name = (record) =>
+    [
+      catalog.families.find((f) => f.id === record.family)?.name,
+      record.libr === null ? null : `L${record.libr}`,
+      branchName(record.branch) || null,
+    ]
       .filter(Boolean)
-      .join(', ');
-    const range = (property) => {
-      const [lo, hi] = limits[property] ?? extentOf(l, property);
-      const factor = PROPERTY[property].factor?.(u) ?? 1;
-      const word = PROPERTY[property].unit(u);
-      return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ''}`;
-    };
-    const ends = (r.ends ?? []).map((end, k) => {
-      if (end === null || end === undefined) return null;
-      // the reason is a short phrase, marked as natural where JPL's members reach the end, and the detail is made of sentences
-      const reason = String(end.reason ?? '').replace(/^natural: /, '');
-      const text = [reason && `${reason[0].toUpperCase()}${reason.slice(1)}.`, end.detail].filter(Boolean).join(' ');
-      return [k === 0 ? 'End at the first member' : 'End at the last member', text];
-    });
-    const members = [
-      `${l.slot.branch.count} in this page`,
-      r.jpl !== undefined ? `${r.jpl} in JPL's catalog` : null,
-      r.added ? `${r.added} added with PyDyLAN` : null,
-      r.mirror_of ? 'computed as a mirror image' : null,
-      r.pieces?.length > 0 ? `in ${r.pieces.length + 1} pieces` : null,
-    ];
-    return el(
-      'section',
-      { 'data-slot': l.id },
-      el('h3', { text: `${l.name} family: ${name}` }),
-      list([
-        ['Members', members.filter(Boolean).join(', ')],
-        ['Period', range('period')],
-        ['Jacobi constant', range('jacobi')],
-        ['Stability index', range('stability')],
-        ...ends.filter(Boolean),
-      ]),
-    );
+      .join(", ");
+  const range = (parameter) => {
+    const [lo, hi] = r.limits?.[parameter] ?? extentOf(parameter);
+    const factor = PARAMETER[parameter].factor?.(u) ?? 1;
+    const word = PARAMETER[parameter].unit(u);
+    return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ""}`;
   };
-  const meta = catalog.meta;
-  const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
-  const thinning = meta.thinning ? `each family branch is thinned to at most ${meta.thinning.members} members` : 'the families are thinned';
-  ui.about.replaceChildren(
-    el(
-      'section',
-      {},
-      el('h3', { text: `${s.name} system` }),
-      list([
-        ['Mass ratio', show(s.mass_ratio, 10)],
-        ['Length unit (LU)', `${show(s.lunit, 10)} km`],
-        ['Time unit (TU)', `${show(s.tunit, 10)} s, or ${show(s.tunit / 86400, 8)} days`],
-        [`Radius of ${the(s.primary)}`, `${show(s.radius_primary, 7)} km`],
-        [`Radius of ${the(s.secondary)}`, `${show(s.radius_secondary, 7)} km`],
-        ...s.L.map((p, k) => [`L${k + 1} (x, y)`, point(p)]),
-      ]),
-    ),
-    ...lanes.map(family),
-    el(
-      'section',
-      { class: 'credits' },
-      el('h3', { text: 'Credits' }),
-      el(
-        'p',
-        {},
-        `Data: NASA/JPL Solar System Dynamics, retrieved on ${meta.retrieved}, from the `,
-        el('a', { href: meta.address, rel: 'noopener', text: meta.title }),
-        ` (${meta.address}).`,
-      ),
-      el('p', {
-        text: `Changes to JPL's data: ${thinning}, the branches that mirror another branch are computed from it${added ? ', and the members with the source DyLAN are added past the ends of the families of JPL. The added members are computed with PyDyLAN' : ''}.`,
-      }),
-      el('p', { text: 'The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.' }),
-    ),
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-function showTab(tab) {
-  view.tab = tab;
-  document.body.dataset.tab = tab;
-  for (const button of ui.tabs.children) button.setAttribute('aria-selected', String(button.value === tab));
-  for (const pane of document.querySelectorAll('.pane')) pane.classList.toggle('active', pane.id === tab);
-  syncTable(false);
-  drawChart();
+  // the reason of an end is a short phrase, marked as natural where JPL's members reach the end. its detail, made of sentences, is
+  // the explanation of the reason
+  const end = (k) => {
+    const given = r.ends?.[k];
+    if (given === null || given === undefined) return ["–"];
+    return [
+      String(given.reason ?? "").replace(/^natural: /, "") || "–",
+      given.detail || undefined,
+    ];
+  };
+  const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
+  ui.familyName.textContent = name(r);
+  ui.aboutFamily.write([
+    String(slot.branch.count),
+    r.jpl === undefined ? "–" : String(r.jpl),
+    String(r.added ?? 0),
+    mirrored ? name(mirrored) : "–",
+    String((r.pieces?.length ?? 0) + 1),
+    range("period"),
+    range("jacobi"),
+    range("stability"),
+    end(0),
+    end(1),
+  ]);
 }
 
 function applyTheme() {
-  view.theme = darkScheme.matches ? 'dark' : 'light';
+  view.theme = darkScheme.matches ? "dark" : "light";
   document.documentElement.dataset.theme = view.theme;
-  viewer?.setAttribute('theme', view.theme);
-  for (const l of lanes) syncLegend(l);
+  viewer?.setAttribute("theme", view.theme);
   mark(SCENE);
 }
 
-document.body.dataset.layout = query.get('layout') === 'stack' ? 'stack' : 'side';
+// the arrangement of the first screen is chosen with ?layout=a, b, or c, until one of the three is kept
+document.body.dataset.layout =
+  ["b", "c"].find(
+    (id) => id === new URLSearchParams(location.search).get("layout"),
+  ) ?? "a";
 
 /**
- * Puts a viewer for the width of the page in the place of the current one. On a phone the viewer keeps the controls of its panels
- * and drops its readouts of the frame rate, its View group, and its export. A viewer reads `minimal` once, and it arranges its panels
- * as the scene says only at its first load. A new viewer is therefore made when the width crosses that of a phone.
+ * Puts a viewer for the width of the page in the place of the current one. On a phone the viewer keeps the controls of its panels,
+ * and it is without its readouts of the frame rate, its View group, and its export. The attribute `minimal` is read once by a viewer,
+ * hence a new viewer is made when the width crosses the width of a phone.
  */
 function makeViewer() {
-  view.wide = !phone.matches;
-  const made = el('tycho-viewer', {
+  const made = el("tycho-viewer", {
     theme: view.theme,
-    ...(phone.matches ? { minimal: 'panels' } : {}),
-    'ontycho-sketch': (event) => event.detail.live || syncDraw(),
+    ...(phone.matches ? { minimal: "panels" } : {}),
   });
   viewer?.replaceWith(made);
   viewer = made;
@@ -1387,48 +1685,36 @@ function makeViewer() {
   return made;
 }
 
-// what the page says under the viewer when a much shorter orbit is not repeated over the whole period of the other
-ui.rest = el('p', { class: 'rest', role: 'note', hidden: true });
-ui.tabs = el(
-  'nav',
-  { class: 'tabs', role: 'tablist', 'aria-label': 'Panes' },
-  [
-    ['orbits', 'Orbits'],
-    ['chart', 'Parameters'],
-    ['table', 'Table'],
-    ['about', 'System and credits'],
-  ].map(([id, text]) => el('button', { type: 'button', role: 'tab', value: id, text, onclick: () => showTab(id) })),
-);
+ui.status = el("p", { id: "status", role: "status", hidden: true });
 document.body.append(
-  buildBar(),
   el(
-    'section',
-    { class: 'pane', id: 'orbits', 'aria-label': 'Orbits' },
-    lanes.map(buildLane),
-    buildDisplay(),
-    el('p', {
-      class: 'credit',
-      text: `Data: NASA/JPL Solar System Dynamics, retrieved on ${catalog.meta.retrieved}. The changes to the data are listed under System and credits.`,
-    }),
+    "main",
+    { id: "first" },
+    el(
+      "div",
+      { id: "choose" },
+      el("h1", { text: document.title }),
+      buildMenus(),
+      buildDisplay(),
+      buildFilters(),
+    ),
+    el("div", { id: "stage" }, makeViewer()),
+    el("div", { id: "look" }, buildMember(), buildChart()),
   ),
-  el('div', { id: 'stage' }, makeViewer(), ui.rest),
-  ui.tabs,
-  buildChart(),
   buildTable(),
   buildAbout(),
+  ui.status,
+  ui.tip,
 );
-for (const l of lanes) syncLane(l);
+syncChoice();
+syncTable(true);
 syncAbout();
 applyTheme();
-showTab(view.tab);
-darkScheme.addEventListener('change', applyTheme);
-phone.addEventListener('change', () => {
-  // the board of a drawing is the one of the viewer that goes
-  if (view.sketch?.drawing) dropSketch();
+darkScheme.addEventListener("change", applyTheme);
+phone.addEventListener("change", () => {
   makeViewer();
-  showTab(!phone.matches && view.tab === 'orbits' ? 'chart' : view.tab);
   mark(FIT);
 });
 
-/** What a test or the console of the browser reads: the catalog, the slots, the choices of the page, and `idle()`. */
-globalThis.catalogPage = { catalog, lanes, view, ui, idle };
+/** What a test or the console of the browser reads: the catalog, the family, the choices of the person, and `idle()`. */
+globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle };

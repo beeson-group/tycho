@@ -1,4 +1,4 @@
-"""The periodic-orbit catalog example: the order along a family, the duplicates, the mirror images, the added members, the thinning,
+"""The periodic orbit catalog example: the order along a family, the duplicates, the mirror images, the added members, the thinning,
 and the page built from the sample of JPL's answers in ``examples/periodic-orbit-catalog/sample``."""
 
 from __future__ import annotations
@@ -409,7 +409,7 @@ def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
     html = page.read_text(encoding="utf-8")
     assert '<script type="application/octet-stream" id="catalog-data" data-encoding="base64">' in html
     assert html.count('<script type="module">') == 1
-    assert "<title>Periodic-orbit catalog</title>" in html
+    assert "<title>Periodic orbit catalog</title>" in html
     assert "<script src=" not in html
     data = Container.read(tmp_path / "periodic-orbit-catalog.tyd")
     catalog = data.meta["catalog"]

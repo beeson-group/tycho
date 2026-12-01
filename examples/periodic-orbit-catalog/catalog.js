@@ -255,6 +255,124 @@ export function units(system, dimensional) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Closed curves in the xy plane, with which a drawing is compared with the members of a planar family. A curve is a flat array of the
+// x and the y of its points, and its last point is joined to its first.
+
+/** The options of `propagate` for the orbits of the coarse pass of `Branch.nearest`, and for the orbits of `Branch.distance`. */
+const COARSE = { rtol: 1e-6, atol: 1e-6, maxSamples: 48, minSamples: 32 };
+const FINE = { rtol: 1e-9, atol: 1e-9, maxSamples: 1024, minSamples: 512 };
+
+/**
+ * The closed uniform cubic B-spline of the given control points, as a curve. A closed sketch of the board of a `<tycho-viewer>` is
+ * this spline of its `controlPoints`, in the plane of the panel.
+ *
+ * @param {ArrayLike<number>} controlPoints the control points, `dimension` values per point, of which the first two are read
+ * @param {number} [dimension] the number of values per control point
+ * @param {number} [perSpan] the number of points of the curve per control point
+ * @returns {Float64Array} the curve
+ */
+export function splineCurve(controlPoints, dimension = 3, perSpan = 8) {
+  const n = Math.floor(controlPoints.length / dimension);
+  const curve = new Float64Array(2 * n * perSpan);
+  for (let k = 0; k < perSpan; k++) {
+    const u = k / perSpan;
+    const basis = [(1 - u) ** 3 / 6, (3 * u ** 3 - 6 * u ** 2 + 4) / 6, (-3 * u ** 3 + 3 * u ** 2 + 3 * u + 1) / 6, u ** 3 / 6];
+    for (let j = 0; j < n; j++) {
+      for (let c = 0; c < 2; c++) {
+        let value = 0;
+        for (let i = 0; i < 4; i++) value += basis[i] * controlPoints[((j + i) % n) * dimension + c];
+        curve[2 * (j * perSpan + k) + c] = value;
+      }
+    }
+  }
+  return curve;
+}
+
+/**
+ * The samples of a propagated periodic orbit in the xy plane, as a curve. The last sample is left out, since it is the first again.
+ *
+ * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate` over one period
+ * @returns {Float64Array} the curve
+ */
+export function orbitCurve(orbit) {
+  const n = orbit.time.length - 1;
+  const curve = new Float64Array(2 * n);
+  for (let r = 0; r < n; r++) {
+    curve[2 * r] = orbit.states[6 * r];
+    curve[2 * r + 1] = orbit.states[6 * r + 1];
+  }
+  return curve;
+}
+
+/**
+ * A closed curve sampled again at `count` points at equal steps of its length, from its first point on.
+ *
+ * @param {ArrayLike<number>} curve a closed curve
+ * @param {number} count the number of points
+ * @returns {Float64Array} the curve of `count` points
+ */
+export function resample(curve, count) {
+  const n = curve.length >> 1;
+  const along = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    along[i + 1] = along[i] + Math.hypot(curve[2 * j] - curve[2 * i], curve[2 * j + 1] - curve[2 * i + 1]);
+  }
+  const out = new Float64Array(2 * count);
+  let i = 0;
+  for (let k = 0; k < count; k++) {
+    const s = (k * along[n]) / count;
+    while (i < n - 1 && along[i + 1] <= s) i++;
+    const j = (i + 1) % n;
+    const t = along[i + 1] > along[i] ? (s - along[i]) / (along[i + 1] - along[i]) : 0;
+    out[2 * k] = curve[2 * i] + t * (curve[2 * j] - curve[2 * i]);
+    out[2 * k + 1] = curve[2 * i + 1] + t * (curve[2 * j + 1] - curve[2 * i + 1]);
+  }
+  return out;
+}
+
+/** The mean and the largest distance of the points of the closed curve `a` from the polyline of the closed curve `b`. */
+function fromPoints(a, b) {
+  let sum = 0;
+  let largest = 0;
+  for (let i = 0; i < a.length; i += 2) {
+    let nearest = Infinity;
+    let x0 = b[b.length - 2];
+    let y0 = b[b.length - 1];
+    for (let j = 0; j < b.length; j += 2) {
+      const dx = b[j] - x0;
+      const dy = b[j + 1] - y0;
+      const length2 = dx * dx + dy * dy;
+      const t = length2 > 0 ? Math.min(Math.max(((a[i] - x0) * dx + (a[i + 1] - y0) * dy) / length2, 0), 1) : 0;
+      const ex = a[i] - x0 - t * dx;
+      const ey = a[i + 1] - y0 - t * dy;
+      nearest = Math.min(nearest, ex * ex + ey * ey);
+      x0 = b[j];
+      y0 = b[j + 1];
+    }
+    sum += Math.sqrt(nearest);
+    largest = Math.max(largest, Math.sqrt(nearest));
+  }
+  return [sum / (a.length >> 1), largest];
+}
+
+/**
+ * The distance of two closed curves. The mean distance is the average of two means, from each point of one curve to the polyline of
+ * the other. The largest distance is the larger of the two largest such distances, which is the Hausdorff distance of the curves. The
+ * distance depends neither on the direction nor on the first point of a curve. The mean is weighted by the points, and a drawing is
+ * therefore sampled with `resample` first.
+ *
+ * @param {ArrayLike<number>} a a closed curve
+ * @param {ArrayLike<number>} b a closed curve
+ * @returns {{mean: number, largest: number}} the distances, in the unit of the curves
+ */
+export function curveDistance(a, b) {
+  const [meanA, largestA] = fromPoints(a, b);
+  const [meanB, largestB] = fromPoints(b, a);
+  return { mean: (meanA + meanB) / 2, largest: Math.max(largestA, largestB) };
+}
+
 const BRANCH_NAMES = { N: 'Northern', S: 'Southern', E: 'Eastern', W: 'Western' };
 
 /** The name shown for a branch id: Northern, Southern, Eastern, or Western, and p:q for the two digits of a resonance. */
@@ -345,6 +463,53 @@ export class Branch {
    */
   orbit(i, options) {
     return propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
+  }
+
+  /**
+   * The distance of the xy curve of member `i` from a closed curve, as `curveDistance` measures it.
+   *
+   * @param {number} i the index of the member
+   * @param {ArrayLike<number>} curve a closed curve, best with points at equal steps of its length, as `resample` returns them
+   * @param {object} [options] the options of `propagate` for the orbit of the member
+   * @returns {{mean: number, largest: number}}
+   */
+  distance(i, curve, options = FINE) {
+    return curveDistance(curve, orbitCurve(this.orbit(i, options)));
+  }
+
+  /**
+   * The member whose xy curve is nearest to a closed curve, which is the member with the smallest mean distance of `curveDistance`.
+   * Every member of the branch is compared with the curve in a coarse pass, with few samples of the orbit and of the curve. The
+   * `refine` best members of this pass are then compared as `distance` does, and so are the neighbors of the best of them along the
+   * family, for as long as a neighbor is nearer.
+   *
+   * @param {ArrayLike<number>} curve a closed curve, as for `distance`
+   * @param {{refine?: number}} [options] the number of members that are kept from the coarse pass, 8 by default
+   * @returns {{index: number, mean: number, largest: number}} the member and its distance
+   */
+  nearest(curve, options = {}) {
+    const few = resample(curve, 48);
+    // a member that passes through a body cannot be propagated, and is not compared
+    const mean = (i, points, how) => {
+      try {
+        return this.distance(i, points, how);
+      } catch {
+        return { mean: Infinity, largest: Infinity };
+      }
+    };
+    const coarse = Float64Array.from({ length: this.count }, (_, i) => mean(i, few, COARSE).mean);
+    const ranked = Array.from(coarse.keys()).sort((a, b) => coarse[a] - coarse[b]);
+    const fine = new Map();
+    const at = (i) => {
+      if (!fine.has(i)) fine.set(i, mean(i, curve, FINE));
+      return fine.get(i).mean;
+    };
+    let best = ranked[0];
+    for (const i of ranked.slice(0, options.refine ?? 8)) if (at(i) < at(best)) best = i;
+    for (const step of [-1, 1]) {
+      while (best + step >= 0 && best + step < this.count && at(best + step) < at(best)) best += step;
+    }
+    return { index: best, ...fine.get(best) };
   }
 
   /**

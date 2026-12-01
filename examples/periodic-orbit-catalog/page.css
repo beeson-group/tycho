@@ -387,6 +387,28 @@ dd {
   text-align: right;
 }
 
+.draw,
+.draw .result {
+  display: grid;
+  gap: 6px;
+}
+
+.draw p {
+  margin: 0;
+  color: var(--dim);
+}
+
+.draw .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
 .legend {
   display: flex;
   align-items: center;

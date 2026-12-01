@@ -1,6 +1,6 @@
 // The page of the periodic-orbit catalog. It builds the whole body around one <tycho-viewer>, reads the catalog from the block
 // #catalog-data, and hands the viewer the orbits that it propagates. build.py joins catalog.js and this file into one module.
-import { Catalog, Slot, units, branchName, spread, statesCsv } from './catalog.js';
+import { Catalog, Slot, units, branchName, spread, statesCsv, splineCurve, resample } from './catalog.js';
 
 /* global tycho */
 
@@ -70,6 +70,8 @@ const view = {
   sort: { key: 'member', down: false },
   tab: phone.matches ? 'orbits' : 'chart',
   theme: darkScheme.matches ? 'dark' : 'light',
+  /** The drawing of the person, with its slot, the member to draw, and what was measured, or null. */
+  sketch: null,
 };
 
 /** The page's side of one slot: its colors, what it shows, and the orbits that it has propagated. */
@@ -257,9 +259,27 @@ function surfaceArrays(length) {
   return arrays;
 }
 
+/** The drawing of the person as one closed trajectory in the xy plane of the rotating frame. */
+function sketchArrays(length) {
+  const { curve } = view.sketch;
+  const n = curve.length / 2;
+  const states = new Float64Array(6 * (n + 1));
+  for (let k = 0; k <= n; k++) {
+    states[6 * k] = curve[2 * (k % n)];
+    states[6 * k + 1] = curve[2 * (k % n) + 1];
+  }
+  const { 'sketch/time': unused, ...arrays } = packSet('sketch', [{ time: new Float64Array(n + 1), states }], length);
+  return arrays;
+}
+
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), surfaceArrays(length), ...shownLanes().map((l) => familyArrays(l, length)));
+  return Object.assign(
+    orbitArrays(length),
+    surfaceArrays(length),
+    view.sketch?.curve ? sketchArrays(length) : {},
+    ...shownLanes().map((l) => familyArrays(l, length)),
+  );
 }
 
 // the Sun, the Earth, and the Moon take an article, and the other bodies of the catalog do not
@@ -287,8 +307,16 @@ function sceneOf() {
     sets[`orbit-${l.id}`] = { ...set(`orbit-${l.id}`), trajectories: 1 };
   }
   sets.surfaces = { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' };
+  const drawing = view.sketch?.drawing === true;
+  const drawn = view.sketch?.curve ? true : false;
+  if (drawn) sets.sketch = { frame: 'rotating', trajectories: 1, offsets: 'sketch/offsets', positions: 'sketch/positions' };
 
-  const layers = (inertial) => [
+  // while the person draws, the orbits are not shown. their layers stay without opacity, since the panels are fitted to them
+  const hidden = shown.flatMap((l) => [
+    { kind: 'trajectories', sets: { set: `family-${l.id}` }, members: 'all', color: palette[l.id], opacity: 0, width: 1 },
+    { kind: 'trajectories', sets: { set: `orbit-${l.id}` }, members: { index: 0 }, color: palette[l.id], opacity: 0, width: 1 },
+  ]);
+  const orbits = (inertial) => [
     ...shown.flatMap((l) => [
       {
         kind: 'trajectories',
@@ -317,6 +345,12 @@ function sceneOf() {
         width: 2,
       },
     ]),
+    ...(drawn && !inertial
+      ? [{ kind: 'trajectories', sets: { set: 'sketch' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, dash: [7, 5], width: 2 }]
+      : []),
+  ];
+  const layers = (inertial) => [
+    ...(drawing ? hidden : orbits(inertial)),
     { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.7, width: 1 },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
@@ -328,6 +362,8 @@ function sceneOf() {
   const frame = (label, rest) => ({ label, axes: ['x', 'y', 'z'], unit: u.lengthUnit, ...rest });
   const panel = (label, frameId, camera, inertial) => ({ label, frame: frameId, camera, reference, layers: layers(inertial) });
   const first = { kind: 'panel', id: 'p1' };
+  // a drawing is made and shown in the xy plane, which a phone shows in place of the 3d panel for as long as the drawing is kept
+  const only = view.sketch === null ? 'rotating' : 'rotating-xy';
 
   return {
     format: 'tycho-scene',
@@ -359,7 +395,7 @@ function sceneOf() {
     readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
     initial: {
       clock: { channel: 'time' },
-      panels: view.wide ? { p1: { panel: 'rotating' }, p2: { panel: 'rotating-xy' } } : { p1: { panel: 'rotating' } },
+      panels: view.wide ? { p1: { panel: 'rotating' }, p2: { panel: 'rotating-xy' } } : { p1: { panel: only } },
       layout: view.wide ? { kind: 'split', dir: 'row', ratio: 0.58, a: first, b: { kind: 'panel', id: 'p2' } } : first,
     },
   };
@@ -396,6 +432,7 @@ async function flush() {
       const arrays = allArrays();
       await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
       loaded = true;
+      if (view.sketch?.curve && view.sketch.found === null) await compare(view.sketch);
     } else if (level > 0) {
       const { length } = unit();
       const families = level === FAMILY ? marked.filter((l) => l.shown) : [];
@@ -476,6 +513,8 @@ function buildBar() {
       'lu',
       (id) => {
         view.dimensional = id === 'km';
+        // the points of a board are in the units shown
+        if (view.sketch?.drawing) dropSketch();
         for (const l of lanes) syncLane(l);
         syncTable(true);
         syncAbout();
@@ -582,6 +621,7 @@ function buildLane(l) {
     u.where,
     u.values,
     u.legend,
+    buildDraw(l),
     el(
       'details',
       { class: 'filters' },
@@ -604,6 +644,7 @@ function moved(l, wish) {
   const before = l.slot.record;
   l.slot.choose(wish);
   if (l.slot.record !== before) {
+    if (view.sketch?.lane === l) dropSketch();
     l.pinned.clear();
     l.faint.clear();
     l.bold = null;
@@ -710,6 +751,138 @@ function syncSelection(l) {
       ['Stability index', show(m.stability, 6)],
     ].flatMap(([term, text]) => [el('dt', { text: term }), el('dd', { text })]),
   );
+  syncDraw();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The drawing test. The person hides the orbits, draws a member of a planar family on the board of the xy panel, and reads how far
+// the drawing is from this member and from the nearest member of the branch.
+
+/** The key of the panel of the viewer that shows the xy plane of the rotating frame, on which the person draws. */
+const boardKey = () => Object.entries(viewer.state?.panels ?? {}).find(([, shown]) => shown.panel === 'rotating-xy')?.[0];
+
+function buildDraw(l) {
+  const u = l.ui;
+  const button = (text, onclick) => el('button', { type: 'button', text, onclick });
+  u.drawStart = button('Draw it yourself', () => startSketch(l));
+  u.drawHint = el('p');
+  u.drawUndo = button('Undo', () => viewer.undoSketch(boardKey()));
+  u.drawWipe = button('Clear', () => viewer.clearSketches(boardKey()));
+  u.drawTools = el('div', { class: 'row' }, u.drawUndo, u.drawWipe, button('Show the orbits', showOrbits));
+  u.drawOwn = el('p');
+  u.drawNearest = el('p');
+  u.drawPick = button('', () => {
+    const { index } = view.sketch.found;
+    if (!l.slot.members.includes(index)) {
+      for (const f of Object.values(u.filters)) f.low.value = f.high.value = '';
+      filtered(l);
+    }
+    picked(l, index);
+  });
+  u.drawResult = el('div', { class: 'result' }, u.drawOwn, u.drawNearest, el('div', { class: 'row' }, u.drawPick, button('Clear', dropSketch)));
+  u.draw = el('div', { class: 'draw', role: 'group', 'aria-label': 'Drawing test' }, u.drawStart, u.drawHint, u.drawTools, u.drawResult);
+  return u.draw;
+}
+
+function syncDraw() {
+  const { length, lengthUnit } = unit();
+  const far = (d) => `${show(d.mean * length, 3)} ${lengthUnit} on average and ${show(d.largest * length, 3)} ${lengthUnit} at most`;
+  for (const l of lanes) {
+    const u = l.ui;
+    const sketch = view.sketch?.lane === l ? view.sketch : null;
+    const drawing = sketch?.drawing === true;
+    u.draw.hidden = sketch === null && catalog.families.find((f) => f.id === l.slot.record.family)?.planar !== true;
+    u.drawStart.hidden = sketch !== null;
+    u.drawStart.disabled = view.sketch?.drawing === true;
+    u.drawHint.hidden = u.drawTools.hidden = !drawing;
+    u.drawResult.hidden = sketch === null || drawing;
+    if (drawing) {
+      const none = (viewer?.sketches?.[boardKey()] ?? []).length === 0;
+      u.drawHint.textContent = `Draw member ${sketch.target + 1} as one closed curve in the xy plane. The orbits are hidden until you show them.`;
+      u.drawUndo.disabled = u.drawWipe.disabled = none;
+    } else if (sketch !== null && sketch.found === null) {
+      u.drawOwn.textContent = `Comparing your drawing with the ${l.slot.branch.count} members of this branch.`;
+      u.drawNearest.hidden = u.drawPick.hidden = true;
+    } else if (sketch !== null) {
+      const { target, own, found } = sketch;
+      const count = l.slot.branch.count;
+      u.drawNearest.hidden = false;
+      u.drawOwn.textContent = `Your drawing is ${far(own)} from member ${target + 1}, which you drew.`;
+      u.drawNearest.textContent =
+        found.index === target
+          ? `Member ${target + 1} is also the nearest of the ${count} members of this branch.`
+          : `The nearest of the ${count} members of this branch is member ${found.index + 1}, with the Jacobi constant ${show(l.slot.branch.jacobi[found.index], 8)}. Your drawing is ${far(found)} from it.`;
+      u.drawPick.textContent = `Select member ${found.index + 1}`;
+      u.drawPick.hidden = l.slot.member === found.index;
+    }
+  }
+}
+
+/** Hides the orbits and turns the xy panel into a board. The selected member of the slot is the one to draw. */
+async function startSketch(l) {
+  dropSketch();
+  const sketch = { lane: l, target: l.slot.member, drawing: true, curve: null, own: null, found: null, switched: false };
+  view.sketch = sketch;
+  syncDraw();
+  mark(SCENE);
+  await idle();
+  if (view.sketch !== sketch) return;
+  if (boardKey() === undefined) {
+    // the person closed the xy panel, or the page is as narrow as a phone. the first arrangement of the scene has the panel
+    sketch.switched = true;
+    viewer.reset();
+  }
+  viewer.setBoardMode(boardKey(), 'sketch');
+  syncDraw();
+  l.ui.draw.scrollIntoView({ block: 'nearest' });
+}
+
+/** Ends the board, shows the orbits again under the drawing, and compares the drawing with the members of the branch. */
+function showOrbits() {
+  const sketch = view.sketch;
+  const key = boardKey();
+  const drawn = key === undefined ? undefined : viewer.sketches[key]?.at(-1);
+  if (drawn === undefined) return dropSketch();
+  try {
+    const closed = drawn.closed ? drawn : viewer.closeSketch(key, drawn.id);
+    const { length } = unit();
+    sketch.curve = resample(splineCurve(closed.controlPoints), 256).map((v) => v / length);
+  } catch (error) {
+    return say(error.message);
+  }
+  viewer.clearSketches(key);
+  viewer.setBoardMode(key, 'off');
+  sketch.drawing = false;
+  syncDraw();
+  sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
+  mark(SCENE);
+}
+
+/** Compares the drawing with the members of its branch. The browser paints the orbits first, since a branch of long orbits takes a while. */
+async function compare(sketch) {
+  await new Promise((done) => setTimeout(done));
+  if (view.sketch !== sketch) return;
+  const { branch } = sketch.lane.slot;
+  sketch.own = branch.distance(sketch.target, sketch.curve);
+  sketch.found = branch.nearest(sketch.curve);
+  syncDraw();
+  sketch.lane.ui.draw.scrollIntoView({ block: 'nearest' });
+}
+
+/** Removes the drawing and what the page states about it, and ends the board when the person is still drawing. */
+function dropSketch() {
+  const sketch = view.sketch;
+  if (sketch === null) return;
+  const key = boardKey();
+  if (sketch.drawing && key !== undefined) {
+    viewer.clearSketches(key);
+    viewer.setBoardMode(key, 'off');
+  }
+  view.sketch = null;
+  syncDraw();
+  mark(SCENE);
+  // a phone gets its 3d panel back
+  if (sketch.switched && !view.wide) idle().then(() => view.sketch === null && viewer.reset());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1223,6 +1396,7 @@ for (const l of lanes) syncLane(l);
 syncAbout();
 applyTheme();
 showTab(view.tab);
+viewer.addEventListener('tycho-sketch', (event) => event.detail.live || syncDraw());
 darkScheme.addEventListener('change', applyTheme);
 phone.addEventListener('change', () => showTab(!phone.matches && view.tab === 'orbits' ? 'chart' : view.tab));
 

@@ -387,6 +387,94 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
         expect(made.keys).toContain('pinned-a/positions');
       });
 
+      it('hides the orbits for a drawing, and names the member that the drawing is nearest to', async () => {
+        await tab('orbits');
+        const drawing = await run<{ offered: boolean[]; panel: string; lines: number; hint: string; tools: string[]; member: number; sketches: number }>(`
+          const { catalog, lanes, view } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const lane = lanes[0];
+          const shown = (e) => e.getClientRects().length > 0;
+          // the drawing test is offered for a planar family, and the sample may not have the flag
+          const offered = [];
+          for (const [family, planar] of [['halo', false], ['lyapunov', true]]) {
+            catalog.families.find((f) => f.id === family).planar = planar;
+            await set(slot('a').querySelector('select[name=family]'), family);
+            offered.push(shown(lane.ui.draw));
+          }
+          const target = lane.slot.member;
+          lane.ui.drawStart.click();
+          await settle();
+          const key = Object.entries(v.state.panels).find(([, p]) => p.panel === 'rotating-xy')[0];
+          // the drawing is another member than the one to draw, with its samples as the control points of the sketch
+          const member = target + 4;
+          const orbit = lane.slot.branch.orbit(member, { minSamples: 512, maxSamples: 1024 });
+          const points = [];
+          for (let r = 0; r < orbit.time.length - 1; r++) points.push(orbit.states[6 * r], orbit.states[6 * r + 1], 0);
+          v.addSketch(key, points, { closed: true, controlPoints: true });
+          await settle();
+          return {
+            offered,
+            panel: v.scene.panels[v.state.panels[key].panel].camera.plane,
+            lines: v.scene.panels['rotating-xy'].layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0 && l.sets.set !== 'surfaces').length,
+            hint: lane.ui.drawHint.textContent,
+            tools: [...lane.ui.draw.querySelectorAll('button')].filter((b) => shown(b) && !b.disabled).map((b) => b.textContent),
+            member,
+            sketches: v.sketches[key].length,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(drawing.offered).toEqual([false, true]);
+        expect(drawing.panel).toBe('xy');
+        expect(drawing.lines).toBe(0);
+        expect(drawing.hint).toContain(`Draw member ${drawing.member - 3} as one closed curve`);
+        expect(drawing.tools).toEqual(['Undo', 'Clear', 'Show the orbits']);
+        expect(drawing.sketches).toBe(1);
+
+        const shown = await run<{
+          text: string;
+          found: number;
+          mean: number;
+          own: number;
+          sets: string[];
+          lines: number;
+          board: number;
+          picked: number;
+          left: string;
+        }>(`
+          const { lanes, view } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const lane = lanes[0];
+          const press = async (text) => {
+            [...lane.ui.draw.querySelectorAll('button')].find((b) => b.textContent === text && b.getClientRects().length > 0).click();
+            await settle();
+          };
+          await press('Show the orbits');
+          const key = Object.entries(v.state.panels).find(([, p]) => p.panel === 'rotating-xy')[0];
+          const out = {
+            text: lane.ui.drawResult.textContent,
+            found: view.sketch.found.index,
+            mean: view.sketch.found.mean,
+            own: view.sketch.own.mean,
+            sets: Object.keys(v.scene.trajectory_sets),
+            lines: v.scene.panels['rotating-xy'].layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0).length,
+            board: v.sketches[key].length,
+          };
+          await press('Select member ' + (out.found + 1));
+          const picked = lane.slot.member;
+          await press('Clear');
+          return { ...out, picked, left: JSON.stringify([view.sketch, Object.values(v.state.panels).map((p) => p.panel), 'sketch' in v.scene.trajectory_sets]) };`);
+        expect(await errors()).toEqual([]);
+        expect(shown.found).toBe(drawing.member);
+        expect(shown.text).toContain(`from member ${drawing.member - 3}, which you drew`);
+        expect(shown.text).toContain(`is member ${drawing.member + 1}, with the Jacobi constant`);
+        expect(shown.mean).toBeLessThan(1e-3);
+        expect(shown.own).toBeGreaterThan(10 * shown.mean);
+        expect(shown.sets).toContain('sketch');
+        expect(shown.lines).toBeGreaterThan(4);
+        expect(shown.board).toBe(0);
+        expect(shown.picked).toBe(drawing.member);
+        expect(shown.left).toBe(JSON.stringify([null, phone ? ['rotating'] : ['rotating', 'rotating-xy'], false]));
+      });
+
       if (phone)
         it('has the viewer on top, one pane at a time, and controls of the size of a finger', async () => {
           await tab('orbits');

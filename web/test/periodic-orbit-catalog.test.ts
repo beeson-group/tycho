@@ -1,16 +1,22 @@
 // Tests of the catalog module of the example page examples/periodic-orbit-catalog: the equations of motion, the integrator, the mirror
-// images, the filters, the spread of members, the choice of a slot, the units, and the CSV text. The members of the fixture are rows of
+// images, the filters, the spread of members, the choice of a slot, the units, the CSV text, and the distance of a drawing from the
+// members. The members of the fixture are rows of
 // JPL's Three-Body Periodic Orbit Catalog, three per family branch, with JPL's Jacobi constant, period, and stability index.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  Branch,
   Catalog,
   Slot,
   TOLERANCE,
   branchName,
+  curveDistance,
   derivative,
   jacobi,
+  orbitCurve,
   propagate,
+  resample,
+  splineCurve,
   spread,
   statesCsv,
   units,
@@ -53,7 +59,7 @@ function catalog(): Catalog {
   const families = ['lyapunov', 'halo', 'vertical', 'butterfly', 'dro', 'dpo', 'resonant'].map((id) => ({
     id,
     name: id,
-    planar: id === 'lyapunov' || id === 'dro',
+    planar: ['lyapunov', 'dro', 'dpo', 'resonant'].includes(id),
   }));
   const meta = { catalog: { title: 'Three-Body Periodic Orbit Catalog', retrieved: '2026-12-01', systems: fixture.systems, families, branches } };
   return new Catalog({ header: { meta }, has: (name: string) => arrays.has(name), array: (name: string) => arrays.get(name)! });
@@ -317,5 +323,95 @@ describe('the units and the CSV text', () => {
       11 * si.velocity,
       12 * si.velocity,
     ]);
+  });
+});
+
+describe('a drawing compared with the members', () => {
+  /** A circle around the origin as a closed curve of `n` points, from the angle `start` on, in the direction of the sign of `turn`. */
+  const circle = (radius: number, n: number, start = 0, turn = 1): Float64Array =>
+    Float64Array.from({ length: 2 * n }, (_, k) => {
+      const angle = start + (turn * 2 * Math.PI * (k >> 1)) / n;
+      return radius * (k % 2 === 0 ? Math.cos(angle) : Math.sin(angle));
+    });
+
+  // without a secondary, the circular orbits around the primary are periodic in the rotating frame. this family of 41 circles has
+  // the radii 0.30, 0.31, and so on to 0.70
+  const radii = Array.from({ length: 41 }, (_, i) => 0.3 + 0.01 * i);
+  const circles = new Branch(
+    { key: 'test/circles' },
+    { id: 'test', mass_ratio: 0 },
+    Float64Array.from(radii.flatMap((r) => [r, 0, 0, 0, r ** -0.5 - r, 0])),
+    Float64Array.from(radii.map((r) => (2 * Math.PI) / (r ** -1.5 - 1))),
+    new Float64Array(41).fill(1),
+    new Uint8Array(41),
+  );
+
+  it('samples the closed spline of a sketch, and a curve at equal steps of its length', () => {
+    // the uniform cubic B-spline of the corners of a square passes through the middle of the points 1/6, 2/3, and 1/6 of three corners
+    const square = splineCurve(Float64Array.of(1, 1, 0, -1, 1, 0, -1, -1, 0, 1, -1, 0), 3, 8);
+    expect(square.length).toBe(2 * 4 * 8);
+    expect(square[0]).toBeCloseTo((1 + 4 * -1 + -1) / 6, 14);
+    expect(square[1]).toBeCloseTo((1 + 4 * 1 + -1) / 6, 14);
+    expect(Array.from(splineCurve(Float64Array.of(1, 1, -1, 1, -1, -1, 1, -1), 2, 8))).toEqual(Array.from(square));
+
+    // a rectangle of the perimeter 12, from four corners to twelve points at steps of 1
+    const steps = resample(Float64Array.of(0, 0, 4, 0, 4, 2, 0, 2), 12);
+    const expected = [0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 4, 1, 4, 2, 3, 2, 2, 2, 1, 2, 0, 2, 0, 1];
+    expected.forEach((value, k) => expect(steps[k]).toBeCloseTo(value, 12));
+  });
+
+  it('measures a distance that depends neither on the direction nor on the start of the drawing', () => {
+    const inner = circle(1, 720);
+    const outer = circle(1.25, 720);
+    const { mean, largest } = curveDistance(inner, outer);
+    expect(mean).toBeCloseTo(0.25, 4);
+    expect(largest).toBeCloseTo(0.25, 4);
+    // the same points, from the point 100 on and in the other direction
+    const turned = curveDistance(circle(1, 720, (2 * Math.PI * 100) / 720, -1), outer);
+    expect(turned.mean).toBeCloseTo(mean, 12);
+    expect(turned.largest).toBeCloseTo(largest, 12);
+
+    // a point of a square is at most half a diagonal minus the radius away from the circle inside it, and the circle touches its sides
+    const box = resample(Float64Array.of(1, 1, -1, 1, -1, -1, 1, -1), 400);
+    const boxed = curveDistance(box, inner);
+    expect(boxed.largest).toBeCloseTo(Math.SQRT2 - 1, 4);
+    expect(boxed.mean).toBeGreaterThan(0.05);
+    expect(boxed.mean).toBeLessThan(boxed.largest);
+    expect(curveDistance(inner, box)).toEqual(boxed);
+  });
+
+  it('finds a JPL member of a planar branch from its own samples, at a distance near zero', () => {
+    const made = catalog();
+    for (const key of ['earth-moon/lyapunov/L1', 'earth-moon/dro', 'earth-moon/dpo', 'earth-moon/resonant/32']) {
+      const branch = made.branch(key);
+      for (let i = 0; i < branch.count; i++) {
+        const sketch = resample(orbitCurve(branch.orbit(i, { maxSamples: 2048, minSamples: 512 })), 256);
+        const found = branch.nearest(sketch);
+        expect(found.index, `${key}, member ${i}`).toBe(i);
+        expect(found.mean, `${key}, member ${i}`).toBeLessThan(3e-4);
+        expect(found.largest).toBeLessThan(3e-3);
+        expect(branch.distance(i, sketch)).toEqual({ mean: found.mean, largest: found.largest });
+      }
+    }
+  });
+
+  it('finds the neighbor of a member from a scaled copy of it, at a distance of the right size', () => {
+    // member 15 has the radius 0.45, and its copy scaled to the radius 0.46 is member 16
+    const scaled = resample(orbitCurve(circles.orbit(15, { minSamples: 512 })), 256).map((v) => (v * 0.46) / 0.45);
+    const neighbor = circles.nearest(scaled);
+    expect(neighbor.index).toBe(16);
+    expect(neighbor.mean).toBeLessThan(2e-4);
+
+    // a circle between two members is found at the member nearer to it, at the difference of the radii, however it was drawn
+    const found = circles.nearest(circle(0.4537, 256, 4, -1));
+    expect(found.index).toBe(15);
+    expect(found.mean).toBeCloseTo(0.0037, 4);
+    expect(found.largest).toBeCloseTo(0.0037, 3);
+    expect(circles.distance(16, circle(0.4537, 256)).mean).toBeCloseTo(0.0063, 4);
+
+    // the search does not stop at the members that the coarse pass ranks first
+    expect(circles.nearest(circle(0.4537, 256), { refine: 1 }).index).toBe(15);
+    expect(circles.nearest(circle(0.2, 256)).index).toBe(0);
+    expect(circles.nearest(circle(0.9, 256)).index).toBe(40);
   });
 });

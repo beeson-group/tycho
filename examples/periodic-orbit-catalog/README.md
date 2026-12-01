@@ -2,7 +2,7 @@
 
 The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page is built, and where its input is downloaded from, is described in the docstring of [`build.py`](build.py).
 
-[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), an integrator, the choice of a family and a member, the units, and the text of the CSV files. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
+[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a drawing from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
 
 ## Importing the module
 
@@ -31,11 +31,12 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. A branch that is the mirror image of another branch is computed from it at its first use. |
-| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(property, i)`, `extent(property)`, `filter(ranges)`, `orbit(i, options)`, and `csv(indices, unit)`. |
+| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(property, i)`, `extent(property)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, and `nearest(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, selected with `select(i)`, and previewed with `spread(count)`. |
 | `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
 | `units` | The factors and the names of the units of a system, which are nondimensional or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
+| `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves in the xy plane and their distance, as described under the drawing test. |
 | `TOLERANCE`, `PROPERTIES` | The default tolerance of `propagate`, and the properties by which members are filtered. |
 
 ## Integrator
@@ -59,6 +60,26 @@ With $10^{-12}$, 99% of the orbits are closed to less than $10^{-8}$ length unit
 The samples of `propagate` are the ends of the accepted steps, which lie close together where the motion is fast. With `maxSamples`, every k-th end is kept, for the smallest k that fits, and the last end is always kept. With `minSamples`, every step is cut into equal parts by the dense output of the pair, which is of order 4.
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
+
+## Drawing test
+
+For a planar family, the page offers the control "Draw it yourself". With it the orbits are hidden, and the xy panel becomes a board of the viewer, on which the person draws the selected member as one closed curve. When the orbits are shown again, the page states the distance of the drawing from this member, and the member of the branch that is nearest to the drawing.
+
+A curve is a flat array of the x and the y of its points, in nondimensional length units, and its last point is joined to its first. A sketch of the board is turned into a curve with `splineCurve`, and a propagated orbit with `orbitCurve`. With `resample`, a curve is sampled again at equal steps of its length.
+
+```js
+const drawing = resample(splineCurve(sketch.controlPoints), 256);
+const { mean, largest } = branch.distance(slot.member, drawing);
+const nearest = branch.nearest(drawing); // { index, mean, largest }
+```
+
+`curveDistance` returns two numbers. The mean distance is the average of two means, from each point of one curve to the polyline of the other. The largest distance is the larger of the two largest such distances, which is the Hausdorff distance. Neither depends on the direction or on the first point of a curve.
+
+In `Branch.distance`, the drawing is compared with the orbit of one member, sampled 512 to 1024 times at a tolerance of $10^{-9}$. With a drawing of 256 points, the mean distance of a member from its own curve is below $3 \times 10^{-4}$ length units, and the largest distance below $3 \times 10^{-3}$, for the members of the test.
+
+In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated is left out.
+
+For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, a member within about $10^{-3}$ length units of the nearest one may be returned in its place.
 
 ## Tests
 

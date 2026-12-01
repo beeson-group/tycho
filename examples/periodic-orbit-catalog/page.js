@@ -12,44 +12,36 @@ const PHONE = '(max-width: 760px)';
 // turbo, sampled at ten equal steps
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
-/** The parameters of a member that the page shows, each with its label, its explanation, its unit, and the title of its axis when it differs from the label. */
+/**
+ * The parameters of a member that the page shows. Each has its short label for a menu, a readout, or a column, its long label for
+ * an axis, a filter, or a range, and its unit. The title of its axis is given where it differs from the long label, and the title
+ * of the colorbar for its logarithm where it is colored by one.
+ */
 const PARAMETER = {
-  jacobi: { name: 'C', tip: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².', log: false, unit: () => '' },
-  period: { name: 'T', tip: 'The period of the orbit.', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
+  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
+  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
   stability: {
     name: 'stability',
-    tip: 'The stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|), where λₘₐₓ is the eigenvalue of the monodromy matrix with the largest modulus. It is 1 for a linearly stable orbit.',
+    long: 'Stability index',
     log: true,
     unit: () => '',
-    axis: '½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+    logarithm: 'log₁₀ stability index',
   },
-  x: { name: 'x₀', tip: 'The x of the initial state.', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
 };
 
-/** The explanations of the controls and the values that are not parameters. */
+/** The explanations, which are kept only for what a label cannot tell. */
 const TIP = {
-  libr: 'The libration point of the family. The menu is disabled for a family without one.',
-  branch: 'The part of the family, by its symmetry or by its resonance p:q. The menu is disabled for a family without branches.',
-  units: 'DU is the distance between the two bodies. The rotating frame turns by 1 rad in 1 TU.',
-  color: 'The parameter that colors the family in the viewer and the points of the parameter panel. A wide range of the stability is colored by its logarithm.',
-  preview: 'The number of members drawn faintly behind the selected one, spread evenly over the filtered members.',
-  filters: 'Only the members inside every range are kept in the slider, the family, the parameter panel, and the table. An empty field does not bound.',
-  count: 'The members that the filters keep, of the members of the branch.',
-  member: 'The members in the order of continuation along the family.',
-  mu: 'The mass ratio of the system, m₂/(m₁ + m₂), with m₁ the mass of the larger body.',
-  display: 'The units, the coloring of the family, and the number of previewed members.',
-  table: 'The members that the filters keep, with their initial conditions and their parameters.',
+  jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
-  chart: 'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.',
-  check: 'The checked members are drawn together in the viewer.',
   members: 'The checked members as CSV, or every member in the table when none is checked.',
-  states: 'The selected member propagated over one period, as CSV.',
   kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
   added: "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
-  mirror: 'A branch that is the mirror image of another branch is computed from it.',
   pieces: 'A piece is a stretch of the family between two gaps.',
 };
+const CHART = 'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.';
 
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
@@ -80,6 +72,11 @@ const subscript = (n) => String(n).replace(/\d/g, (d) => '₀₁₂₃₄₅₆�
 const ICONS = {
   download: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'],
   chevronDown: ['m6 9 6 6 6-6'],
+  info: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'],
+  settings: [
+    'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+    'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+  ],
 };
 
 function icon(name) {
@@ -134,10 +131,10 @@ function scaleOf(parameter, lo, hi) {
   return { log, lo, hi, to: (v) => (b > a ? (f(v) - a) / (b - a) : 0.5) };
 }
 
-/** The label of a parameter with its unit, as the title of an axis, a filter, or a column. */
-function titled(parameter, u) {
+/** The short label of a parameter with its unit, as the title of a column, or its label `of` another length. */
+function titled(parameter, u, of = 'name') {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter].name}${name ? ` (${name})` : ''}`;
+  return `${PARAMETER[parameter][of]}${name ? ` (${name})` : ''}`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -186,11 +183,10 @@ function coloring() {
   const [lo, hi] = extentOf(parameter);
   const log = scaleOf(parameter, lo, hi).log;
   const f = log ? Math.log10 : (v) => v * factor;
-  const name = PARAMETER[parameter].name;
   return {
     value: (i) => f(slot.branch.value(parameter, i)),
     range: [f(lo), hi > lo ? f(hi) : f(lo) + 1],
-    label: log ? `log₁₀ ${name}` : name,
+    label: log ? PARAMETER[parameter].logarithm : PARAMETER[parameter].long,
     unit: PARAMETER[parameter].unit(u),
   };
 }
@@ -468,8 +464,8 @@ function idle() {
   });
 }
 
-// The explanations. Each is a tooltip of the control or the value that it explains, shown under the pointer of a mouse and at the
-// focus of the keyboard. On a touch screen the same text is opened with the small "i" beside the label.
+// The explanations. Each is the tooltip of an info icon beside the label that it explains. The tooltip is opened while the pointer
+// of a mouse is over the icon, while the icon has the focus of the keyboard, and by a tap on the icon.
 
 const ui = {};
 ui.tip = el('div', { id: 'tip', role: 'tooltip', hidden: true });
@@ -492,34 +488,33 @@ function hideTip() {
   ui.tip.hidden = true;
 }
 
-/** Makes `text` the explanation of `node`, and returns the "i" that opens it on a touch screen. */
-function explain(node, text, name) {
-  node.dataset.tip = text;
-  return el('button', {
-    type: 'button',
-    class: 'info',
-    text: 'i',
-    'aria-label': `About ${name}`,
-    onclick: (event) => {
-      event.stopPropagation();
-      if (explained === node) hideTip();
-      else showTip(node);
+/** The info icon that opens `text`, the explanation of what is called `name`. */
+function info(text, name) {
+  const node = el(
+    'button',
+    {
+      type: 'button',
+      class: 'info',
+      'data-tip': text,
+      'aria-label': `About ${name}`,
+      'aria-describedby': 'tip',
+      // a tap opens and closes the explanation. under a mouse it is already open
+      onclick: (event) => (explained === node && event.pointerType !== 'mouse' ? hideTip() : showTip(node)),
     },
-  });
+    icon('info'),
+  );
+  return node;
 }
 
 document.addEventListener('pointerover', (event) => {
   if (event.pointerType !== 'mouse') return;
-  const anchor = event.target.closest?.('[data-tip]') ?? null;
+  const anchor = event.target.closest?.('.info') ?? null;
   if (anchor === explained) return;
   if (anchor === null) hideTip();
   else showTip(anchor);
 });
 document.addEventListener('pointerdown', (event) => event.target.closest?.('.info') || hideTip(), true);
-document.addEventListener('focusin', (event) => {
-  const anchor = event.target.matches?.(':focus-visible') ? event.target.closest('[data-tip]') : null;
-  if (anchor !== null) showTip(anchor);
-});
+document.addEventListener('focusin', (event) => event.target.matches?.('.info:focus-visible') && showTip(event.target));
 document.addEventListener('focusout', hideTip);
 document.addEventListener('keydown', (event) => event.key === 'Escape' && hideTip());
 document.addEventListener('scroll', hideTip, { capture: true, passive: true });
@@ -533,19 +528,14 @@ function say(text) {
   ui.status.hidden = text === '';
 }
 
-/** A labeled control, with its explanation when it has one. */
-function field(name, label, control, tip) {
+function field(name, label, control) {
   control.id = `f-${name}`;
-  const node = el('div', { class: 'field', 'data-field': name });
-  const title = el('span', { class: 'name' }, el('label', { for: control.id, text: label }), tip ? explain(node, tip, label) : null);
-  if (tip) control.setAttribute('aria-description', tip);
-  node.append(title, control);
-  return node;
+  return el('div', { class: 'field', 'data-field': name }, el('span', { class: 'name' }, el('label', { for: control.id, text: label })), control);
 }
 
-function select(name, label, onchange, tip) {
+function select(name, label, onchange) {
   const control = el('select', { name, onchange: () => onchange(control.value) });
-  return { control, field: field(name, label, control, tip) };
+  return { control, field: field(name, label, control) };
 }
 
 function fill(control, options, value) {
@@ -555,7 +545,7 @@ function fill(control, options, value) {
   control.replaceChildren(...shown.map(([id, text]) => el('option', { value: String(id), text, selected: String(id) === String(value) })));
 }
 
-function segmented(name, label, options, value, onchange, tip) {
+function segmented(name, label, options, value, onchange) {
   const group = el(
     'div',
     { class: 'segmented', id: name, role: 'radiogroup', 'aria-label': label },
@@ -563,23 +553,45 @@ function segmented(name, label, options, value, onchange, tip) {
       el('label', {}, el('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onchange(id) }), el('span', { text })),
     ),
   );
-  const node = el('div', { class: 'field', 'data-field': name });
-  node.append(el('span', { class: 'name' }, el('span', { text: label }), explain(node, tip, label)), group);
-  return node;
+  return el('div', { class: 'field', 'data-field': name }, el('span', { class: 'name' }, el('span', { text: label })), group);
 }
 
-/** A label and its value in a list of readouts. The pair has an explanation when `tip` is a text, and an empty text is one that is written later. */
+/** A label and its value in a list of readouts. The pair has an info icon when `tip` is a text, and an empty text is one that is written later. */
 function pair(term, tip) {
   const value = el('dd');
-  const node = el('div', { class: 'pair' });
-  const info = tip === undefined ? null : explain(node, tip, term);
-  node.append(el('dt', {}, el('span', { text: term }), info), value);
-  return { node, value, info };
+  const icon = tip === undefined ? null : info(tip, term);
+  return { node: el('div', { class: 'pair' }, el('dt', {}, el('span', { text: term }), icon), value), value, info: icon };
+}
+
+/**
+ * A button with a chevron that opens and closes `panel`, which is closed at first. `onchange` is called with whether the panel is
+ * open, after each change.
+ */
+function disclosure(name, label, panel, onchange) {
+  panel.hidden = true;
+  const toggle = el(
+    'button',
+    {
+      type: 'button',
+      name,
+      class: 'disclosure',
+      'aria-expanded': 'false',
+      'aria-controls': panel.id,
+      onclick: () => {
+        panel.hidden = !panel.hidden;
+        toggle.setAttribute('aria-expanded', String(!panel.hidden));
+        onchange?.(!panel.hidden);
+      },
+    },
+    icon('chevronDown'),
+    el('span', { text: label }),
+  );
+  return toggle;
 }
 
 function buildMenus() {
-  const menu = (name, label, key, read, tip) => {
-    const made = select(name, label, (value) => moved({ [key]: read(value) }), tip);
+  const menu = (name, label, key, read) => {
+    const made = select(name, label, (value) => moved({ [key]: read(value) }));
     ui[name] = made.control;
     return made.field;
   };
@@ -588,35 +600,25 @@ function buildMenus() {
     { id: 'menus' },
     menu('system', 'System', 'system', String),
     menu('family', 'Family', 'family', String),
-    menu('libr', 'Libration point', 'libr', Number, TIP.libr),
-    menu('branch', 'Branch', 'branch', String, TIP.branch),
+    menu('libr', 'Libration point', 'libr', Number),
+    menu('branch', 'Branch', 'branch', String),
   );
 }
 
-function buildDisplay() {
-  const color = select(
-    'color',
-    'Color',
-    (id) => {
-      view.colorBy = id;
-      mark(SCENE);
-    },
-    TIP.color,
-  );
+function buildSettings() {
+  const color = select('color', 'Color by', (id) => {
+    view.colorBy = id;
+    mark(SCENE);
+  });
   fill(
     color.control,
     ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
     view.colorBy,
   );
-  const count = select(
-    'preview',
-    'Preview',
-    (n) => {
-      view.count = Number(n);
-      mark(SCENE);
-    },
-    TIP.preview,
-  );
+  const count = select('preview', 'Number of orbits', (n) => {
+    view.count = Number(n);
+    mark(SCENE);
+  });
   fill(
     count.control,
     PREVIEWS.map((n) => [n, String(n)]),
@@ -629,80 +631,72 @@ function buildDisplay() {
     syncAbout();
     mark(FIT);
   };
+  const units = [
+    ['du', 'DU, TU'],
+    ['km', 'km, days'],
+  ];
   const panel = el(
     'div',
-    { id: 'display', role: 'group', 'aria-label': 'Display', hidden: true },
-    segmented(
-      'units',
-      'Units',
-      [
-        ['du', 'DU, TU'],
-        ['km', 'km, days'],
-      ],
-      'du',
-      switched,
-      TIP.units,
-    ),
+    { id: 'settings', role: 'group', 'aria-label': 'Settings', hidden: true },
+    segmented('units', 'Units', units, 'du', switched),
     color.field,
     count.field,
   );
-  // the controls of the display are opened over the page, so that nothing below them moves
+  // the settings are opened over the page, so that nothing below them moves
   const toggle = el(
     'button',
-    { type: 'button', name: 'display', 'aria-expanded': 'false', 'aria-controls': 'display', onclick: () => opened(panel.hidden) },
-    el('span', { text: 'Display' }),
-    icon('chevronDown'),
+    {
+      type: 'button',
+      name: 'settings',
+      title: 'Settings',
+      'aria-label': 'Settings',
+      'aria-expanded': 'false',
+      'aria-controls': 'settings',
+      onclick: () => opened(panel.hidden),
+    },
+    icon('settings'),
   );
   const opened = (open) => {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
   };
-  document.addEventListener('pointerdown', (event) => panel.hidden || event.target.closest('#display, button[name=display], #tip') || opened(false));
+  document.addEventListener('pointerdown', (event) => panel.hidden || event.target.closest('#settings, button[name=settings]') || opened(false));
   document.addEventListener('keydown', (event) => event.key === 'Escape' && !panel.hidden && (opened(false), toggle.focus()));
-  const action = el('span', { class: 'action' }, toggle);
-  action.append(explain(action, TIP.display, 'Display'));
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), action, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
 }
 
 function buildFilters() {
   ui.filters = {};
   const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
-    const { name, tip } = PARAMETER[parameter];
     const bound = (word, side) =>
       el('input', {
         type: 'number',
         step: 'any',
         inputmode: 'decimal',
         name: `${parameter}-${word}`,
-        'aria-label': `${name}, ${word}`,
+        'aria-label': `${PARAMETER[parameter].long}, ${word}`,
         oninput: (event) => bounded(parameter, side, event.target.value),
       });
-    const row = el('div', { class: 'range' });
-    const made = { label: el('span'), low: bound('lowest', 0), high: bound('highest', 1) };
+    const made = { label: el('span', { class: 'name' }), low: bound('lowest', 0), high: bound('highest', 1) };
     ui.filters[parameter] = made;
-    row.append(el('span', { class: 'name' }, made.label, explain(row, tip, name)), made.low, made.high);
-    return row;
+    return el('div', { class: 'range' }, made.label, made.low, made.high);
   });
-  ui.count = el('span');
-  const head = el('header');
-  const kept = el('span', { class: 'count' }, ui.count);
-  kept.append(explain(kept, TIP.count, 'the count'));
-  const title = el('h2', { text: 'Filters' });
-  title.append(explain(title, TIP.filters, 'the filters'));
-  head.append(
-    title,
-    kept,
-    el('button', {
-      type: 'button',
-      name: 'clear',
-      text: 'Clear',
-      onclick: () => {
-        for (const f of Object.values(ui.filters)) f.low.value = f.high.value = '';
-        filtered({});
-      },
-    }),
-  );
-  return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, rows);
+  ui.count = el('span', { class: 'count' });
+  const clear = el('button', {
+    type: 'button',
+    name: 'clear',
+    text: 'Clear',
+    onclick: () => {
+      for (const f of Object.values(ui.filters)) f.low.value = f.high.value = '';
+      filtered({});
+    },
+  });
+  // the filters are closed at first. the count beside their title tells whether a filter is set
+  const ranges = el('div', { id: 'ranges' }, rows);
+  const shown = (open) => (clear.style.visibility = open ? '' : 'hidden');
+  const head = el('header', {}, el('h2', {}, disclosure('filters', 'Filters', ranges, shown)), ui.count, clear);
+  shown(false);
+  return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
 }
 
 function buildMember() {
@@ -713,18 +707,20 @@ function buildMember() {
     min: '0',
     step: '1',
     'aria-label': 'Member of the family',
-    'aria-description': TIP.member,
     oninput: () => picked(slot.members[Number(ui.member.value)]),
   });
   ui.values = {};
-  const pairs = [...['jacobi', 'period'].map((p) => [p, PARAMETER[p].name, PARAMETER[p].tip]), ['source', 'source', TIP.source], ['mu', 'μ', TIP.mu]].map(
-    ([id, term, tip]) => {
-      const made = pair(term, tip);
-      made.node.dataset.value = id;
-      ui.values[id] = made.value;
-      return made.node;
-    },
-  );
+  const pairs = [
+    ['jacobi', PARAMETER.jacobi.name, TIP.jacobi],
+    ['period', PARAMETER.period.name],
+    ['source', 'source', TIP.source],
+    ['mu', 'μ'],
+  ].map(([id, term, tip]) => {
+    const made = pair(term, tip);
+    made.node.dataset.value = id;
+    ui.values[id] = made.value;
+    return made.node;
+  });
   return el(
     'section',
     { id: 'member', 'aria-label': 'Member' },
@@ -821,7 +817,7 @@ function syncChoice() {
   for (const [parameter, f] of Object.entries(ui.filters)) {
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const [lo, hi] = extentOf(parameter);
-    f.label.textContent = titled(parameter, u);
+    f.label.textContent = titled(parameter, u, 'long');
     f.low.placeholder = show(lo * factor, 5);
     f.high.placeholder = show(hi * factor, 5);
     const range = slot.ranges[parameter] ?? [];
@@ -848,8 +844,8 @@ function syncSelection() {
 // The parameter panel, one parameter of the members against another.
 
 function buildChart() {
-  const axis = (key) => {
-    const made = select(`chart-${key}`, key, (parameter) => {
+  const axis = (key, label) => {
+    const made = select(`chart-${key}`, label, (parameter) => {
       view.chart[key] = parameter;
       drawChart();
     });
@@ -860,7 +856,7 @@ function buildChart() {
     );
     return made.field;
   };
-  ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${TIP.chart}` });
+  ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${CHART}` });
   ui.chartBox = el('div', { class: 'chart-box' }, ui.chart);
   const pick = (event) => {
     const box = ui.chart.getBoundingClientRect();
@@ -887,9 +883,7 @@ function buildChart() {
     picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
   });
   new ResizeObserver(drawChart).observe(ui.chartBox);
-  const title = el('h2', { text: 'Parameters' });
-  title.append(explain(title, TIP.chart, 'the parameter panel'));
-  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, title, axis('x'), axis('y')), ui.chartBox);
+  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate')), ui.chartBox);
 }
 
 function ticksOf(scale, count) {
@@ -926,7 +920,7 @@ function drawChart() {
   const axis = (parameter) => {
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const [lo, hi] = extentOf(parameter);
-    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: PARAMETER[parameter].axis ?? titled(parameter, u) };
+    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: PARAMETER[parameter].axis ?? titled(parameter, u, 'long') };
   };
   const [ax, ay] = [axis(view.chart.x), axis(view.chart.y)];
   const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));
@@ -1024,10 +1018,9 @@ const COLUMNS = [
     id: p,
     title: (u) => titled(p, u),
     text: (m, u) => fixed(m[p] * (PARAMETER[p].factor?.(u) ?? 1), 8),
-    tip: PARAMETER[p].tip,
     width: 120,
   })),
-  { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 84 },
+  { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 96 },
 ];
 const CHECK_WIDTH = 56;
 
@@ -1047,7 +1040,7 @@ function buildTable() {
     el('thead', {}, ui.head),
     ui.rows,
   );
-  ui.scroller = el('div', { id: 'members', class: 'scroller', hidden: true, onscroll: () => renderRows() }, table);
+  ui.scroller = el('div', { id: 'members', class: 'scroller', onscroll: () => renderRows() }, table);
   new ResizeObserver(() => renderRows()).observe(ui.scroller);
   const download = (name, text) => {
     const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
@@ -1055,29 +1048,14 @@ function buildTable() {
     URL.revokeObjectURL(link.href);
   };
   const stem = () => slot.record.key.replaceAll('/', '-');
-  const button = (name, text, tip, onclick) => {
-    const node = el(
-      'span',
-      { class: 'action' },
-      el('button', { type: 'button', name, 'aria-description': tip, onclick }, icon('download'), el('span', { text })),
-    );
-    node.append(explain(node, tip, text));
-    return node;
-  };
+  const button = (name, text, onclick, tip) =>
+    el('span', { class: 'action' }, el('button', { type: 'button', name, onclick }, icon('download'), el('span', { text })), tip ? info(tip, text) : null);
   // the table is closed at first, so that a scroll of the page is not caught by the scroll of its rows
-  const toggle = el(
-    'button',
-    { type: 'button', name: 'table', 'aria-expanded': 'false', 'aria-controls': 'members' },
-    icon('chevronDown'),
-    el('span', { text: 'Table' }),
+  const title = el(
+    'h2',
+    {},
+    disclosure('table', 'Table', ui.scroller, () => syncTable(false)),
   );
-  toggle.onclick = () => {
-    ui.scroller.hidden = !ui.scroller.hidden;
-    toggle.setAttribute('aria-expanded', String(!ui.scroller.hidden));
-    syncTable(false);
-  };
-  const title = el('h2', {}, toggle);
-  title.append(explain(title, TIP.table, 'the table'));
   return el(
     'section',
     { id: 'table', 'aria-label': 'Table' },
@@ -1086,11 +1064,16 @@ function buildTable() {
       {},
       title,
       ui.tableCount,
-      button('download-members', 'Initial conditions (CSV)', TIP.members, () => {
-        const indices = drawn.checked.size > 0 ? [...drawn.checked].sort((a, b) => a - b) : slot.members;
-        download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
-      }),
-      button('download-states', 'States of the orbit (CSV)', TIP.states, () => {
+      button(
+        'download-members',
+        'Initial conditions (CSV)',
+        () => {
+          const indices = drawn.checked.size > 0 ? [...drawn.checked].sort((a, b) => a - b) : slot.members;
+          download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
+        },
+        TIP.members,
+      ),
+      button('download-states', 'States of the orbit (CSV)', () => {
         download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit()));
       }),
     ),
@@ -1108,10 +1091,8 @@ function syncTable(reorder) {
     const value =
       key === 'member' ? (i) => i : key === 'source' ? (i) => branch.source[i] : column >= 0 ? (i) => branch.state[6 * i + column] : (i) => branch[key][i];
     ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
-    const shown = el('th', { scope: 'col' }, el('span', { text: 'show' }));
-    shown.append(explain(shown, TIP.check, 'the column show'));
     ui.head.replaceChildren(
-      shown,
+      el('th', { scope: 'col', text: 'show' }),
       ...COLUMNS.map(({ id, title, tip }) => {
         const cell = el(
           'th',
@@ -1125,7 +1106,7 @@ function syncTable(reorder) {
             },
           }),
         );
-        if (tip) cell.append(explain(cell, tip, title(u)));
+        if (tip) cell.append(info(tip, title(u)));
         return cell;
       }),
     );
@@ -1201,7 +1182,7 @@ function readouts(rows) {
       const [text, tip] = Array.isArray(value) ? value : [value];
       pairs[k].value.textContent = text;
       if (!Array.isArray(value)) return;
-      pairs[k].node.dataset.tip = tip ?? '';
+      pairs[k].info.dataset.tip = tip ?? '';
       pairs[k].info.style.visibility = tip ? '' : 'hidden';
     });
   return { list, write, pairs };
@@ -1218,9 +1199,9 @@ function buildAbout() {
     ['members', TIP.kept],
     ['JPL', TIP.jpl],
     ['DyLAN', TIP.added],
-    ['mirror of', TIP.mirror],
+    ['mirror of'],
     ['pieces', TIP.pieces],
-    ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].name, PARAMETER[p].tip]),
+    ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].long]),
     ['first end', ''],
     ['last end', ''],
   ]);
@@ -1324,7 +1305,7 @@ document.body.append(
   el(
     'main',
     { id: 'first' },
-    el('div', { id: 'choose' }, buildDisplay(), buildMenus(), buildFilters()),
+    el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
     el('div', { id: 'stage' }, makeViewer()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
   ),

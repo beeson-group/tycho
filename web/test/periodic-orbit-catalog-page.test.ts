@@ -69,10 +69,10 @@ const READY = `(async () => {
     await settle();
   };
   // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts and
-  // without the controls of the display, which are opened over the page
+  // without the settings, which are opened over the page
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
-      .filter((e) => !e.closest('dd, option, .count, #display') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -266,14 +266,18 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains with tooltips only, and keeps its sentences for the credits', async () => {
-        const text = await run<{ sentences: string[]; untold: string[]; lu: string[] }>(`
+      it('explains only from info icons, of which the first screen has two, and keeps its sentences for the credits', async () => {
+        const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
+          const infos = [...document.querySelectorAll('.info')];
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
-            untold: [...document.querySelectorAll('.info')].filter((i) => !i.closest('[data-tip]')).map((i) => i.getAttribute('aria-label')),
+            untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info), [title]:not([name=settings])').length,
+            first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
+            icons: infos.filter((i) => i.querySelector('svg.icon-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
-        expect(text).toEqual({ sentences: [], untold: [], lu: [] });
+        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -458,22 +462,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
       });
 
-      it('titles the stability axis of the parameter panel with its definition, and names it stability in the menu', async () => {
-        const seen = await run<{ texts: string[]; option: string }>(`
+      it('titles each axis of the parameter panel with the name of its parameter in words, and keeps the menus short', async () => {
+        const seen = await run<{ texts: string[]; options: string[] }>(`
           const texts = [];
           const fill = CanvasRenderingContext2D.prototype.fillText;
           CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
             texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
+          await set(control('chart-x'), 'x');
           await set(control('chart-y'), 'period');
+          await set(control('chart-x'), 'jacobi');
           await set(control('chart-y'), 'stability');
           CanvasRenderingContext2D.prototype.fillText = fill;
-          return { texts, option: control('chart-y').selectedOptions[0].textContent };`);
+          return { texts, options: [...control('chart-y').options].map((o) => o.textContent) };`);
         expect(await errors()).toEqual([]);
-        expect(seen.texts).toContain('½(|λₘₐₓ| + 1/|λₘₐₓ|)');
-        expect(seen.texts).not.toContain('stability');
-        expect(seen.option).toBe('stability');
+        for (const title of ['Initial x, x₀ (DU)', 'Period, T (TU)', 'Jacobi constant, C', 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)'])
+          expect(seen.texts).toContain(title);
+        for (const short of ['stability', 'C', 'T (TU)']) expect(seen.texts).not.toContain(short);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀']);
       });
 
       it('draws each body in its own color, after the theme', async () => {
@@ -597,7 +604,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.unit).toBe('km');
         expect(km.ratio).toBeCloseTo(km.length, 6);
         expect(km.period).toMatch(/^[\d.]+ d$/);
-        expect(km.filter).toBe('T (d)');
+        expect(km.filter).toBe('Period, T (d)');
         expect(km.head).toContain('x₀ (km)');
         expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
         expect(km.file.rows[0]).toBe('member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),C (DU2/TU2),T (d),stability,source');
@@ -729,15 +736,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(c.bars).toBe(1);
           expect(c.moved).toEqual([]);
         }
-        expect(colors.map((c) => c.label.replace('log₁₀ ', ''))).toEqual(['T TU', 'stability', 'C']);
+        expect(colors.map((c) => c.label.replace('log₁₀ s', 'S'))).toEqual(['Period, T TU', 'Stability index', 'Jacobi constant, C']);
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
-      it('opens the units, the coloring, and the preview over the page from the button Display, without moving the page', async () => {
-        const seen = await run<{ closed: boolean; open: boolean; inside: boolean; moved: string[]; outside: boolean; escaped: boolean; expanded: string[] }>(`
+      it('opens the units, the coloring, and the number of orbits over the page from the cog, without moving the page', async () => {
+        const seen = await run<{
+          closed: boolean;
+          open: boolean;
+          inside: boolean;
+          moved: string[];
+          outside: boolean;
+          escaped: boolean;
+          expanded: string[];
+          cog: (string | number | null)[];
+          labels: string[];
+        }>(`
           scrollTo(0, 0);
-          const panel = document.querySelector('#display');
-          const toggle = control('display');
+          const panel = document.querySelector('#settings');
+          const toggle = control('settings');
           const shown = () => panel.getClientRects().length > 0;
           const closed = !shown();
           const before = places();
@@ -750,6 +767,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             open: shown(),
             inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
             moved: moved(before),
+            cog: [toggle.querySelectorAll('svg.icon-settings').length, toggle.textContent, toggle.getAttribute('aria-label')],
+            labels: [...panel.querySelectorAll('.name')].map((e) => e.textContent),
           };
           expanded.push(toggle.getAttribute('aria-expanded'));
           document.querySelector('#stage').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -759,7 +778,43 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.escaped = !shown();
           return { ...out, expanded };`);
         expect(await errors()).toEqual([]);
-        expect(seen).toEqual({ closed: true, open: true, inside: true, moved: [], outside: true, escaped: true, expanded: ['false', 'true'] });
+        expect(seen).toEqual({
+          closed: true,
+          open: true,
+          inside: true,
+          moved: [],
+          outside: true,
+          escaped: true,
+          expanded: ['false', 'true'],
+          cog: [1, '', 'Settings'],
+          labels: ['Units', 'Color by', 'Number of orbits'],
+        });
+      });
+
+      it('closes the filters at first, and opens them from their title, with the count beside it at both times', async () => {
+        await open(width, height, phone);
+        const seen = await run<{ shown: number[]; clear: string[]; count: string[]; expanded: (string | null)[]; labels: string[]; axes: string[] }>(`
+          const toggle = control('filters');
+          const visible = () => [...document.querySelectorAll('#filters input')].filter((e) => e.getClientRects().length > 0).length;
+          const clear = () => getComputedStyle(control('clear')).visibility;
+          const out = { shown: [visible()], clear: [clear()], count: [catalogPage.ui.count.textContent], expanded: [toggle.getAttribute('aria-expanded')] };
+          toggle.click();
+          await settle();
+          out.shown.push(visible());
+          out.clear.push(clear());
+          out.count.push(catalogPage.ui.count.textContent);
+          out.expanded.push(toggle.getAttribute('aria-expanded'));
+          out.labels = [...document.querySelectorAll('#filters .range .name')].map((e) => e.textContent);
+          out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.shown).toEqual([0, 6]);
+        expect(seen.clear).toEqual(['hidden', 'visible']);
+        expect(seen.count[0]).toMatch(/^\d+ of \d+$/);
+        expect(seen.count[1]).toBe(seen.count[0]);
+        expect(seen.expanded).toEqual(['false', 'true']);
+        expect(seen.labels).toEqual(['Period, T (TU)', 'Jacobi constant, C', 'Stability index']);
+        expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
       });
 
       it('closes the table at first, and opens it at the selected member, with a download icon on each file', async () => {
@@ -807,7 +862,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: document.querySelector('#table thead').textContent,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms.map((t) => t.replace(/i$/, ''))).toEqual(['C', 'T', 'source', 'μ']);
+        expect(seen.terms).toEqual(['C', 'T', 'source', 'μ']);
         expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
         expect(seen.about).not.toContain('mass ratio');
         expect(seen.about).toContain('L₁ (x, y)');
@@ -835,42 +890,57 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       if (phone)
-        it('opens an explanation from the i beside a control, which has the size of a finger with its surroundings', async () => {
-          const info = await run<{ coarse: boolean; display: string; x: number; y: number; tip: string }>(`
-            scrollTo(0, 0);
-            const i = document.querySelector('[data-field=libr] .info');
+        it('opens an explanation by a tap on its info icon, which has the size of a finger with its surroundings', async () => {
+          const info = await run<{ coarse: boolean; x: number; y: number; tip: string }>(`
+            const i = document.querySelector('#member [data-value=source] .info');
+            i.scrollIntoView({ block: 'center' });
             const r = i.getBoundingClientRect();
-            return { coarse: matchMedia('(pointer: coarse)').matches, display: getComputedStyle(i).display, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.closest('[data-tip]').dataset.tip };`);
+            return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.dataset.tip };`);
           expect(info.coarse).toBe(true);
-          expect(info.display).not.toBe('none');
+          expect(info.tip).toContain('PyDyLAN');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tip');
             const r = t.getBoundingClientRect();
             return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
-          await press(info.x, info.y, true);
+          // a finger also reaches the icon from just beside it
+          await press(info.x + 14, info.y, true);
           expect(await tip()).toEqual({ hidden: false, text: info.tip, inside: true });
           await press(info.x, info.y, true);
           expect((await tip()).hidden).toBe(true);
           expect(await errors()).toEqual([]);
         });
       else
-        it('shows an explanation under the pointer of a mouse, without the i of a touch screen', async () => {
-          const field = await run<{ display: string; x: number; y: number; tip: string; away: number[] }>(`
+        it('shows an explanation while the pointer of a mouse is over its info icon, and not over the label beside it', async () => {
+          const at = await run<{ icon: number[]; label: number[]; tip: string; away: number[] }>(`
             scrollTo(0, 0);
-            const f = document.querySelector('[data-field=branch]');
-            const r = f.getBoundingClientRect();
-            const s = document.querySelector('#stage').getBoundingClientRect();
-            return { display: getComputedStyle(f.querySelector('.info')).display, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: f.dataset.tip, away: [s.left + s.width / 2, s.top + s.height / 2] };`);
-          expect(field.display).toBe('none');
+            const pair = document.querySelector('#member [data-value=source]');
+            const middle = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+            return { icon: middle(pair.querySelector('.info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('.info').dataset.tip, away: middle(document.querySelector('#stage')) };`);
           const tip = () =>
             run<{ hidden: boolean; text: string }>(
               `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
             );
-          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.x, y: field.y });
-          expect(await tip()).toEqual({ hidden: false, text: field.tip });
-          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: field.away[0], y: field.away[1] });
+          const move = (to: number[]) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to[0], y: to[1] });
+          await move(at.label);
           expect((await tip()).hidden).toBe(true);
+          await move(at.icon);
+          expect(await tip()).toEqual({ hidden: false, text: at.tip });
+          // a click keeps the explanation that the pointer has opened
+          await press(at.icon[0]!, at.icon[1]!, false);
+          expect((await tip()).hidden).toBe(false);
+          await move(at.away);
+          expect((await tip()).hidden).toBe(true);
+          // an explanation below the table is opened as well, once the table is closed
+          const below = await run<number[]>(`
+            const i = document.querySelector('#about .info');
+            i.scrollIntoView({ block: 'center' });
+            await settle();
+            const r = i.getBoundingClientRect();
+            return [r.left + r.width / 2, r.top + r.height / 2];`);
+          await move(below);
+          expect((await tip()).text).toContain('thinning');
+          await move(at.away);
           expect(await errors()).toEqual([]);
         });
 

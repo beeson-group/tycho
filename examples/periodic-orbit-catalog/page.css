@@ -189,10 +189,10 @@ input[type='checkbox'] {
   height: 14px;
 }
 
-/* The explanations. The "i" is shown where a pointer cannot rest over a control. */
+/* The explanations, each opened from its info icon */
 
 .info {
-  display: none;
+  display: inline-grid;
   position: relative;
   flex: none;
   place-items: center;
@@ -200,24 +200,24 @@ input[type='checkbox'] {
   height: 18px;
   min-height: 0;
   padding: 0;
+  border: 0;
   border-radius: 50%;
   background: none;
   color: var(--dim);
-  font:
-    italic 600 12px/1 Georgia,
-    'Times New Roman',
-    serif;
+  cursor: help;
 }
 
-.info::after {
-  content: '';
-  position: absolute;
-  inset: -10px;
+.info:hover,
+.info:focus-visible {
+  color: var(--fg);
 }
 
+/* under a finger, the icon is pressed with its surroundings */
 @media (hover: none), (pointer: coarse) {
-  .info {
-    display: inline-grid;
+  .info::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
   }
 }
 
@@ -295,25 +295,42 @@ tycho-viewer {
   margin-right: auto;
 }
 
-#table h2 button:not(.info),
+.disclosure,
 .action button:not(.info) {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.disclosure {
+  padding: 0 10px 0 6px;
+  font-weight: 600;
+}
+
 button[aria-expanded='true'] .icon-chevronDown {
   transform: rotate(180deg);
 }
 
+button[name='settings'] {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  padding: 0;
+}
+
+button[name='settings'] .icon {
+  width: 16px;
+  height: 16px;
+}
+
 #menus,
-#display {
+#settings {
   display: grid;
   gap: 8px;
 }
 
-/* the controls of the display, opened over the page under the button Display */
-#display {
+/* the settings, opened over the page under the cog */
+#settings {
   position: absolute;
   z-index: 5;
   top: calc(100% + 6px);
@@ -327,7 +344,8 @@ button[aria-expanded='true'] .icon-chevronDown {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 
-#filters {
+#filters,
+#ranges {
   display: grid;
   gap: 6px;
 }
@@ -342,9 +360,6 @@ button[aria-expanded='true'] .icon-chevronDown {
 }
 
 .count {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-left: auto;
   color: var(--dim);
   white-space: nowrap;
@@ -355,10 +370,6 @@ button[aria-expanded='true'] .icon-chevronDown {
   grid-template-columns: minmax(0, 1fr) 84px 84px;
   align-items: center;
   gap: 6px;
-}
-
-.range .name > span {
-  min-width: 56px;
 }
 
 .range input {
@@ -441,18 +452,15 @@ dd {
   padding: 8px 14px 4px;
 }
 
-#chart h2 {
-  margin-right: auto;
-}
-
 #chart .field {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 6px;
 }
 
-#chart select {
-  width: 104px;
+#chart .name {
+  flex: none;
 }
 
 .chart-box {
@@ -483,11 +491,6 @@ dd {
 
 #table .count {
   margin: 0 auto 0 4px;
-}
-
-#table h2 button:not(.info) {
-  padding: 0 10px 0 6px;
-  font-weight: 600;
 }
 
 .action {
@@ -705,7 +708,7 @@ tbody td button {
     padding: 8px 12px 4px;
   }
 
-  #display {
+  #settings {
     right: 12px;
   }
 
@@ -731,9 +734,5 @@ tbody td button {
 @media (max-width: 760px) {
   body {
     font-size: 14px;
-  }
-
-  #chart select {
-    width: 96px;
   }
 }

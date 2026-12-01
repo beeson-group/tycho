@@ -465,11 +465,9 @@ export function flatten(mat: THREE.Material, mark: number): void {
 
 // buffers shared by every panel
 
-/** Arrays and GPU buffers built once and shared by every geometry that draws them, kept while the renderer draws the scene they were built from. */
+/** Arrays, GPU buffers, and geometries built once and shared by every pass that draws them, kept while the renderer draws the scene they were built from. */
 export class Shared {
   private readonly cache = new Map<string, unknown>();
-  /** Whether the renderer draws another scene by now, so that a geometry takes the buffers it shares with it when it is disposed of. */
-  retired = false;
 
   get<T>(key: string, make: () => T): T {
     let v = this.cache.get(key) as T | undefined;
@@ -478,6 +476,17 @@ export class Shared {
       this.cache.set(key, v);
     }
     return v;
+  }
+
+  /** Has three upload `array` again, which was written again in place. */
+  touch(array: Float32Array): void {
+    for (const v of this.cache.values())
+      if ((v instanceof THREE.BufferAttribute || v instanceof THREE.InterleavedBuffer) && v.array === array) v.needsUpdate = true;
+  }
+
+  /** Disposes of the geometries. three deletes a buffer on the GPU only with a geometry that holds it and that it drew on the WebGL context. */
+  dispose(): void {
+    for (const v of this.cache.values()) if (v instanceof THREE.BufferGeometry) v.dispose();
   }
 }
 
@@ -1011,6 +1020,8 @@ interface TrajectorySource {
   kernel: boolean;
   /** For a dashed layer, the arclength of every sample from the first of its trajectory in the frame of the buffers, else null. */
   dist: Float32Array | null;
+  /** The arclengths of a free aspect as two vertices per segment, which are kept by this source alone, else null. */
+  distPairs: Float32Array | null;
 }
 
 /**
@@ -1024,7 +1035,6 @@ class Pass {
   private readonly src: TrajectorySource;
   private readonly wide: boolean;
   private obj: THREE.Mesh | THREE.LineSegments | null = null;
-  private sharedNames: string[] = [];
   private shown = '';
 
   constructor(src: TrajectorySource, spec: PassSpec, uniforms: Record<string, THREE.IUniform>) {
@@ -1055,7 +1065,11 @@ class Pass {
     this.clear();
     this.shown = key;
     if (what === null) return;
-    const geometry = this.wide ? this.quads(what) : this.lines(what);
+    const a = this.arrays(what);
+    const build = () => (this.wide ? this.quads(what, a) : this.lines(what, a));
+    // the passes that draw the same arrays of the whole set in the same way draw one geometry
+    const name = () => `${this.wide ? 'quads' : 'lines'}\0${Object.values(a).map((x) => x && keyOf(x))}`;
+    const geometry = what === 'set' ? this.src.ctx.shared.get(name(), build) : build();
     this.obj = this.wide ? new THREE.Mesh(geometry, this.mat) : new THREE.LineSegments(geometry, this.mat);
     this.obj.frustumCulled = false;
     this.obj.renderOrder = this.holder.parent?.renderOrder ?? 0;
@@ -1072,7 +1086,7 @@ class Pass {
         u: ctx.shared.get(`u\0${set.id}\0${readings.channel}`, () => pairReadings(set, readings.u)),
         tr: ctx.shared.get(`t\0${set.id}`, () => pairTrajectories(set)),
         col: c.kind === 'sample' ? ctx.shared.get(`c\0${set.id}\0${colorKey}`, () => pairs(set, c.rgb, 3)) : null,
-        dist: dist === null ? null : ctx.shared.get(`d\0${set.id}\0${display}\0${keyOf(dist)}`, () => pairs(set, dist, 1)),
+        dist: dist === null ? null : (this.src.distPairs ?? ctx.shared.get(`d\0${set.id}\0${display}\0${keyOf(dist)}`, () => pairs(set, dist, 1))),
       };
     }
     const s = set.start(what);
@@ -1086,8 +1100,7 @@ class Pass {
     };
   }
 
-  private lines(what: 'set' | number): THREE.BufferGeometry {
-    const a = this.arrays(what);
+  private lines(what: 'set' | number, a: ReturnType<Pass['arrays']>): THREE.BufferGeometry {
     const attr = (name: string, array: Float32Array, k: number) =>
       what === 'set'
         ? this.src.ctx.shared.get(`gl\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.BufferAttribute(array, k))
@@ -1098,12 +1111,10 @@ class Pass {
     g.setAttribute('trajectory', attr('trajectory', a.tr, 1));
     if (a.col) g.setAttribute('tcolor', attr('tcolor', a.col, 3));
     if (a.dist) g.setAttribute('dist', attr('dist', a.dist, 1));
-    this.sharedNames = what === 'set' ? Object.keys(g.attributes) : [];
     return g;
   }
 
-  private quads(what: 'set' | number): THREE.InstancedBufferGeometry {
-    const a = this.arrays(what);
+  private quads(what: 'set' | number, a: ReturnType<Pass['arrays']>): THREE.InstancedBufferGeometry {
     const buffer = (name: string, array: Float32Array, stride: number) =>
       what === 'set'
         ? this.src.ctx.shared.get(`gpu\0${name}\0${this.src.set.id}\0${keyOf(array)}`, () => new THREE.InstancedInterleavedBuffer(array, stride))
@@ -1125,21 +1136,15 @@ class Pass {
       g.setAttribute('distEnd', new THREE.InterleavedBufferAttribute(d, 1, 1));
     }
     g.instanceCount = a.pos.length / 6;
-    this.sharedNames = what === 'set' ? Object.keys(g.attributes).filter((n) => n !== 'position') : [];
     return g;
   }
 
-  /**
-   * Removes the current object and disposes of its geometry, after detaching the attributes that the panels share. The attributes
-   * of a scene that is no longer drawn stay attached, since three deletes a buffer on the GPU only with a geometry that holds it.
-   */
+  /** Removes the current object, and disposes of the geometry of one trajectory. The cache of shared buffers disposes of the geometry of the whole set. */
   private clear(): void {
     if (this.obj === null) return;
     this.holder.remove(this.obj);
-    if (!this.src.ctx.shared.retired) for (const n of this.sharedNames) this.obj.geometry.deleteAttribute(n);
-    this.obj.geometry.dispose();
+    if (this.shown !== 'set') this.obj.geometry.dispose();
     this.obj = null;
-    this.sharedNames = [];
   }
 
   dispose(): void {
@@ -1315,8 +1320,7 @@ function trajectoryTexture(trajectories: number): { data: Float32Array; texture:
  * The arclength of every sample from the first of its trajectory, along the positions `pos` of x, y, z per sample, with the
  * component along axis `up` scaled by `ratio`, so that a free aspect, which scales the two axes of the plane apart, dashes evenly.
  */
-function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1): Float32Array {
-  const out = new Float32Array(set.samples);
+function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out: Float32Array = new Float32Array(set.samples)): Float32Array {
   const k = [1, 1, 1];
   k[up] = ratio;
   for (let t = 0; t < set.trajectories; t++) {
@@ -1513,6 +1517,7 @@ export class TrajectoryDraw implements Draw {
       coloring: color,
       kernel: this.kernel !== null,
       dist: dashed ? ctx.shared.get(`dist\0${set.id}\0${this.geo.frame}`, () => arclengths(set, this.geo.positions)) : null,
+      distPairs: null,
     };
     this.width = layer.width ?? 1;
     this.hiWidth = layer.highlight?.width ?? this.width;
@@ -1595,15 +1600,23 @@ export class TrajectoryDraw implements Draw {
 
   /**
    * Sets the pixels per unit of the display frame across and up the screen, which a dash is measured in. Under a free aspect the two
-   * differ, and the arclengths are computed again, and the passes built again, when their ratio changes.
+   * differ, and the arclengths are computed again, and the passes built again, when their ratio changes. The arclengths of a free aspect
+   * are kept in arrays of this layer alone. They are written again into the same arrays, so that three uploads them into the same buffers.
    */
   setPixels(across: number, up: number): void {
-    if (this.uniforms.uPixels === undefined || this.src.dist === null) return;
+    const s = this.src;
+    if (this.uniforms.uPixels === undefined || s.dist === null) return;
     this.uniforms.uPixels.value = across;
     const ratio = up / Math.max(across, 1e-12);
     if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return;
     this.dashRatio = ratio;
-    this.src.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
+    if (s.distPairs === null) {
+      s.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
+      s.distPairs = pairs(this.set, s.dist, 1);
+    } else {
+      arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio, s.dist);
+      s.ctx.shared.touch(pairs(this.set, s.dist, 1, s.distPairs));
+    }
     for (const p of this.passes.values()) {
       p.holder.removeFromParent();
       p.dispose();
@@ -2060,7 +2073,9 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   if (t === undefined) {
     t = (async () => {
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), { imageOrientation: 'flipY' });
+      // a Blob does not take a view of a SharedArrayBuffer, e.g. of the memory of a WebAssembly module that threads share
+      const unshared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
+      const bitmap = await createImageBitmap(new Blob([unshared], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
       // Sampled pixel by pixel from one level, as matplotlib draws a photograph: an image about the size it is shown at stays as
       // crisp as its own pixels wherever the body falls between two device pixels, where a linear blend would soften it.
@@ -2727,8 +2742,8 @@ export class PanelAreaRenderer implements ContextHolder {
   private readonly preserveDrawingBuffer: boolean;
   private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
-  /** The draws of the scene drawn before `setScene`, which are disposed of after the next frame. */
-  private readonly retired: Draw[] = [];
+  /** The draws and the shared buffers of the scene drawn before `setScene`, which are disposed of after the next frame. */
+  private readonly retired: { dispose(): void }[] = [];
   private lastState: State | null = null;
   private size = { w: 0, h: 0, ratio: 0 };
   private readonly background: THREE.Color;
@@ -2812,9 +2827,14 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
     const canvas = this.canvas;
-    // the browser may take the context, e.g. for a newer one beyond its limit
+    // The browser may take the context, e.g. for a newer one beyond its limit. The shared geometries, and the draws of a scene that is no
+    // longer drawn, are disposed of while the context is lost. Disposed of later, on the context that the browser gave back, three would
+    // delete their buffers of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
     canvas.addEventListener('webglcontextlost', () => {
-      if (this.canvas === canvas && this.gl !== null) this.onContext();
+      if (this.canvas !== canvas || this.gl === null) return;
+      this.dropRetired();
+      this.ctx.shared.dispose();
+      this.onContext();
     });
     // The browser may give a context back, e.g. once another one on the page is collected. three restores it without the targets made
     // on it, hence every underlay is drawn again. A context given back after the renderer let go of it would be held until collection.
@@ -2874,7 +2894,7 @@ export class PanelAreaRenderer implements ContextHolder {
       p.keepView = keepView;
       if (!keepView) this.refit(p.id);
     }
-    this.ctx.shared.retired = true;
+    this.retired.push(this.ctx.shared);
     this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
     this.lastState = null;
   }
@@ -3389,13 +3409,15 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const [pid, outer] of tiles.panels) {
       const p = this.panel(pid);
       const replanned = replan || p.plan === null;
+      // a camera kept across setScene is not fitted at a resize either, e.g. when the new scene changes the margin of its panel
+      const kept = replanned && p.keepView;
       if (replanned) this.replan(p, state);
       const rect = inset(outer, p.plan?.declared.margin);
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;
       this.advance(p, state, q);
-      if (p.needsFit || (resized && !p.userMoved)) this.fit(p);
+      if (p.needsFit || (resized && !p.userMoved && !kept)) this.fit(p);
       else if (resized) this.aspect(p);
       this.keyed(p, state, q);
       this.keyed3d(p, q);

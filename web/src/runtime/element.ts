@@ -802,6 +802,7 @@ export class TychoViewerElement extends Base {
   }
 
   disconnectedCallback(): void {
+    this.board.cancel();
     this.stop();
   }
 

@@ -175,6 +175,8 @@ The TypeScript types of the board are exported as `BoardMode`, `Sketch`, `Sketch
 On a board, the left mouse button and one finger draw.
 The wheel, the middle and the right mouse button, and two fingers still move the camera, and a double click does not fit the camera again.
 A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
+The removal of the viewer from the page cancels the stroke or the pull as well.
+Its last event is then sent from a viewer that is not in the document, hence only a listener on the viewer itself gets it.
 The boards are neither drawn nor given the pointer on a viewer with the attribute `kiosk`, and they are not drawn in a video export.
 A page sets the color of sketches and pulls with the custom property `--tycho-sketch`, as described under [the element](#the-element).
 
@@ -304,7 +306,7 @@ The viewer sends the event `tycho-pull` with `detail: {panel, phase, origin, vec
 | Key | Value |
 |---|---|
 | `panel` | the key of the panel |
-| `phase` | `'start'` at the press, `'move'` at most once per animation frame in which the pointer moved, `'end'` at the release, and `'cancel'` when the pull is canceled, e.g. by a second finger, by `setBoardMode`, or when its board is dropped |
+| `phase` | `'start'` at the press, `'move'` at most once per animation frame in which the pointer moved, `'end'` at the release, and `'cancel'` when the pull is canceled, e.g. by a second finger, by `setBoardMode`, when its board is dropped, or when the viewer is removed from the page |
 | `origin` | x, y, and z of the origin in the display frame |
 | `vector` | the vector from the origin to the pointer, in the display frame. It is zero at `'start'` |
 | `frame` | the id of the display frame of the panel |

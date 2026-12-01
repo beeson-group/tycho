@@ -609,8 +609,8 @@ export class Board {
     this.sketchEvent(g.pid, 'remove', false, s);
   }
 
-  /** Ends the gesture under way without its result, as a second finger and a change of the mode do. */
-  private cancel(): void {
+  /** Ends the gesture under way without its result, as a second finger, a change of the mode, and the removal of the viewer from the page do. */
+  cancel(): void {
     const g = this.gesture;
     if (g === null) return;
     this.gesture = null;

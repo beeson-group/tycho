@@ -1016,6 +1016,28 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(pull.every((e) => e.pointerType === 'touch')).toBe(true);
   }, 60000);
 
+  it('cancels the pull of a viewer that is removed from the page, and draws the next pull with a fresh finger once the viewer is back', async () => {
+    await open('page.html', true);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    await touch('touchStart', [[cx, cy]]);
+    await touch('touchMove', [[cx + 30, cy + 30]]);
+    await frames();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move']);
+    // an event of a viewer that is not on the page does not bubble up to the document, hence a listener on the viewer logs it
+    await call(`(v.addEventListener('tycho-pull', (e) => log.push(plain(e.detail)), { once: true }), v.remove())`);
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['cancel']);
+    await touch('touchEnd', []);
+    await call(`document.body.append(v)`);
+    await chrome.evaluate(`(async () => { while (v.panelView('p1') === null) await new Promise((r) => requestAnimationFrame(r)); })()`);
+    await touch('touchStart', [[cx, cy]]);
+    await touch('touchMove', [[cx + 30, cy - 10]]);
+    await frames();
+    await touch('touchEnd', []);
+    await frames();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'end']);
+  }, 60000);
+
   it('goes on with a stroke and a pull that leave the panel area, and ends them where the pointer is released', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);

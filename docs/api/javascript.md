@@ -260,6 +260,8 @@ A stroke is in `sketches` from its release on.
 A stroke that is canceled, or that is removed for its fewer than three samples, sends `'remove'` in place of the last `'add'`.
 A stroke or a drag that sent an event with `live: true` hence ends with one event with `live: false`, as a pull that sent `'start'` ends with `'end'` or `'cancel'`.
 The methods send their events with `live: false`, and a call that does not change anything does not send an event.
+The viewer sends the events of a change of the boards once the change is done, also when a new scene drops several boards, hence a listener may call the methods of the board.
+The events of such a call are sent after the events of the change that are still to be sent.
 
 In `join`, `how` tells how the sketch was closed.
 The values `'crossing'` and `'gap'` are the first and the second case of the closing rule.

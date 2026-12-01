@@ -223,6 +223,8 @@ export class Board {
   private root: HTMLElement | null = null;
   private gesture: Stroke | Drag | Pull | null = null;
   private nextId = 1;
+  /** The events that wait until the change that caused them is done, or null when no such change is under way. */
+  private waiting: (() => void)[] | null = null;
 
   constructor(host: BoardHost) {
     this.host = host;
@@ -265,19 +267,42 @@ export class Board {
   /**
    * Drops the boards of the panels that are not shown anymore, that show another declared panel, or that have a 3d camera or another plane now.
    * The camera of a panel that stays shown gets the left mouse button and one finger back.
-   * The page is then told that the gesture under way is canceled and that the sketches are gone. A listener may give the panel a new board
-   * at once, hence the dropped board is gone by then.
+   * The page is then told that the gesture under way is canceled and that the sketches are gone. A listener may give a panel a new board
+   * at once, hence every dropped board is gone by then.
    */
   keep(): void {
-    for (const [pid, b] of this.boards) {
-      const shown = this.host.shown(pid);
-      if (shown !== null && shown.declared === b.declared && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) continue;
-      this.boards.delete(pid);
-      this.host.renderer()?.setBoard(pid, false);
-      this.bodies.get(pid)?.classList.remove('board');
-      if (this.gesture?.pid === pid) this.cancel();
-      if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
+    this.batch(() => {
+      for (const [pid, b] of this.boards) {
+        const shown = this.host.shown(pid);
+        if (shown !== null && shown.declared === b.declared && shown.axes?.[0] === b.axes[0] && shown.axes[1] === b.axes[1]) continue;
+        this.boards.delete(pid);
+        this.host.renderer()?.setBoard(pid, false);
+        this.bodies.get(pid)?.classList.remove('board');
+        if (this.gesture?.pid === pid) this.cancel();
+        if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
+      }
+    });
+  }
+
+  /**
+   * Makes a change that tells the page of events before it is done, and sends these events once it is done, in their order. A listener
+   * then finds the state that the change left, and the change does not go on with a board that the listener replaced. The events of what
+   * a listener changes in turn are sent after the ones that wait.
+   */
+  private batch<T>(change: () => T): T {
+    if (this.waiting !== null) return change();
+    const waiting: (() => void)[] = (this.waiting = []);
+    try {
+      return change();
+    } finally {
+      for (let i = 0; i < waiting.length; i++) waiting[i]!();
+      this.waiting = null;
     }
+  }
+
+  private send(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void {
+    if (this.waiting === null) this.host.emit(type, detail);
+    else this.waiting.push(() => this.host.emit(type, detail));
   }
 
   /** The axes of the plane of a shown panel with a 2d camera. Any other panel is an error of the caller. */
@@ -327,9 +352,11 @@ export class Board {
     if (mode !== 'off' && mode !== 'sketch' && mode !== 'pull') throw new RangeError(`a board mode is "off", "sketch", or "pull", and not "${String(mode)}"`);
     const b = this.board(pid);
     if (b.mode === mode) return;
-    if (this.gesture?.pid === pid) this.cancel();
-    b.mode = mode;
-    this.apply(pid, b);
+    this.batch(() => {
+      if (this.gesture?.pid === pid) this.cancel();
+      b.mode = mode;
+      this.apply(pid, b);
+    });
     this.host.invalidate();
   }
 
@@ -389,13 +416,15 @@ export class Board {
     if (s === undefined) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
     if (s.closed) return publish(axes, s);
     const p = this.scale(pid);
-    this.cancelDrag(pid);
-    const px = samplePoints(pixels(p, s.points), false, PER_SPAN);
-    s.closed = true;
-    s.join = { how: 'button', ...ends(px) };
-    refit(s, p, px);
+    this.batch(() => {
+      this.cancelDrag(pid);
+      const px = samplePoints(pixels(p, s.points), false, PER_SPAN);
+      s.closed = true;
+      s.join = { how: 'button', ...ends(px) };
+      refit(s, p, px);
+      this.sketchEvent(pid, 'edit', false, s);
+    });
     this.host.invalidate();
-    this.sketchEvent(pid, 'edit', false, s);
     return publish(axes, s);
   }
 
@@ -403,23 +432,27 @@ export class Board {
     this.axes(pid);
     const b = this.boards.get(pid);
     if (b === undefined || b.sketches.length === 0) return;
-    this.cancelDrag(pid);
-    const active = b.sketches.findIndex((x) => x.id === b.active);
-    const [s] = b.sketches.splice(active < 0 ? b.sketches.length - 1 : active, 1);
-    b.active = b.sketches[b.sketches.length - 1]?.id ?? null;
+    this.batch(() => {
+      this.cancelDrag(pid);
+      const active = b.sketches.findIndex((x) => x.id === b.active);
+      const [s] = b.sketches.splice(active < 0 ? b.sketches.length - 1 : active, 1);
+      b.active = b.sketches[b.sketches.length - 1]?.id ?? null;
+      this.sketchEvent(pid, 'undo', false, s!);
+    });
     this.host.invalidate();
-    this.sketchEvent(pid, 'undo', false, s!);
   }
 
   clear(pid: string): void {
     this.axes(pid);
     const b = this.boards.get(pid);
     if (b === undefined || b.sketches.length === 0) return;
-    this.cancelDrag(pid);
-    b.sketches = [];
-    b.active = null;
+    this.batch(() => {
+      this.cancelDrag(pid);
+      b.sketches = [];
+      b.active = null;
+      this.sketchEvent(pid, 'clear', false, null);
+    });
     this.host.invalidate();
-    this.sketchEvent(pid, 'clear', false, null);
   }
 
   setPullOrigin(pid: string, point: ArrayLike<number>): void {
@@ -674,7 +707,7 @@ export class Board {
     if (b === undefined) return;
     const sketch = s === null ? null : publish(b.axes, s);
     const join = s === null || s.join === null ? null : { ...s.join };
-    this.host.emit('tycho-sketch', { panel: pid, change, live, sketch, join, error: s?.error ?? 0 });
+    this.send('tycho-sketch', { panel: pid, change, live, sketch, join, error: s?.error ?? 0 });
   }
 
   private pullEvent(g: Pull, phase: PullDetail['phase']): void {
@@ -687,7 +720,7 @@ export class Board {
       out[axes[1]] = c;
       return out;
     };
-    this.host.emit('tycho-pull', {
+    this.send('tycho-pull', {
       panel: g.pid,
       phase,
       origin: lift(g.origin[0], g.origin[1]),

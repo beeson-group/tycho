@@ -1409,6 +1409,77 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await view()).toEqual(before);
   }, 60000);
 
+  /** Keeps the scene of the page with the plane xz in its panels, and its arrays, as `next` and `arrays` of the page. */
+  const xz = (): Promise<void> =>
+    chrome.evaluate(`(async () => {
+      window.next = JSON.parse(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')));
+      next.panels.v.camera = { kind: '2d', plane: 'xz' };
+      const data = await tycho.Container.parse(tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'));
+      window.arrays = Object.fromEntries(data.names().map((name) => [name, data.array(name)]));
+    })()`);
+
+  it('sends the last events of the boards that a new scene drops before the events of the sketches that a listener of them adds', async () => {
+    await open();
+    await xz();
+    await call(`v.addSketch('p1', [0, 0, 0, 2, 3, 0], { closed: false, pixelsPerUnit: 12 })`);
+    await call(`v.addSketch('p2', [0, 0, 0, 2, 1, 0], { closed: false, pixelsPerUnit: 12 })`);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseMoved', [cx + 30, cy - 36]);
+    await frames();
+    await events();
+    await chrome.evaluate(`document.addEventListener('tycho-pull', (e) => {
+      if (e.detail.phase !== 'cancel') return;
+      window.added = ['p1', 'p2'].map((pid) => plain(v.addSketch(pid, [0, 0, 0, 2, 0, 3], { closed: false, pixelsPerUnit: 12 })));
+    })`);
+    await chrome.evaluate(`v.loadArrays(next, arrays, { keepView: true })`);
+    await frames(3);
+    await mouse('mouseReleased', [cx + 30, cy - 36]);
+    await frames();
+    const added = await call<Read[]>(`added`);
+    const log = await events<SketchEvent | PullEvent>();
+    // a page that keeps the sketches by their events has the two new ones, as the viewer does
+    expect(log.map((e) => [e.panel, 'phase' in e ? e.phase : e.change])).toEqual([
+      ['p1', 'cancel'],
+      ['p1', 'clear'],
+      ['p2', 'clear'],
+      ['p1', 'add'],
+      ['p2', 'add'],
+    ]);
+    expect(log.slice(3).map((e) => (e as SketchEvent).sketch)).toEqual(added);
+    // both sketches are along x and z, also the one on the board that was dropped after the board of the listener
+    for (const s of added) expect(s.controlPoints.slice(-3)).toEqual([expect.closeTo(2, 9), 0, expect.closeTo(3, 9)]);
+    expect(await call<Record<string, Read[]>>(`v.sketches`)).toEqual({ p1: [added[0]], p2: [added[1]] });
+  }, 60000);
+
+  it('leaves a board in the mode that a listener of its canceled pull set after the listener showed another plane', async () => {
+    await open();
+    await xz();
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseMoved', [cx + 30, cy - 36]);
+    await frames();
+    await chrome.evaluate(`document.addEventListener('tycho-pull', (e) => {
+      if (e.detail.phase !== 'cancel') return;
+      void v.loadArrays(next, arrays, { keepView: true });
+      v.setBoardMode('p1', 'sketch');
+    })`);
+    await call(`v.setBoardMode('p1', 'off')`);
+    await frames(3);
+    await mouse('mouseReleased', [cx + 30, cy - 36]);
+    await frames();
+    expect(await call(`v.board.mode('p1')`)).toBe('sketch');
+    expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
+    await events();
+    // the left mouse button draws on the board, and the camera does not move
+    const before = await view();
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    expect((await events<SketchEvent>()).pop()).toMatchObject({ panel: 'p1', change: 'add', live: false });
+    expect(await view()).toEqual(before);
+  }, 60000);
+
   it('gives the left mouse button back to the camera of a panel that stays shown without its board', async () => {
     await open('two.html');
     await call(`v.setBoardMode('p1', 'sketch')`);

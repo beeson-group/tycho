@@ -189,16 +189,27 @@ function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
 /** The plain text of a text of runs. */
 export const plainText = (text: string | TextRun[]): string => (typeof text === 'string' ? text : text.map((r) => r.text).join(''));
 
+/** The rectangle that a text of `lines` lines, the widest of them `w` wide, covers when drawn at (x, y) in `style`, as [left, top, width, height]. */
+export function linesRect(
+  w: number,
+  lines: number,
+  x: number,
+  y: number,
+  style: Pick<TextStyle, 'size' | 'align' | 'baseline' | 'linespacing'>,
+): [number, number, number, number] {
+  const h = (TEXT_HEIGHT + linePitch(style.linespacing) * (lines - 1)) * style.size;
+  const left = style.align === 'center' ? x - w / 2 : style.align === 'end' ? x - w : x;
+  const b = style.baseline;
+  const top = b === 'middle' ? y - h / 2 : b === 'bottom' ? y - h : b === 'alphabetic' ? y - h + TEXT_DESCENT * style.size : y;
+  return [left, top, w, h];
+}
+
 /** The rectangle a text of possibly several lines covers when drawn at (x, y) in `style`, as [left, top, width, height]. */
 export function textRect(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): [number, number, number, number] {
   const lines = runLines(text);
   const w = Math.max(0, ...lines.map((l) => lineWidth(g, l, style)));
   g.font = fontOf(style);
-  const h = (TEXT_HEIGHT + linePitch(style.linespacing) * (lines.length - 1)) * style.size;
-  const left = style.align === 'center' ? x - w / 2 : style.align === 'end' ? x - w : x;
-  const b = style.baseline;
-  const top = b === 'middle' ? y - h / 2 : b === 'bottom' ? y - h : b === 'alphabetic' ? y - h + TEXT_DESCENT * style.size : y;
-  return [left, top, w, h];
+  return linesRect(w, lines.length, x, y, style);
 }
 
 /** Draws a text of possibly several lines at (x, y), aligned by `style`, on its box when it has one. */
@@ -593,9 +604,6 @@ export function paintPanelArea(
       drawBox(g, { ...info.box, titles, opacity: opacityAt(info.box.opacity, s) }, theme);
     }
     for (const l of info.labels) {
-      // a label at a point is hidden while its anchor is outside the plot, as matplotlib clips an annotation
-      const r = info.rect;
-      if (l.clip && !(l.x >= r.x - 0.5 && l.x <= r.x + r.w + 0.5 && l.y >= r.y - 0.5 && l.y <= r.y + r.h + 0.5)) continue;
       const parts = typeof l.layer.text === 'string' ? [l.layer.text] : l.layer.text;
       drawLabel(g, l.layer, runsOf(parts, text(pid, parts)), l.x, l.y, theme, s);
     }

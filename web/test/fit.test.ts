@@ -765,7 +765,7 @@ describe('the label of a body under the label of another body', () => {
   it('is hidden when its disc is the smaller one, as L1 and L2 are beside Enceladus when the whole system is shown', () => {
     const { stage, shown } = system();
     expect(shown()).toEqual(['Saturn', 'Enceladus']);
-    // the labels of a video frame are taken from the same list
+    // the shown labels of the panel, as the renderer gives them
     expect(stage.labels('p1').map((l: { text: string }) => l.text)).toEqual(['Saturn', 'Enceladus']);
   });
   it('is shown again once the two do not overlap, as after a zoom to Enceladus, and is hidden again after a zoom out', () => {

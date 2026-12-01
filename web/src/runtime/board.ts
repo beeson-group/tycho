@@ -447,9 +447,10 @@ export class Board {
   private down(ev: PointerEvent): void {
     const g = this.gesture;
     if (g !== null) {
-      // a second finger ends the gesture, and the camera controls then have both fingers
+      // a second finger ends the gesture, and the camera controls then have both fingers. a pen or a mouse ends the gesture as well, and
+      // the finger is then not given to the controls, which pair a finger with another finger alone
       const other = ev.pointerId !== g.pointer;
-      if (other && g.pointerType === 'touch') this.handOver(g);
+      if (other && g.pointerType === 'touch' && ev.pointerType === 'touch') this.handOver(g);
       this.cancel();
       if (other) return;
     }
@@ -615,12 +616,19 @@ export class Board {
 
   /**
    * Tells the camera controls of the panel of a gesture that its pointer is pressed. Controls that were made after the press, as by a load,
-   * did not see it, and controls that saw it do not do anything with the event.
+   * did not see it, and controls that saw it do not do anything with the event. The element of the panel captures the pointer first, since
+   * the controls listen on this element alone for a pointer that the browser cancels. A pointer that was released already is not handed over.
    */
   private handOver(g: Held): void {
     const { pointer: pointerId, pointerType, client } = g;
     const press = { pointerId, pointerType, isPrimary: true, clientX: client[0], clientY: client[1], button: 0, buttons: 1 };
-    this.bodies.get(g.pid)?.dispatchEvent(new PointerEvent('pointerdown', press));
+    const body = this.bodies.get(g.pid);
+    try {
+      body?.setPointerCapture(pointerId);
+    } catch {
+      return;
+    }
+    body?.dispatchEvent(new PointerEvent('pointerdown', press));
   }
 
   /** Ends the gesture under way without its result, as a second finger, a change of the mode, and the removal of the viewer from the page do. */

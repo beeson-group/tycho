@@ -1067,6 +1067,65 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.8 * (fitted.x1 - fitted.x0));
   }, 60000);
 
+  it('leaves the camera without a finger when the browser cancels both fingers, or when a pen is pressed, during a pull that a load kept', async () => {
+    const reload = `v.load(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
+      tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
+    /** Starts a pull with one finger, loads the scene of the page again, and returns the center of the panel and where the finger is. */
+    const pullAcrossLoad = async (): Promise<[number, number, [number, number]]> => {
+      await open('page.html', true);
+      await chrome.evaluate(`(window.errors = [], window.addEventListener('error', (e) => errors.push(e.message)))`);
+      await call(`v.setBoardMode('p1', 'pull')`);
+      const [cx, cy] = center(await view());
+      await touch('touchStart', [[cx - 40, cy]]);
+      await touch('touchMove', [[cx - 45, cy]]);
+      await frames();
+      await chrome.evaluate(reload);
+      await frames(3);
+      await touch('touchMove', [[cx - 50, cy]]);
+      await frames();
+      return [cx, cy, [cx - 50, cy]];
+    };
+    const phases = async (): Promise<string[]> => (await events<PullEvent>()).map((e) => e.phase);
+    const [cx, cy, a] = await pullAcrossLoad();
+    await touch('touchStart', [a, [cx + 40, cy]]);
+    await frames();
+    await touch('touchCancel', []);
+    await frames();
+    expect((await phases()).pop()).toBe('cancel');
+    // one finger pans the camera by its 40 px and does not zoom it, since the camera controls are not left with a finger of the canceled gesture
+    await call(`v.setBoardMode('p1', 'off')`);
+    const before = await view();
+    await touch('touchStart', [[cx, cy]]);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', [[cx + 5 * i, cy]]);
+    await frames();
+    await touch('touchEnd', []);
+    await frames();
+    const after = await view();
+    expect(after.x1 - after.x0).toBeCloseTo(before.x1 - before.x0, 9);
+    expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(40, 0);
+    expect(await chrome.evaluate('errors')).toEqual([]);
+
+    // a pen ends the pull as a second finger does. the finger is not given to the camera controls, which treat a pen as a mouse
+    const [px, py] = await pullAcrossLoad();
+    const pen = (type: 'mousePressed' | 'mouseReleased'): Promise<unknown> =>
+      chrome.send('Input.dispatchMouseEvent', {
+        type,
+        x: px + 30,
+        y: py,
+        pointerType: 'pen',
+        button: 'left',
+        buttons: type === 'mousePressed' ? 1 : 0,
+        clickCount: 1,
+      });
+    await pen('mousePressed');
+    await frames();
+    await pen('mouseReleased');
+    await touch('touchEnd', []);
+    await frames();
+    expect((await phases()).pop()).toBe('cancel');
+    expect(await chrome.evaluate('errors')).toEqual([]);
+  }, 60000);
+
   it('cancels the pull of a viewer that is removed from the page, and draws the next pull with a fresh finger once the viewer is back', async () => {
     await open('page.html', true);
     await call(`v.setBoardMode('p1', 'pull')`);

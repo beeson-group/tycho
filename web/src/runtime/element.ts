@@ -669,6 +669,30 @@ function checked<T>(read: () => T): T {
   }
 }
 
+/**
+ * A function that calls `run` at most once per animation frame. The first call in a frame is passed on at once. Of the later calls
+ * in the same frame, the last one is passed on in the next frame.
+ */
+export function oncePerFrame<T>(run: (value: T) => void): (value: T) => void {
+  let waiting = false;
+  let held: [T] | null = null;
+  const pass = (value: T): void => {
+    if (waiting) {
+      held = [value];
+      return;
+    }
+    waiting = true;
+    requestAnimationFrame(() => {
+      waiting = false;
+      const last = held;
+      held = null;
+      if (last !== null) pass(last[0]);
+    });
+    run(value);
+  };
+  return pass;
+}
+
 /** HTMLElement where there is one, so that importing this module under Node does not throw. */
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
@@ -2811,6 +2835,8 @@ export class TychoViewerElement extends Base {
     body.append(grad, ticks);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
+    // a pointer may move several times between two animation frames, and a page may compute an orbit at each event `tycho-input`
+    const set = oncePerFrame((t: number) => this.setFromBar(pid, d, t));
     grad.addEventListener('pointerdown', (ev) => {
       if (d.link === null || ev.button !== 0) return;
       ev.preventDefault();
@@ -2819,7 +2845,7 @@ export class TychoViewerElement extends Base {
       grad.setPointerCapture(ev.pointerId);
       const at = (e: PointerEvent) => {
         const r = grad.getBoundingClientRect();
-        this.setFromBar(pid, d, r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
+        set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
       };
       const up = () => {
         grad.removeEventListener('pointermove', at);

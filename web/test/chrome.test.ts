@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, colormapName, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
-import { buildChip, buildReadout, dropText, fillReadout, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
+import { buildChip, buildReadout, dropText, fillReadout, oncePerFrame, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
 import { GeometryCache } from '../src/runtime/geometry';
 import { GLYPHS, icon } from '../src/runtime/icons';
 import {
@@ -274,6 +274,31 @@ describe('a colorbar as a slider', () => {
     expect(stopAt(stops, 0, 0.5, -3)).toBe(0);
     expect(stopAt(stops, 0, 0.5, 7)).toBe(3);
     expect(stopAt([], 0, 1, 0.5)).toBe(-1);
+  });
+});
+
+describe('a drag that sets an input', () => {
+  it('passes the first move of an animation frame on at once, and the last of its later moves in the next frame', () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    try {
+      const seen: number[] = [];
+      const pass = oncePerFrame((value: number) => void seen.push(value));
+      for (const value of [1, 2, 3]) pass(value);
+      expect(seen).toEqual([1]);
+      frames.shift()!();
+      expect(seen).toEqual([1, 3]);
+      pass(4);
+      expect(seen).toEqual([1, 3]);
+      frames.shift()!();
+      expect(seen).toEqual([1, 3, 4]);
+      frames.shift()!();
+      expect(frames).toEqual([]);
+      pass(5);
+      expect(seen).toEqual([1, 3, 4, 5]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

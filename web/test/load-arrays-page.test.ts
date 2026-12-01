@@ -228,6 +228,32 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
+  it('deletes the buffers of the arrays that it replaces while a toggle hides the layers that drew them', async () => {
+    const toggled = `(() => {
+      const s = scene('toggled');
+      s.inputs = { shown: { kind: 'toggle', default: true } };
+      for (const layer of s.panels.main.layers) layer.visible = { input: 'shown' };
+      return s;
+    })()`;
+    const show = (on: boolean) => `viewer.store.update((s) => ({ ...s, inputs: { shown: ${on} } }))`;
+    await after(`await viewer.loadArrays(${toggled}, half())`);
+    const held = await chrome.evaluate<number>('buffers');
+    const later = await chrome.evaluate<number>(`(async () => {
+      for (let k = 0; k < 6; k++) {
+        ${show(false)};
+        await frame();
+        await viewer.updateArrays(k % 2 === 0 ? whole() : half());
+        ${show(true)};
+        await frame();
+      }
+      await viewer.updateArrays(half());
+      await settle();
+      return buffers;
+    })()`);
+    expect(later).toBe(held);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
   it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
     await after(`await viewer.loadArrays(scene('first'), half())`);
     const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);

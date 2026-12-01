@@ -470,6 +470,9 @@ export class Shared {
   private readonly cache = new Map<string, unknown>();
   /** Whether the renderer draws another scene by now, so that a geometry takes the buffers it shares with it when it is disposed of. */
   retired = false;
+  /** The geometries that `keep` took, and the shared buffers that they hold. */
+  private readonly kept: THREE.BufferGeometry[] = [];
+  private readonly held = new Set<object>();
 
   get<T>(key: string, make: () => T): T {
     let v = this.cache.get(key) as T | undefined;
@@ -478,6 +481,26 @@ export class Shared {
       this.cache.set(key, v);
     }
     return v;
+  }
+
+  /**
+   * Takes a geometry that is no longer drawn, with its shared attributes `names`, when it holds a shared buffer that no geometry taken
+   * before holds, and returns whether it took it. three deletes a buffer on the GPU only with a geometry that holds it, and `dispose`
+   * disposes of the geometries taken once the renderer draws another scene.
+   */
+  keep(geometry: THREE.BufferGeometry, names: string[]): boolean {
+    const buffers = names.map((n) => {
+      const a = geometry.getAttribute(n);
+      return a instanceof THREE.InterleavedBufferAttribute ? a.data : a;
+    });
+    if (buffers.every((b) => this.held.has(b))) return false;
+    for (const b of buffers) this.held.add(b);
+    this.kept.push(geometry);
+    return true;
+  }
+
+  dispose(): void {
+    for (const g of this.kept) g.dispose();
   }
 }
 
@@ -1132,12 +1155,18 @@ class Pass {
   /**
    * Removes the current object and disposes of its geometry, after detaching the attributes that the panels share. The attributes
    * of a scene that is no longer drawn stay attached, since three deletes a buffer on the GPU only with a geometry that holds it.
+   * For the same reason, the cache of shared buffers keeps a geometry that holds a shared buffer that no other kept geometry holds.
    */
   private clear(): void {
     if (this.obj === null) return;
     this.holder.remove(this.obj);
-    if (!this.src.ctx.shared.retired) for (const n of this.sharedNames) this.obj.geometry.deleteAttribute(n);
-    this.obj.geometry.dispose();
+    const shared = this.src.ctx.shared;
+    const geometry = this.obj.geometry;
+    if (shared.retired || this.sharedNames.length === 0) geometry.dispose();
+    else if (!shared.keep(geometry, this.sharedNames)) {
+      for (const n of this.sharedNames) geometry.deleteAttribute(n);
+      geometry.dispose();
+    }
     this.obj = null;
     this.sharedNames = [];
   }
@@ -2729,8 +2758,8 @@ export class PanelAreaRenderer implements ContextHolder {
   private readonly preserveDrawingBuffer: boolean;
   private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
-  /** The draws of the scene drawn before `setScene`, which are disposed of after the next frame. */
-  private readonly retired: Draw[] = [];
+  /** The draws and the shared buffers of the scene drawn before `setScene`, which are disposed of after the next frame. */
+  private readonly retired: { dispose(): void }[] = [];
   private lastState: State | null = null;
   private size = { w: 0, h: 0, ratio: 0 };
   private readonly background: THREE.Color;
@@ -2877,6 +2906,7 @@ export class PanelAreaRenderer implements ContextHolder {
       if (!keepView) this.refit(p.id);
     }
     this.ctx.shared.retired = true;
+    this.retired.push(this.ctx.shared);
     this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
     this.lastState = null;
   }

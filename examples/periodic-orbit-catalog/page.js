@@ -31,7 +31,7 @@ const PARAMETER = {
   x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
 };
 
-/** The explanations, which are kept only for what a label cannot tell. */
+/** The explanations. One is kept only for what cannot be read from its label. */
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
@@ -691,7 +691,7 @@ function buildFilters() {
       filtered({});
     },
   });
-  // the filters are closed at first. the count beside their title tells whether a filter is set
+  // the filters are closed at first. whether a filter is set can be read from the count beside their title
   const ranges = el('div', { id: 'ranges' }, rows);
   const shown = (open) => (clear.style.visibility = open ? '' : 'hidden');
   const head = el('header', {}, el('h2', {}, disclosure('filters', 'Filters', ranges, shown)), ui.count, clear);

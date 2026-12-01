@@ -26,6 +26,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A tick number under a shown body label is hidden, on the page and in an exported video, as an axis title already was (#101). A body label over the disc of a larger body, or of a body of the same size in an earlier body layer, is hidden as well, and is shown again once it is 2 px clear of the disc. Under a 3d camera, the title of an axis along the line of sight is hidden, as under a 2d camera, since its tip is drawn beside the origin. The label of L1 was written over the disc of the Moon on a phone, and the title "z" was written beside the origin of a view down the z axis.
 - A press on a panel does not start a selection of text (#78). A press with the mouse put a text caret into a tick number, and a pan could select the labels over the panel, which were then drawn highlighted. The text over the body of a panel, e.g. a tick number, cannot be selected any more.
 - A `playTo` under way ends when `load` shows another scene (#80). Playback of the new scene paused once at the time of the step of the old scene, and the viewer then fired the event `tycho-step` of the step of the new scene with the same index.
 - The error of a file of the attributes `scene` and `data` that cannot be read does not cover a scene that `load` showed in the meantime (#80). The viewer showed this error in place of the panels of the scene.

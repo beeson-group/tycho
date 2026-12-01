@@ -639,6 +639,9 @@ describe('the chrome under a DOM stand-in', () => {
       // a drag sets the value under the pointer, between the stops, and a key steps to the next stop
       v.setFromBar(dom.barDom[0], 0.37);
       expect((v.state as State).inputs!.e).toBe(0.37);
+      // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
+      v.syncBars('pulsating', dom);
+      expect(one('cbar-g', panels[0]).children[1]!.style.bottom).toBe('37.00%');
       v.setFromBar(dom.barDom[0], 1);
       expect((v.state as State).inputs!.e).toBe(1);
       grad.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });

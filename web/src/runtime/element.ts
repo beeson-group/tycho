@@ -2816,22 +2816,24 @@ export class TychoViewerElement extends Base {
       setText(d.hi, hi);
       setText(d.lo, lo);
       d.range = [b.lo, b.hi];
-      d.mark.hidden = b.marker === null;
-      if (b.marker !== null) d.mark.style.bottom = `${(100 * b.marker).toFixed(2)}%`;
       d.band.hidden = b.band === null;
       if (b.band !== null) {
         d.band.style.bottom = `${(100 * b.band[0]).toFixed(2)}%`;
         d.band.style.height = `${(100 * (b.band[1] - b.band[0])).toFixed(2)}%`;
       }
       d.link = declared === undefined ? null : colorbarLink(scene, declared, b.label);
+      const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
+      // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
+      const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
+      d.mark.hidden = marker === null;
+      if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
       const g = d.grad;
       g.classList.toggle('live', d.link !== null);
-      if (d.link === null) {
+      if (d.link === null || value === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
         return;
       }
-      const value = this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number;
       g.setAttribute('role', 'slider');
       g.setAttribute('tabindex', '0');
       g.setAttribute('aria-orientation', 'vertical');

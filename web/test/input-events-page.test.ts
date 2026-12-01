@@ -116,12 +116,14 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await showsNear(0.2);
   });
 
-  it('marks on the bar the member nearest the value under the pointer', async () => {
+  it('marks the value of the input on the bar, as the thumb of a range input, and highlights the member nearest it', async () => {
     await open();
     await mouse('mousePressed', 0.53);
     await mouse('mouseReleased', 0.53);
     await toldNear([0.624]);
-    expect(await chrome.evaluate(`parseFloat(bar().querySelector('i').style.bottom)`)).toBe(50);
+    const marked = await chrome.evaluate<number>(`parseFloat(bar().querySelector('i').style.bottom)`);
+    expect(marked).toBeCloseTo(53, 0);
+    expect(await chrome.evaluate<number>(`viewer.renderer.colorbars('p1')[0].marker`)).toBeCloseTo(0.5, 12);
   });
 
   it('fires the event at most once per animation frame during a drag', async () => {

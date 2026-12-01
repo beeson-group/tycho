@@ -1,13 +1,6 @@
 // The page of the periodic orbit catalog. The whole body is built here around one <tycho-viewer>. The catalog is read from the block
 // #catalog-data, and the viewer is handed the orbits that are propagated here. build.py joins catalog.js and this file into one module.
-import {
-  Catalog,
-  Slot,
-  units,
-  branchName,
-  spread,
-  statesCsv,
-} from "./catalog.js";
+import { Catalog, Slot, units, branchName, spread, statesCsv } from './catalog.js';
 
 /* global tycho */
 
@@ -15,125 +8,77 @@ import {
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
-const PHONE = "(max-width: 760px)";
-const COLORMAP = "blues";
+const PHONE = '(max-width: 760px)';
+const COLORMAP = 'blues';
 
 /** The parameters of a member that the page shows, each with its label, its explanation, and its unit. */
 const PARAMETER = {
-  jacobi: {
-    name: "C",
-    tip: "The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².",
-    log: false,
-    unit: () => "",
-  },
-  period: {
-    name: "T",
-    tip: "The period of the orbit.",
-    log: false,
-    unit: (u) => u.timeUnit,
-    factor: (u) => u.time,
-  },
+  jacobi: { name: 'C', tip: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².', log: false, unit: () => '' },
+  period: { name: 'T', tip: 'The period of the orbit.', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
   stability: {
-    name: "stability",
-    tip: "The stability index, (|λ| + 1/|λ|)/2 for the largest eigenvalue λ of the monodromy matrix. It is 1 for a linearly stable orbit.",
+    name: 'stability',
+    tip: 'The stability index, (|λ| + 1/|λ|)/2 for the largest eigenvalue λ of the monodromy matrix. It is 1 for a linearly stable orbit.',
     log: true,
-    unit: () => "",
+    unit: () => '',
   },
-  x: {
-    name: "x0",
-    tip: "The x of the initial state.",
-    log: false,
-    unit: (u) => u.lengthUnit,
-    factor: (u) => u.length,
-  },
+  x: { name: 'x0', tip: 'The x of the initial state.', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
 };
 
 /** The explanations of the controls and the values that are not parameters. */
 const TIP = {
-  libr: "The libration point of the family. The menu is disabled for a family without one.",
-  branch:
-    "The part of the family, by its symmetry or by its resonance p:q. The menu is disabled for a family without branches.",
-  units:
-    "DU is the distance between the two bodies. The rotating frame turns by 1 rad in 1 TU.",
-  color:
-    "The parameter that colors the family in the viewer and the points of the parameter panel. A wide range of the stability is colored by its logarithm.",
-  preview:
-    "The number of members drawn faintly behind the selected one, spread evenly over the filtered members.",
-  filters:
-    "Only the members inside every range are kept in the slider, the family, the parameter panel, and the table. An empty field does not bound.",
-  count: "The members that the filters keep, of the members of the branch.",
-  member: "The members in the order of continuation along the family.",
-  source:
-    "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
-  chart:
-    "One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.",
-  check: "The checked members are drawn together in the viewer.",
-  members:
-    "The checked members as CSV, or every member in the table when none is checked.",
-  states: "The selected member propagated over one period, as CSV.",
-  kept: "The members of the branch in this page, after the thinning.",
+  libr: 'The libration point of the family. The menu is disabled for a family without one.',
+  branch: 'The part of the family, by its symmetry or by its resonance p:q. The menu is disabled for a family without branches.',
+  units: 'DU is the distance between the two bodies. The rotating frame turns by 1 rad in 1 TU.',
+  color: 'The parameter that colors the family in the viewer and the points of the parameter panel. A wide range of the stability is colored by its logarithm.',
+  preview: 'The number of members drawn faintly behind the selected one, spread evenly over the filtered members.',
+  filters: 'Only the members inside every range are kept in the slider, the family, the parameter panel, and the table. An empty field does not bound.',
+  count: 'The members that the filters keep, of the members of the branch.',
+  member: 'The members in the order of continuation along the family.',
+  source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
+  chart: 'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.',
+  check: 'The checked members are drawn together in the viewer.',
+  members: 'The checked members as CSV, or every member in the table when none is checked.',
+  states: 'The selected member propagated over one period, as CSV.',
+  kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
-  added:
-    "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
-  mirror:
-    "A branch that is the mirror image of another branch is computed from it.",
-  pieces: "A piece is a stretch of the family between two gaps.",
+  added: "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
+  mirror: 'A branch that is the mirror image of another branch is computed from it.',
+  pieces: 'A piece is a stretch of the family between two gaps.',
 };
 
 const PALETTE = {
-  dark: {
-    accent: "#5aa9ff",
-    ink: "#f2f2ef",
-    dim: "#8d8d88",
-    truncate: [0.2, 0.85],
-  },
-  light: {
-    accent: "#1560bd",
-    ink: "#141413",
-    dim: "#77756f",
-    truncate: [0, 0.6],
-  },
+  dark: { accent: '#5aa9ff', ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.2, 0.85] },
+  light: { accent: '#1560bd', ink: '#141413', dim: '#77756f', truncate: [0, 0.6] },
 };
 
-const DOM_PROPERTIES = new Set([
-  "text",
-  "value",
-  "checked",
-  "disabled",
-  "hidden",
-  "selected",
-]);
+const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
 /** An element with its attributes, its listeners (keys that start with `on`), and its children. */
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
-    if (key === "text") node.textContent = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (DOM_PROPERTIES.has(key)) node[key] = value;
     else node.setAttribute(key, value);
   }
-  node.append(
-    ...children.flat().filter((child) => child !== null && child !== undefined),
-  );
+  node.append(...children.flat().filter((child) => child !== null && child !== undefined));
   return node;
 }
 
 /** A number as it is shown in a field or in a range, with at most `digits` significant digits. */
 function show(value, digits = 6) {
-  if (!Number.isFinite(value)) return "";
+  if (!Number.isFinite(value)) return '';
   const size = Math.abs(value);
-  if (size !== 0 && (size < 1e-4 || size >= 1e9))
-    return value.toExponential(digits - 1);
+  if (size !== 0 && (size < 1e-4 || size >= 1e9)) return value.toExponential(digits - 1);
   return String(Number(value.toPrecision(digits)));
 }
 
 /** A number as it is shown in a readout or in the table, with `digits` significant digits, so that its width stays the same. */
 function fixed(value, digits) {
-  if (!Number.isFinite(value)) return "";
+  if (!Number.isFinite(value)) return '';
   const size = Math.abs(value);
-  if (size !== 0 && (size < 1e-4 || size >= 10 ** digits))
-    return value.toExponential(digits - 1);
+  if (size !== 0 && (size < 1e-4 || size >= 10 ** digits)) return value.toExponential(digits - 1);
   return value.toPrecision(digits);
 }
 
@@ -148,43 +93,33 @@ function scaleOf(parameter, lo, hi) {
 /** The label of a parameter with its unit, as the title of an axis, a filter, or a column. */
 function titled(parameter, u) {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter].name}${name ? ` (${name})` : ""}`;
+  return `${PARAMETER[parameter].name}${name ? ` (${name})` : ''}`;
 }
 
-const container = await tycho.Container.parse(
-  tycho.decodeEmbedded(document.getElementById("catalog-data").textContent),
-);
+const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
 const catalog = new Catalog(container);
 const phone = matchMedia(PHONE);
-const darkScheme = matchMedia("(prefers-color-scheme: dark)");
+const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
 const view = {
   dimensional: false,
-  colorBy: "jacobi",
+  colorBy: 'jacobi',
   count: 30,
-  chart: { x: "jacobi", y: "stability" },
-  sort: { key: "member", down: false },
-  theme: darkScheme.matches ? "dark" : "light",
+  chart: { x: 'jacobi', y: 'stability' },
+  sort: { key: 'member', down: false },
+  theme: darkScheme.matches ? 'dark' : 'light',
 };
 
 /** The family that is shown, with its filters and its selected member. */
 const slot = new Slot(catalog, {
-  system: catalog.systems.some((s) => s.id === "earth-moon")
-    ? "earth-moon"
-    : catalog.systems[0].id,
-  family: "halo",
+  system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
+  family: 'halo',
   libr: 1,
-  branch: "N",
+  branch: 'N',
 });
 
 /** What is drawn of the family: the checked members, the propagated orbits, and the places of the previewed members. */
-const drawn = {
-  checked: new Set(),
-  faint: new Map(),
-  bold: null,
-  extents: {},
-  positions: new Int32Array(0),
-};
+const drawn = { checked: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -234,11 +169,7 @@ function faintOrbit(i) {
 }
 
 function boldOrbit() {
-  if (drawn.bold?.member !== slot.member)
-    drawn.bold = {
-      member: slot.member,
-      orbit: slot.branch.orbit(slot.member, BOLD),
-    };
+  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: slot.branch.orbit(slot.member, BOLD) };
   return drawn.bold.orbit;
 }
 
@@ -251,58 +182,36 @@ function packSet(name, orbits, length) {
   let at = 0;
   orbits.forEach((orbit, k) => {
     for (let r = 0; r < orbit.time.length; r++, at++) {
-      for (let c = 0; c < 3; c++)
-        positions[3 * at + c] = orbit.states[6 * r + c] * length;
+      for (let c = 0; c < 3; c++) positions[3 * at + c] = orbit.states[6 * r + c] * length;
       time[at] = orbit.time[r];
     }
     offsets[k + 1] = at;
   });
-  return {
-    [`${name}/offsets`]: offsets,
-    [`${name}/positions`]: { data: positions, shape: [total, 3] },
-    [`${name}/time`]: time,
-  };
+  return { [`${name}/offsets`]: offsets, [`${name}/positions`]: { data: positions, shape: [total, 3] }, [`${name}/time`]: time };
 }
 
 /** The distance of every previewed member from the selected one, counted in filtered members, by which the neighbors of the selection are lit. */
 function offsetArrays() {
   const at = slot.position;
-  return { "family/offset": Float64Array.from(drawn.positions, (p) => p - at) };
+  return { 'family/offset': Float64Array.from(drawn.positions, (p) => p - at) };
 }
 
 function familyArrays(length) {
   const members = slot.members;
-  drawn.positions =
-    members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
-  const indices =
-    members.length > 0
-      ? Array.from(drawn.positions, (p) => members[p])
-      : [slot.member];
-  const arrays = {
-    ...packSet("family", indices.map(faintOrbit), length),
-    "family/value": Float64Array.from(indices, coloring().value),
-    ...offsetArrays(),
-  };
-  if (drawn.checked.size > 0)
-    Object.assign(
-      arrays,
-      packSet("checked", [...drawn.checked].map(faintOrbit), length),
-    );
+  drawn.positions = members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
+  const indices = members.length > 0 ? Array.from(drawn.positions, (p) => members[p]) : [slot.member];
+  const arrays = { ...packSet('family', indices.map(faintOrbit), length), 'family/value': Float64Array.from(indices, coloring().value), ...offsetArrays() };
+  if (drawn.checked.size > 0) Object.assign(arrays, packSet('checked', [...drawn.checked].map(faintOrbit), length));
   return arrays;
 }
 
 function orbitArrays(length) {
-  return packSet("orbit", [boldOrbit()], length);
+  return packSet('orbit', [boldOrbit()], length);
 }
 
 /** The surfaces of the two bodies as three circles each, in the rotating frame. */
 function surfaceArrays(length) {
-  const {
-    mass_ratio: mu,
-    lunit,
-    radius_primary: r1,
-    radius_secondary: r2,
-  } = system();
+  const { mass_ratio: mu, lunit, radius_primary: r1, radius_secondary: r2 } = system();
   const circles = [];
   const n = 48;
   for (const [center, radius] of [
@@ -322,21 +231,13 @@ function surfaceArrays(length) {
       }
       circles.push({ time: new Float64Array(n + 1), states });
     }
-  const { "surfaces/time": unused, ...arrays } = packSet(
-    "surfaces",
-    circles,
-    length,
-  );
+  const { 'surfaces/time': unused, ...arrays } = packSet('surfaces', circles, length);
   return arrays;
 }
 
 function allArrays() {
   const { length } = unit();
-  return Object.assign(
-    orbitArrays(length),
-    surfaceArrays(length),
-    familyArrays(length),
-  );
+  return Object.assign(orbitArrays(length), surfaceArrays(length), familyArrays(length));
 }
 
 /** The scene of the viewer for the current system, units, and theme. Its keys are written in the same order at each call. */
@@ -345,210 +246,81 @@ function sceneOf() {
   const u = unit();
   const palette = PALETTE[view.theme];
   const set = (id, trajectories) => ({
-    frame: "rotating",
+    frame: 'rotating',
     trajectories,
     offsets: `${id}/offsets`,
     positions: `${id}/positions`,
     channels: { time: { array: `${id}/time` } },
   });
   const { label, unit: unitName, range } = coloring();
-  const value = {
-    array: "family/value",
-    label,
-    ...(unitName ? { unit: unitName } : {}),
-  };
+  const value = { array: 'family/value', label, ...(unitName ? { unit: unitName } : {}) };
   const sets = {
-    family: {
-      ...set("family", drawn.positions.length),
-      parameters: { value, offset: { array: "family/offset" } },
-    },
-    ...(drawn.checked.size > 0
-      ? { checked: set("checked", drawn.checked.size) }
-      : {}),
-    orbit: set("orbit", 1),
-    surfaces: {
-      frame: "rotating",
-      trajectories: 6,
-      offsets: "surfaces/offsets",
-      positions: "surfaces/positions",
-    },
+    family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
+    ...(drawn.checked.size > 0 ? { checked: set('checked', drawn.checked.size) } : {}),
+    orbit: set('orbit', 1),
+    surfaces: { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' },
   };
   const layers = (inertial) => [
     {
-      kind: "trajectories",
-      sets: { set: "family" },
-      members: "all",
-      color: {
-        parameter: "value",
-        colormap: COLORMAP,
-        range,
-        truncate: palette.truncate,
-      },
+      kind: 'trajectories',
+      sets: { set: 'family' },
+      members: 'all',
+      color: { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate },
       opacity: 0.2,
       width: 1,
-      highlight: {
-        input: "near",
-        width: 1,
-        opacity: 0.75,
-        kernel: { width: 0.07, opacity: 0.75 },
-      },
+      highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(drawn.checked.size > 0
-      ? [
-          {
-            kind: "trajectories",
-            sets: { set: "checked" },
-            members: "all",
-            color: palette.accent,
-            opacity: 0.85,
-            width: 1.5,
-          },
-        ]
-      : []),
+    ...(drawn.checked.size > 0 ? [{ kind: 'trajectories', sets: { set: 'checked' }, members: 'all', color: palette.accent, opacity: 0.85, width: 1.5 }] : []),
+    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, color: palette.accent, width: 2.5 },
     {
-      kind: "trajectories",
-      sets: { set: "orbit" },
+      kind: 'trajectories',
+      sets: { set: 'orbit' },
       members: { index: 0 },
-      color: palette.accent,
-      width: 2.5,
-    },
-    {
-      kind: "trajectories",
-      sets: { set: "orbit" },
-      members: { index: 0 },
-      reveal: "trail",
+      reveal: 'trail',
       trail: { fraction: 0.06 },
-      head: {
-        color: palette.accent,
-        size: 11,
-        edge: palette.ink,
-        edge_width: 1.5,
-      },
+      head: { color: palette.accent, size: 11, edge: palette.ink, edge_width: 1.5 },
       color: palette.ink,
       width: 2,
     },
-    {
-      kind: "trajectories",
-      sets: { set: "surfaces" },
-      members: "all",
-      read_from: "reference",
-      fit: false,
-      color: palette.ink,
-      opacity: 0.7,
-      width: 1,
-    },
-    {
-      kind: "body",
-      body: "primary",
-      ...(inertial ? { trail: { fraction: 1 } } : {}),
-      size: 8,
-    },
-    {
-      kind: "body",
-      body: "secondary",
-      ...(inertial ? { trail: { fraction: 1 } } : {}),
-      size: 6,
-    },
-    ...L.map((_, k) => ({ kind: "body", body: `L${k + 1}`, size: 4 })),
-    { kind: "axes" },
-    { kind: "grid" },
+    { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.7, width: 1 },
+    { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
+    { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
+    ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),
+    { kind: 'axes' },
+    { kind: 'grid' },
   ];
-  const reference = { sets: { set: "orbit" }, member: { index: 0 } };
-  const frame = (label, rest) => ({
-    label,
-    axes: ["x", "y", "z"],
-    unit: u.lengthUnit,
-    ...rest,
-  });
-  const panel = (label, frameId, inertial) => ({
-    label,
-    frame: frameId,
-    camera: { kind: "3d" },
-    reference,
-    layers: layers(inertial),
-  });
+  const reference = { sets: { set: 'orbit' }, member: { index: 0 } };
+  const frame = (label, rest) => ({ label, axes: ['x', 'y', 'z'], unit: u.lengthUnit, ...rest });
+  const panel = (label, frameId, inertial) => ({ label, frame: frameId, camera: { kind: '3d' }, reference, layers: layers(inertial) });
 
   return {
-    format: "tycho-scene",
+    format: 'tycho-scene',
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-    requires: ["layers.read_from"],
+    requires: ['layers.read_from'],
     frames: {
-      rotating: frame("rotating"),
-      inertial: frame("inertial", {
-        parent: "rotating",
-        rotation: { axis: "z", angle: { channel: "time" } },
-      }),
-      "inertial-primary": frame(`inertial, ${primary}`, {
-        parent: "inertial",
-        origin: { body: "primary" },
-      }),
-      "inertial-secondary": frame(`inertial, ${secondary}`, {
-        parent: "inertial",
-        origin: { body: "secondary" },
-      }),
+      rotating: frame('rotating'),
+      inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
+      'inertial-primary': frame(`inertial, ${primary}`, { parent: 'inertial', origin: { body: 'primary' } }),
+      'inertial-secondary': frame(`inertial, ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
     },
     bodies: {
-      primary: {
-        label: primary,
-        frame: "rotating",
-        position: [-mu * u.length, 0, 0],
-        color: palette.ink,
-      },
-      secondary: {
-        label: secondary,
-        frame: "rotating",
-        position: [(1 - mu) * u.length, 0, 0],
-        color: palette.ink,
-      },
+      primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: palette.ink },
+      secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: palette.ink },
       ...Object.fromEntries(
-        L.map((p, k) => [
-          `L${k + 1}`,
-          {
-            label: `L${k + 1}`,
-            frame: "rotating",
-            position: p.map((v) => v * u.length),
-            color: palette.dim,
-          },
-        ]),
+        L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
       ),
     },
     trajectory_sets: sets,
-    inputs: { near: { kind: "parameter", parameter: "offset", default: 0 } },
-    clock: {
-      mode: "fraction",
-      channels: ["time"],
-      frame_count: 720,
-      seconds: 12,
-    },
+    inputs: { near: { kind: 'parameter', parameter: 'offset', default: 0 } },
+    clock: { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 },
     panels: {
-      rotating: panel("rotating", "rotating", false),
-      "inertial-primary": panel(
-        `inertial, ${primary}`,
-        "inertial-primary",
-        true,
-      ),
-      "inertial-secondary": panel(
-        `inertial, ${secondary}`,
-        "inertial-secondary",
-        true,
-      ),
+      rotating: panel('rotating', 'rotating', false),
+      'inertial-primary': panel(`inertial, ${primary}`, 'inertial-primary', true),
+      'inertial-secondary': panel(`inertial, ${secondary}`, 'inertial-secondary', true),
     },
-    controls: [{ kind: "playback" }],
-    readouts: [
-      {
-        place: "caption",
-        parts: [
-          "t = ",
-          { channel: "time", factor: u.time, digits: 4 },
-          ` ${u.timeUnit}`,
-        ],
-      },
-    ],
-    initial: {
-      clock: { channel: "time" },
-      panels: { p1: { panel: "rotating" } },
-      layout: { kind: "panel", id: "p1" },
-    },
+    controls: [{ kind: 'playback' }],
+    readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
+    initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
   };
 }
 
@@ -576,16 +348,12 @@ async function flush() {
     if (level >= SCENE) {
       // the arrays come first, since the trajectories of the scene are counted from them
       const arrays = allArrays();
-      await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, {
-        keepView: level < FIT,
-      });
+      await viewer.loadArrays(JSON.stringify(sceneOf()), arrays, { keepView: level < FIT });
       loaded = true;
     } else if (level > 0) {
-      await viewer.updateArrays(
-        Object.assign(orbitArrays(unit().length), offsetArrays()),
-      );
+      await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));
     }
-    say("");
+    say('');
   } catch (error) {
     say(error.message);
   }
@@ -612,7 +380,7 @@ function idle() {
 // focus of the keyboard. On a touch screen the same text is opened with the small "i" beside the label.
 
 const ui = {};
-ui.tip = el("div", { id: "tip", role: "tooltip", hidden: true });
+ui.tip = el('div', { id: 'tip', role: 'tooltip', hidden: true });
 let explained = null;
 
 function showTip(anchor) {
@@ -635,11 +403,11 @@ function hideTip() {
 /** Makes `text` the explanation of `node`, and returns the "i" that opens it on a touch screen. */
 function explain(node, text, name) {
   node.dataset.tip = text;
-  return el("button", {
-    type: "button",
-    class: "info",
-    text: "i",
-    "aria-label": `About ${name}`,
+  return el('button', {
+    type: 'button',
+    class: 'info',
+    text: 'i',
+    'aria-label': `About ${name}`,
     onclick: (event) => {
       event.stopPropagation();
       if (explained === node) hideTip();
@@ -648,147 +416,95 @@ function explain(node, text, name) {
   });
 }
 
-document.addEventListener("pointerover", (event) => {
-  if (event.pointerType !== "mouse") return;
-  const anchor = event.target.closest?.("[data-tip]") ?? null;
+document.addEventListener('pointerover', (event) => {
+  if (event.pointerType !== 'mouse') return;
+  const anchor = event.target.closest?.('[data-tip]') ?? null;
   if (anchor === explained) return;
   if (anchor === null) hideTip();
   else showTip(anchor);
 });
-document.addEventListener(
-  "pointerdown",
-  (event) => event.target.closest?.(".info") || hideTip(),
-  true,
-);
-document.addEventListener("focusin", (event) => {
-  const anchor = event.target.matches?.(":focus-visible")
-    ? event.target.closest("[data-tip]")
-    : null;
+document.addEventListener('pointerdown', (event) => event.target.closest?.('.info') || hideTip(), true);
+document.addEventListener('focusin', (event) => {
+  const anchor = event.target.matches?.(':focus-visible') ? event.target.closest('[data-tip]') : null;
   if (anchor !== null) showTip(anchor);
 });
-document.addEventListener("focusout", hideTip);
-document.addEventListener(
-  "keydown",
-  (event) => event.key === "Escape" && hideTip(),
-);
-document.addEventListener("scroll", hideTip, { capture: true, passive: true });
+document.addEventListener('focusout', hideTip);
+document.addEventListener('keydown', (event) => event.key === 'Escape' && hideTip());
+document.addEventListener('scroll', hideTip, { capture: true, passive: true });
 // the pointer of a finger leaves the page when the finger is lifted, before the click that opens an explanation
-document.documentElement.addEventListener(
-  "pointerleave",
-  (event) => event.pointerType === "mouse" && hideTip(),
-);
+document.documentElement.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hideTip());
 
 // The controls of the first screen.
 
 function say(text) {
   ui.status.textContent = text;
-  ui.status.hidden = text === "";
+  ui.status.hidden = text === '';
 }
 
 /** A labeled control, with its explanation when it has one. */
 function field(name, label, control, tip) {
   control.id = `f-${name}`;
-  const node = el("div", { class: "field", "data-field": name });
-  const title = el(
-    "span",
-    { class: "name" },
-    el("label", { for: control.id, text: label }),
-    tip ? explain(node, tip, label) : null,
-  );
-  if (tip) control.setAttribute("aria-description", tip);
+  const node = el('div', { class: 'field', 'data-field': name });
+  const title = el('span', { class: 'name' }, el('label', { for: control.id, text: label }), tip ? explain(node, tip, label) : null);
+  if (tip) control.setAttribute('aria-description', tip);
   node.append(title, control);
   return node;
 }
 
 function select(name, label, onchange, tip) {
-  const control = el("select", {
-    name,
-    onchange: () => onchange(control.value),
-  });
+  const control = el('select', { name, onchange: () => onchange(control.value) });
   return { control, field: field(name, label, control, tip) };
 }
 
 function fill(control, options, value) {
   // a menu that does not apply to the family keeps its place, and is disabled
   control.disabled = options.length === 0;
-  const shown = options.length === 0 ? [["", "–"]] : options;
-  control.replaceChildren(
-    ...shown.map(([id, text]) =>
-      el("option", {
-        value: String(id),
-        text,
-        selected: String(id) === String(value),
-      }),
-    ),
-  );
+  const shown = options.length === 0 ? [['', '–']] : options;
+  control.replaceChildren(...shown.map(([id, text]) => el('option', { value: String(id), text, selected: String(id) === String(value) })));
 }
 
 function segmented(name, label, options, value, onchange, tip) {
   const group = el(
-    "div",
-    { class: "segmented", id: name, role: "radiogroup", "aria-label": label },
+    'div',
+    { class: 'segmented', id: name, role: 'radiogroup', 'aria-label': label },
     options.map(([id, text]) =>
-      el(
-        "label",
-        {},
-        el("input", {
-          type: "radio",
-          name,
-          value: id,
-          checked: id === value,
-          onchange: () => onchange(id),
-        }),
-        el("span", { text }),
-      ),
+      el('label', {}, el('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onchange(id) }), el('span', { text })),
     ),
   );
-  const node = el("div", { class: "field", "data-field": name });
-  node.append(
-    el(
-      "span",
-      { class: "name" },
-      el("span", { text: label }),
-      explain(node, tip, label),
-    ),
-    group,
-  );
+  const node = el('div', { class: 'field', 'data-field': name });
+  node.append(el('span', { class: 'name' }, el('span', { text: label }), explain(node, tip, label)), group);
   return node;
 }
 
 /** A label and its value in a list of readouts. The pair has an explanation when `tip` is a text, and an empty text is one that is written later. */
 function pair(term, tip) {
-  const value = el("dd");
-  const node = el("div", { class: "pair" });
+  const value = el('dd');
+  const node = el('div', { class: 'pair' });
   const info = tip === undefined ? null : explain(node, tip, term);
-  node.append(el("dt", {}, el("span", { text: term }), info), value);
+  node.append(el('dt', {}, el('span', { text: term }), info), value);
   return { node, value, info };
 }
 
 function buildMenus() {
   const menu = (name, label, key, read, tip) => {
-    const made = select(
-      name,
-      label,
-      (value) => moved({ [key]: read(value) }),
-      tip,
-    );
+    const made = select(name, label, (value) => moved({ [key]: read(value) }), tip);
     ui[name] = made.control;
     return made.field;
   };
   return el(
-    "div",
-    { id: "menus" },
-    menu("system", "System", "system", String),
-    menu("family", "Family", "family", String),
-    menu("libr", "Libration point", "libr", Number, TIP.libr),
-    menu("branch", "Branch", "branch", String, TIP.branch),
+    'div',
+    { id: 'menus' },
+    menu('system', 'System', 'system', String),
+    menu('family', 'Family', 'family', String),
+    menu('libr', 'Libration point', 'libr', Number, TIP.libr),
+    menu('branch', 'Branch', 'branch', String, TIP.branch),
   );
 }
 
 function buildDisplay() {
   const color = select(
-    "color",
-    "Color",
+    'color',
+    'Color',
     (id) => {
       view.colorBy = id;
       mark(SCENE);
@@ -797,12 +513,12 @@ function buildDisplay() {
   );
   fill(
     color.control,
-    ["jacobi", "period", "stability"].map((p) => [p, PARAMETER[p].name]),
+    ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
     view.colorBy,
   );
   const count = select(
-    "preview",
-    "Preview",
+    'preview',
+    'Preview',
     (n) => {
       view.count = Number(n);
       mark(SCENE);
@@ -815,23 +531,23 @@ function buildDisplay() {
     view.count,
   );
   const switched = (id) => {
-    view.dimensional = id === "km";
+    view.dimensional = id === 'km';
     syncChoice();
     syncTable(true);
     syncAbout();
     mark(FIT);
   };
   return el(
-    "div",
-    { id: "display" },
+    'div',
+    { id: 'display' },
     segmented(
-      "units",
-      "Units",
+      'units',
+      'Units',
       [
-        ["du", "DU, TU"],
-        ["km", "km, days"],
+        ['du', 'DU, TU'],
+        ['km', 'km, days'],
       ],
-      "du",
+      'du',
       switched,
       TIP.units,
     ),
@@ -842,78 +558,60 @@ function buildDisplay() {
 
 function buildFilters() {
   ui.filters = {};
-  const rows = ["period", "jacobi", "stability"].map((parameter) => {
+  const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
     const { name, tip } = PARAMETER[parameter];
     const bound = (word, side) =>
-      el("input", {
-        type: "number",
-        step: "any",
-        inputmode: "decimal",
+      el('input', {
+        type: 'number',
+        step: 'any',
+        inputmode: 'decimal',
         name: `${parameter}-${word}`,
-        "aria-label": `${name}, ${word}`,
+        'aria-label': `${name}, ${word}`,
         oninput: (event) => bounded(parameter, side, event.target.value),
       });
-    const row = el("div", { class: "range" });
-    const made = {
-      label: el("span"),
-      low: bound("lowest", 0),
-      high: bound("highest", 1),
-    };
+    const row = el('div', { class: 'range' });
+    const made = { label: el('span'), low: bound('lowest', 0), high: bound('highest', 1) };
     ui.filters[parameter] = made;
-    row.append(
-      el("span", { class: "name" }, made.label, explain(row, tip, name)),
-      made.low,
-      made.high,
-    );
+    row.append(el('span', { class: 'name' }, made.label, explain(row, tip, name)), made.low, made.high);
     return row;
   });
-  ui.count = el("span");
-  const head = el("header");
-  const kept = el("span", { class: "count" }, ui.count);
-  kept.append(explain(kept, TIP.count, "the count"));
-  const title = el("h2", { text: "Filters" });
-  title.append(explain(title, TIP.filters, "the filters"));
+  ui.count = el('span');
+  const head = el('header');
+  const kept = el('span', { class: 'count' }, ui.count);
+  kept.append(explain(kept, TIP.count, 'the count'));
+  const title = el('h2', { text: 'Filters' });
+  title.append(explain(title, TIP.filters, 'the filters'));
   head.append(
     title,
     kept,
-    el("button", {
-      type: "button",
-      name: "clear",
-      text: "Clear",
+    el('button', {
+      type: 'button',
+      name: 'clear',
+      text: 'Clear',
       onclick: () => {
-        for (const f of Object.values(ui.filters))
-          f.low.value = f.high.value = "";
+        for (const f of Object.values(ui.filters)) f.low.value = f.high.value = '';
         filtered({});
       },
     }),
   );
-  return el("section", { id: "filters", "aria-label": "Filters" }, head, rows);
+  return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, rows);
 }
 
 function buildMember() {
-  const step = (by) => () =>
-    picked(
-      slot.members[
-        Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)
-      ],
-    );
-  ui.member = el("input", {
-    type: "range",
-    name: "member",
-    min: "0",
-    step: "1",
-    "aria-label": "Member of the family",
+  const step = (by) => () => picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
+  ui.member = el('input', {
+    type: 'range',
+    name: 'member',
+    min: '0',
+    step: '1',
+    'aria-label': 'Member of the family',
     oninput: () => picked(slot.members[Number(ui.member.value)]),
   });
   ui.values = {};
   const pairs = [
-    ["member", "member", TIP.member],
-    ["source", "source", TIP.source],
-    ...["jacobi", "period", "stability"].map((p) => [
-      p,
-      PARAMETER[p].name,
-      PARAMETER[p].tip,
-    ]),
+    ['member', 'member', TIP.member],
+    ['source', 'source', TIP.source],
+    ...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name, PARAMETER[p].tip]),
   ].map(([id, term, tip]) => {
     const made = pair(term, tip);
     made.node.dataset.value = id;
@@ -921,28 +619,16 @@ function buildMember() {
     return made.node;
   });
   return el(
-    "section",
-    { id: "member", "aria-label": "Member" },
+    'section',
+    { id: 'member', 'aria-label': 'Member' },
     el(
-      "div",
-      { class: "slider" },
-      el("button", {
-        type: "button",
-        name: "previous",
-        "aria-label": "Previous member",
-        text: "‹",
-        onclick: step(-1),
-      }),
+      'div',
+      { class: 'slider' },
+      el('button', { type: 'button', name: 'previous', 'aria-label': 'Previous member', text: '‹', onclick: step(-1) }),
       ui.member,
-      el("button", {
-        type: "button",
-        name: "next",
-        "aria-label": "Next member",
-        text: "›",
-        onclick: step(1),
-      }),
+      el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
     ),
-    el("dl", { class: "values" }, pairs),
+    el('dl', { class: 'values' }, pairs),
   );
 }
 
@@ -969,17 +655,13 @@ function moved(wish) {
 function bounded(parameter, side, text) {
   const factor = PARAMETER[parameter].factor?.(unit()) ?? 1;
   const range = [...(slot.ranges[parameter] ?? [undefined, undefined])];
-  range[side] =
-    text.trim() === "" || !Number.isFinite(Number(text))
-      ? undefined
-      : Number(text) / factor;
+  range[side] = text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text) / factor;
   filtered({ ...slot.ranges, [parameter]: range });
 }
 
 function filtered(ranges) {
   slot.filter(ranges);
-  for (const i of [...drawn.checked])
-    if (!slot.members.includes(i)) drawn.checked.delete(i);
+  for (const i of [...drawn.checked]) if (!slot.members.includes(i)) drawn.checked.delete(i);
   syncSelection();
   syncTable(true);
   mark(SCENE);
@@ -1026,10 +708,8 @@ function syncChoice() {
     f.low.placeholder = show(lo * factor, 5);
     f.high.placeholder = show(hi * factor, 5);
     const range = slot.ranges[parameter] ?? [];
-    f.low.value =
-      typeof range[0] === "number" ? show(range[0] * factor, 8) : "";
-    f.high.value =
-      typeof range[1] === "number" ? show(range[1] * factor, 8) : "";
+    f.low.value = typeof range[0] === 'number' ? show(range[0] * factor, 8) : '';
+    f.high.value = typeof range[1] === 'number' ? show(range[1] * factor, 8) : '';
   }
   syncSelection();
 }
@@ -1064,12 +744,8 @@ function buildChart() {
     );
     return made.field;
   };
-  ui.chart = el("canvas", {
-    tabindex: "0",
-    role: "img",
-    "aria-label": `Parameter panel. ${TIP.chart}`,
-  });
-  ui.chartBox = el("div", { class: "chart-box" }, ui.chart);
+  ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${TIP.chart}` });
+  ui.chartBox = el('div', { class: 'chart-box' }, ui.chart);
   const pick = (event) => {
     const box = ui.chart.getBoundingClientRect();
     const [x, y] = [event.clientX - box.left, event.clientY - box.top];
@@ -1081,72 +757,39 @@ function buildChart() {
     }
     if (best !== null && best.d < 48 ** 2) picked(best.i);
   };
-  ui.chart.addEventListener("pointerdown", (event) => {
+  ui.chart.addEventListener('pointerdown', (event) => {
     ui.chart.setPointerCapture(event.pointerId);
     pick(event);
   });
-  ui.chart.addEventListener("pointermove", (event) => {
+  ui.chart.addEventListener('pointermove', (event) => {
     if (ui.chart.hasPointerCapture(event.pointerId)) pick(event);
   });
-  ui.chart.addEventListener("keydown", (event) => {
-    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[
-      event.key
-    ];
+  ui.chart.addEventListener('keydown', (event) => {
+    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
     if (by === undefined) return;
     event.preventDefault();
-    picked(
-      slot.members[
-        Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)
-      ],
-    );
+    picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
   });
   new ResizeObserver(drawChart).observe(ui.chartBox);
-  const title = el("h2", { text: "Parameters" });
-  title.append(explain(title, TIP.chart, "the parameter panel"));
-  return el(
-    "section",
-    { id: "chart", "aria-label": "Parameters" },
-    el("header", {}, title, axis("x"), axis("y")),
-    ui.chartBox,
-  );
+  const title = el('h2', { text: 'Parameters' });
+  title.append(explain(title, TIP.chart, 'the parameter panel'));
+  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, title, axis('x'), axis('y')), ui.chartBox);
 }
 
 function ticksOf(scale, count) {
   if (scale.log) {
     const out = [];
-    for (
-      let e = Math.ceil(Math.log10(scale.lo) - 1e-9);
-      e <= Math.log10(scale.hi) + 1e-9;
-      e++
-    )
-      out.push(10 ** e);
-    return { values: out, text: (v) => v.toLocaleString("en-US") };
+    for (let e = Math.ceil(Math.log10(scale.lo) - 1e-9); e <= Math.log10(scale.hi) + 1e-9; e++) out.push(10 ** e);
+    return { values: out, text: (v) => v.toLocaleString('en-US') };
   }
   const span = scale.hi - scale.lo || Math.abs(scale.lo) || 1;
   const raw = span / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step =
-    power *
-    (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
+  const step = power * (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
   const values = [];
-  for (
-    let k = Math.ceil(scale.lo / step);
-    k * step <= scale.hi + 1e-9 * step;
-    k++
-  )
-    values.push(k * step);
-  const decimals = Math.min(
-    Math.max(0, -Math.floor(Math.log10(step) + 1e-9)),
-    12,
-  );
-  return {
-    values,
-    text: (v) =>
-      v.toLocaleString("en-US", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }),
-  };
+  for (let k = Math.ceil(scale.lo / step); k * step <= scale.hi + 1e-9 * step; k++) values.push(k * step);
+  const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
+  return { values, text: (v) => v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
 }
 
 function drawChart() {
@@ -1156,12 +799,10 @@ function drawChart() {
   const ratio = devicePixelRatio || 1;
   canvas.width = Math.round(box.width * ratio);
   canvas.height = Math.round(box.height * ratio);
-  const g = canvas.getContext("2d");
+  const g = canvas.getContext('2d');
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   const style = getComputedStyle(document.body);
-  const [ink, dim, line] = ["--fg", "--dim", "--line"].map((name) =>
-    style.getPropertyValue(name).trim(),
-  );
+  const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
   const { accent } = PALETTE[view.theme];
   const u = unit();
   const branch = slot.branch;
@@ -1170,37 +811,23 @@ function drawChart() {
   const axis = (parameter) => {
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const [lo, hi] = extentOf(parameter);
-    return {
-      parameter,
-      factor,
-      scale: scaleOf(parameter, lo * factor, hi * factor),
-      title: titled(parameter, u),
-    };
+    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: titled(parameter, u) };
   };
   const [ax, ay] = [axis(view.chart.x), axis(view.chart.y)];
   const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));
   // the left edge of the plot is fixed, so that the plot keeps its place when the numbers of the ticks change their width
-  const plot = {
-    left: 64,
-    top: 12,
-    right: box.width - 16,
-    bottom: box.height - 40,
-  };
+  const plot = { left: 64, top: 12, right: box.width - 16, bottom: box.height - 40 };
   const xTicks = ticksOf(ax.scale, Math.floor((plot.right - plot.left) / 64));
   const pad = 0.04;
-  const px = (v) =>
-    plot.left +
-    (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
-  const py = (v) =>
-    plot.bottom -
-    (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
+  const px = (v) => plot.left + (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
+  const py = (v) => plot.bottom - (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
 
   g.clearRect(0, 0, box.width, box.height);
   g.strokeStyle = line;
   g.fillStyle = dim;
   g.lineWidth = 1;
-  g.textBaseline = "middle";
-  g.textAlign = "right";
+  g.textBaseline = 'middle';
+  g.textAlign = 'right';
   for (const v of yTicks.values) {
     const y = Math.round(py(v)) + 0.5;
     g.beginPath();
@@ -1209,8 +836,8 @@ function drawChart() {
     g.stroke();
     g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 12);
   }
-  g.textBaseline = "top";
-  g.textAlign = "center";
+  g.textBaseline = 'top';
+  g.textAlign = 'center';
   for (const v of xTicks.values) {
     const x = Math.round(px(v)) + 0.5;
     g.beginPath();
@@ -1221,13 +848,10 @@ function drawChart() {
   }
   g.fillStyle = ink;
   g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
-  g.textAlign = "left";
+  g.textAlign = 'left';
   g.fillText(ay.title, plot.left + 6, plot.top + 2);
 
-  const at = (i) => [
-    px(branch.value(ax.parameter, i) * ax.factor),
-    py(branch.value(ay.parameter, i) * ay.factor),
-  ];
+  const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
   if (slot.members.length < branch.count) {
     g.fillStyle = dim;
     g.globalAlpha = 0.35;
@@ -1237,11 +861,7 @@ function drawChart() {
     }
     g.globalAlpha = 1;
   }
-  ui.hits = {
-    members: slot.members,
-    px: new Float32Array(slot.members.length),
-    py: new Float32Array(slot.members.length),
-  };
+  ui.hits = { members: slot.members, px: new Float32Array(slot.members.length), py: new Float32Array(slot.members.length) };
   slot.members.forEach((i, k) => {
     const [x, y] = at(i);
     ui.hits.px[k] = x;
@@ -1278,109 +898,67 @@ function drawChart() {
 // The table of the members, of which only the rows in view are in the document. The columns have fixed widths, in CSS pixels.
 
 const COLUMNS = [
-  {
-    id: "member",
-    title: () => "member",
-    text: (m) => String(m.index + 1),
-    width: 72,
-  },
-  ...["x", "y", "z", "vx", "vy", "vz"].map((name, j) => ({
+  { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
+  ...['x', 'y', 'z', 'vx', 'vy', 'vz'].map((name, j) => ({
     id: name,
     title: (u) => `${name}0 (${j < 3 ? u.lengthUnit : u.velocityUnit})`,
     text: (m, u) => fixed(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
     width: 140,
   })),
-  ...["jacobi", "period", "stability"].map((p) => ({
+  ...['jacobi', 'period', 'stability'].map((p) => ({
     id: p,
     title: (u) => titled(p, u),
     text: (m, u) => fixed(m[p] * (PARAMETER[p].factor?.(u) ?? 1), 8),
     tip: PARAMETER[p].tip,
     width: 120,
   })),
-  {
-    id: "source",
-    title: () => "source",
-    text: (m) => m.source,
-    tip: TIP.source,
-    width: 84,
-  },
+  { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 84 },
 ];
 const CHECK_WIDTH = 56;
 
 function buildTable() {
-  ui.tableCount = el("span", { class: "count" });
-  ui.head = el("tr");
-  ui.rows = el("tbody");
+  ui.tableCount = el('span', { class: 'count' });
+  ui.head = el('tr');
+  ui.rows = el('tbody');
   const widths = [CHECK_WIDTH, ...COLUMNS.map((c) => c.width)];
   const table = el(
-    "table",
+    'table',
     { style: `min-width: ${widths.reduce((sum, w) => sum + w, 0)}px` },
     el(
-      "colgroup",
+      'colgroup',
       {},
-      widths.map((w) => el("col", { style: `width: ${w}px` })),
+      widths.map((w) => el('col', { style: `width: ${w}px` })),
     ),
-    el("thead", {}, ui.head),
+    el('thead', {}, ui.head),
     ui.rows,
   );
-  ui.scroller = el(
-    "div",
-    { class: "scroller", onscroll: () => renderRows() },
-    table,
-  );
+  ui.scroller = el('div', { class: 'scroller', onscroll: () => renderRows() }, table);
   new ResizeObserver(() => renderRows()).observe(ui.scroller);
   const download = (name, text) => {
-    const link = el("a", {
-      href: URL.createObjectURL(new Blob([text], { type: "text/csv" })),
-      download: name,
-    });
+    const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
     link.click();
     URL.revokeObjectURL(link.href);
   };
-  const stem = () => slot.record.key.replaceAll("/", "-");
+  const stem = () => slot.record.key.replaceAll('/', '-');
   const button = (name, text, tip, onclick) => {
-    const node = el(
-      "span",
-      { class: "action" },
-      el("button", {
-        type: "button",
-        name,
-        text,
-        "aria-description": tip,
-        onclick,
-      }),
-    );
+    const node = el('span', { class: 'action' }, el('button', { type: 'button', name, text, 'aria-description': tip, onclick }));
     node.append(explain(node, tip, text));
     return node;
   };
   return el(
-    "section",
-    { id: "table", "aria-label": "Table" },
+    'section',
+    { id: 'table', 'aria-label': 'Table' },
     el(
-      "header",
+      'header',
       {},
-      el("h2", { text: "Table" }),
+      el('h2', { text: 'Table' }),
       ui.tableCount,
-      button(
-        "download-members",
-        "Initial conditions (CSV)",
-        TIP.members,
-        () => {
-          const indices =
-            drawn.checked.size > 0
-              ? [...drawn.checked].sort((a, b) => a - b)
-              : slot.members;
-          download(
-            `${stem()}-initial-conditions.csv`,
-            slot.branch.csv(indices, unit()),
-          );
-        },
-      ),
-      button("download-states", "States of the orbit (CSV)", TIP.states, () => {
-        download(
-          `${stem()}-member-${slot.member + 1}-states.csv`,
-          statesCsv(slot.branch.orbit(slot.member), unit()),
-        );
+      button('download-members', 'Initial conditions (CSV)', TIP.members, () => {
+        const indices = drawn.checked.size > 0 ? [...drawn.checked].sort((a, b) => a - b) : slot.members;
+        download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
+      }),
+      button('download-states', 'States of the orbit (CSV)', TIP.states, () => {
+        download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit()));
       }),
     ),
     ui.scroller,
@@ -1393,32 +971,20 @@ function syncTable(reorder) {
     const u = unit();
     const branch = slot.branch;
     const { key, down } = view.sort;
-    const column = ["x", "y", "z", "vx", "vy", "vz"].indexOf(key);
+    const column = ['x', 'y', 'z', 'vx', 'vy', 'vz'].indexOf(key);
     const value =
-      key === "member"
-        ? (i) => i
-        : key === "source"
-          ? (i) => branch.source[i]
-          : column >= 0
-            ? (i) => branch.state[6 * i + column]
-            : (i) => branch[key][i];
-    ui.order = Array.from(slot.members).sort(
-      (a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b),
-    );
-    const shown = el("th", { scope: "col" }, el("span", { text: "show" }));
-    shown.append(explain(shown, TIP.check, "the column show"));
+      key === 'member' ? (i) => i : key === 'source' ? (i) => branch.source[i] : column >= 0 ? (i) => branch.state[6 * i + column] : (i) => branch[key][i];
+    ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
+    const shown = el('th', { scope: 'col' }, el('span', { text: 'show' }));
+    shown.append(explain(shown, TIP.check, 'the column show'));
     ui.head.replaceChildren(
       shown,
       ...COLUMNS.map(({ id, title, tip }) => {
         const cell = el(
-          "th",
-          {
-            scope: "col",
-            "aria-sort":
-              key === id ? (down ? "descending" : "ascending") : "none",
-          },
-          el("button", {
-            type: "button",
+          'th',
+          { scope: 'col', 'aria-sort': key === id ? (down ? 'descending' : 'ascending') : 'none' },
+          el('button', {
+            type: 'button',
             text: title(u),
             onclick: () => {
               view.sort = { key: id, down: key === id && !down };
@@ -1437,18 +1003,12 @@ function syncTable(reorder) {
   const at = ui.order.indexOf(slot.member);
   const height = rowHeight();
   const [top, tall] = [ui.scroller.scrollTop, ui.scroller.clientHeight];
-  if (
-    at < 0 ||
-    tall === 0 ||
-    (at * height >= top && (at + 3) * height <= top + tall)
-  )
-    return;
+  if (at < 0 || tall === 0 || (at * height >= top && (at + 3) * height <= top + tall)) return;
   ui.scroller.scrollTop = Math.max(0, (at + 1.5) * height - tall / 2);
   renderRows();
 }
 
-const rowHeight = () =>
-  parseFloat(getComputedStyle(ui.scroller).getPropertyValue("--row")) || 28;
+const rowHeight = () => parseFloat(getComputedStyle(ui.scroller).getPropertyValue('--row')) || 28;
 
 function renderRows() {
   const order = ui.order ?? [];
@@ -1456,24 +1016,16 @@ function renderRows() {
   const u = unit();
   const height = rowHeight();
   const first = Math.max(0, Math.floor(ui.scroller.scrollTop / height) - 6);
-  const last = Math.min(
-    order.length,
-    first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12,
-  );
-  const spacer = (rows) =>
-    el("tr", {
-      class: "spacer",
-      "aria-hidden": "true",
-      style: `height: ${rows * height}px`,
-    });
+  const last = Math.min(order.length, first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12);
+  const spacer = (rows) => el('tr', { class: 'spacer', 'aria-hidden': 'true', style: `height: ${rows * height}px` });
   const rows = [];
   for (let k = first; k < last; k++) {
     const i = order[k];
     const m = branch.member(i);
-    const check = el("input", {
-      type: "checkbox",
+    const check = el('input', {
+      type: 'checkbox',
       checked: drawn.checked.has(i),
-      "aria-label": `Show member ${i + 1} in the viewer`,
+      'aria-label': `Show member ${i + 1} in the viewer`,
       onchange: () => {
         if (check.checked) drawn.checked.add(i);
         else drawn.checked.delete(i);
@@ -1483,26 +1035,16 @@ function renderRows() {
     });
     rows.push(
       el(
-        "tr",
+        'tr',
         {
-          class: i === slot.member ? "selected" : "",
-          "aria-selected": String(i === slot.member),
-          "data-member": String(i),
+          class: i === slot.member ? 'selected' : '',
+          'aria-selected': String(i === slot.member),
+          'data-member': String(i),
           onclick: (event) => event.target !== check && picked(i),
         },
-        el("td", {}, check),
+        el('td', {}, check),
         COLUMNS.map(({ id, text }) =>
-          el(
-            "td",
-            {},
-            id === "member"
-              ? el("button", {
-                  type: "button",
-                  text: text(m, u),
-                  "aria-label": `Select member ${i + 1}`,
-                })
-              : text(m, u),
-          ),
+          el('td', {}, id === 'member' ? el('button', { type: 'button', text: text(m, u), 'aria-label': `Select member ${i + 1}` }) : text(m, u)),
         ),
       ),
     );
@@ -1516,8 +1058,8 @@ function renderRows() {
 function readouts(rows) {
   const pairs = rows.map(([term, tip]) => pair(term, tip));
   const list = el(
-    "dl",
-    { class: "values" },
+    'dl',
+    { class: 'values' },
     pairs.map((p) => p.node),
   );
   const write = (values) =>
@@ -1525,77 +1067,50 @@ function readouts(rows) {
       const [text, tip] = Array.isArray(value) ? value : [value];
       pairs[k].value.textContent = text;
       if (!Array.isArray(value)) return;
-      pairs[k].node.dataset.tip = tip ?? "";
-      pairs[k].info.style.visibility = tip ? "" : "hidden";
+      pairs[k].node.dataset.tip = tip ?? '';
+      pairs[k].info.style.visibility = tip ? '' : 'hidden';
     });
   return { list, write, pairs };
 }
 
 function buildAbout() {
   const meta = catalog.meta;
-  const added =
-    meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
-  const thinning = meta.thinning
-    ? `each family branch is thinned to at most ${meta.thinning.members} members`
-    : "the families are thinned";
-  ui.systemName = el("h2");
-  ui.aboutSystem = readouts([
-    ["mass ratio"],
-    ["DU"],
-    ["TU"],
-    [""],
-    [""],
-    ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`]),
-  ]);
-  ui.familyName = el("h2");
+  const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
+  const thinning = meta.thinning ? `each family branch is thinned to at most ${meta.thinning.members} members` : 'the families are thinned';
+  ui.systemName = el('h2');
+  ui.aboutSystem = readouts([['mass ratio'], ['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
+  ui.familyName = el('h2');
   ui.aboutFamily = readouts([
-    ["members", TIP.kept],
-    ["JPL", TIP.jpl],
-    ["DyLAN", TIP.added],
-    ["mirror of", TIP.mirror],
-    ["pieces", TIP.pieces],
-    ...["period", "jacobi", "stability"].map((p) => [
-      PARAMETER[p].name,
-      PARAMETER[p].tip,
-    ]),
-    ["first end", ""],
-    ["last end", ""],
+    ['members', TIP.kept],
+    ['JPL', TIP.jpl],
+    ['DyLAN', TIP.added],
+    ['mirror of', TIP.mirror],
+    ['pieces', TIP.pieces],
+    ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].name, PARAMETER[p].tip]),
+    ['first end', ''],
+    ['last end', ''],
   ]);
   return el(
-    "footer",
-    { id: "about" },
+    'footer',
+    { id: 'about' },
+    el('section', { 'aria-label': 'System' }, ui.systemName, ui.aboutSystem.list),
+    el('section', { 'aria-label': 'Family' }, ui.familyName, ui.aboutFamily.list),
     el(
-      "section",
-      { "aria-label": "System" },
-      ui.systemName,
-      ui.aboutSystem.list,
-    ),
-    el(
-      "section",
-      { "aria-label": "Family" },
-      ui.familyName,
-      ui.aboutFamily.list,
-    ),
-    el(
-      "section",
-      { class: "credits", "aria-label": "Credits" },
-      el("h2", { text: "Credits" }),
+      'section',
+      { class: 'credits', 'aria-label': 'Credits' },
+      el('h2', { text: 'Credits' }),
       el(
-        "p",
+        'p',
         {},
         `Data: NASA/JPL Solar System Dynamics, retrieved on ${meta.retrieved}, from the `,
-        el("a", { href: meta.address, rel: "noopener", text: meta.title }),
+        el('a', { href: meta.address, rel: 'noopener', text: meta.title }),
         ` (${meta.address}).`,
       ),
-      el("p", {
-        text: `Changes to JPL's data: ${thinning}, the branches that mirror another branch are computed from it${added ? ", and the members with the source DyLAN are added past the ends of the families of JPL. The added members are computed with PyDyLAN" : ""}.`,
+      el('p', {
+        text: `Changes to JPL's data: ${thinning}, the branches that mirror another branch are computed from it${added ? ', and the members with the source DyLAN are added past the ends of the families of JPL. The added members are computed with PyDyLAN' : ''}.`,
       }),
-      el("p", {
-        text: "JPL calls the length unit LU. It is written DU in this page.",
-      }),
-      el("p", {
-        text: "The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.",
-      }),
+      el('p', { text: 'JPL calls the length unit LU. It is written DU in this page.' }),
+      el('p', { text: 'The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
 }
@@ -1603,13 +1118,10 @@ function buildAbout() {
 function syncAbout() {
   const s = system();
   const u = unit();
-  const point = (p) =>
-    `${fixed(p[0] * u.length, 9)}, ${fixed(p[1] * u.length, 9)}${u.dimensional ? " km" : ""}`;
+  const point = (p) => `${fixed(p[0] * u.length, 9)}, ${fixed(p[1] * u.length, 9)}${u.dimensional ? ' km' : ''}`;
   ui.systemName.textContent = s.name;
-  ui.aboutSystem.pairs[3].node.querySelector("dt span").textContent =
-    `${s.primary} radius`;
-  ui.aboutSystem.pairs[4].node.querySelector("dt span").textContent =
-    `${s.secondary} radius`;
+  ui.aboutSystem.pairs[3].node.querySelector('dt span').textContent = `${s.primary} radius`;
+  ui.aboutSystem.pairs[4].node.querySelector('dt span').textContent = `${s.secondary} radius`;
   ui.aboutSystem.write([
     show(s.mass_ratio, 10),
     `${show(s.lunit, 10)} km`,
@@ -1621,49 +1133,42 @@ function syncAbout() {
 
   const r = slot.record;
   const name = (record) =>
-    [
-      catalog.families.find((f) => f.id === record.family)?.name,
-      record.libr === null ? null : `L${record.libr}`,
-      branchName(record.branch) || null,
-    ]
+    [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
       .filter(Boolean)
-      .join(", ");
+      .join(', ');
   const range = (parameter) => {
     const [lo, hi] = r.limits?.[parameter] ?? extentOf(parameter);
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const word = PARAMETER[parameter].unit(u);
-    return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ""}`;
+    return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ''}`;
   };
   // the reason of an end is a short phrase, marked as natural where JPL's members reach the end. its detail, made of sentences, is
   // the explanation of the reason
   const end = (k) => {
     const given = r.ends?.[k];
-    if (given === null || given === undefined) return ["–"];
-    return [
-      String(given.reason ?? "").replace(/^natural: /, "") || "–",
-      given.detail || undefined,
-    ];
+    if (given === null || given === undefined) return ['–'];
+    return [String(given.reason ?? '').replace(/^natural: /, '') || '–', given.detail || undefined];
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = name(r);
   ui.aboutFamily.write([
     String(slot.branch.count),
-    r.jpl === undefined ? "–" : String(r.jpl),
+    r.jpl === undefined ? '–' : String(r.jpl),
     String(r.added ?? 0),
-    mirrored ? name(mirrored) : "–",
+    mirrored ? name(mirrored) : '–',
     String((r.pieces?.length ?? 0) + 1),
-    range("period"),
-    range("jacobi"),
-    range("stability"),
+    range('period'),
+    range('jacobi'),
+    range('stability'),
     end(0),
     end(1),
   ]);
 }
 
 function applyTheme() {
-  view.theme = darkScheme.matches ? "dark" : "light";
+  view.theme = darkScheme.matches ? 'dark' : 'light';
   document.documentElement.dataset.theme = view.theme;
-  viewer?.setAttribute("theme", view.theme);
+  viewer?.setAttribute('theme', view.theme);
   mark(SCENE);
 }
 
@@ -1673,31 +1178,21 @@ function applyTheme() {
  * hence a new viewer is made when the width crosses the width of a phone.
  */
 function makeViewer() {
-  const made = el("tycho-viewer", {
-    theme: view.theme,
-    ...(phone.matches ? { minimal: "panels" } : {}),
-  });
+  const made = el('tycho-viewer', { theme: view.theme, ...(phone.matches ? { minimal: 'panels' } : {}) });
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;
   return made;
 }
 
-ui.status = el("p", { id: "status", role: "status", hidden: true });
+ui.status = el('p', { id: 'status', role: 'status', hidden: true });
 document.body.append(
   el(
-    "main",
-    { id: "first" },
-    el(
-      "div",
-      { id: "choose" },
-      el("h1", { text: document.title }),
-      buildMenus(),
-      buildDisplay(),
-      buildFilters(),
-    ),
-    el("div", { id: "stage" }, makeViewer()),
-    el("div", { id: "look" }, buildMember(), buildChart()),
+    'main',
+    { id: 'first' },
+    el('div', { id: 'choose' }, el('h1', { text: document.title }), buildMenus(), buildDisplay(), buildFilters()),
+    el('div', { id: 'stage' }, makeViewer()),
+    el('div', { id: 'look' }, buildMember(), buildChart()),
   ),
   buildTable(),
   buildAbout(),
@@ -1708,8 +1203,8 @@ syncChoice();
 syncTable(true);
 syncAbout();
 applyTheme();
-darkScheme.addEventListener("change", applyTheme);
-phone.addEventListener("change", () => {
+darkScheme.addEventListener('change', applyTheme);
+phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);
 });

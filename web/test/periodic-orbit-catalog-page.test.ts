@@ -473,17 +473,24 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
 
       it('hides the orbits for a drawing, and names the member that the drawing is nearest to', async () => {
         await tab('orbits');
-        const drawing = await run<{ offered: boolean[]; panel: string; lines: number; hint: string; tools: string[]; member: number; sketches: number }>(`
+        const drawing = await run<{
+          offered: [string, boolean, boolean][];
+          panel: string;
+          lines: number;
+          hint: string;
+          tools: string[];
+          member: number;
+          sketches: number;
+        }>(`
           const { catalog, lanes, view } = catalogPage;
           const v = document.querySelector('tycho-viewer');
           const lane = lanes[0];
           const shown = (e) => e.getClientRects().length > 0;
-          // the drawing test is offered for a planar family, and the sample may not have the flag
+          // the drawing test is offered for a family that the catalog marks as planar
           const offered = [];
-          for (const [family, planar] of [['halo', false], ['lyapunov', true]]) {
-            catalog.families.find((f) => f.id === family).planar = planar;
+          for (const family of ['halo', 'vertical', 'lyapunov']) {
             await set(slot('a').querySelector('select[name=family]'), family);
-            offered.push(shown(lane.ui.draw));
+            offered.push([family, catalog.families.find((f) => f.id === family).planar === true, shown(lane.ui.draw)]);
           }
           const target = lane.slot.member;
           lane.ui.drawStart.click();
@@ -506,7 +513,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
             sketches: v.sketches[key].length,
           };`);
         expect(await errors()).toEqual([]);
-        expect(drawing.offered).toEqual([false, true]);
+        expect(drawing.offered).toEqual([
+          ['halo', false, false],
+          ['vertical', false, false],
+          ['lyapunov', true, true],
+        ]);
         expect(drawing.panel).toBe('xy');
         expect(drawing.lines).toBe(0);
         expect(drawing.hint).toContain(`Draw member ${drawing.member - 3} as one closed curve`);

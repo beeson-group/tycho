@@ -371,7 +371,9 @@ export class Board {
       const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
       s = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
       refit(s, p, rule?.samples ?? px);
-      if (!Number.isFinite(s.error)) throw new RangeError('the points of a sketch are too far apart in px for a fit in finite numbers');
+      if (!Number.isFinite(s.error) || !s.points.every((v) => Number.isFinite(v))) {
+        throw new RangeError('the fit of a sketch at this scale does not give control points in finite numbers');
+      }
     }
     const b = this.board(pid);
     b.sketches.push(s);

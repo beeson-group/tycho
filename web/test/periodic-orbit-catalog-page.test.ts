@@ -115,10 +115,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(width: number, height: number, phone: boolean, query = ''): Promise<void> {
+  async function open(width: number, height: number, phone: boolean): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 3 : 1, mobile: phone });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
-    await chrome.send('Page.navigate', { url: page + query });
+    await chrome.send('Page.navigate', { url: page });
     await chrome.evaluate(READY);
   }
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
@@ -597,10 +597,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.small).toEqual([]);
         });
       else
-        it.each(['a', 'b', 'c'])('holds the viewer, the parameter panel, and the form in the first screen of the arrangement %s', async (layout) => {
-          await open(width, height, phone, `?layout=${layout}`);
+        it('holds the viewer on the left, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+          await open(width, height, phone);
           const at = await run<{
-            layout: string;
             outside: string[];
             table: number;
             left: Record<string, number>;
@@ -611,42 +610,29 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = (s) => document.querySelector(s).getBoundingClientRect();
             const parts = ['#menus', '#display', '#filters', '#stage', '#member', '#chart'];
             return {
-              layout: document.body.dataset.layout,
               outside: parts.filter((s) => r(s).top < 0 || r(s).bottom > innerHeight + 1 || r(s).left < 0 || r(s).right > innerWidth + 1 || r(s).height < 30),
               table: r('#table').top,
-              left: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).left)])),
+              left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
               top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
-              viewer: [r('#stage').width, r('#stage').height],
+              viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
               overflow: document.documentElement.scrollWidth - innerWidth,
             };`);
           expect(await errors()).toEqual([]);
-          expect(at.layout).toBe(layout);
           expect(at.outside).toEqual([]);
           expect(at.table).toBeGreaterThanOrEqual(height);
           expect(at.overflow).toBeLessThanOrEqual(0);
-          expect(at.viewer[0]).toBeGreaterThan(700);
-          expect(at.viewer[1]).toBeGreaterThan(600);
+          expect(at.viewer[0]).toBeGreaterThan(900);
+          expect(at.viewer[2]).toBe(0);
+          expect(at.viewer[3]).toBe(height);
           const { left, top } = at;
-          // a: the form, the viewer, and the parameter panel from left to right
-          if (layout === 'a') expect(left['#menus']! < left['#stage']! && left['#stage']! < left['#chart']! && left['#member'] === left['#chart']).toBe(true);
-          // b: the form across the top, and the parameter panel on the right of the viewer
-          if (layout === 'b')
-            expect(top['#menus']! < top['#stage']! && top['#stage'] === top['#chart'] && left['#stage'] === 0 && left['#chart']! > 900).toBe(true);
-          // c: the viewer on the left, and the form above the parameter panel on its right
-          if (layout === 'c') {
-            expect(left['#stage'] === 0 && left['#menus']! > 900 && left['#member'] === left['#chart']).toBe(true);
-            expect(top['#filters']! < top['#member']! && top['#member']! < top['#chart']!).toBe(true);
-          }
+          expect(left['#stage']).toBe(0);
+          expect(left['#choose']).toBe(Math.round(at.viewer[0]!));
+          expect(left['#look']).toBe(left['#choose']);
+          expect(left['#member']).toBe(left['#chart']);
+          expect(
+            top['#menus']! < top['#display']! && top['#display']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
+          ).toBe(true);
         });
     });
   }
-
-  it('takes the arrangement a when the address names none or an unknown one', async () => {
-    const seen: string[] = [];
-    for (const query of ['', '?layout=stack']) {
-      await open(1440, 900, false, query);
-      seen.push(await run<string>('return document.body.dataset.layout;'));
-    }
-    expect(seen).toEqual(['a', 'a']);
-  });
 });

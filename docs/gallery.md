@@ -139,7 +139,8 @@ The interactive page has a size of {{ periodic_orbit_catalog_size }}, about {{ p
 The page is not part of this build of the documentation.
 It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file, as the docstring of its script describes.
 ```
-+++
+```{card-footer}
 [`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)
+```
 :::
 ::::

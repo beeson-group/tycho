@@ -101,6 +101,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `loadArrays(scene, arrays, options)` | shows a scene from typed arrays in memory, in place of the scene shown, as described under [Arrays in memory](#arrays-in-memory). It returns a promise that resolves once the viewer holds the scene, and that is rejected with a `TychoError` for a scene or arrays that break a rule |
 | `updateArrays(arrays)` | replaces the named arrays of a scene that `loadArrays` showed, and keeps the state and the view of each panel |
 | `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the values of the inputs, and the clock channel. It is `null` before a scene loads |
+| `setInput(id, value, panel)` | sets the value of an input, as a control of the viewer does, without the event `tycho-input`, as described under [Inputs](#inputs) |
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
 | `reset()` | returns to the initial state of the scene and discards the stored state |
@@ -147,6 +148,51 @@ A stored state is repaired against the scene before use, and only the parts that
 The class is exported as `TychoViewerElement`, for a type annotation or an `instanceof` check.
 The function `define(tag = 'tycho-viewer')` registers the element under another name when the default name is taken.
 It does not do anything when an element of this name is already defined, or where custom elements do not exist.
+
+## Inputs
+
+A page can learn which value the person at the page gave to an input, and it can set the value of an input.
+A page that computes what it shows needs both, e.g. to integrate the orbit of the member of a family that the person selected on a colorbar.
+
+The viewer fires the event `tycho-input` when a control of the viewer changes the value of an input, with `detail: {id, value, panel}`.
+The event bubbles out of a shadow root, as `tycho-step` does.
+
+| Key | Value |
+|---|---|
+| `id` | the id of the input |
+| `value` | the new value, which is a number for an input of kind `parameter` or `number`, a string for a choice, a boolean for a toggle, and an array of `[x, y]` pairs for an input of kind `points_2d` |
+| `panel` | the key of the shown panel in `state.panels` for an input that is kept per panel, and `null` for a shared input |
+
+The controls are the sliders, the tabs and the menus of the choices, the toggles, the pole-zero pad, the colorbars, the keys that move a slider, and the Reset scene button.
+The event is fired once for each input whose value changed, when `state` already has the new value.
+A control that leaves the value as it is, e.g. a click on the tab that is selected, does not fire the event.
+The Reset scene button fires the event for each input whose value it changed, in the panels that are shown before and after the reset.
+During a drag on a colorbar, the event is fired at most once per animation frame.
+A slider of the top bar fires the event at each `input` event of the browser, and the pole-zero pad at each move of the pointer.
+
+The method `setInput(id, value, panel)` sets the value of an input as a control does, and the event is not fired for this value.
+The event is not fired for `reset()` either, nor for a value that `load` or `loadArrays` dropped.
+The argument `panel` is a key of `state.panels`.
+An input that is kept per panel needs it, and it is ignored for a shared input.
+The value of an input of kind `parameter` need not be the value of a member, since the member with the nearest value is shown.
+`setInput` throws a `TychoError`, and the state stays as it was, for a value that the scene cannot take.
+The rule of the error is `scene` when the viewer does not show a scene.
+The rule is `input` for an id that the scene does not declare and for a value that does not fit the kind of the input.
+The rule is `input-scope` for an input that is kept per panel when `panel` is not the key of a shown panel.
+
+A colorbar is a slider of a shared input of kind `parameter`, as described under [Using the page](../guide/html.md#using-the-page).
+The same holds for a scene that `loadArrays` showed, and a call of `updateArrays` during a drag on the bar does not end the drag.
+The page below shows a family that is colored by the parameter `jacobi`, with the shared input `c` over this parameter.
+It integrates the orbit of the member that the person at the page selects on the colorbar, where `integrate` is a function of the page that returns the arrays of this orbit.
+
+```js
+viewer.addEventListener('tycho-input', (ev) => {
+  if (ev.detail.id === 'c') void viewer.updateArrays(integrate(ev.detail.value));
+});
+// the page selects a member itself, e.g. from a link, and the event is not fired for it
+viewer.setInput('c', 3.05);
+void viewer.updateArrays(integrate(3.05));
+```
 
 ## The board
 
@@ -467,6 +513,7 @@ The image of a body is decoded once per typed array that holds its file, hence a
 The state of a scene that `loadArrays` showed is neither restored from the local storage nor stored there.
 A call of either method takes precedence over a `load` that is still decoding.
 The video export works for such a scene as for any other.
+The event `tycho-input` tells the page which value the person at the page gave to an input of such a scene, e.g. on a colorbar, as described under [Inputs](#inputs).
 
 ## Reading and evaluating
 

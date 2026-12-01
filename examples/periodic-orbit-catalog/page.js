@@ -817,7 +817,7 @@ function drawChart() {
   const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));
   // the left edge of the plot is fixed, so that the plot keeps its place when the numbers of the ticks change their width
   const plot = { left: 64, top: 12, right: box.width - 16, bottom: box.height - 40 };
-  const xTicks = ticksOf(ax.scale, Math.floor((plot.right - plot.left) / 90));
+  const xTicks = ticksOf(ax.scale, Math.floor((plot.right - plot.left) / 64));
   const pad = 0.04;
   const px = (v) => plot.left + (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
   const py = (v) => plot.bottom - (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
@@ -898,12 +898,12 @@ function drawChart() {
 // The table of the members, of which only the rows in view are in the document. The columns have fixed widths, in CSS pixels.
 
 const COLUMNS = [
-  { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 76 },
+  { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
   ...['x', 'y', 'z', 'vx', 'vy', 'vz'].map((name, j) => ({
     id: name,
     title: (u) => `${name}0 (${j < 3 ? u.lengthUnit : u.velocityUnit})`,
     text: (m, u) => fixed(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
-    width: 144,
+    width: 140,
   })),
   ...['jacobi', 'period', 'stability'].map((p) => ({
     id: p,
@@ -914,7 +914,7 @@ const COLUMNS = [
   })),
   { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 84 },
 ];
-const CHECK_WIDTH = 64;
+const CHECK_WIDTH = 56;
 
 function buildTable() {
   ui.tableCount = el('span', { class: 'count' });

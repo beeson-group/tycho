@@ -66,7 +66,7 @@ With another number $n$ of samples, sample $j$ lies at the step position $j s / 
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 
-The two selected orbits are shown over the same time, which is the longer of their two periods. The shorter orbit is repeated over this time with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit with a shorter period is repeated 63 times, and its marker then rests at its initial state in the rotating frame until the longer orbit has ended its period. This is then written under the viewer.
+The two selected orbits are shown over the same time, which is the longer of their two periods. The shorter orbit is repeated over this time with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit whose period is less than a 63rd of the longer one is repeated 63 times, and its marker then rests at its initial state in the rotating frame until the longer orbit has ended its period. This is then written under the viewer.
 
 ## Drawing test
 

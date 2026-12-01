@@ -1361,9 +1361,25 @@ function applyTheme() {
 }
 
 document.body.dataset.layout = query.get('layout') === 'stack' ? 'stack' : 'side';
-view.wide = !phone.matches;
-// on a phone the viewer keeps the controls of its panels and drops its readouts of the frame rate, its View group, and its export
-viewer = el('tycho-viewer', { theme: view.theme, ...(phone.matches ? { minimal: 'panels' } : {}) });
+
+/**
+ * Puts a viewer for the width of the page in the place of the current one. On a phone the viewer keeps the controls of its panels
+ * and drops its readouts of the frame rate, its View group, and its export. A viewer reads `minimal` once, and it arranges its panels
+ * as the scene says only at its first load. A new viewer is therefore made when the width crosses that of a phone.
+ */
+function makeViewer() {
+  view.wide = !phone.matches;
+  const made = el('tycho-viewer', {
+    theme: view.theme,
+    ...(phone.matches ? { minimal: 'panels' } : {}),
+    'ontycho-sketch': (event) => event.detail.live || syncDraw(),
+  });
+  viewer?.replaceWith(made);
+  viewer = made;
+  loaded = false;
+  return made;
+}
+
 ui.tabs = el(
   'nav',
   { class: 'tabs', role: 'tablist', 'aria-label': 'Panes' },
@@ -1386,7 +1402,7 @@ document.body.append(
       text: `Data: NASA/JPL Solar System Dynamics, retrieved on ${catalog.meta.retrieved}. The changes to the data are listed under System and credits.`,
     }),
   ),
-  el('div', { id: 'stage' }, viewer),
+  el('div', { id: 'stage' }, makeViewer()),
   ui.tabs,
   buildChart(),
   buildTable(),
@@ -1396,9 +1412,14 @@ for (const l of lanes) syncLane(l);
 syncAbout();
 applyTheme();
 showTab(view.tab);
-viewer.addEventListener('tycho-sketch', (event) => event.detail.live || syncDraw());
 darkScheme.addEventListener('change', applyTheme);
-phone.addEventListener('change', () => showTab(!phone.matches && view.tab === 'orbits' ? 'chart' : view.tab));
+phone.addEventListener('change', () => {
+  // the board of a drawing is the one of the viewer that goes
+  if (view.sketch?.drawing) dropSketch();
+  makeViewer();
+  showTab(!phone.matches && view.tab === 'orbits' ? 'chart' : view.tab);
+  mark(FIT);
+});
 
 /** What a test or the console of the browser reads: the catalog, the slots, the choices of the page, and `idle()`. */
 globalThis.catalogPage = { catalog, lanes, view, ui, idle };

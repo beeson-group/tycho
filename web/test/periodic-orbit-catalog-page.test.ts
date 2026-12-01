@@ -127,6 +127,28 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic-orb
     await run('await settle();');
   }
 
+  it('arranges its panels again when its width crosses the width of a phone', async () => {
+    await open(1440, 900, false);
+    const resize = async (width: number, height: number): Promise<{ panels: string[]; minimal: boolean; colorbars: boolean; tab: string }> => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      return run(`
+        await new Promise((r) => setTimeout(r, 200));
+        while (!document.querySelector('tycho-viewer').state) await new Promise((r) => setTimeout(r, 50));
+        await settle();
+        const v = document.querySelector('tycho-viewer');
+        return {
+          panels: Object.values(v.state.panels).map((p) => p.panel),
+          minimal: v.hasAttribute('minimal'),
+          colorbars: typeof v.scene.panels.rotating.layers[0].color !== 'string',
+          tab: document.body.dataset.tab,
+        };`);
+    };
+    expect(await resize(1440, 900)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colorbars: true, tab: 'chart' });
+    expect(await resize(390, 844)).toEqual({ panels: ['rotating'], minimal: true, colorbars: false, tab: 'chart' });
+    expect(await resize(844, 390)).toEqual({ panels: ['rotating', 'rotating-xy'], minimal: false, colorbars: true, tab: 'chart' });
+    expect(await errors()).toEqual([]);
+  });
+
   for (const { name, width, height, phone } of DEVICES) {
     describe(`on ${name}`, () => {
       beforeAll(() => open(width, height, phone));

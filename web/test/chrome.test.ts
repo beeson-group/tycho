@@ -609,16 +609,12 @@ describe('the chrome under a DOM stand-in', () => {
     }
   });
 
-  it('shows a shared tabs control with many choices as a compact select in the top bar', async () => {
+  it('shows a shared tabs control as a compact select in the top bar from eight choices on', async () => {
     const g = globalThis as Record<string, unknown>;
-    g.VideoEncoder = class {};
-    g.VideoFrame = class {};
-    try {
+    const viewerWith = async (count: number) => {
       const { scene, bytes } = dressedBroucke();
-      scene.inputs = {
-        ...scene.inputs,
-        mode: { kind: 'choice', values: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], default: 'a', scope: 'shared' },
-      } as Scene['inputs'];
+      const values = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].slice(0, count) as [string, ...string[]];
+      scene.inputs = { ...scene.inputs, mode: { kind: 'choice', values, default: 'a', scope: 'shared' } } as Scene['inputs'];
       scene.controls = [{ kind: 'tabs', input: 'mode', label: 'mode' }, ...(scene.controls ?? [])];
       const text = JSON.stringify(scene);
       const doc = g.document as { activeElement: unknown };
@@ -645,6 +641,13 @@ describe('the chrome under a DOM stand-in', () => {
       const vars = byClass(root, 'vars')[0]!;
       const modeField = byClass(vars, 'field').find((f) => byClass(f, 'k')[0]!.textContent === 'mode')!;
       expect(modeField).toBeDefined();
+      return { v, modeField };
+    };
+    const seven = await viewerWith(7);
+    expect(byTag(seven.modeField, 'select')).toHaveLength(0);
+    expect(byClass(seven.modeField, 'seg')).toHaveLength(1);
+    for (const count of [8, 9]) {
+      const { v, modeField } = await viewerWith(count);
       const selects = byTag(modeField, 'select');
       expect(selects).toHaveLength(1);
       expect(byClass(modeField, 'seg')).toHaveLength(0);
@@ -652,9 +655,6 @@ describe('the chrome under a DOM stand-in', () => {
       selects[0]!.value = 'd';
       selects[0]!.dispatchEvent({ type: 'change' });
       expect(v.state.inputs.mode).toBe('d');
-    } finally {
-      delete g.VideoEncoder;
-      delete g.VideoFrame;
     }
   });
 });

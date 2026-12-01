@@ -465,9 +465,11 @@ export function flatten(mat: THREE.Material, mark: number): void {
 
 // buffers shared by every panel
 
-/** Arrays and GPU buffers built once and shared by every geometry that draws them, kept for the renderer's life. */
+/** Arrays and GPU buffers built once and shared by every geometry that draws them, kept while the renderer draws the scene they were built from. */
 export class Shared {
   private readonly cache = new Map<string, unknown>();
+  /** Whether the renderer draws another scene by now, so that a geometry takes the buffers it shares with it when it is disposed of. */
+  retired = false;
 
   get<T>(key: string, make: () => T): T {
     let v = this.cache.get(key) as T | undefined;
@@ -1136,11 +1138,14 @@ class Pass {
     return g;
   }
 
-  /** Removes the current object and disposes of its geometry, after detaching the attributes that the panels share. */
+  /**
+   * Removes the current object and disposes of its geometry, after detaching the attributes that the panels share. The attributes
+   * of a scene that is no longer drawn stay attached, since three deletes a buffer on the GPU only with a geometry that holds it.
+   */
   private clear(): void {
     if (this.obj === null) return;
     this.holder.remove(this.obj);
-    for (const n of this.sharedNames) this.obj.geometry.deleteAttribute(n);
+    if (!this.src.ctx.shared.retired) for (const n of this.sharedNames) this.obj.geometry.deleteAttribute(n);
     this.obj.geometry.dispose();
     this.obj = null;
     this.sharedNames = [];
@@ -2053,17 +2058,16 @@ class LabelDraw implements Draw {
 
 // body layers
 
-/** The textures of body images, decoded once per array of the data container and kept for the page's life. */
-const images = new WeakMap<GeometryCache, Map<string, Promise<THREE.Texture>>>();
+/** The textures of body images. A file is decoded once per typed array that holds its bytes, and its texture is kept for the page's life. */
+const images = new WeakMap<Uint8Array, Promise<THREE.Texture>>();
+/** The textures of `images` that are decoded, which a draw shows from its first frame. */
+const decoded = new WeakMap<Uint8Array, THREE.Texture>();
 
 /** Decodes the image file held by an array of `uint8` bytes (section 2.11) into a texture. */
-function imageTexture(geometry: GeometryCache, array: string): Promise<THREE.Texture> {
-  let byArray = images.get(geometry);
-  if (byArray === undefined) images.set(geometry, (byArray = new Map()));
-  let t = byArray.get(array);
+function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
+  let t = images.get(bytes);
   if (t === undefined) {
     t = (async () => {
-      const bytes = geometry.bytes(array);
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
       const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
@@ -2075,9 +2079,10 @@ function imageTexture(geometry: GeometryCache, array: string): Promise<THREE.Tex
       texture.flipY = false;
       texture.colorSpace = THREE.NoColorSpace;
       texture.needsUpdate = true;
+      decoded.set(bytes, texture);
       return texture;
     })();
-    byArray.set(array, t);
+    images.set(bytes, t);
   }
   return t;
 }
@@ -2132,20 +2137,22 @@ class BodyDraw implements Draw {
       const m = this.point.material as THREE.PointsMaterial;
       m.color.setRGB(1, 1, 1);
       m.alphaTest = 0.01;
-      m.map = null;
-      this.point.visible = false;
-      this.ready = imageTexture(ctx.geometry, image).then(
-        (t) => {
-          m.map = t;
-          m.needsUpdate = true;
-          onImage();
-        },
-        (e: unknown) => {
-          const decoded = `body ${layer.body} has image ${image}, which cannot be decoded as a PNG, JPEG, or WebP file`;
-          this.imageError = e instanceof TychoError ? e : new TychoError('timeline', decoded);
-          onImage();
-        },
-      );
+      const bytes = ctx.geometry.bytes(image);
+      m.map = decoded.get(bytes) ?? null;
+      if (m.map === null) {
+        this.point.visible = false;
+        this.ready = imageTexture(bytes).then(
+          (t) => {
+            m.map = t;
+            m.needsUpdate = true;
+            onImage();
+          },
+          () => {
+            this.imageError = new TychoError('timeline', `body ${layer.body} has image ${image}, which cannot be decoded as a PNG, JPEG, or WebP file`);
+            onImage();
+          },
+        );
+      }
     }
     this.trail = new THREE.Line(
       new THREE.BufferGeometry(),
@@ -2683,6 +2690,8 @@ class PanelRender {
   atWindow = false;
   /** What the panel draws, as far as the fit depends on it. A change refits the camera. */
   content = '';
+  /** Whether the next plan leaves the camera where it is when what the panel draws changed, as for a scene shown with its views kept. */
+  keepView = false;
   needsFit = true;
   userMoved = false;
   fitting = false;
@@ -2727,8 +2736,10 @@ export class PanelAreaRenderer implements ContextHolder {
   /** Whether `canvas` was given a WebGL context. */
   private canvasUsed = false;
   private readonly preserveDrawingBuffer: boolean;
-  private readonly ctx: DrawContext;
+  private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
+  /** The draws of the scene drawn before `setScene`, which are disposed of after the next frame. */
+  private readonly retired: Draw[] = [];
   private lastState: State | null = null;
   private size = { w: 0, h: 0, ratio: 0 };
   private readonly background: THREE.Color;
@@ -2857,6 +2868,33 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const p of this.panels.values()) p.underlayDirty = true;
   }
 
+  /**
+   * Draws `scene` over `geometry` from the next frame on, in place of the scene drawn so far. The WebGL context, the panels, their
+   * cameras, and their controls stay. The next frame builds every draw again, and the draws of the scene drawn so far are disposed
+   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, unless its
+   * panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted to what it draws.
+   */
+  setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
+    for (const p of this.panels.values()) {
+      for (const d of p.draws.values()) {
+        d.group.removeFromParent();
+        this.retired.push(d);
+      }
+      p.draws.clear();
+      p.underlayDirty = true;
+      p.keepView = keepView;
+      if (!keepView) this.refit(p.id);
+    }
+    this.ctx.shared.retired = true;
+    this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
+    this.lastState = null;
+  }
+
+  private dropRetired(): void {
+    for (const d of this.retired) d.dispose();
+    this.retired.length = 0;
+  }
+
   private panel(pid: string): PanelRender {
     let p = this.panels.get(pid);
     if (!p) {
@@ -2870,8 +2908,7 @@ export class PanelAreaRenderer implements ContextHolder {
   bind(pid: string, element: HTMLElement | null): void {
     const p = this.panel(pid);
     if (p.element === element) return;
-    p.controls?.dispose();
-    p.controls = null;
+    this.dropControls(p);
     p.labels?.remove();
     p.labels = null;
     p.element = element;
@@ -2942,9 +2979,16 @@ export class PanelAreaRenderer implements ContextHolder {
     p.controls.rotateLeft((degrees * Math.PI) / 180);
   }
 
-  private makeControls(p: PanelRender): void {
-    p.controls?.dispose();
+  /** Disposes of a panel's controls, and keeps the point that they turn the camera about for the controls made next. */
+  private dropControls(p: PanelRender): void {
+    if (p.controls === null) return;
+    p.target.copy(p.controls.target);
+    p.controls.dispose();
     p.controls = null;
+  }
+
+  private makeControls(p: PanelRender): void {
+    this.dropControls(p);
     if (p.element === null) return;
     // the controls take the axis they turn about from the camera's up when they are made, and three makes a camera with up +y
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
@@ -2958,6 +3002,9 @@ export class PanelAreaRenderer implements ContextHolder {
       c.mouseButtons = { LEFT: p.board ? null : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
       c.touches = { ONE: p.board ? null : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
+    // new controls aim the camera at the origin, and a camera that is kept, as across setScene, looks at its target again
+    c.target.copy(p.target);
+    c.update();
     c.addEventListener('change', () => {
       if (p.fitting) return;
       // a 3d camera that leaves its keyframes turns about its up axis again
@@ -3125,9 +3172,9 @@ export class PanelAreaRenderer implements ContextHolder {
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
-      p.needsFit = true;
-      p.userMoved = false;
+      if (!p.keepView) this.refit(p.id);
     }
+    p.keepView = false;
     p.plan = plan;
     const keep = new Set<number>();
     const theme = JSON.stringify(this.ctx.theme);
@@ -3409,6 +3456,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.placeLabels(p);
     }
     gl.setScissorTest(false);
+    this.dropRetired();
     return errors;
   }
 
@@ -3687,6 +3735,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   dispose(): void {
     for (const p of [...this.panels.values()]) this.disposePanel(p);
+    this.dropRetired();
     if (this.refineTimer !== null) clearTimeout(this.refineTimer);
     this.blit.material.dispose();
     this.ctx.disc.dispose();

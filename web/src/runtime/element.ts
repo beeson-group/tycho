@@ -22,6 +22,9 @@
  * and `next()` and `previous()` go through the steps. The property `time` is the time shown, and `currentStep` the id of the last
  * step at or before it. The event `tycho-step` fires with `detail: { id, index, at }` when playback reaches a step.
  *
+ * Methods for a page that computes what it shows: `loadArrays(scene, arrays)` shows a scene from typed arrays in memory, in place of
+ * the scene shown, and `updateArrays(arrays)` replaces arrays of that scene. Both keep the WebGL context, the panels, and the state.
+ *
  * The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
  * The custom property `--tycho-sketch` of the host is the color in which a board paints sketches and pulls.
  * Text in HTML inherits the font of the host, and text drawn on a canvas is set in `--tycho-font` when it is set. The clock runs only
@@ -29,8 +32,8 @@
  * element or a descendant has focus, and a key that the viewer uses does not reach the page.
  *
  * The page state is the snapshot of section 2.8 of spec/tycho-scene.md, kept in a Store, restored from
- * and saved to localStorage under a hash of scene.tys and repaired before use. Shown panels tile the
- * panel area according to the snapshot's layout.
+ * and saved to localStorage under a hash of scene.tys and repaired before use. The state of a scene that `loadArrays` showed is
+ * neither restored nor saved. Shown panels tile the panel area according to the snapshot's layout.
  *
  * The top bar holds the title, the shared inputs, and the Add panel group, whose chips are the
  * scene's declared panels. Drag a chip onto a panel's edge to split it there or onto its center
@@ -40,8 +43,8 @@
  * View, and Export. A colorbar over the parameter of a shared input of kind parameter sets it. Every
  * string from the scene is written as text (rule `plain-text`).
  */
-import { decodeEmbedded, Container } from '../container.js';
-import { TychoError } from '../errors.js';
+import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
+import { fail, TychoError } from '../errors.js';
 import { inputDef, type PanelScope } from '../evaluate/resolve.js';
 import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
 import { validate } from '../validate.js';
@@ -632,6 +635,27 @@ function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/**
+ * A scene without its trajectory sets and without the layers of its panels, as JSON. The top bar, the footer, and the headers of the
+ * panels are built from this part of the scene alone.
+ */
+function controlsKey(scene: Scene): string {
+  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, layers: null }]);
+  return JSON.stringify({ ...scene, trajectory_sets: null, panels });
+}
+
+/** The distinct warnings of `loadArrays` that a viewer writes to the console. A page may give a scene with another warning at every frame. */
+const WARNINGS = 100;
+
+/** What `read` returns. An error of `read` that is not a TychoError is thrown as one of rule `scene`, so that every rejection has a rule. */
+function checked<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${(e as Error).message}`);
+  }
+}
+
 /** HTMLElement where there is one, so that importing this module under Node does not throw. */
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
@@ -670,6 +694,8 @@ export class TychoViewerElement extends Base {
   private loading = false;
   /** Counts the loads begun, so that a load that a later one overtook drops its result. */
   private loads = 0;
+  /** The warnings that `loadArrays` wrote to the console, each of which is written once. It holds `WARNINGS` texts at most. */
+  private readonly warned = new Set<string>();
   /** The per-panel choice that a panel's header chip shows. */
   private choice: { id: string; def: Choice; label: string } | null = null;
 
@@ -903,6 +929,111 @@ export class TychoViewerElement extends Base {
     if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
   }
 
+  /** The arrays of a scene that `loadArrays` showed, or null for a scene of `load` and before a scene loads. */
+  private get memory(): MemoryArrays | null {
+    const data = this.geometry?.data;
+    return data instanceof MemoryArrays ? data : null;
+  }
+
+  /**
+   * Shows a scene from arrays in memory, and resolves once the viewer holds it. `scene` is the scene or its JSON text. `arrays` maps the
+   * name of each array to a typed array, or to `{ data, shape }` for an array of more than one dimension. The arrays are read where they
+   * are, without a copy. The scene and the arrays are checked as `load` checks them. When a check fails, the promise is rejected with a
+   * TychoError, and the viewer stays as it was. The WebGL context, the panels, and the state stay where they fit the new scene. With
+   * `keepView` every view stays too, and without it each panel is fitted to what it draws. A call takes precedence over a `load` that
+   * is still read.
+   */
+  async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
+    const { text, next, data } = checked(() => {
+      const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
+      const data = new MemoryArrays(arrays);
+      // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
+      const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
+      for (const w of validate(next, data)) {
+        if (this.warned.has(w) || this.warned.size >= WARNINGS) continue;
+        this.warned.add(w);
+        console.warn(`TyCHO: ${w}`);
+      }
+      return { text, next, data };
+    });
+    this.swap(next, text, data, options.keepView === true);
+  }
+
+  /**
+   * Replaces the arrays named in `arrays` in the scene that `loadArrays` showed, and resolves once the viewer holds them. The arrays are
+   * given and checked as in `loadArrays`, and their lengths may change. The views and the state stay. The promise is rejected with a
+   * TychoError, and the viewer stays as it was, when a check fails or when the viewer does not show a scene of `loadArrays`.
+   */
+  async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
+    const scene = this.scene;
+    const shown = this.memory;
+    if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
+    const data = checked(() => {
+      const data = new MemoryArrays(arrays, shown);
+      validate(scene, data);
+      return data;
+    });
+    this.swap(scene, this.sceneText, data, true);
+  }
+
+  /**
+   * Shows `scene` over `data` in place of the scene shown. The renderer, the store, and the state that `scene` can use stay. The top
+   * bar, the footer, and the headers of the panels stay as well, unless `scene` differs from the scene shown in more than its
+   * trajectory sets and the layers of its panels.
+   */
+  private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {
+    if (this.shadowRoot === null) this.buildShell();
+    this.loads++;
+    const old = this.scene;
+    // an error in place of the panels, e.g. the one of a load that failed, gives way to the scene as it does in load
+    const fresh = old === null || this.store === null || !this.statusEl.hidden;
+    if (fresh) this.stop();
+    else this.flushSave();
+    const rebuilt = fresh || (scene !== old && controlsKey(scene) !== controlsKey(old));
+    this.scene = scene;
+    this.sceneText = text;
+    this.geometry = new GeometryCache(scene, data);
+    if (fresh) this.store = new Store(structuredClone(scene.initial), scene.clock.frame_count);
+    const store = this.store!;
+    this.renderer?.setScene(scene, this.geometry, keepView);
+    if (rebuilt) {
+      this.closeMenu(false);
+      for (const pid of [...this.panelDom.keys()]) this.removePanelDom(pid);
+      this.lastPanels = null;
+      this.lastLayout = null;
+      this.choice = this.templateChoice();
+      this.statusEl.hidden = true;
+      this.applyTheme();
+      this.titleEl.textContent = scene.title ?? '';
+      this.buildTopBar();
+      this.buildFooter();
+    }
+    if (fresh) {
+      this.start();
+      if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
+      return;
+    }
+    if (scene === old) {
+      // the stops of a slider over a parameter and the colorbars are read from the arrays
+      if (this.panelDom.size > 0) this.syncWidgets();
+      for (const dom of this.panelDom.values()) dom.barsFor = null;
+      this.invalidate();
+      return;
+    }
+    if (JSON.stringify(scene.clock) !== JSON.stringify(old!.clock)) {
+      store.setFrameCount(scene.clock.frame_count);
+      this.seekFrame(store.frame);
+    }
+    store.set(repair(scene, store.state));
+    if (!rebuilt) return;
+    for (const p of this.pickers) p.collapseIfCut();
+    if (store.playing) {
+      // the Playback group was built for a paused clock, and playback goes on from the progress that it reached
+      if (this.playProgress !== null) this.heldProgress = this.playProgress;
+      this.onChange('playing');
+    }
+  }
+
   // lifecycle
 
   private start(): void {
@@ -1044,7 +1175,7 @@ export class TychoViewerElement extends Base {
   }
 
   private save(): void {
-    if (this.kiosk || this.twin !== null) return;
+    if (this.kiosk || this.twin !== null || this.memory !== null) return;
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => this.flushSave(), 300);
   }
@@ -1064,7 +1195,7 @@ export class TychoViewerElement extends Base {
   reset(): void {
     if (this.scene === null || this.store === null) return;
     try {
-      localStorage.removeItem(storageKey(this.sceneText));
+      if (this.memory === null) localStorage.removeItem(storageKey(this.sceneText));
     } catch {
       // localStorage may be unavailable, and a state was then never stored
     }

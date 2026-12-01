@@ -34,7 +34,7 @@ export class Store {
   private snap: State;
   private index = 0;
   private play = false;
-  private readonly frameCount: number;
+  private frameCount: number;
   private readonly listeners = new Set<Listener>();
 
   constructor(state: State, frameCount: number) {
@@ -80,6 +80,12 @@ export class Store {
     if (next === this.index) return;
     this.index = next;
     this.emit('frame');
+  }
+
+  /** Sets the frame count of a scene that takes the place of the one shown. A frame index that the new loop lacks returns to 0. */
+  setFrameCount(frameCount: number): void {
+    this.frameCount = frameCount;
+    if (this.index >= frameCount) this.setFrame(0);
   }
 
   setPlaying(on: boolean): void {

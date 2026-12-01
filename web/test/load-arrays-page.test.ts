@@ -228,6 +228,21 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
+  it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
+    await after(`await viewer.loadArrays(scene('first'), half())`);
+    const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);
+    const before = await middle();
+    // the trajectory moves 100 along x, which a fit would follow
+    await after(`
+      const s = scene('first');
+      s.panels.main.margin = { left: 0.2 };
+      const a = half();
+      a.pos.data = a.pos.data.map((x, i) => (i % 3 === 0 ? x + 100 : x));
+      await viewer.loadArrays(s, a, { keepView: true })`);
+    expect(Math.abs((await middle()) - before)).toBeLessThan(1e-9);
+    expect(await sameContext()).toBe(true);
+  }, 120000);
+
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);
     const rules = await chrome.evaluate<string[]>(`(async () => {

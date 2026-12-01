@@ -3389,13 +3389,15 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const [pid, outer] of tiles.panels) {
       const p = this.panel(pid);
       const replanned = replan || p.plan === null;
+      // a camera kept across setScene is not fitted at a resize either, e.g. when the new scene changes the margin of its panel
+      const kept = replanned && p.keepView;
       if (replanned) this.replan(p, state);
       const rect = inset(outer, p.plan?.declared.margin);
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;
       this.advance(p, state, q);
-      if (p.needsFit || (resized && !p.userMoved)) this.fit(p);
+      if (p.needsFit || (resized && !p.userMoved && !kept)) this.fit(p);
       else if (resized) this.aspect(p);
       this.keyed(p, state, q);
       this.keyed3d(p, q);

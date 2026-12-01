@@ -313,6 +313,82 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.moved).toEqual([]);
       });
 
+      it('moves the marker of the colorbar to the member that the slider selects, and to its value in a new color', async () => {
+        const bar = await run<{
+          role: string | null;
+          now: number;
+          input: number;
+          value: number;
+          marker: string;
+          before: string;
+          moved: string[];
+          colored: number[];
+        }>(`
+          const { slot } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          await set(control('family'), 'halo');
+          await set(control('member'), 2);
+          const g = () => v.shadowRoot.querySelector('.cbar-g');
+          const before = g().querySelector('i').style.bottom;
+          const was = places();
+          await set(control('member'), Math.floor(slot.members.length * 0.8));
+          return {
+            role: g().getAttribute('role'),
+            now: Number(g().getAttribute('aria-valuenow')),
+            input: v.state.inputs.member,
+            value: catalogPage.coloring().value(slot.member),
+            marker: g().querySelector('i').style.bottom,
+            before,
+            moved: moved(was),
+            colored: await (async () => {
+              await set(control('color'), 'stability');
+              const out = [v.state.inputs.member, Math.log10(slot.branch.value('stability', slot.member))];
+              await set(control('color'), 'jacobi');
+              return out;
+            })(),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(bar.role).toBe('slider');
+        expect(bar.input).toBe(bar.value);
+        expect(bar.now).toBe(bar.value);
+        expect(bar.marker).not.toBe(bar.before);
+        expect(bar.moved).toEqual([]);
+        expect(bar.colored[0]).toBeCloseTo(bar.colored[1]!, 12);
+      });
+
+      it('selects the member nearest to a click on the colorbar, by updateArrays and without an event loop', async () => {
+        const at = await run<{ x: number; y: number; member: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('member'), 0);
+          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          __calls.length = 0;
+          window.__inputs = 0;
+          document.querySelector('tycho-viewer').addEventListener('tycho-input', () => __inputs++);
+          return { x: r.left + r.width / 2, y: r.top + r.height * 0.3, member: catalogPage.slot.member };`);
+        await press(at.x, at.y, phone);
+        const picked = await run<{ member: number; input: number; nearer: number[]; calls: string[]; events: number; shown: string }>(`
+          const { slot, ui } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const value = catalogPage.coloring().value;
+          const input = v.state.inputs.member;
+          const d = (i) => Math.abs(value(i) - input);
+          return {
+            member: slot.member,
+            input,
+            nearer: Array.from(slot.members).filter((i) => d(i) < d(slot.member)),
+            calls: __calls.map((c) => c.name),
+            events: __inputs,
+            shown: ui.values.member.textContent,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(picked.member).not.toBe(at.member);
+        expect(picked.nearer).toEqual([]);
+        expect(picked.events).toBe(1);
+        expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
+        expect(picked.shown).toMatch(new RegExp(`^${picked.member + 1} of`));
+      });
+
       it('moves through the members with the slider and the buttons, by updateArrays', async () => {
         const moved = await run<{ calls: string[]; keys: string[]; drawn: number[]; state: number[]; member: string; values: string[]; next: number }>(`
           const { slot, ui } = catalogPage;

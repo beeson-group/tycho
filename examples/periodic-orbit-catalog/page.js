@@ -355,7 +355,11 @@ function sceneOf(arrays) {
       ),
     },
     trajectory_sets: sets,
-    inputs: { near: { kind: 'parameter', parameter: 'offset', default: 0 } },
+    // near lights the selected member and its neighbors along the family, and member makes the colorbar a slider over the coloring value
+    inputs: {
+      near: { kind: 'parameter', parameter: 'offset', default: 0 },
+      member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
+    },
     clock: { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 },
     panels: {
       rotating: panel('rotating', 'rotating', false),
@@ -397,6 +401,7 @@ async function flush() {
     } else if (level > 0) {
       await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));
     }
+    if (level > 0) viewer.setInput('member', coloring().value(slot.member));
     say('');
   } catch (error) {
     say(error.message);
@@ -711,7 +716,17 @@ function filtered(ranges) {
   mark(SCENE);
 }
 
-/** A member was selected, by the slider, in the table, or in the parameter panel. */
+/** Selects the filtered member whose coloring value is nearest to the value given on the colorbar, and keeps the selection on a tie. */
+function pickedOnBar(event) {
+  if (event.detail.id !== 'member') return;
+  const { value } = coloring();
+  const distance = (i) => Math.abs(value(i) - event.detail.value);
+  let best = slot.members.includes(slot.member) ? slot.member : slot.members[0];
+  for (const i of slot.members) if (distance(i) < distance(best)) best = i;
+  picked(best);
+}
+
+/** A member was selected, by the slider, in the table, in the parameter panel, or on the colorbar. */
 function picked(i) {
   if (i === undefined) return;
   slot.select(i);
@@ -1223,6 +1238,7 @@ function applyTheme() {
  */
 function makeViewer() {
   const made = el('tycho-viewer', { theme: view.theme, ...(phone.matches ? { minimal: 'panels' } : {}) });
+  made.addEventListener('tycho-input', pickedOnBar);
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;
@@ -1253,5 +1269,5 @@ phone.addEventListener('change', () => {
   mark(FIT);
 });
 
-/** What a test or the console of the browser reads: the catalog, the family, the choices of the person, and `idle()`. */
-globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle };
+/** What a test or the console of the browser reads: the catalog, the family, the choices of the person, the coloring, and `idle()`. */
+globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring };

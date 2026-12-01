@@ -751,6 +751,21 @@ tbody td button {
     flex: 1;
   }
 
+  /* the two fields of the parameter panel share one row by what they hold, so that the longer label does not cut its select */
+  #chart .toolbar {
+    flex-wrap: nowrap;
+  }
+
+  #chart .toolbar .field {
+    flex: 1 1 auto;
+    gap: 6px;
+  }
+
+  #chart .toolbar select {
+    padding: 0 4px;
+    font-size: 13px;
+  }
+
   .toolbar button {
     padding: 0 6px;
     font-size: 13px;

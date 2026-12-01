@@ -51,7 +51,7 @@ docs = [
   "myst-parser>=5.1",
   "pydata-sphinx-theme>=0.22",
   "sphinx-autodoc-typehints>=3.13",
-  "sphinx-design>=0.7",
+  "sphinx-design>=0.8",
   "sphinx-llms-txt>=0.7.1",
 ]
 dev = [

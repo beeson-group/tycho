@@ -650,7 +650,7 @@ function checked<T>(read: () => T): T {
   try {
     return read();
   } catch (e) {
-    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${(e as Error).message}`);
+    throw e instanceof TychoError ? e : new TychoError('scene', `the scene and its arrays cannot be read: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 

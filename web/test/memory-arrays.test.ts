@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { MemoryArrays, type ArrayInput, type Dtype, type TypedArray } from '../src/container';
 import { TychoError } from '../src/errors';
@@ -71,6 +72,14 @@ describe('arrays in memory', () => {
     for (const shape of [[], [2.5, 2], [-6], 'six', undefined, [4], [2, 2], [3, 2, 2]]) {
       expect(rule(() => new MemoryArrays({ a: { data, shape: shape as never } }))).toBe('array-keys');
     }
+    // a shape with a hole, which every and reduce skip
+    expect(rule(() => new MemoryArrays({ a: { data: new Float64Array(1), shape: new Array(1) } }))).toBe('array-keys');
+  });
+
+  it('reads the dtype of a typed array of another realm, and of one whose own Symbol.toStringTag names another dtype', () => {
+    const data = Object.defineProperty(new Float32Array(2), Symbol.toStringTag, { value: 'Uint32Array' });
+    expect(new MemoryArrays({ a: data }).array('a').dtype).toBe('float32');
+    expect(new MemoryArrays({ a: runInNewContext('new Float64Array(2)') }).array('a').dtype).toBe('float64');
   });
 
   it('rejects arrays that are not an object (container), and names the array that the arrays lack (trajectory-set)', () => {

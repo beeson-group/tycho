@@ -346,10 +346,15 @@ export class Container implements DataStore {
 export type ArrayInput = TypedArray | { readonly data: TypedArray; readonly shape: readonly number[] };
 
 const DTYPE_OF = new Map(Object.entries(CONSTRUCTORS).map(([dtype, c]) => [c.name, dtype as Dtype]));
+/**
+ * The getter of Symbol.toStringTag on the prototype of the typed arrays. It returns the type of a typed array of any realm, also of one
+ * whose own Symbol.toStringTag differs, and undefined for any other value.
+ */
+const TYPED_ARRAY_NAME = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag)!.get!;
 
 /** The dtype of a typed array of this or of another realm, or undefined for any other value. */
 function dtypeOf(v: unknown): Dtype | undefined {
-  return ArrayBuffer.isView(v) ? DTYPE_OF.get((v as unknown as Record<symbol, string>)[Symbol.toStringTag] ?? '') : undefined;
+  return DTYPE_OF.get(TYPED_ARRAY_NAME.call(v) ?? '');
 }
 
 /**
@@ -369,7 +374,9 @@ export class MemoryArrays implements DataStore {
       const dtype = dtypeOf(data);
       if (dtype === undefined) fail('array-dtype', `array ${name} is not a typed array of one of ${Object.keys(CONSTRUCTORS).join(', ')}`);
       const length = (data as TypedArray).length;
-      const shape = bare ? [length] : (v as { shape?: unknown }).shape;
+      const given = bare ? [length] : (v as { shape?: unknown }).shape;
+      // a copy, since every and reduce skip the holes of an array
+      const shape = Array.isArray(given) ? [...given] : given;
       if (!Array.isArray(shape) || shape.length === 0 || !shape.every(isCount)) {
         fail('array-keys', `array ${name} has shape ${JSON.stringify(shape)}, not a nonempty list of counts`);
       }

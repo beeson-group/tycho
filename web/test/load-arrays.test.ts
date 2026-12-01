@@ -290,21 +290,27 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect((e as TychoError).message).toMatch(/loadArrays/);
   });
 
-  it('rejects with a TychoError of rule scene when the arrays throw an error of another type', async () => {
+  it('rejects with a TychoError of rule scene when the arrays throw an error of another type, or a value that is not an error', async () => {
     const { v, renderer } = await shown();
     const before = v.geometry;
-    const thrower = (): Record<string, ArrayInput> =>
+    const thrower = (thrown: unknown): Record<string, ArrayInput> =>
       Object.defineProperty({ ...arrays() }, 'pos', {
         enumerable: true,
         get: () => {
-          throw new RangeError('the memory is gone');
+          throw thrown;
         },
       });
-    for (const call of [v.loadArrays(scene(), thrower()), v.updateArrays(thrower())]) {
-      const e = await rejection(call);
-      expect(e).toBeInstanceOf(TychoError);
-      expect((e as TychoError).rule).toBe('scene');
-      expect((e as TychoError).message).toMatch(/the memory is gone/);
+    for (const [thrown, message] of [
+      [new RangeError('the memory is gone'), /the memory is gone/],
+      [null, /null/],
+      ['gone', /gone/],
+    ] as const) {
+      for (const call of [v.loadArrays(scene(), thrower(thrown)), v.updateArrays(thrower(thrown))]) {
+        const e = await rejection(call);
+        expect(e).toBeInstanceOf(TychoError);
+        expect((e as TychoError).rule).toBe('scene');
+        expect((e as TychoError).message).toMatch(message);
+      }
     }
     expect(v.geometry).toBe(before);
     expect(renderer.setScene).not.toHaveBeenCalled();

@@ -853,6 +853,48 @@ describe('the label of a body under the label of another body', () => {
   });
 });
 
+describe('a tick number under the label of a body', () => {
+  // in a panel of `pixelPanel` with the axes, the x tick numbers 100, 200, and 300 are centered 28 px above the bottom edge, at
+  // y = -172. the y tick column ends 44 px from the left edge
+  const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
+  const ticks = (stage: any, p: any) =>
+    stage
+      .labelItems(p)
+      .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
+      .map((l: { text: string }) => l.text);
+  it('is hidden, as 100 of the x row under the label of Saturn just left of it, and the other ticks and the titles are kept', () => {
+    const { stage, p, shown } = pixelPanel([{ label: 'Saturn', at: [90, -172], size: 4 }], true);
+    expect(ticks(stage, p)).not.toContain('100');
+    expect(ticks(stage, p)).toEqual(expect.arrayContaining(['200', '300']));
+    expect(shown()).toEqual(expect.arrayContaining(['x', 'y', 'Saturn']));
+    // the label of the panel's video frame is hidden as well
+    expect(
+      stage
+        .labels('p1')
+        .filter(row)
+        .map((l: { text: string }) => l.text),
+    ).toEqual(['200', '300']);
+  });
+  it('is hidden in the y column, as 0 under the label of L3 set over it', () => {
+    const { stage, p } = pixelPanel([{ label: 'L3', at: [30, 0], size: 4 }], true);
+    const zero = stage.labelItems(p).find((l: { kind?: string; text: string }) => l.kind === 'tick' && l.text === '0');
+    expect(zero.hidden).toBe(true);
+  });
+  it('is shown when the label of the body is hidden itself, under the label of a larger disc', () => {
+    // the label BB is over the tick 100. the label AA is over the label BB and clear of the tick
+    const { stage, p, shown } = pixelPanel(
+      [
+        { label: 'AA', at: [80, -158], size: 6 },
+        { label: 'BB', at: [94, -168], size: 4 },
+      ],
+      true,
+    );
+    expect(shown()).toContain('AA');
+    expect(shown()).not.toContain('BB');
+    expect(ticks(stage, p)).toContain('100');
+  });
+});
+
 describe('the revolutions of a reveal-none layer (revolutions)', () => {
   it('draw a pass each, where the revolutions coincide as where they do not, as the evaluator draws every revolution', () => {
     const c = loadCorpus('revolutions');

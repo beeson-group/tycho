@@ -3496,7 +3496,7 @@ export class PanelAreaRenderer implements ContextHolder {
   /**
    * The labels of a panel at the last frame, in CSS pixels from the panel's corner. They are the tick
    * numbers and axis titles of a 2d camera, the axis titles at the tips of axes laid out from the
-   * box, and the body labels beside their discs. An axis title under a shown body label is hidden,
+   * box, and the body labels beside their discs. A tick number or an axis title under a shown body label is hidden,
    * since the body label is the name of the disc beside it. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
    * Of two body labels that overlap where they are placed, only the label of the larger disc is shown, or the label of
@@ -3506,7 +3506,8 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.plan === null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
-    const titles: Item[] = [];
+    // the tick numbers and the axis titles, which are hidden under a shown body label
+    const under: Item[] = [];
     const bodies: { item: Item; draw: BodyDraw; index: number }[] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
@@ -3533,7 +3534,7 @@ export class PanelAreaRenderer implements ContextHolder {
       for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy)) {
         const item = { ...l, x: l.x + ox, y: l.y + oy, hidden: false };
         items.push(item);
-        if (l.kind === 'title') titles.push(item);
+        under.push(item);
       }
     }
     for (const [index, d] of p.draws) {
@@ -3542,7 +3543,7 @@ export class PanelAreaRenderer implements ContextHolder {
           const name = axisTitle(names[i], undefined);
           const factor = k.getComponent(i);
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
-          titles.push(add(title, tip, 4, p.cameraSpec.kind === '2d' && Math.abs(tip.clone().normalize().dot(normal)) > 0.99));
+          under.push(add(title, tip, 4, p.cameraSpec.kind === '2d' && Math.abs(tip.clone().normalize().dot(normal)) > 0.99));
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
         const item = add(d.label, d.at, d.size / 2 + 3, false);
@@ -3564,7 +3565,7 @@ export class PanelAreaRenderer implements ContextHolder {
       else if (!item.hidden) shown.push(box);
     }
     if (shown.length > 0)
-      for (const t of titles) {
+      for (const t of under) {
         const box = labelBox(t);
         if (shown.some((s) => boxesOverlap(box, s))) t.hidden = true;
       }

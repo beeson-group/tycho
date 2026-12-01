@@ -1,5 +1,5 @@
 // Tests of the catalog module of the example page examples/periodic-orbit-catalog: the equations of motion, the integrator, the mirror
-// images, the filters, the spread of members, the choice of a slot, the units, the CSV text, and the distance of a drawing from the
+// images, the filters, the spread of members, the choice of a slot, the units, the CSV text, and the distance of a sketch from the
 // members. The members of the fixture are rows of
 // JPL's Three-Body Periodic Orbit Catalog, three per family branch, with JPL's Jacobi constant, period, and stability index.
 import { readFileSync } from 'node:fs';
@@ -105,7 +105,7 @@ describe('the equations of motion', () => {
 });
 
 describe('the integrator', () => {
-  it('closes JPL members of every family of the fixture within 1e-7 LU after one period, and keeps their Jacobi constant within 1e-9', () => {
+  it('closes JPL members of every family of the fixture within 1e-7 DU after one period, and keeps their Jacobi constant within 1e-9', () => {
     expect(TOLERANCE).toBe(1e-12);
     for (const b of fixture.branches) {
       const mu = massRatio(b.key);
@@ -311,7 +311,7 @@ describe('the catalog', () => {
     expect(c.branch('earth-moon/vertical/L5').record).toMatchObject({ family: 'vertical', libr: 5, branch: null });
   });
 
-  it('reads the members, their source, and the properties of a branch', () => {
+  it('reads the members, their source, and the parameters of a branch', () => {
     const branch = catalog().branch('earth-moon/resonant/32');
     const rows = fixture.branches.find((b) => b.key === 'earth-moon/resonant/32')!.rows;
     expect(branch.record).toMatchObject({ system: 'earth-moon', family: 'resonant', libr: null, branch: '32' });
@@ -405,7 +405,7 @@ describe('the units and the CSV text', () => {
   const system = fixture.systems[0]!;
 
   it('convert lengths to km, velocities to km/s, and times to days', () => {
-    expect(units(system, false)).toMatchObject({ length: 1, velocity: 1, time: 1, lengthUnit: 'LU', velocityUnit: 'LU/TU', timeUnit: 'TU' });
+    expect(units(system, false)).toMatchObject({ length: 1, velocity: 1, time: 1, lengthUnit: 'DU', velocityUnit: 'DU/TU', timeUnit: 'TU' });
     const si = units(system, true);
     expect(si).toMatchObject({ lengthUnit: 'km', velocityUnit: 'km/s', timeUnit: 'd' });
     expect(si.length).toBeCloseTo(389703.2648, 3);
@@ -419,7 +419,7 @@ describe('the units and the CSV text', () => {
     const rows = fixture.branches.find((b) => b.key === 'earth-moon/halo/L1/N')!.rows;
     const lines = branch.csv([0, 2], units(system, false)).split('\n');
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toBe('member,x0 (LU),y0 (LU),z0 (LU),vx0 (LU/TU),vy0 (LU/TU),vz0 (LU/TU),Jacobi constant (LU2/TU2),period (TU),stability index,source');
+    expect(lines[0]).toBe('member,x0 (DU),y0 (DU),z0 (DU),vx0 (DU/TU),vy0 (DU/TU),vz0 (DU/TU),C (DU2/TU2),T (TU),stability,source');
     expect(lines[1]!.split(',')).toEqual(['1', ...rows[0]!.slice(0, 6).map(String), String(branch.jacobi[0]), String(rows[0]![7]), String(rows[0]![8]), 'JPL']);
     expect(lines[2]!.split(',').at(-1)).toBe('DyLAN');
     expect(lines[3]).toBe('');
@@ -428,7 +428,7 @@ describe('the units and the CSV text', () => {
 
     const si = units(system, true);
     const km = branch.csv([0], si).split('\n');
-    expect(km[0]).toBe('member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),Jacobi constant (LU2/TU2),period (d),stability index,source');
+    expect(km[0]).toBe('member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),C (DU2/TU2),T (d),stability,source');
     const cells = km[1]!.split(',').map(Number);
     expect(cells[1]).toBe(rows[0]![0]! * si.length);
     expect(cells[5]).toBe(rows[0]![4]! * si.velocity);
@@ -437,7 +437,7 @@ describe('the units and the CSV text', () => {
 
   it('write the states of a propagated orbit, in either units', () => {
     const orbit = { time: Float64Array.of(0, 0.5), states: Float64Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) };
-    expect(statesCsv(orbit, units(system, false))).toBe('time (TU),x (LU),y (LU),z (LU),vx (LU/TU),vy (LU/TU),vz (LU/TU)\n0,1,2,3,4,5,6\n0.5,7,8,9,10,11,12\n');
+    expect(statesCsv(orbit, units(system, false))).toBe('time (TU),x (DU),y (DU),z (DU),vx (DU/TU),vy (DU/TU),vz (DU/TU)\n0,1,2,3,4,5,6\n0.5,7,8,9,10,11,12\n');
     const si = units(system, true);
     const lines = statesCsv(orbit, si).split('\n');
     expect(lines[0]).toBe('time (d),x (km),y (km),z (km),vx (km/s),vy (km/s),vz (km/s)');
@@ -453,7 +453,7 @@ describe('the units and the CSV text', () => {
   });
 });
 
-describe('a drawing compared with the members', () => {
+describe('a sketch compared with the members', () => {
   /** A circle around the origin as a closed curve of `n` points, from the angle `start` on, in the direction of the sign of `turn`. */
   const circle = (radius: number, n: number, start = 0, turn = 1): Float64Array =>
     Float64Array.from({ length: 2 * n }, (_, k) => {
@@ -487,7 +487,7 @@ describe('a drawing compared with the members', () => {
     expected.forEach((value, k) => expect(steps[k]).toBeCloseTo(value, 12));
   });
 
-  it('measures a distance that depends neither on the direction nor on the start of the drawing', () => {
+  it('measures a distance that depends neither on the direction nor on the start of the sketch', () => {
     const inner = circle(1, 720);
     const outer = circle(1.25, 720);
     const { mean, largest } = curveDistance(inner, outer);
@@ -543,8 +543,8 @@ describe('a drawing compared with the members', () => {
   });
 
   it('searches in steps that a page can spread over frames, with the result of the search in one call', () => {
-    const drawing = circle(0.4537, 256, 4, -1);
-    const search = circles.search(drawing);
+    const sketch = circle(0.4537, 256, 4, -1);
+    const search = circles.search(sketch);
     const counts: number[] = [];
     let step = search.next();
     while (!step.done) {
@@ -555,7 +555,7 @@ describe('a drawing compared with the members', () => {
     expect(counts.length).toBeGreaterThan(circles.count);
     expect(counts.length).toBeLessThan(circles.count + 20);
     expect(counts).toEqual(counts.map((_, k) => k + 1));
-    expect(step.value).toEqual(circles.nearest(drawing));
+    expect(step.value).toEqual(circles.nearest(sketch));
     expect(step.value).toEqual({ index: 15, mean: expect.closeTo(0.0037, 4), largest: expect.closeTo(0.0037, 3) });
   });
 

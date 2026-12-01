@@ -172,27 +172,46 @@ def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_pat
     assert np.allclose(Container.read(tmp_path / "before.tyd").array("earth-moon/lyapunov/L1/state")[0], ends["ends"][0]["members"][1][:6])
 
 
-def test_attachment_compares_both_ends_in_the_same_normalized_space():
-    rows = np.zeros((5, 9))
-    rows[:, 0] = [10, 11, 12, 13, 14]
-    rows[:, 7] = 1
-    added = {"ends": [{"start_index": 1, "members": rows[3:].tolist(), "reason": "period cap"}]}
-    out, source, ends = pack.attach(rows[:3], np.zeros(3, np.uint8), [None, None], np.arange(3), added, "sample")
+@pytest.mark.parametrize("index", [2, -1, 3, None])
+def test_attachment_refuses_indices_that_do_not_map_to_an_end(index):
+    rows = np.zeros((3, 9))
+    added = {"ends": [{"start_index": index, "members": []}]}
+    with pytest.raises(SystemExit, match=rf"sample\.json.*start_index {index}.*1 or 0"):
+        pack.attach(rows, np.zeros(3, np.uint8), [None, None], np.array([2, 0, 1]), added, "sample.json")
+
+
+def test_attachment_refuses_two_continuations_at_one_end():
+    rows = np.zeros((2, 9))
+    added = {"ends": [{"start_index": 1, "members": []}, {"start_index": 0, "members": []}]}
+    with pytest.raises(SystemExit, match=r"sample\.json.*start_index 0.*same end"):
+        pack.attach(rows, np.zeros(2, np.uint8), [None, None], np.array([1, 1, 0]), added, "sample.json")
+
+
+def test_two_continuations_of_one_jpl_member_use_the_ends_in_file_order():
+    rows = np.zeros((3, 9))
+    rows[:, 0] = [1, 2, 3]
+    added = {
+        "ends": [
+            {"start_index": 0, "reason": "primary surface", "members": rows[:1].tolist()},
+            {"start_index": 0, "reason": "secondary surface", "members": rows[2:].tolist()},
+        ]
+    }
+    out, source, ends = pack.attach(rows[1:2], np.zeros(1, np.uint8), [None, None], np.array([0]), added, "sample.json")
     assert np.array_equal(out, rows)
-    assert source.tolist() == [0, 0, 0, 1, 1]
-    assert ends == [None, {"reason": "period cap", "detail": None}]
+    assert source.tolist() == [1, 0, 1]
+    assert [end["reason"] for end in ends] == ["primary surface", "secondary surface"]
 
 
-def test_packing_joins_a_continuation_to_its_seed_and_keeps_both_reasons(tmp_path):
+def test_packing_refuses_a_continuation_from_inside_the_branch(tmp_path):
     name = "earth-moon_lyapunov_L1"
     folder = _sample_copy(tmp_path, name)
     path = folder / f"{name}.json"
     answer = json.loads(path.read_text())
-    rows = np.zeros((6, 9))
-    rows[:, 0] = [10, 11, 12, 13, 14, 10.5]
+    rows = np.zeros((5, 9))
+    rows[:, 0] = [10, 11, 12, 13, 14]
     rows[:, 6] = np.arange(len(rows))
     rows[:, 7] = 1
-    answer["data"] = rows[:5].tolist()
+    answer["data"] = rows.tolist()
     path.write_text(json.dumps(answer))
     added = tmp_path / "added"
     added.mkdir()
@@ -204,23 +223,14 @@ def test_packing_joins_a_continuation_to_its_seed_and_keeps_both_reasons(tmp_pat
                 "libr": 1,
                 "branch": None,
                 "fields": pack.FIELDS,
-                "ends": [
-                    {"start_index": 0, "reason": "primary surface", "members": []},
-                    {"start_index": 1, "reason": "period cap", "members": rows[5:].tolist()},
-                ],
+                "ends": [{"start_index": 1, "reason": "period cap", "members": []}],
             }
         )
     )
     out = tmp_path / "out.tyd"
-    branch = pack.pack(folder, added, out)["branches"][0]
-    data = Container.read(out)
-    state = data.array("earth-moon/lyapunov/L1/state")
-    source = data.array("earth-moon/lyapunov/L1/source")
-    assert state[-2:, 0].tolist() == [11.0, 10.5]
-    assert source.tolist() == [0, 0, 0, 0, 0, 1]
-    assert [end["reason"] for end in branch["ends"]] == ["primary surface", "period cap"]
-    assert branch["pieces"] == [1]
-    assert sorted(state[source == 0, 0]) == rows[:5, 0].tolist()
+    with pytest.raises(SystemExit, match=rf"{name}\.json.*start_index 1.*0 or 4"):
+        pack.pack(folder, added, out)
+    assert not out.exists()
 
 
 def test_a_mirror_uses_the_partners_continuation_without_reading_its_own(tmp_path, capsys):
@@ -342,6 +352,8 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
         (catalog, "import * as catalog from './catalog.js';\n"),
         (catalog, "import { a as b } from './catalog.js';\n"),
         (catalog, "import { x } from './other.js';\n"),
+        (catalog, "  import { a } from './catalog.js';\n"),
+        (catalog, "import { a } from './catalog.js';\nimport { b } from './catalog.js';\n"),
     ):
         with pytest.raises(SystemExit):
             build.module(bad_catalog, bad_page)
@@ -352,10 +364,11 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
     [
         ("import { a\nas b } from './catalog.js';", "renaming"),
         ("if (true) import('./other.js');", "dynamic import"),
-        ("const url = `http://example.org/${import /* comment */ ('./other.js')}`;", "dynamic import"),
+        ("const url = `http://example.org/${import\n('./other.js')}`;", "dynamic import"),
         ("if (true) console.log(import.meta.url);", "import.meta"),
         ("const a = 2;", r"(?i)both.*\ba\b"),
-        ("const b = 2, a = 3;", r"(?i)both.*\ba\b"),
+        ("function* a() {}", r"(?i)both.*\ba\b"),
+        ("async function a() {}", r"(?i)both.*\ba\b"),
     ],
 )
 def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(page, message):
@@ -363,13 +376,31 @@ def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(page, mess
         build.module("export const a = 1;\n", page)
 
 
+def test_a_runtime_import_match_names_its_file_and_line():
+    with pytest.raises(SystemExit, match=r"catalog\.js:2.*dynamic import"):
+        build.module("export const a = 1;\n// import('./other.js');\n", "")
+    with pytest.raises(SystemExit, match=r"page\.js:3.*import\.meta"):
+        build.module("export const a = 1;\n", "import { a } from './catalog.js';\n\nconsole.log(import.meta.url);")
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
 def test_the_joined_module_executes_across_a_semicolonless_boundary():
     catalog = "export const a = 1\n"
-    page = "import { a } from './catalog.js';\n(() => { const text = 'import.meta'; console.log(a, text); })()\n{ const a = 2; }\n"
+    page = "import {\n  a,\n} from './catalog.js';\n(() => process.stdout.write(String(a) + '\\n'))()\n{\n  const a = 2;\n}\n"
     result = subprocess.run(["node", "--input-type=module"], input=build.module(catalog, page), text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "1 import.meta\n"
+    assert result.stdout == "1\n"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the joined module")
+def test_the_module_of_the_page_is_parsed_by_node():
+    joined = build.module((HERE / "catalog.js").read_text(encoding="utf-8"), (HERE / "page.js").read_text(encoding="utf-8"))
+    command = ["node", "--check", "--input-type=module"]
+    result = subprocess.run(command, input=joined, text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    # a name that both files declare outside the checks of the joiner is an error of the syntax
+    twice = subprocess.run(command, input=joined + "\nconst { TOLERANCE } = {};\n", text=True, capture_output=True, check=False)
+    assert "has already been declared" in twice.stderr
 
 
 def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):

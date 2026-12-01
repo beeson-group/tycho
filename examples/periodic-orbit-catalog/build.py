@@ -22,6 +22,8 @@ Page: the page is one HTML file without a template. The script writes into it ``
 base64, the TyCHO runtime, and one module of ``catalog.js`` followed by ``page.js``, and the body is built by
 ``page.js``. Before it joins the two files, the script removes the keyword ``export`` from the declarations of
 ``catalog.js`` and the import of ``./catalog.js`` from ``page.js``. It stops at any other ``import`` or ``export``.
+Top-level declarations are checked for shared names at column zero.
+Destructuring declarations are outside this check.
 
 Sample: the folder ``sample`` holds a few of JPL's answers of the Earth-Moon system, trimmed to about 40 members each,
 whose origin is recorded in ``sample/manifest.json``. With ``--sample OUT``, the script packs and builds a small page
@@ -57,16 +59,14 @@ TITLE = "Periodic-orbit catalog"
 MEMBERS = 1000
 RULES = ("arc", "every")
 PLACEHOLDER = "document.body.textContent = 'examples/periodic-orbit-catalog/page.js does not exist yet.';"
-DECLARATION = re.compile(r"export\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)")
-IMPORT = re.compile(r"import\s*\{([^}]*)\}\s*from\s*(['\"])\./catalog\.js\2[ \t]*;?")
-JS_NAME = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
-JS_TOKEN = re.compile(
-    r"""(?P<trivia>\s+|//[^\r\n]*|/\*.*?\*/)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
-    rf"{JS_NAME.pattern}|=>|.",
-    re.DOTALL,
+EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
+IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])\./catalog\.js\2[ \t]*;?[ \t]*$", re.MULTILINE)
+RUNTIME_IMPORT = re.compile(r"\bimport\s*([(.])")
+MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
+DECLARED_NAME = re.compile(
+    r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
+    re.MULTILINE,
 )
-TEMPLATE_TEXT = re.compile(r"(?:\\.|[^\\\x60$]|\$(?!\{))*(\$\{|\x60)", re.DOTALL)
-REGEXP_LITERAL = re.compile(r"/(?:\\.|[^/\\[\r\n]|\[(?:\\.|[^\]\\\r\n])*\])+/[a-z]*")
 
 
 @functools.cache
@@ -156,100 +156,26 @@ def page_container(source: ty.Container, members: int, rule: str) -> ty.Containe
     return writer
 
 
-def js_tokens(script: str) -> list[tuple[str, int]]:
-    """The tokens and offsets of the script, with comments and literal template text omitted."""
-    tokens: list[tuple[str, int]] = []
-    braces: list[str] = []
-    in_template = False
-    offset = 0
-    while offset < len(script):
-        if in_template:
-            text = TEMPLATE_TEXT.match(script, offset)
-            if text is None:
-                raise SystemExit("The module has an unclosed template literal")
-            in_template = False
-            offset = text.end()
-            if text[1] == "${":
-                braces.append(text[1])
-                tokens.append(("{", text.start(1)))
-            else:
-                tokens.append((")", text.start(1)))
-            continue
-        match = JS_TOKEN.match(script, offset)
-        assert match is not None
-        offset = match.end()
-        if match.lastgroup == "trivia":
-            continue
-        token = match[0]
-        if token == "\x60":
-            in_template = True
-            token = "("
-        elif token == "{":
-            braces.append(token)
-        elif token == "}" and braces:
-            in_template = braces.pop() == "${"
-        elif token == "/" and (not tokens or tokens[-1][0] in ("(", "[", "{", "=", ",", ":", "?", "!", "return", "=>", ";")):
-            if literal := REGEXP_LITERAL.match(script, match.start()):
-                token, offset = literal[0], literal.end()
-        tokens.append((token, match.start()))
-    return tokens
-
-
-def module_source(script: str, filename: str) -> tuple[str, set[str]]:
-    """The script without its module declarations, and the names declared at the top level."""
-    tokens = js_tokens(script)
-    words = [word for word, _ in tokens] + ["", ""]
-    names = set()
-    removed = []
-    depth = 0
-    imported = False
-    variables = False
-    for i, (word, offset) in enumerate(tokens):
-        previous, following = words[i - 1], words[i + 1]
-        if word == "import" and previous != ".":
-            if following == "(":
-                raise SystemExit(f"{filename} uses dynamic import")
-            if following == ".":
-                raise SystemExit(f"{filename} uses import.meta")
-            match = IMPORT.match(script, offset) if filename == "page.js" and depth == 0 else None
-            if imported or match is None or any(not JS_NAME.fullmatch(name.strip()) for name in match[1].rstrip(", \t\r\n").split(",")):
-                raise SystemExit(f"{filename} must import from ./catalog.js at most once, by name and without renaming")
-            imported = True
-            removed.append(match.span())
-        elif word == "export" and previous != ".":
-            declaration = DECLARATION.match(script, offset) if filename == "catalog.js" and depth == 0 else None
-            if declaration is None:
-                raise SystemExit(f"{filename} has an unsupported export. Only catalog.js can export declarations")
-            removed.append(declaration.span())
-
-        if depth == 0:
-            if (word in ("let", "const", "var") and previous != ".") or (variables and word == ","):
-                if not JS_NAME.fullmatch(following):
-                    raise SystemExit(f"{filename} must declare top-level variables by name")
-                names.add(following)
-                variables = True
-            elif word in ("function", "class") and previous not in (".", "=", ":", ",", "?", "=>"):
-                name = words[i + 2] if following == "*" else following
-                if JS_NAME.fullmatch(name):
-                    names.add(name)
-                variables = False
-            elif word == ";":
-                variables = False
-        if word in ("(", "[", "{"):
-            depth += 1
-        elif word in (")", "]", "}"):
-            depth -= 1
-
-    for first, last in reversed(removed):
-        script = script[:first] + script[last:]
-    return script, names
-
-
 def module(catalog_js: str, page_js: str) -> str:
     """The page module with the catalog declarations in the same scope."""
-    catalog, catalog_names = module_source(catalog_js, "catalog.js")
-    page, page_names = module_source(page_js, "page.js")
-    if shared := catalog_names & page_names:
+    for filename, script in (("catalog.js", catalog_js), ("page.js", page_js)):
+        if match := RUNTIME_IMPORT.search(script):
+            syntax = "dynamic import" if match[1] == "(" else "import.meta"
+            line = script.count("\n", 0, match.start()) + 1
+            raise SystemExit(f"{filename}:{line} uses {syntax}")
+
+    catalog = EXPORT.sub("", catalog_js)
+    imports = IMPORT.findall(page_js)
+    if len(imports) > 1 or any(re.search(r"\bas\b", names) for names, _ in imports):
+        raise SystemExit("page.js must import from ./catalog.js at most once, by name and without renaming")
+    page = IMPORT.sub(lambda match: "\n" * match[0].count("\n"), page_js)
+    for filename, script in (("catalog.js", catalog), ("page.js", page)):
+        if match := MODULE_SYNTAX.search(script):
+            line = script.count("\n", 0, match.start()) + 1
+            raise SystemExit(f"{filename}:{line} has an unsupported {match[0].strip()}")
+
+    shared = set(DECLARED_NAME.findall(catalog)) & set(DECLARED_NAME.findall(page))
+    if shared:
         raise SystemExit(f"Both catalog.js and page.js declare {', '.join(sorted(shared))}")
     return f"{catalog}\n;\n{page}"
 

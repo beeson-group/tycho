@@ -9,6 +9,9 @@ With ``--added FOLDER``, the members that PyDyLAN computed past the ends of JPL'
 One JSON file is read per continued branch, named as JPL's answer.
 The answer must contain members of the same branch.
 For each end, the file gives the index of the starting row in JPL's answer, the reason why the family ends, and the added members.
+The starting row must map to the first or last member in the packer's order.
+Each end can be continued once.
+If the branch has one member, the first continuation in the file goes at the first end and the second at the last.
 The added members run outward from the starting row.
 Without ``--added``, only JPL's members are packed.
 
@@ -19,8 +22,6 @@ this path inserted where it lengthens the path the least. Where a family has a g
 middle, hence a stretch between two jumps (see ``jumps``) is reversed while this shortens the path. Of this path and JPL's order,
 untangled in the same way, the shorter one is kept. It starts at the end that comes first in JPL's data.
 The branch is split at every long step that turns away from its neighbors.
-Stretches of JPL rows are reversed if needed to put the declared continuation seeds at the ends.
-A new piece follows each join between reordered stretches.
 
 Duplicates: a member whose Jacobi constant, period, and state agree with an earlier member within ``DUPLICATE`` is removed. A member
 that agrees with the mirror image of another one in the xy plane is a second initial state of the same orbit, and of the two the one
@@ -307,70 +308,28 @@ def read_added(path: Path) -> dict:
     return added
 
 
-def first_end(rows: np.ndarray, members: np.ndarray, position: int) -> bool:
-    """Whether a continuation is attached at the first end of the branch."""
-    if position in (0, len(rows) - 1):
-        return position == 0
-    if not len(members):
-        return position < len(rows) / 2
-    together = np.vstack([rows, members[:1]])
-    points = normalized(together[:, :6], together[:, 7])
-    distances = np.linalg.norm(points[[0, -2]] - points[-1], axis=1)
-    return bool(distances[0] < distances[1])
-
-
-def order_with_ends(rows: np.ndarray, start: np.ndarray, ends: list, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The JPL rows with their continuation seeds at the ends, the new positions, and the joins between reordered stretches."""
-    if not ends:
-        return rows, start, np.array([], dtype=int)
-    indices = [end["start_index"] for end in ends]
-    if len(indices) > 2 or any(type(i) is not int or not 0 <= i < len(start) for i in indices):
-        raise SystemExit(f"{name} must name one or two valid start indices in its JPL answer")
-    positions = sorted(start[indices].tolist())
-    if len(rows) == 1:
-        return rows, start, np.array([], dtype=int)
-    if len(positions) == 2:
-        first, last = positions
-        if first == last:
-            raise SystemExit(f"{name} continues both ends from the same JPL member")
-    else:
-        seed = positions[0]
-        members = rows_of(ends[0]["members"][:1])
-        first, last = (seed, len(rows) - 1) if first_end(rows, members, seed) else (0, seed)
-    order = np.arange(len(rows))
-    order[: first + 1] = order[: first + 1][::-1]
-    order[last:] = order[last:][::-1]
-    position = np.argsort(order)
-    joins = np.flatnonzero(np.abs(np.diff(order)) > 1) + 1
-    return rows[order], position[start], joins
-
-
 def attach(rows: np.ndarray, source: np.ndarray, ends: list, start: np.ndarray, added: dict, name: str):
     """The rows, the sources, and the ends of an ordered branch with the added members of ``added`` attached.
 
     The representative of each row of JPL's answer is at the position given in ``start``.
     """
+    last = len(rows) - 1
     for end in added["ends"]:
+        index = end.get("start_index")
+        position = start[index] if type(index) is int and 0 <= index < len(start) else -1
+        if position not in (0, last):
+            first_row = np.flatnonzero(start == 0)[0]
+            last_row = np.flatnonzero(start == last)[0]
+            raise SystemExit(f"{name}: start_index {index!r} must be {first_row} or {last_row} to start at a branch end")
+        side = 0 if position == 0 and (last != 0 or ends[0] is None) else 1
+        if ends[side] is not None:
+            raise SystemExit(f"{name}: start_index {index} continues the same end twice")
         members = rows_of(end["members"])
-        position = int(start[end["start_index"]])
-        at_first = first_end(rows, members, position)
-        if len(rows) == 1 and ends[0] is not None:
-            at_first = False
-        if position not in (0, len(rows) - 1):
-            print(
-                f"warning: {name}: start_index {end['start_index']} is member {position} of {len(rows)}, not an end. "
-                f"The continuation is recorded at the {'first' if at_first else 'last'} end",
-                file=sys.stderr,
-            )
-        info = {"reason": end.get("reason"), "detail": end.get("detail")}
-        if at_first:
+        ends[side] = {"reason": end.get("reason"), "detail": end.get("detail")}
+        if side == 0:
             rows, source = np.vstack([members[::-1], rows]), np.concatenate([np.ones(len(members), np.uint8), source])
-            ends[0] = info
         else:
             rows, source = np.vstack([rows, members]), np.concatenate([source, np.ones(len(members), np.uint8)])
-            ends[1] = info
-        if at_first:
-            start = start + len(members)
     return rows, source, ends
 
 
@@ -487,16 +446,13 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
         count = len(rows)
         source = np.zeros(count, dtype=np.uint8)
         ends: list = [None, None]
-        joins: list[int] = []
         if path is not None:
             continuation = read_added(path)
-            rows, start, reordered = order_with_ends(rows, branch["start"], continuation["ends"], path.name)
-            rows, source, ends = attach(rows, source, ends, start, continuation, path.stem)
-            joins = (reordered + np.flatnonzero(source == 0)[0]).tolist()
+            rows, source, ends = attach(rows, source, ends, branch["start"], continuation, path.name)
             branch["generator"] = continuation.get("generator")
         points = normalized(rows[:, :6], rows[:, 7])
         d = steps(points)
-        cuts = sorted(set(pieces(points)) | set(joins))
+        cuts = pieces(points)
         branch.update(rows=rows, source=source, ends=ends, pieces=cuts)
         print(
             f"{branch['key']:32} {len(rows):6d} members, {count:6d} from JPL, {branch['duplicates']:5d} duplicates, "

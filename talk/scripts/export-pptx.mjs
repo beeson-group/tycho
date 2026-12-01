@@ -1,19 +1,33 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { deckUrl, launch, printView } from './chrome.mjs';
 import { pptx } from './pptx.mjs';
 import { recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
 import { listAnimations, recordAnimation } from './animations.mjs';
 
-const args = process.argv.slice(2);
-const unknown = args.filter((arg) => arg.startsWith('--') && arg !== '--still');
-if (unknown.length) {
-  console.error(`unknown option ${unknown.join(', ')}. Usage: node scripts/export-pptx.mjs [--still] [deck] [output]`);
+const USAGE = 'Usage: node scripts/export-pptx.mjs [--still] [--mode dark|light] [deck] [output]';
+let values, positionals;
+try {
+  ({ values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: {
+      still: { type: 'boolean', default: false },
+      mode: { type: 'string' },
+    },
+  }));
+} catch (error) {
+  console.error(`${error.message}. ${USAGE}`);
   process.exit(1);
 }
-const still = args.includes('--still');
-const [deck = 'index.html', output = 'slides.pptx'] = args.filter((arg) => arg !== '--still');
+const { still, mode } = values;
+if (mode !== undefined && mode !== 'dark' && mode !== 'light') {
+  console.error(`unknown mode ${mode}. ${USAGE}`);
+  process.exit(1);
+}
+const [deck = 'index.html', output = 'slides.pptx'] = positionals;
 
 const listSteps = `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
@@ -107,7 +121,7 @@ const browser = await launch({ wholeFrames: true });
 let failed = false;
 try {
   const page = await browser.newPage({ scale: 2, motion: true });
-  await printView(page, deckUrl(deck, 'print-pdf&still&pdfPageHeightOffset=0'));
+  await printView(page, deckUrl(deck, `print-pdf&still&pdfPageHeightOffset=0${mode ? `&theme=${mode}` : ''}`));
   const steps = await page.evaluate(listSteps);
   const shown = still ? [] : await listAnimations(page);
   let slideIndex = -1;
@@ -125,7 +139,7 @@ try {
   const rec = !still && (await page.evaluate(traced)) ? await recorder(browser) : null;
   const slides = stackSteps(steps, rec && (await rec.live(page)));
   let start = Date.now();
-  const scenes = await recordScenes(browser, deck, sceneBoxes(slides));
+  const scenes = await recordScenes(browser, deck, sceneBoxes(slides), mode);
   if (scenes.size) console.log(`recorded scenes: ${scenes.size} in ${seconds(Date.now() - start)}`);
   await showFirstFrames(page, scenes);
   start = Date.now();

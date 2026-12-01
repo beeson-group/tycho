@@ -1,0 +1,333 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "inputs.number",
+  "inputs.points_2d",
+  "layers.morph",
+  "layers.surface"
+ ],
+ "generator": "pytycho 0.3.1",
+ "title": "Complex domains conformance",
+ "frames": {
+  "s_plane": {}
+ },
+ "trajectory_sets": {
+  "ref": {
+   "frame": "s_plane",
+   "trajectories": 1,
+   "offsets": "ref/offsets",
+   "positions": "ref/positions",
+   "channels": {
+    "t": {
+     "array": "ref/channels/t"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "inputs": {
+  "T": {
+   "kind": "number",
+   "min": 0.25,
+   "max": 2.0,
+   "default": 1.0,
+   "scope": "shared",
+   "step": 0.05
+  },
+  "poles": {
+   "kind": "points_2d",
+   "default": [
+    [
+     -0.7,
+     0.0
+    ]
+   ],
+   "scope": "shared",
+   "min_points": 1,
+   "max_points": 6,
+   "bounds": [
+    [
+     -3.0,
+     2.0
+    ],
+    [
+     -3.5,
+     3.5
+    ]
+   ]
+  },
+  "zeros": {
+   "kind": "points_2d",
+   "default": [],
+   "scope": "shared",
+   "min_points": 0,
+   "max_points": 5,
+   "bounds": [
+    [
+     -3.0,
+     2.0
+    ],
+    [
+     -3.5,
+     3.5
+    ]
+   ]
+  },
+  "gain": {
+   "kind": "number",
+   "min": -10.0,
+   "max": 10.0,
+   "default": 1.0,
+   "scope": "shared"
+  },
+  "scale": {
+   "kind": "choice",
+   "values": [
+    "linear",
+    "log"
+   ],
+   "default": "linear",
+   "scope": "shared"
+  },
+  "extra": {
+   "kind": "toggle",
+   "default": true,
+   "scope": "shared"
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 10,
+  "seconds": 10.0,
+  "range": [
+   0.0,
+   10.0
+  ]
+ },
+ "panels": {
+  "main": {
+   "frame": "s_plane",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "morph",
+     "map": "conformal_exp",
+     "alpha": {
+      "keyframes": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        5.0,
+        0.5
+       ],
+       [
+        9.0,
+        1.0
+       ]
+      ]
+     },
+     "period": {
+      "input": "T"
+     },
+     "items": [
+      {
+       "kind": "line",
+       "from": [
+        0.0,
+        {
+         "nyquist": -1.0
+        }
+       ],
+       "to": [
+        0.0,
+        {
+         "nyquist": 1.0
+        }
+       ],
+       "samples": 3
+      },
+      {
+       "kind": "line",
+       "visible": {
+        "input": "extra"
+       },
+       "from": [
+        -1.0,
+        0.0
+       ],
+       "to": [
+        1.0,
+        0.0
+       ],
+       "samples": 3
+      },
+      {
+       "kind": "region",
+       "u": [
+        -1.0,
+        0.0
+       ],
+       "v": [
+        0.0,
+        1.0
+       ],
+       "samples": [
+        2,
+        2
+       ]
+      },
+      {
+       "kind": "line",
+       "from": [
+        1e-05,
+        0.0
+       ],
+       "to": [
+        2e-05,
+        1e-05
+       ],
+       "samples": 2
+      }
+     ]
+    },
+    {
+     "kind": "surface",
+     "source": {
+      "kind": "grid",
+      "array": "grid2d",
+      "x": [
+       0.0,
+       3.0
+      ],
+      "y": [
+       0.0,
+       2.0
+      ]
+     },
+     "scale": {
+      "input": "scale"
+     },
+     "clamp": {
+      "max": 4.0,
+      "softness": 0.5
+     },
+     "height_scale": 2.0,
+     "grow": {
+      "keyframes": [
+       [
+        0.0,
+        0.5
+       ],
+       [
+        9.0,
+        1.0
+       ]
+      ]
+     }
+    },
+    {
+     "kind": "surface",
+     "source": {
+      "kind": "rational_s",
+      "poles": {
+       "input": "poles"
+      },
+      "x": [
+       -2.0,
+       2.0
+      ],
+      "y": [
+       -2.0,
+       2.0
+      ],
+      "zeros": {
+       "input": "zeros"
+      },
+      "gain": {
+       "input": "gain"
+      },
+      "period": {
+       "input": "T"
+      },
+      "resolution": [
+       3,
+       3
+      ]
+     },
+     "scale": {
+      "input": "scale"
+     },
+     "clamp": {
+      "max": 4.0,
+      "softness": 0.5
+     }
+    },
+    {
+     "kind": "surface",
+     "source": {
+      "kind": "rational_z",
+      "poles": {
+       "input": "poles"
+      },
+      "x": [
+       -2.0,
+       2.0
+      ],
+      "y": [
+       -2.0,
+       2.0
+      ],
+      "zeros": {
+       "input": "zeros"
+      },
+      "gain": {
+       "input": "gain"
+      },
+      "period": {
+       "input": "T"
+      },
+      "resolution": [
+       3,
+       3
+      ]
+     },
+     "scale": {
+      "input": "scale"
+     },
+     "clamp": {
+      "max": 4.0,
+      "softness": 0.5
+     }
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "main"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

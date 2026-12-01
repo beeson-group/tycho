@@ -80,8 +80,46 @@ export interface PointsLayerResult {
   members: PointsMemberResult[];
 }
 
+export interface MorphLineResult {
+  kind: 'line';
+  points: Vec3[];
+}
+
+export interface MorphRegionResult {
+  kind: 'region';
+  grid: [number, number];
+  points: Vec3[];
+}
+
+export interface MorphLayerResult {
+  kind: 'morph';
+  alpha: number;
+  items: (MorphLineResult | MorphRegionResult)[];
+}
+
+export interface SurfaceLayerResult {
+  kind: 'surface';
+  source: 'grid' | 'rational_s' | 'rational_z';
+  grid: [number, number];
+  heights: number[];
+  sigma_max?: number;
+  r_max?: number;
+  converges?: boolean;
+  z_poles?: [number, number][];
+  z_num?: [number, number][];
+  z_den?: [number, number][];
+}
+
 export type LayerResult =
-  TrajectoriesLayerResult | ArrowLayerResult | InsetBoxLayerResult | BodyLayerResult | MarkLayerResult | LabelLayerResult | PointsLayerResult;
+  | TrajectoriesLayerResult
+  | ArrowLayerResult
+  | InsetBoxLayerResult
+  | BodyLayerResult
+  | MarkLayerResult
+  | LabelLayerResult
+  | PointsLayerResult
+  | MorphLayerResult
+  | SurfaceLayerResult;
 
 /** The window of a camera with keyframes (rule `camera-keyframes`). */
 export interface CameraResult {

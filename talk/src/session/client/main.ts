@@ -1,4 +1,5 @@
 import type { Entry, Handover } from './handover.ts';
+import type { Role } from '../protocol.ts';
 import type { Dialog } from '../../editor/ui/dialog.ts';
 import { install as activity } from './activity.ts';
 import { Client, RETRY } from './client.ts';
@@ -88,6 +89,22 @@ async function start(given: Handover): Promise<boolean> {
   port.begin();
   app.files.open(text);
   const client = new Client(handover);
+  if (response.headers.get('x-slides-managed') === '1') client.managed = true;
+  const role = response.headers.get('x-slides-role') as Role | null;
+  if (role === 'admin' || role === 'owner' || role === 'editor' || role === 'viewer' || role === 'show') client.role = role;
+  if (client.readOnly) {
+    document.documentElement.classList.add('beeson-viewer');
+    const run = app.commands.run.bind(app.commands);
+    const ALLOWED = /^(?:view\.|play\.|nav\.|comments\.|file\.(?:history|save|export|single|zip)|slide\.(?:next|prev))/;
+    app.commands.run = (id, arg, ev) => (ALLOWED.test(id) ? run(id, arg, ev) : Promise.resolve());
+    const refuse = (ev: Event) => {
+      const target = ev.target instanceof Element ? ev.target : null;
+      if (target?.closest('.beeson-session-comments, dialog, input, textarea')) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    };
+    for (const type of ['beforeinput', 'cut', 'paste', 'drop']) window.addEventListener(type, refuse, true);
+  }
   current = client;
   for (const install of PARTS) install(client);
   port.figures({ state: () => client.figures, token: () => client.token, on: (fn) => void client.on('figures', fn), host: () => client.host });

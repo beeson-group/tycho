@@ -6,7 +6,11 @@ export type Patch = { start: number; end: number; text: string };
 
 export type Token = string;
 
-export type Person = { client: string; person: string; name: string; color: number; host: boolean };
+export type Role = 'admin' | 'owner' | 'editor' | 'viewer' | 'show';
+
+export const canEdit = (role: Role): boolean => role === 'admin' || role === 'owner' || role === 'editor';
+
+export type Person = { client: string; person: string; name: string; color: number; host: boolean; role?: Role };
 
 export type KnownPerson = { person: string; name: string; color: number };
 
@@ -41,6 +45,8 @@ export type HelloAnswer = {
   name: string;
   color: number;
   host: boolean;
+  role?: Role;
+  managed?: true;
   v: Version;
   people: Person[];
   known: KnownPerson[];

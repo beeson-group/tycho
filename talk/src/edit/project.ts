@@ -1,0 +1,861 @@
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve, sep } from 'node:path';
+import { readPreamble } from '../preamble.ts';
+import { Authority } from '../session/authority.ts';
+import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { AppliedTable, readApplied } from './applied.ts';
+import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
+import { Disk, readText, renameRetried } from './disk.ts';
+import { FigureWatcher, type Box } from './figures.ts';
+import { History, type HistoryOptions } from './history.ts';
+import { error, fileInside, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
+import { RELAY_BODY } from './relay.ts';
+import { Single, singleOf, SingleTooLarge } from './single.ts';
+import { deriveTex, TexWriter } from './tex.ts';
+import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
+
+export const MEDIA_MAX = 64 * 1024 * 1024;
+export const GUEST_MEDIA_MAX = 16 * 1024 * 1024;
+const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json']);
+const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
+const FIGURE_NAME = /^[\w-]+$/;
+const SOURCES = ['preamble.tex', 'references.bib'];
+const MB = 1024 * 1024;
+
+export type ProjectKind = 'talk' | 'poster';
+
+export type ProjectMeta = {
+  kind: ProjectKind;
+  themeVersion: string;
+  title?: string;
+};
+
+export type Caller = {
+  userId: string;
+  name: string;
+  role: Role;
+  direct?: boolean;
+};
+
+export type ProjectLimits = {
+  mediaMax?: number;
+  guestMediaMax?: number;
+  uploadsMax?: number;
+  uploadsMaxBytes?: number;
+  zipMax?: number;
+  zipHeld?: number;
+  zipKeptMs?: number;
+  sourceMax?: number;
+};
+
+export type ProjectOptions = {
+  root: string;
+  name?: string;
+  overlays?: Overlays;
+  managed?: boolean;
+  limits?: ProjectLimits;
+  history?: Omit<HistoryOptions, 'now' | 'clock' | 'log'>;
+  comments?: Omit<CommentsOptions, 'now' | 'log'>;
+  log?: (message: string) => void;
+  onShare?: (request: Request) => Promise<Response>;
+};
+
+export type CloseOptions = {
+  afterFlush?: () => Promise<void>;
+  closeWaitMs?: number;
+  toldWaitMs?: number;
+};
+
+export type ProjectSession = {
+  root: string;
+  authority: Authority;
+  people: People;
+  disk: Disk;
+  history: History;
+  comments: Comments;
+  tex: TexWriter;
+  figures: FigureWatcher;
+  handle: (request: Request, rest: string, caller?: Caller) => Promise<Response>;
+  disconnectUser: (userId: string, by?: string | null) => Promise<void>;
+  activeClients: () => number;
+  lastActiveAt: () => number;
+  meta: () => ProjectMeta | null;
+  unwritten: Promise<number>;
+  close: (options?: CloseOptions) => Promise<number>;
+};
+
+export function cleanName(raw: string): string | null {
+  let name: string;
+  try {
+    name = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  name = (name.split(/[\\/]/).pop() ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  const ext = name.slice(dot + 1).toLowerCase();
+  if (!MEDIA_TYPES.has(ext)) return null;
+  return `${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
+}
+
+export function cleanStem(raw: string, fallback: string): string {
+  let stem = raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 80);
+  if (!stem) stem = fallback;
+  if (WINDOWS_DEVICES.test(stem)) stem = `${stem}-file`;
+  return stem;
+}
+
+export function readProjectMeta(root: string): ProjectMeta | null {
+  try {
+    const raw = JSON.parse(readFileSync(join(root, 'project.json'), 'utf8'));
+    if (!raw || typeof raw !== 'object') return null;
+    const kind: ProjectKind = raw.kind === 'poster' ? 'poster' : 'talk';
+    const themeVersion = typeof raw.themeVersion === 'string' && raw.themeVersion.trim() ? raw.themeVersion.trim() : '';
+    if (!themeVersion) return null;
+    const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined;
+    return title ? { kind, themeVersion, title } : { kind, themeVersion };
+  } catch {
+    return null;
+  }
+}
+
+function fitName(name: string): string {
+  let out = '';
+  for (const c of name) {
+    if (out.length + c.length > 64) break;
+    out += c;
+  }
+  return out.replace(/[\s.]+$/, '');
+}
+
+function exportName(raw: string): string {
+  return fitName(fitName(raw.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, '-').replace(/^[\s.~]+/, '')).replace(DEVICE_EXPORT, '$1-')) || 'talk';
+}
+
+function keepUnwritten(root: string, text: string): string | null {
+  const name = `unwritten-${new Date().toISOString().replace(/[:.]/g, '-')}.html`;
+  for (const dir of [join(root, '.session'), tmpdir()]) {
+    try {
+      const file = join(dir, name);
+      writeFileSync(file, text, { flag: 'wx' });
+      return file;
+    } catch {}
+  }
+  return null;
+}
+
+function boxOf(value: unknown): Box | null {
+  if (!value || typeof value !== 'object') return null;
+  const box: Box = { width: null, height: null };
+  for (const key of ['width', 'height'] as const) {
+    const size = (value as Record<string, unknown>)[key] ?? null;
+    if (size !== null && !(typeof size === 'number' && size > 0 && size <= 100_000)) return null;
+    box[key] = size;
+  }
+  return box;
+}
+
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+async function sameFile(dir: string, name: string, size: number, hash: string): Promise<string | null> {
+  const dot = name.lastIndexOf('.');
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const family = new RegExp(`^${escape(name.slice(0, dot))}(?:-(\\d+))?${escape(name.slice(dot))}$`);
+  const found = (await readdir(dir, { withFileTypes: true })).flatMap((d) => {
+    const m = d.isFile() ? family.exec(d.name) : null;
+    return m ? [{ name: d.name, n: Number(m[1] ?? 1) }] : [];
+  });
+  for (const f of found.sort((a, b) => a.n - b.n)) {
+    const file = join(dir, f.name);
+    try {
+      if ((await stat(file)).size === size && sha256(await readFile(file)) === hash) return f.name;
+    } catch {}
+  }
+  return null;
+}
+
+const isJson = (request: Request) => (request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
+
+function bodyOf(request: Request): Record<string, unknown> | Response {
+  if (!isJson(request)) return error(415, 'the body must be application/json');
+  try {
+    const body = JSON.parse(request.body.toString('utf8'));
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch {}
+  return error(400, 'the body is not a JSON object');
+}
+
+const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
+
+export function openProject(options: ProjectOptions): ProjectSession {
+  const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
+  const root = realpathSync.native(resolve(options.root));
+  const managed = options.managed === true;
+  const overlays: Overlays | undefined = options.overlays
+    ? Object.fromEntries(
+        Object.entries(options.overlays).map(([k, dir]) => {
+          try {
+            return [k, realpathSync.native(resolve(dir))];
+          } catch {
+            return [k, resolve(dir)];
+          }
+        }),
+      )
+    : undefined;
+  const limits = {
+    mediaMax: options.limits?.mediaMax ?? (Number(process.env.SLIDES_MEDIA_MAX_BYTES) || MEDIA_MAX),
+    guestMediaMax: options.limits?.guestMediaMax ?? GUEST_MEDIA_MAX,
+    uploadsMax: options.limits?.uploadsMax ?? (Number(process.env.SLIDES_UPLOADS_MAX) || 1000),
+    uploadsMaxBytes: options.limits?.uploadsMaxBytes ?? (Number(process.env.SLIDES_UPLOADS_MAX_BYTES) || 2048 * 1024 * 1024),
+    zipMax: options.limits?.zipMax ?? (Number(process.env.SLIDES_ZIP_MAX_BYTES) || 0xffffffff),
+    zipHeld: options.limits?.zipHeld ?? (Number(process.env.SLIDES_ZIP_HELD_BYTES) || 512 * 1024 * 1024),
+    zipKeptMs: options.limits?.zipKeptMs ?? (Number(process.env.SLIDES_ZIP_KEPT_MS) || 120_000),
+    sourceMax: options.limits?.sourceMax ?? RELAY_BODY,
+  };
+  const ZIP_PIECE = 2 * 1024 * 1024;
+  const sessionDir = join(root, '.session');
+  mkdirSync(sessionDir, { recursive: true });
+  try {
+    writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
+  } catch {}
+  const index = join(root, 'index.html');
+  const { text, bom } = readText(index);
+  const zipName = exportName(options.name ?? basename(root));
+  const appliedFile = join(sessionDir, 'applied.json');
+  const authority = new Authority(text, { applied: readApplied(appliedFile) });
+  const appliedTable = new AppliedTable(appliedFile, log);
+  let lastActive = Date.now();
+  const touch = () => {
+    lastActive = Date.now();
+  };
+  const tex = new TexWriter(root, text, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const onWritten = (n: number, written: string) => {
+    touch();
+    if (authority.written(n)) appliedTable.write(authority.table());
+    tex.written(written);
+    figures.written(written);
+  };
+  const disk = new Disk(index, authority, bom, {
+    log,
+    onWritten,
+    onPoll: () => {
+      tex.poll();
+      figures.poll();
+    },
+    onWriteError: (e) => people.writeFailed(e),
+  });
+  const people = new People(authority, join(sessionDir, 'people.json'), log);
+  const figures = new FigureWatcher(root, text, { log, onChange: () => people.news() });
+  const history = new History(sessionDir, authority, { ...options.history, log });
+  history.onChange(() => {
+    touch();
+    people.news();
+  });
+  people.feed({
+    rev: () => history.rev,
+    write: (answer) => {
+      answer.history = history.rev;
+    },
+  });
+  people.feed({
+    rev: () => history.restores,
+    write: (answer, _seen, since) => {
+      const restored = history.restoredAfter(since);
+      if (restored) answer.restored = restored;
+    },
+  });
+  people.feed({
+    rev: () => history.overwritten,
+    write: (answer, _seen, since) => {
+      if (history.overwrittenAfter(since)) answer.overwritten = true;
+    },
+  });
+  people.feed({
+    rev: () => figures.rev,
+    write: (answer) => {
+      answer.figures = figures.state();
+    },
+  });
+  const comments = new Comments(sessionDir, authority, history.found, { ...options.comments, log });
+  comments.onChange(() => {
+    touch();
+    people.news();
+  });
+  people.feed({
+    rev: () => comments.v,
+    write: (answer, seen) => {
+      answer.comments = comments.since(seen);
+    },
+  });
+  people.feed({
+    rev: () => comments.reads,
+    of: (person) => comments.readsOf(person),
+    write: (answer, _seen, _since, person) => {
+      answer.comments = { ...(answer.comments ?? { v: comments.v, changed: [], removed: [] }), ...comments.times(person) };
+    },
+  });
+  disk.start();
+
+  let closed = false;
+  const zips = new Map<string, { id: string; zip: Zip | Single; timer: ReturnType<typeof setTimeout> }>();
+  const dropZip = (client: string) => {
+    clearTimeout(zips.get(client)?.timer);
+    zips.delete(client);
+  };
+  const dropAfter = (client: string, id: string, ms: number) => {
+    const timer = setTimeout(() => zips.get(client)?.id === id && zips.delete(client), ms);
+    timer.unref();
+    return timer;
+  };
+  let building = 0;
+  const zipsFull = (bytes: number) => {
+    let held = building;
+    for (const z of zips.values()) held += z.zip.held;
+    return held > 0 && held + bytes > limits.zipHeld;
+  };
+
+  const clientFor = (token: unknown, caller?: Caller): string | null => {
+    const client = people.clientOf(token);
+    if (client === null) return null;
+    if (managed && caller && people.personOf(client) !== personIdOf(caller.userId)) return null;
+    return client;
+  };
+
+  const requireEditor = (caller?: Caller): Response | null => {
+    if (!managed) return null;
+    if (!caller) return error(401, 'sign in to edit this project');
+    if (!canEdit(caller.role)) return error(403, 'viewers cannot edit this project');
+    return null;
+  };
+
+  async function zipApi(route: string, request: Request, caller?: Caller): Promise<Response> {
+    const query = new URLSearchParams(request.query);
+    const client = clientFor(query.get('token'), caller);
+    if (client === null || !people.present(client)) return error(404, 'say hello first');
+    if (route === 'zip') {
+      if (request.method !== 'POST') return error(405, 'POST');
+      if (closed) return error(503, 'the edit command is stopping');
+      dropZip(client);
+      const texOut = deriveTex(root, authority.text);
+      const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
+      let reserved = 0;
+      let zip: Zip | null;
+      try {
+        zip = await zipOf(root, zipName, deck, limits.zipMax, (most) => !zipsFull(most) && ((building += reserved = most), true), overlays);
+      } catch (e) {
+        if (!(e instanceof TooLarge)) throw e;
+        if (e.files > MOST_FILES) return error(413, `The zip of the talk folder would hold more than ${MOST_FILES.toLocaleString('en-US')} files, the most that a zip holds.`);
+        const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);
+        return error(413, `The talk folder is ${size} MB, over the limit of ${Math.floor(limits.zipMax / MB)} MB for a download.`);
+      } finally {
+        building -= reserved;
+      }
+      dropZip(client);
+      if (closed) return error(503, 'the edit command is stopping');
+      if (!zip || zipsFull(zip.held)) return error(503, 'The edit command is busy with other downloads of the talk folder. Try again in a minute.');
+      const id = randomBytes(8).toString('hex');
+      zips.set(client, { id, zip, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
+      return json(200, { id, size: zip.size, name: `${zipName}.zip` });
+    }
+    if (route === 'single') {
+      if (request.method !== 'POST') return error(405, 'POST');
+      if (closed) return error(503, 'the edit command is stopping');
+      dropZip(client);
+      const texOut = deriveTex(root, authority.text);
+      let built;
+      try {
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays);
+      } catch (e) {
+        if (!(e instanceof SingleTooLarge)) throw e;
+        const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);
+        return error(413, `The single web page would be ${size} MB, over the limit of ${Math.floor(limits.zipMax / MB)} MB for a download.`);
+      }
+      dropZip(client);
+      if (closed) return error(503, 'the edit command is stopping');
+      if (zipsFull(built.single.held)) return error(503, 'The edit command is busy with other downloads. Try again in a minute.');
+      const id = randomBytes(8).toString('hex');
+      zips.set(client, { id, zip: built.single, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
+      return json(200, { id, size: built.single.size, name: `${zipName}.html`, missing: built.missing });
+    }
+    const held = zips.get(client);
+    if (!held || held.id !== route.slice(route.indexOf('/') + 1)) return error(404, 'the zip is not kept any more');
+    if (request.method === 'DELETE') {
+      dropZip(client);
+      return json(200, {});
+    }
+    if (request.method !== 'GET') return error(405, 'GET or DELETE');
+    const at = Number(query.get('at') ?? 0);
+    if (!Number.isInteger(at) || at < 0 || at >= held.zip.size) return error(416, 'at is not a byte of the zip');
+    clearTimeout(held.timer);
+    held.timer = dropAfter(client, held.id, limits.zipKeptMs);
+    try {
+      return { status: 200, headers: { 'Content-Type': held.zip instanceof Single ? 'application/octet-stream' : 'application/zip', 'Cache-Control': 'no-store' }, body: await held.zip.piece(at, ZIP_PIECE) };
+    } catch (e) {
+      if (!(e instanceof Changed)) throw e;
+      dropZip(client);
+      return error(409, e.message);
+    }
+  }
+
+  const uploads = { files: 0, bytes: 0 };
+  async function media(name: string, request: Request, caller?: Caller): Promise<Response> {
+    if (request.method !== 'PUT') return error(405, 'PUT');
+    const denied = requireEditor(caller);
+    if (denied) return denied;
+    const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
+    if (client === null || !people.present(client)) return error(404, 'say hello first');
+    const clean = cleanName(name);
+    if (!clean) return error(415, 'the file must be an image, a video, a PDF, or json');
+    if (request.body.length > limits.mediaMax) return error(413, `the file is larger than ${Math.round(limits.mediaMax / MB)} MB`);
+    if (!managed && !request.direct && request.body.length > limits.guestMediaMax) return error(413, 'the file is larger than 16 MB, the limit of an upload through the relay');
+    const dir = join(root, 'media');
+    await mkdir(dir, { recursive: true });
+    const real = await realpath(dir);
+    if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
+    const sent = request.headers['x-content-sha256'];
+    if (sent !== undefined) {
+      const hash = sha256(request.body);
+      if (sent.toLowerCase() !== hash) return error(400, 'the file does not have the SHA-256 of x-content-sha256');
+      const same = await sameFile(real, clean, request.body.length, hash);
+      if (same) return json(200, { path: `media/${same}` });
+    }
+    if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
+    if (uploads.bytes + request.body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
+    uploads.files++;
+    uploads.bytes += request.body.length;
+    const dot = clean.lastIndexOf('.');
+    let kept = false;
+    try {
+      for (let i = 1; i < 1000; i++) {
+        const candidate = i === 1 ? clean : `${clean.slice(0, dot)}-${i}${clean.slice(dot)}`;
+        try {
+          await writeFile(join(real, candidate), request.body, { flag: 'wx' });
+          kept = true;
+          return json(200, { path: `media/${candidate}` });
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        }
+      }
+    } finally {
+      if (!kept) {
+        uploads.files--;
+        uploads.bytes -= request.body.length;
+      }
+    }
+    return error(409, 'too many files of this name');
+  }
+
+  let figureWrites: Promise<unknown> = Promise.resolve();
+  const oneAtATime = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = figureWrites.then(task, task);
+    figureWrites = run.catch(() => {});
+    return run;
+  };
+
+  async function figuresApi(route: string, request: Request, caller?: Caller): Promise<Response> {
+    if (!['preview', 'source', 'data'].includes(route)) return error(404, 'not found');
+    if (request.method !== 'POST') return error(405, 'POST');
+    if (closed) return error(503, 'the edit command is stopping');
+    const denied = requireEditor(caller);
+    if (denied) return denied;
+    const body = bodyOf(request);
+    if (isResponse(body)) return body;
+    const client = clientFor(body.token, caller);
+    if (client === null) return error(404, 'say hello first');
+    if (!managed && !request.direct) return error(403, 'only the host changes a TikZ figure');
+    if (route === 'preview') {
+      const box = boxOf(body.box);
+      if (typeof body.name !== 'string' || !FIGURE_NAME.test(body.name) || typeof body.source !== 'string' || !box) return error(400, 'name, source, or box is not valid');
+      if (figures.state().compiler === 'missing') return error(503, 'latex or dvisvgm is not found on the host machine');
+      return json(200, await figures.preview(client, body.name, body.source, box));
+    }
+    const textBody = route === 'data' ? body.text : body.source;
+    if (typeof textBody !== 'string') return error(400, `${route === 'data' ? 'text' : 'source'} is missing`);
+    if (Buffer.byteLength(textBody) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
+    const dir = join(root, 'figures');
+    await mkdir(dir, { recursive: true });
+    const real = await realpath(dir);
+    if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
+    if (route === 'data') {
+      if (typeof body.stem !== 'string') return error(400, 'stem is missing');
+      const clean = `${cleanStem((body.stem.split(/[\\/]/).pop() ?? '').replace(/\.csv$/i, ''), 'data')}.csv`;
+      const bytes = Buffer.from(textBody, 'utf8');
+      return oneAtATime(async () => {
+        const same = await sameFile(real, clean, bytes.length, sha256(bytes));
+        if (same) return json(200, { path: `figures/${same}` });
+        for (let i = 1; i < 1000; i++) {
+          const candidate = i === 1 ? clean : `${clean.slice(0, -4)}-${i}.csv`;
+          try {
+            await writeFile(join(real, candidate), bytes, { flag: 'wx' });
+            figures.changed();
+            return json(200, { path: `figures/${candidate}` });
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+          }
+        }
+        return error(409, 'too many files of this name');
+      });
+    }
+    if (body.base !== null && typeof body.base !== 'string') return error(400, 'base is missing');
+    if (body.name === undefined) {
+      if (typeof body.stem !== 'string') return error(400, 'name or stem is missing');
+      const stem = cleanStem(body.stem.replace(/\.tex$/i, ''), 'figure');
+      return oneAtATime(async () => {
+        for (let i = 1; i < 1000; i++) {
+          const name = i === 1 ? stem : `${stem}-${i}`;
+          if ((await stat(join(real, `${name}.js`)).catch(() => null)) !== null) continue;
+          try {
+            await writeFile(join(real, `${name}.tex`), textBody, { flag: 'wx' });
+            figures.changed();
+            return json(200, { name });
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+          }
+        }
+        return error(409, 'too many figures of this name');
+      });
+    }
+    const name = body.name;
+    if (typeof name !== 'string' || !FIGURE_NAME.test(name) || WINDOWS_DEVICES.test(name)) return error(400, 'the name of a figure is letters, digits, - and _');
+    return oneAtATime(async () => {
+      const file = join(real, `${name}.tex`);
+      const current = await readFile(file, 'utf8').catch((e) => {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw e;
+      });
+      const bomMark = current?.startsWith('\ufeff') ? '\ufeff' : '';
+      const unmarked = bomMark ? current!.slice(1) : current;
+      if (unmarked !== body.base) return json(409, { error: `figures/${name}.tex changed since it was read`, text: unmarked });
+      const tmp = join(real, `.${name}.tex.${randomBytes(6).toString('hex')}.tmp`);
+      try {
+        await writeFile(tmp, bomMark + textBody.replace(/^\ufeff/, ''));
+        await renameRetried(tmp, file);
+      } catch (e) {
+        await unlink(tmp).catch(() => {});
+        return error(500, `could not write figures/${name}.tex: ${(e as Error).message}`);
+      }
+      figures.changed();
+      return json(200, { name });
+    });
+  }
+
+  async function sourceApi(name: string, request: Request, caller?: Caller): Promise<Response> {
+    if (!SOURCES.includes(name)) return error(404, 'only preamble.tex and references.bib are written');
+    if (request.method !== 'PUT') return error(405, 'PUT');
+    if (closed) return error(503, 'the edit command is stopping');
+    const denied = requireEditor(caller);
+    if (denied) return denied;
+    const body = bodyOf(request);
+    if (isResponse(body)) return body;
+    const client = clientFor(body.token, caller);
+    if (client === null || !people.present(client)) return error(404, 'say hello first');
+    const { base, text: sourceText } = body;
+    if (typeof base !== 'string' || typeof sourceText !== 'string') return error(400, 'base or text is missing');
+    if (Buffer.byteLength(sourceText) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
+    if ((managed || !request.direct) && name === 'preamble.tex') {
+      const outside: string[] = [];
+      readPreamble(sourceText, {
+        resolve: (input, kind) => {
+          const file = kind === 'input' ? input : `${input}.${kind === 'package' ? 'sty' : 'cls'}`;
+          if (!file.replace(/^(\.\/)+/, '').split('/').every(servedSegment)) outside.push(input);
+          return null;
+        },
+      });
+      if (outside.length) return error(403, `a guest inputs only files of the talk folder in preamble.tex, not ${outside.join(', ')}`);
+    }
+    return oneAtATime(async () => {
+      let file = join(root, name);
+      const real = await realpath(file).catch(() => null);
+      if (real !== null && !real.startsWith(root + sep)) return error(403, `${name} is a link out of the talk folder`);
+      file = real ?? file;
+      const current = await readFile(file, 'utf8').catch((e) => {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
+        throw e;
+      });
+      const bomMark = current.startsWith('\ufeff') ? '\ufeff' : '';
+      const unmarked = current.slice(bomMark.length);
+      if (unmarked !== base) return json(409, { error: `${name} changed since it was read`, text: unmarked });
+      if (sourceText === unmarked) return json(200, {});
+      const tmp = join(root, `.${name}.${randomBytes(6).toString('hex')}.tmp`);
+      try {
+        await writeFile(tmp, bomMark + sourceText.replace(/^\ufeff/, ''));
+        await renameRetried(tmp, file);
+      } catch (e) {
+        await unlink(tmp).catch(() => {});
+        return error(500, `could not write ${name}: ${(e as Error).message}`);
+      }
+      tex.sourceWritten();
+      return json(200, {});
+    });
+  }
+
+  function historyApi(route: string, request: Request, caller?: Caller): Response {
+    const parts = route.split('/');
+    if (request.method === 'GET') {
+      if (clientFor(new URLSearchParams(request.query).get('token'), caller) === null) return error(404, 'say hello first');
+      if (route === 'history') return json(200, history.list());
+      const v = parts.length === 2 && parts[0] === 'history' ? history.get(parts[1]) : null;
+      return v ? json(200, v) : error(404, 'there is no such version');
+    }
+    if (request.method !== 'POST') return error(405, 'GET or POST');
+    if (closed) return error(503, 'the edit command is stopping');
+    const denied = requireEditor(caller);
+    if (denied) return denied;
+    const body = bodyOf(request);
+    if (isResponse(body)) return body;
+    const client = clientFor(body.token, caller);
+    const person = client === null ? null : people.personOf(client);
+    if (person === null) return error(404, 'say hello first');
+    if (route === 'aside') {
+      if (typeof body.text !== 'string') return error(400, 'text is missing');
+      const aside = history.setAside(body.text, person);
+      return aside ? json(200, aside) : error(413, 'the text is larger than 8 MB');
+    }
+    if (parts.length !== 3 || parts[0] !== 'history') return error(404, 'not found');
+    if (parts[2] === 'name') {
+      const named = history.name(parts[1], body.name);
+      if (named === 'long') return error(400, 'the tag must be a text of at most 80 characters');
+      return named ? json(200, named) : error(404, 'there is no such version');
+    }
+    if (parts[2] === 'restore') {
+      const restored = history.restore(parts[1], person);
+      return restored ? json(200, { id: restored.id, v: authority.version }) : error(404, 'there is no such version');
+    }
+    return error(404, 'not found');
+  }
+
+  function commentsApi(route: string, request: Request, caller?: Caller): Response {
+    const parts = route.split('/');
+    if (request.method === 'GET') {
+      const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
+      const person = client === null ? null : people.personOf(client);
+      if (route !== 'comments') return error(404, 'not found');
+      return person === null ? error(404, 'say hello first') : json(200, comments.list(person));
+    }
+    if (request.method !== 'POST') return error(405, 'GET or POST');
+    if (closed) return error(503, 'the edit command is stopping');
+    const body = bodyOf(request);
+    if (isResponse(body)) return body;
+    const client = clientFor(body.token, caller);
+    const person = client === null ? null : people.personOf(client);
+    if (person === null) return error(404, 'say hello first');
+    const answer = (x: unknown) => (isFailure(x) ? error((x as Failure).status, (x as Failure).error) : json(200, x));
+    if (route === 'comments') return answer(comments.add(person, body));
+    if (route === 'comments/seen') {
+      const seen = body.thread === undefined ? comments.seen(person, body.time) : comments.seenThread(person, body.thread, body.time);
+      return isFailure(seen) ? answer(seen) : json(200, comments.times(person));
+    }
+    if (parts.length !== 3 || !isCommentId(parts[1])) return error(404, 'not found');
+    const id = parts[1];
+    switch (parts[2]) {
+      case 'reply':
+        return answer(comments.reply(id, person, body));
+      case 'edit':
+        return answer(comments.edit(id, person, body));
+      case 'delete':
+        return answer(comments.remove(id, person, body) ?? {});
+      case 'resolve':
+        return answer(comments.resolve(id, person, true));
+      case 'reopen':
+        return answer(comments.resolve(id, person, false));
+    }
+    return error(404, 'not found');
+  }
+
+  async function api(route: string, request: Request, caller?: Caller): Promise<Response> {
+    if (managed) {
+      if (!caller) return error(401, 'sign in to open this project');
+      if (caller.role === 'show') return error(403, 'this show link is view only');
+    }
+    if (route.startsWith('media/')) return media(route.slice(6), request, caller);
+    if (route === 'history' || route.startsWith('history/') || route === 'aside') return historyApi(route, request, caller);
+    if (route === 'comments' || route.startsWith('comments/')) return commentsApi(route, request, caller);
+    if (route === 'share') return options.onShare ? options.onShare(request) : error(404, 'not found');
+    if (/^(zip|single)(\/|$)/.test(route)) return zipApi(route, request, caller);
+    if (route.startsWith('figures/')) return figuresApi(route.slice('figures/'.length), request, caller);
+    if (route.startsWith('source/')) return sourceApi(route.slice('source/'.length), request, caller);
+    if (route === 'events') {
+      if (request.method !== 'GET') return error(405, 'GET');
+      const query = new URLSearchParams(request.query);
+      const hold = Number(query.get('hold') ?? NaN);
+      const waiting = people.events(clientFor(query.get('token'), caller) ?? '', query.get('since') ?? '', hold >= 0 ? hold : undefined);
+      return waiting ? json(200, await waiting) : error(404, 'say hello first');
+    }
+    if (!['hello', 'name', 'op', 'presence', 'bye'].includes(route)) return error(404, 'not found');
+    if (request.method !== 'POST') return error(405, 'POST');
+    if (closed && (route === 'op' || route === 'hello')) return error(503, 'the edit command is stopping');
+    if (!isJson(request)) return error(415, 'the body must be application/json');
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(request.body.toString('utf8'));
+      if (!body || typeof body !== 'object') throw new Error();
+    } catch {
+      return error(400, 'the body is not a JSON object');
+    }
+    if (route === 'hello') {
+      const hello = body as Partial<HelloRequest>;
+      if (Array.isArray(hello.retire)) {
+        for (const token of hello.retire.slice(0, 16)) {
+          if (!managed || clientFor(token, caller) !== null) people.retire(token);
+        }
+      }
+      const auth: AuthIdentity | undefined = managed && caller ? { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) } : undefined;
+      const joined = people.hello(hello.name, hello.person, hello.token, request.direct, hello.claim === true, auth);
+      if ('taken' in joined) return json(200, { taken: joined.taken });
+      if ('empty' in joined) return error(400, 'the name is empty');
+      if ('full' in joined) return error(503, FULL);
+      const { member, token } = joined;
+      const applied = typeof hello.was === 'string' ? authority.applied(hello.was) : undefined;
+      const answer = {
+        client: member.client,
+        token,
+        person: member.person,
+        name: member.name,
+        color: member.color,
+        host: member.host,
+        ...(managed && caller ? { role: caller.role, managed: true as const } : {}),
+        v: authority.version,
+        people: people.list(),
+        known: people.known(),
+        tex: people.tex(),
+        figures: figures.state(),
+        ...(applied === undefined ? {} : { applied }),
+      };
+      const ops = typeof hello.v === 'string' ? authority.since(hello.v) : null;
+      return json(200, ops ? { ...answer, ops } : { ...answer, text: authority.text });
+    }
+    const client = clientFor(body.token, caller);
+    if (route === 'op') {
+      const denied = requireEditor(caller);
+      if (denied) return denied;
+      const person = client === null ? null : people.personOf(client);
+      if (client === null || person === null) return json(200, { ok: false, reason: 'unknown', v: authority.version });
+      if (Array.isArray(body.patches) && body.patches.length > 100_000) return json(200, { ok: false, reason: 'invalid', v: authority.version });
+      const { seq, base, patches } = body as Partial<OpPost>;
+      return json(200, authority.submit({ client, seq, base, patches } as OpRequest, person).answer);
+    }
+    if (!isToken(body.token)) return error(400, 'token is missing');
+    if (route === 'bye') {
+      if (client !== null) people.bye(client);
+      return json(200, {});
+    }
+    if (client === null) return error(404, 'say hello first');
+    if (route === 'name') {
+      if (managed) return error(403, 'account names are managed by your login');
+      const renamed = people.rename(client, (body as Partial<NameRequest>).name);
+      if (!renamed) return error(404, 'say hello first');
+      if ('empty' in renamed) return error(400, 'the name is empty');
+      return json(200, renamed);
+    }
+    if (route === 'presence') {
+      if ((JSON.stringify(body.state ?? null) ?? '').length > MAX_STATE) return error(413, 'the presence is too large');
+      return people.presence(client, body.state ?? null) ? json(200, {}) : error(404, 'say hello first');
+    }
+    return error(404, 'not found');
+  }
+
+  function indexHtml(request: Request, caller?: Caller): Response {
+    let version = authority.version;
+    let html = authority.text;
+    const names = paramNames(request.query);
+    if (managed && caller?.role === 'show' && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
+      return error(403, 'this show link is view only');
+    }
+    const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
+    if (names.has('version') || names.has('aside')) {
+      if (names.has('edit') || names.has('session')) return error(400, 'a version is shown without edit and session');
+      const query = new URLSearchParams(request.query);
+      const found = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
+      if (found === null) return error(404, 'there is no such version');
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...extra }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
+    }
+    if (names.has('session')) {
+      const mode = request.headers['sec-fetch-mode'];
+      const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
+      const v = new URLSearchParams(request.query).get('v');
+      if (navigation && v !== authority.version) {
+        return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store', ...extra } };
+      }
+      if (v !== null) {
+        const n = authority.reach(v);
+        if (n === null) return error(409, `version ${v} is not in the log, the current version is ${authority.version}`);
+        html = authority.textAt(n)!;
+        version = v;
+      }
+    }
+    const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'x-session-version': version, ...extra }, body };
+  }
+
+  async function handle(request: Request, rest: string, caller?: Caller): Promise<Response> {
+    touch();
+    if (managed && !caller) return error(401, 'sign in to open this project');
+    if (rest.startsWith('.session/')) return api(rest.slice('.session/'.length), request, caller);
+    if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'GET or HEAD');
+    if (rest === '') return { status: 302, headers: { Location: 'index.html' } };
+    const segments = segmentsOf(rest);
+    if (!segments) return error(404, 'not found');
+    if (segments.length === 1 && segments[0].toLowerCase() === 'index.html') return indexHtml(request, caller);
+    const file = await fileInside(root, segments, overlays);
+    if (!file) return error(404, 'not found');
+    return serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+  }
+
+  let closing: Promise<number> | null = null;
+  let written!: (unwritten: number) => void;
+  const unwritten = new Promise<number>((done) => (written = done));
+
+  return {
+    root,
+    authority,
+    people,
+    disk,
+    history,
+    comments,
+    tex,
+    figures,
+    handle,
+    disconnectUser: (userId, by = null) => people.disconnectPerson(userId, by),
+    activeClients: () => people.activeCount(),
+    lastActiveAt: () => Math.max(lastActive, people.lastActivity()),
+    meta: () => readProjectMeta(root),
+    unwritten,
+    close: (closeOptions?: CloseOptions) =>
+      (closing ??= (async () => {
+        closed = true;
+        for (const client of [...zips.keys()]) dropZip(client);
+        const told = people.end();
+        const figuresStopped = figures.stop();
+        const unwrittenCount = await disk.stop();
+        await tex.stop();
+        await appliedTable.stop();
+        if (unwrittenCount) {
+          const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
+          log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
+        }
+        history.stopSync();
+        const all = unwrittenCount + (comments.stopSync() ? 0 : 1);
+        written(all);
+        await figuresStopped;
+        if (closeOptions?.afterFlush) await closeOptions.afterFlush();
+        const waitMs = closeOptions?.closeWaitMs ?? 0;
+        const toldMs = closeOptions?.toldWaitMs ?? 200;
+        if (waitMs > 0) await Promise.all([new Promise((done) => setTimeout(done, waitMs)), Promise.race([told, new Promise((done) => setTimeout(done, toldMs))])]);
+        else await Promise.race([told, new Promise((done) => setTimeout(done, toldMs))]);
+        return all;
+      })()),
+  };
+}

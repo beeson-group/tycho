@@ -3,7 +3,7 @@ import type { Applied, Port } from '../../editor/session/port.ts';
 import { apply, diff, mergePatches } from '../patch.ts';
 import { dropped, early, keeps } from './copy.ts';
 import { NAME, store } from './join.ts';
-import { FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Taken, type Token, type Version } from '../protocol.ts';
+import { canEdit, FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Role, type Taken, type Token, type Version } from '../protocol.ts';
 import type { Side } from '../replica.ts';
 import type { Handover } from './handover.ts';
 import type { Resolved } from './presence.ts';
@@ -60,7 +60,13 @@ export class Client {
   name = '';
   color = 0;
   host = false;
+  managed = false;
+  role: Role | null = null;
   token: Token = '';
+
+  get readOnly(): boolean {
+    return this.managed && this.role !== null && !canEdit(this.role);
+  }
   people: Person[] = [];
   known: KnownPerson[] = [];
   presence: Presence[] = [];
@@ -291,6 +297,8 @@ export class Client {
     store(NAME, a.name);
     this.color = a.color;
     this.host = a.host;
+    if (a.managed) this.managed = true;
+    if (a.role) this.role = a.role;
     this.people = a.people;
     this.known = a.known;
     this.texCount(a.tex);
@@ -310,6 +318,7 @@ export class Client {
   private onChange(): void {
     this.changes++;
     for (const fn of this.changeWaiters.splice(0)) fn();
+    if (this.readOnly) return;
     if (this.frozen) {
       this.dirty = !this.capture();
       void this.drive();
@@ -484,6 +493,7 @@ export class Client {
   }
 
   private capture(given?: string): boolean {
+    if (this.readOnly) return true;
     const sync = this.sync, handed = this.handed;
     if (!sync || handed === null) return true;
     const deck = given ?? this.read();
@@ -517,7 +527,7 @@ export class Client {
 
   private pump(): void {
     const sync = this.sync;
-    if (!sync || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
+    if (!sync || this.readOnly || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
     if (sync.blocked) {
       this.blocked = true;
       this.emit('state');

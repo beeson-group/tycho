@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import type { Authority } from '../session/authority.ts';
-import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type WriteError } from '../session/protocol.ts';
+import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type Role, type WriteError } from '../session/protocol.ts';
 import { renameRetried, renameRetriedSync } from './disk.ts';
 
 const HOLD = Number(process.env.SLIDES_POLL_HOLD_MS) || 25_000;
@@ -16,6 +16,13 @@ const MAX_CLIENTS = 1024;
 const MAX_KNOWN = 1024;
 const SAVE_GAP = 1000;
 export const MAX_STATE = 8 * 1024;
+
+export type AuthIdentity = { userId: string; name: string; role: Role; host?: boolean };
+
+export function personIdOf(userId: string): string {
+  if (isPersonId(userId)) return userId;
+  return createHash('sha256').update(`slides-user:${userId}`).digest('base64url').slice(0, 32);
+}
 
 export type PersonRecord = KnownPerson & { first: number; last: number };
 
@@ -52,7 +59,7 @@ export class People {
   private authority: Authority;
   private file: string | null;
   private members = new Map<string, Member>();
-  private clients = new Map<string, { person: string; host: boolean; token: string; left?: true }>();
+  private clients = new Map<string, { person: string; host: boolean; role?: Role; token: string; left?: true }>();
   private tokens = new Map<string, string>();
   private records = new Map<string, PersonRecord>();
   private ends = new Map<string, Ended>();
@@ -67,6 +74,7 @@ export class People {
   private writeRev = 0;
   private texError: string | null = null;
   private texRev = Date.now();
+  private lastTouch = Date.now();
   private sweeper: ReturnType<typeof setInterval>;
   private ended: Ended | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -85,26 +93,32 @@ export class People {
     this.sweeper.unref?.();
   }
 
-  hello(rawName: unknown, rawPerson: unknown, rawToken: unknown, host: boolean, claim = false): Joined {
-    let person = isPersonId(rawPerson) ? rawPerson : newId();
-    const name = cleanPersonName(rawName) || this.records.get(person)?.name || '';
+  hello(rawName: unknown, rawPerson: unknown, rawToken: unknown, host: boolean, claim = false, auth?: AuthIdentity): Joined {
+    let person = auth ? personIdOf(auth.userId) : isPersonId(rawPerson) ? rawPerson : newId();
+    const role = auth?.role;
+    const isHost = auth ? (auth.host ?? host) : host;
+    const name = auth ? cleanPersonName(auth.name) || this.records.get(person)?.name || 'Member' : cleanPersonName(rawName) || this.records.get(person)?.name || '';
     if (!name) return { empty: true };
-    const holder = this.holderOf(name);
-    if (holder && holder.person !== person) {
-      if (!claim) return { taken: { name: holder.name } };
-      person = holder.person;
+    if (!auth) {
+      const holder = this.holderOf(name);
+      if (holder && holder.person !== person) {
+        if (!claim) return { taken: { name: holder.name } };
+        person = holder.person;
+      }
     }
-    const earlier = isToken(rawToken) ? this.tokens.get(rawToken) : undefined;
+    const candidate = isToken(rawToken) ? this.tokens.get(rawToken) : undefined;
+    const earlier = candidate && (!auth || this.clients.get(candidate)?.person === person) ? candidate : undefined;
     const id = earlier ?? randomBytes(12).toString('base64url');
     const token = earlier ? (rawToken as string) : newId();
     if (!this.members.has(id)) {
       const pages = [...this.members.values()].filter((m) => m.person === person);
-      const dropped = pages.length < MAX_PAGES ? undefined : (pages.find((m) => m.host === host) ?? (host ? pages[0] : undefined));
+      const dropped = pages.length < MAX_PAGES ? undefined : (pages.find((m) => m.host === isHost) ?? (isHost ? pages[0] : undefined));
       if (pages.length >= MAX_PAGES && !dropped) return { full: true };
-      if (!this.hasPlace(host, dropped)) return { full: true };
+      if (!this.hasPlace(isHost, dropped)) return { full: true };
       if (dropped) this.members.delete(dropped.client);
     }
     const now = Date.now();
+    this.lastTouch = now;
     let record = this.records.get(person);
     if (!record) {
       record = { person, name, color: this.freeColor(), first: now, last: now };
@@ -112,7 +126,7 @@ export class People {
       this.trimRecords();
       this.knownRev++;
     } else {
-      const own = host || (earlier !== undefined && this.clients.get(earlier)?.person === person);
+      const own = !!auth || isHost || (earlier !== undefined && this.clients.get(earlier)?.person === person);
       if (record.name !== name && !claim && own) {
         record.name = name;
         this.knownRev++;
@@ -120,10 +134,10 @@ export class People {
       record.last = now;
     }
     this.save();
-    if (host) this.hostPerson = person;
+    if (isHost) this.hostPerson = person;
     this.ends.delete(id);
     this.clients.delete(id);
-    this.clients.set(id, { person, host, token });
+    this.clients.set(id, { person, host: isHost, ...(role ? { role } : {}), token });
     this.tokens.set(token, id);
     if (this.clients.size > MAX_CLIENTS) {
       for (const [client, { token: old }] of this.clients) {
@@ -134,7 +148,7 @@ export class People {
       }
     }
     let member = this.members.get(id);
-    const fields = { person, name: record.name, color: record.color, host, lastSeen: now, joined: now, seen: -1, knownSeen: this.knownRev, writeSeen: 0, feeds: this.feedList.map((f) => revOf(f, person)) };
+    const fields = { person, name: record.name, color: record.color, host: isHost, ...(role ? { role } : {}), lastSeen: now, joined: now, seen: -1, knownSeen: this.knownRev, writeSeen: 0, feeds: this.feedList.map((f) => revOf(f, person)) };
     if (member) Object.assign(member, fields);
     else this.members.set(id, (member = { client: id, ...fields, polled: false, state: null, lastAnswer: 0, polls: 0 }));
     this.renamed(person);
@@ -172,8 +186,20 @@ export class People {
     return typeof client === 'string' ? (this.clients.get(client)?.person ?? null) : null;
   }
 
+  roleOf(client: unknown): Role | undefined {
+    return typeof client === 'string' ? this.clients.get(client)?.role : undefined;
+  }
+
+  activeCount(): number {
+    return this.members.size;
+  }
+
+  lastActivity(): number {
+    return this.lastTouch;
+  }
+
   list(): Person[] {
-    return [...this.members.values()].map(({ client, person, name, color, host }) => ({ client, person, name, color, host }));
+    return [...this.members.values()].map(({ client, person, name, color, host, role }) => ({ client, person, name, color, host, ...(role ? { role } : {}) }));
   }
 
   known(): KnownPerson[] {
@@ -258,6 +284,29 @@ export class People {
     return told;
   }
 
+  disconnectPerson(userIdOrPerson: string, by: string | null = null): Promise<void> {
+    const target = personIdOf(userIdOrPerson);
+    const match = (person: string) => person === target || person === userIdOrPerson;
+    const end: Ended = { by };
+    const matched = new Set<string>();
+    for (const [client, info] of this.clients) {
+      if (!match(info.person)) continue;
+      matched.add(client);
+      info.left = true;
+      this.tokens.delete(info.token);
+      this.ends.set(client, end);
+    }
+    for (const client of this.ends.keys()) if (this.ends.size > MAX_CLIENTS) this.ends.delete(client);
+    for (const client of matched) if (this.members.has(client)) this.untold.add(client);
+    const told = new Promise<void>((done) => this.toldWaiters.push(done));
+    for (const poll of [...this.polls]) if (matched.has(poll.client)) this.answer(poll);
+    let gone = false;
+    for (const client of matched) if (this.members.delete(client)) gone = true;
+    if (gone) this.changed();
+    this.told(null);
+    return told;
+  }
+
   endGuests(): Promise<void> {
     const end = this.endedBy();
     this.untold = new Set([...this.members.values()].filter((m) => !m.host).map((m) => m.client));
@@ -326,11 +375,15 @@ export class People {
     if (!member && known && !known.left && record && this.hasPlace(known.host) && pages < MAX_PAGES) {
       const { person, name, color } = record;
       const now = Date.now();
-      member = { client, person, name, color, host: known.host, state: null, lastSeen: now, joined: now, polled: false, seen: -1, knownSeen: -1, writeSeen: 0, feeds: this.feedList.map(() => -1), lastAnswer: 0, polls: 0 };
+      member = { client, person, name, color, host: known.host, ...(known.role ? { role: known.role } : {}), state: null, lastSeen: now, joined: now, polled: false, seen: -1, knownSeen: -1, writeSeen: 0, feeds: this.feedList.map(() => -1), lastAnswer: 0, polls: 0 };
       this.members.set(client, member);
       this.changed();
     }
-    if (member) member.lastSeen = Date.now();
+    if (member) {
+      const now = Date.now();
+      member.lastSeen = now;
+      this.lastTouch = now;
+    }
     return member ?? null;
   }
 

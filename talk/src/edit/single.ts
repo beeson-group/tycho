@@ -1,8 +1,8 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { decodeAttr, tokenize, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
-import { fileInside, MIME, segmentsOf } from './http.ts';
+import { fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
 const AT = 'http://talk.invalid/t/';
@@ -81,7 +81,7 @@ export class Single {
 
 export type Built = { single: Single; missing: string[] };
 
-export async function singleOf(root: string, html: string, tex: string | null, limit: number): Promise<Built> {
+export async function singleOf(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays): Promise<Built> {
   const tokens = tokenize(html);
   const missing: string[] = [];
   const edits: { start: number; end: number; parts: (string | Buffer | Found)[] }[] = [];
@@ -98,7 +98,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     if (!url.href.startsWith(AT)) return undefined;
     const segments = segmentsOf(url.pathname.slice(new URL(AT).pathname.length));
     if (!segments) return null;
-    const file = await fileInside(root, segments);
+    const file = await fileInside(root, segments, overlays);
     return file ? { name: segments.join('/'), file } : null;
   };
   const foundOf = async (name: string, file: string): Promise<Found | null | false> => {
@@ -174,7 +174,8 @@ export async function singleOf(root: string, html: string, tex: string | null, l
           const at = await locate(a.value);
           if (at && MATHJAX.test(at.name)) {
             const dir = at.name.slice(0, at.name.lastIndexOf('/'));
-            for (const name of await walk(join(root, ...dir.split('/')))) if (`${dir}/${name}` !== at.name) await keep(`${dir}/${name}`, join(root, ...dir.split('/'), ...name.split('/')));
+            const folder = dirname(at.file);
+            for (const name of await walk(folder)) if (`${dir}/${name}` !== at.name) await keep(`${dir}/${name}`, join(folder, ...name.split('/')));
           }
         }
       }

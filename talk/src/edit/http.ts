@@ -70,14 +70,27 @@ export function segmentsOf(rest: string): string[] | null {
   return out;
 }
 
-export async function fileInside(root: string, segments: string[]): Promise<string | null> {
+export type Overlays = Record<string, string>;
+
+async function resolveInside(root: string, segments: string[]): Promise<string | null> {
   try {
-    const real = await realpath(join(root, ...segments));
-    if (!real.startsWith(root + sep) || relative(root, real).split(sep).some(hiddenSegment)) return null;
+    const base = await realpath(root);
+    const real = await realpath(join(base, ...segments));
+    if (!real.startsWith(base + sep) || relative(base, real).split(sep).some(hiddenSegment)) return null;
     return (await stat(real)).isFile() ? real : null;
   } catch {
     return null;
   }
+}
+
+export async function fileInside(root: string, segments: string[], overlays?: Overlays): Promise<string | null> {
+  const direct = await resolveInside(root, segments);
+  if (direct) return direct;
+  if (overlays && segments.length >= 2) {
+    const base = overlays[segments[0]];
+    if (base) return resolveInside(base, segments.slice(1));
+  }
+  return null;
 }
 
 export function rangeOf(header: string | undefined, size: number): { start: number; end: number } | null | 'bad' {

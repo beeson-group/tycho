@@ -149,23 +149,25 @@ export async function join(client: Client, text: string, v: string, copy: Copy |
     early = copy ? { base: copy.base, v: copy.v, mine: onto(deck) } : deck === text ? null : { base: text, v, mine: deck };
     return early;
   });
-  let name = cleanPersonName(stored(NAME) ?? '');
+  let name = client.managed ? '' : cleanPersonName(stored(NAME) ?? '');
   let error = '';
   let claim = false;
-  try {
-    claim = !!name && sessionStorage.getItem(CLAIM) === nameKey(name);
-    sessionStorage.removeItem(CLAIM);
-  } catch {}
+  if (!client.managed) {
+    try {
+      claim = !!name && sessionStorage.getItem(CLAIM) === nameKey(name);
+      sessionStorage.removeItem(CLAIM);
+    } catch {}
+  }
   for (;;) {
-    if (!name) name = await askName(client, error);
+    if (!client.managed && !name) name = await askName(client, error);
     const request: HelloRequest = { name, v: copy?.v ?? v, retire: retiring(client), ...(claim ? { claim } : {}) };
-    const person = stored(PERSON);
+    const person = client.managed ? null : stored(PERSON);
     if (person) request.person = person;
     let answer: HelloAnswer | Taken;
     try {
       answer = await client.hello(request);
     } catch (e) {
-      if (!(e instanceof Failure)) throw e;
+      if (!(e instanceof Failure) || client.managed) throw e;
       error = e.message;
       name = '';
       continue;

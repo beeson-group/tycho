@@ -61,6 +61,7 @@ function view(client: Client, done: Compile): View {
       if (figures) return { text: figures, icon: 'cloud', warn: false, action: null };
       const restored = restoredLine(client);
       if (restored) return { text: restored, icon: 'cloud', warn: false, action: null };
+      if (client.readOnly) return { text: 'View only (can comment)', icon: 'cloud', warn: false, action: null };
       return { text: client.host ? 'Saved to index.html' : 'Saved', icon: 'cloud', warn: false, action: null };
   }
 }

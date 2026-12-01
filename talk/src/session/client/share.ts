@@ -347,7 +347,14 @@ export function install(client: Client): void {
   button.type = 'button';
   button.setAttribute('aria-haspopup', 'dialog');
   button.title = 'Share the link of the session';
-  button.addEventListener('click', () => openShare(client));
+  if (client.managed && window.parent === window) button.hidden = true;
+  button.addEventListener('click', () => {
+    if (client.managed) {
+      if (window.parent !== window) window.parent.postMessage({ type: 'slides:share' }, location.origin);
+      return;
+    }
+    openShare(client);
+  });
   client.shell.bar.append(button);
   client.on('state', () => {
     if (client.connection === 'ended') button.remove();

@@ -143,7 +143,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
   it('makes a new viewer when its width crosses the width of a phone', async () => {
     await open(1440, 900, false);
-    const resize = async (width: number, height: number): Promise<{ panels: string[]; minimal: boolean; colored: boolean; colorbars: number }> => {
+    interface Viewer {
+      panels: string[];
+      minimal: boolean;
+      colored: boolean;
+      colorbars: number;
+      capsules: (string | null)[];
+    }
+    const resize = async (width: number, height: number): Promise<Viewer> => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return run(`
         await new Promise((r) => setTimeout(r, 200));
@@ -155,11 +162,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           minimal: v.hasAttribute('minimal'),
           colored: v.scene.panels.rotating.layers[0].color.parameter === 'value',
           colorbars: [...v.shadowRoot.querySelectorAll('.cbars')].filter((e) => e.getClientRects().length > 0).length,
+          capsules: [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('aria-label')),
         };`);
     };
-    expect(await resize(1440, 900)).toEqual({ panels: ['rotating'], minimal: false, colored: true, colorbars: 1 });
-    expect(await resize(390, 844)).toEqual({ panels: ['rotating'], minimal: true, colored: true, colorbars: 1 });
-    expect(await resize(844, 390)).toEqual({ panels: ['rotating'], minimal: false, colored: true, colorbars: 1 });
+    const wide = { panels: ['rotating'], minimal: false, colored: true, colorbars: 1, capsules: ['Playback', 'View'] };
+    expect(await resize(1440, 900)).toEqual(wide);
+    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: ['Playback'] });
+    expect(await resize(844, 390)).toEqual(wide);
     expect(await errors()).toEqual([]);
   });
 
@@ -397,6 +406,36 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(picked.events).toBe(1);
         expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
         expect(picked.shown).toBe(picked.member);
+      });
+
+      it('selects more members by a drag along the colorbar than the viewer draws', async () => {
+        const at = await run<{ x: number; top: number; bottom: number; members: number; drawn: number; before: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          const before = catalogPage.view.count;
+          await set(document.querySelector('[name=preview]'), 10);
+          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          window.__picked = new Set();
+          document.querySelector('tycho-viewer').addEventListener('tycho-input', (e) => e.detail.id === 'member' && __picked.add(catalogPage.slot.member));
+          return { x: r.left + r.width / 2, top: r.top + 2, bottom: r.bottom - 2, members: catalogPage.slot.members.length, drawn: catalogPage.view.count, before };`);
+        expect(at.members).toBeGreaterThan(at.drawn);
+        const steps = 80;
+        const point = (k: number) => ({ x: at.x, y: at.top + ((at.bottom - at.top) * k) / steps });
+        const pointer = (type: string, k: number) =>
+          phone
+            ? chrome.send('Input.dispatchTouchEvent', { type: `touch${type}`, touchPoints: type === 'End' ? [] : [point(k)] })
+            : chrome.send('Input.dispatchMouseEvent', {
+                type: `mouse${{ Start: 'Pressed', Move: 'Moved', End: 'Released' }[type]}`,
+                ...point(k),
+                button: 'left',
+                clickCount: 1,
+              });
+        await pointer('Start', 0);
+        for (let k = 1; k <= steps; k++) await pointer('Move', k);
+        await pointer('End', steps);
+        const picked = await run<number>(`await settle(); await set(document.querySelector('[name=preview]'), ${at.before}); return __picked.size;`);
+        expect(await errors()).toEqual([]);
+        expect(picked).toBeGreaterThan(at.drawn);
       });
 
       it('moves through the members with the slider and the buttons, by updateArrays', async () => {

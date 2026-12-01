@@ -50,7 +50,7 @@ The rule by which the viewer decides on the release of a stroke whether its sket
 
 ## Control point
 
-One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points without passing through them, and the person at the page drags one to bend the curve near it.
+One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points, and an open sketch starts at its first control point and ends at its last one. The person at the page drags a control point to bend the curve near it.
 
 Avoid "handle", "node", and "vertex".
 

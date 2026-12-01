@@ -68,6 +68,33 @@ export type AppConfig = {
   };
 };
 
+export type GitStatusInfo = {
+  initialized: boolean;
+  branch: string;
+  remote: string | null;
+  dirty: boolean;
+  ahead: number;
+  behind: number;
+  files: { path: string; status: string }[];
+};
+
+export type GitCommitEntry = {
+  sha: string;
+  shortSha: string;
+  author: string;
+  email: string;
+  date: string;
+  subject: string;
+};
+
+export type GitPullResult = {
+  status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict-branch' | 'no-remote';
+  branch: string;
+  sha?: string;
+  conflictBranch?: string;
+  message: string;
+};
+
 export type ExportJob = {
   id: string;
   projectId: string;
@@ -213,6 +240,30 @@ export const api = {
   listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
   startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
+
+  gitStatus: (projectId: string) =>
+    request<{ status: GitStatusInfo; githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
+      `/api/projects/${encodeURIComponent(projectId)}/git/status`,
+    ),
+  gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
+  gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log`),
+  gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
+    request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
+      `/api/projects/${encodeURIComponent(projectId)}/git/link`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  gitCommit: (projectId: string, body: { message?: string; sync?: boolean }) =>
+    request<{ commit: { committed: boolean; sha: string | null; message: string }; pull?: GitPullResult; pushed?: boolean; status: GitStatusInfo }>(
+      `/api/projects/${encodeURIComponent(projectId)}/git/commit`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  gitPull: (projectId: string) =>
+    request<{ pull: GitPullResult; status: GitStatusInfo }>(`/api/projects/${encodeURIComponent(projectId)}/git/pull`, { method: 'POST', body: '{}' }),
+  gitPush: (projectId: string) =>
+    request<{ pushed: { branch: string; sha: string }; status: GitStatusInfo }>(`/api/projects/${encodeURIComponent(projectId)}/git/push`, {
+      method: 'POST',
+      body: '{}',
+    }),
 
   adminUsers: () => request<{ users: User[] }>('/api/admin/users'),
   adminSetUserStatus: (userId: string, status: 'active' | 'disabled') =>

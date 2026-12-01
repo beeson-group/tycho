@@ -40,6 +40,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
+import { collectCoAuthors, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, gitLog, gitPullSafe, gitPush, gitStatus, lastCommitTimestampMs, linkGitRepo, userGitEmail } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -55,6 +56,7 @@ export type RunningAppServer = {
   store: AppStore;
   pool: ProjectPool;
   exportsQueue: ExportQueue;
+  gitAutoBackup: GitAutoBackup;
   close: () => Promise<void>;
 };
 
@@ -290,6 +292,9 @@ export async function startAppServer(
     }
   }
 
+  const gitAutoBackup = new GitAutoBackup(config, pool, log);
+  gitAutoBackup.start();
+
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? 'GET';
     const path = url.pathname;
@@ -309,6 +314,7 @@ export async function startAppServer(
     if (path === '/api/config' && method === 'GET') {
       writeJson(res, 200, {
         githubEnabled: !!(config.githubClientId && config.githubClientSecret),
+        githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
         devAuth: config.devAuth,
         currentThemeVersion: config.currentThemeVersion,
         availableThemeVersions: listThemeVersions(config),
@@ -502,6 +508,7 @@ export async function startAppServer(
         }
         if (method === 'DELETE') {
           await store.deleteProject(auth.tokenHash, project.id);
+          gitAutoBackup.configure(project.id, null);
           await pool.remove(project.id);
           writeJson(res, 200, { ok: true });
           return;
@@ -827,6 +834,141 @@ export async function startAppServer(
         stream.pipe(res);
         return;
       }
+
+      if (sub === 'git/status' && method === 'GET') {
+        if (pool.isLoaded(project.id)) await pool.get(project.id, project.slug, project.themeVersion).disk.flush();
+        const status = await gitStatus(dir, project.githubBranch || 'main');
+        writeJson(res, 200, {
+          status,
+          githubRepo: project.githubRepo ?? null,
+          githubBranch: project.githubBranch || status.branch || 'main',
+          autoBackupMinutes: project.autoBackupMinutes ?? 0,
+          githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
+        });
+        return;
+      }
+
+      if (sub === 'git/diff' && method === 'GET') {
+        if (pool.isLoaded(project.id)) await pool.get(project.id, project.slug, project.themeVersion).disk.flush();
+        writeJson(res, 200, await gitDiff(dir));
+        return;
+      }
+
+      if (sub === 'git/log' && method === 'GET') {
+        const limit = Number(url.searchParams.get('limit') ?? 30);
+        writeJson(res, 200, { commits: await gitLog(dir, Number.isFinite(limit) ? limit : 30) });
+        return;
+      }
+
+      if (sub === 'git/link' && method === 'POST') {
+        if (role !== 'admin' && role !== 'owner') {
+          writeJson(res, 403, { error: 'owner permission required to link GitHub repository' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
+        const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
+        const autoBackupMinutes =
+          typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0
+            ? Math.floor(body.autoBackupMinutes)
+            : (project.autoBackupMinutes ?? 0);
+        if (repo) {
+          const linked = await linkGitRepo(dir, config, repo, branch);
+          await store.updateProject(auth.tokenHash, project.id, {
+            githubRepo: linked.repo,
+            githubBranch: linked.branch,
+            autoBackupMinutes,
+          });
+          gitAutoBackup.configure(project.id, autoBackupMinutes > 0 ? { repo: linked.repo, branch: linked.branch, minutes: autoBackupMinutes } : null);
+          const status = await gitStatus(dir, linked.branch);
+          writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status });
+          return;
+        }
+        await store.updateProject(auth.tokenHash, project.id, { githubRepo: '', githubBranch: branch, autoBackupMinutes: 0 });
+        gitAutoBackup.configure(project.id, null);
+        writeJson(res, 200, { githubRepo: null, githubBranch: branch, autoBackupMinutes: 0, status: await gitStatus(dir, branch) });
+        return;
+      }
+
+      if (sub === 'git/commit' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const message = typeof body.message === 'string' ? body.message : '';
+        const sync = body.sync === true;
+        const sinceMs = await lastCommitTimestampMs(dir);
+        const members = await store.listMembers(auth.tokenHash, project.id);
+        const coAuthors = collectCoAuthors(dir, sinceMs, auth.user, members);
+        const authorName = auth.user.name || auth.user.login;
+        const authorEmail = userGitEmail(auth.user);
+        const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+        if (session) await session.disk.flush();
+        if (sync) {
+          if (!project.githubRepo) {
+            writeJson(res, 400, { error: 'link a GitHub repository before syncing' });
+            return;
+          }
+          const branch = project.githubBranch || 'main';
+          const result = await gitCommitAndSync(dir, config, {
+            repo: project.githubRepo,
+            branch,
+            message,
+            authorName,
+            authorEmail,
+            coAuthors,
+            session,
+          });
+          writeJson(res, 200, { ...result, coAuthors, status: await gitStatus(dir, branch) });
+          return;
+        }
+        const commit = await gitCommit(dir, { message, authorName, authorEmail, coAuthors });
+        writeJson(res, 200, { commit, coAuthors, status: await gitStatus(dir, project.githubBranch || 'main') });
+        return;
+      }
+
+      if (sub === 'git/pull' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        if (!project.githubRepo) {
+          writeJson(res, 400, { error: 'link a GitHub repository before pulling' });
+          return;
+        }
+        const branch = project.githubBranch || 'main';
+        const sinceMs = await lastCommitTimestampMs(dir);
+        const members = await store.listMembers(auth.tokenHash, project.id);
+        const coAuthors = collectCoAuthors(dir, sinceMs, auth.user, members);
+        const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+        if (session) await session.disk.flush();
+        const pull = await gitPullSafe(dir, config, {
+          repo: project.githubRepo,
+          branch,
+          authorName: auth.user.name || auth.user.login,
+          authorEmail: userGitEmail(auth.user),
+          coAuthors,
+          session,
+        });
+        writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });
+        return;
+      }
+
+      if (sub === 'git/push' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        if (!project.githubRepo) {
+          writeJson(res, 400, { error: 'link a GitHub repository before pushing' });
+          return;
+        }
+        const branch = project.githubBranch || 'main';
+        const pushed = await gitPush(dir, config, project.githubRepo, branch);
+        writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+        return;
+      }
     }
 
     if (path.startsWith('/api/admin/')) {
@@ -1142,11 +1284,13 @@ export async function startAppServer(
     store,
     pool,
     exportsQueue,
+    gitAutoBackup,
     close: async () => {
       closing = true;
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
+      await gitAutoBackup.stop();
       await exportsQueue.drain();
       await pool.closeAll();
       await stopped;

@@ -401,6 +401,20 @@ export class Disk {
     while (this.busy) await this.busy;
   }
 
+  async flush(): Promise<void> {
+    if (this.stopped) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    await this.exclusive(() => this.write());
+  }
+
+  async nudge(): Promise<void> {
+    if (this.stopped) return;
+    await this.exclusive(() => this.check(Infinity));
+  }
+
   private async exclusive(task: () => Task<unknown>): Promise<void> {
     while (this.busy) await this.busy;
     if (this.stopped) return;

@@ -16,6 +16,12 @@ export type ServerConfig = {
   githubClientId: string;
   githubClientSecret: string;
   githubOrg: string;
+  githubAppId: string;
+  githubAppPrivateKey: string;
+  githubAppInstallationId: string;
+  githubApiBase: string;
+  githubHost: string;
+  allowLocalGitRemotes: boolean;
   adminLogins: string[];
   adminExternalIds: string[];
   deckPort: number | null;
@@ -79,6 +85,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       'decks need an origin of their own: set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN, or set SLIDES_ALLOW_SHARED_DECK_ORIGIN=1 to serve them from the origin of the dashboard, where a deck can act as the signed-in user and every deck shares one origin',
     );
   }
+  let githubAppPrivateKey = overrides.githubAppPrivateKey ?? env.SLIDES_GITHUB_APP_PRIVATE_KEY ?? '';
+  if (!githubAppPrivateKey && env.SLIDES_GITHUB_APP_PRIVATE_KEY_PATH) {
+    try {
+      githubAppPrivateKey = readFileSync(env.SLIDES_GITHUB_APP_PRIVATE_KEY_PATH, 'utf8');
+    } catch {}
+  }
+  githubAppPrivateKey = githubAppPrivateKey.replace(/\\n/g, '\n').trim();
   return {
     port,
     host,
@@ -93,6 +106,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     githubClientId: overrides.githubClientId ?? env.SLIDES_GITHUB_CLIENT_ID ?? '',
     githubClientSecret: overrides.githubClientSecret ?? env.SLIDES_GITHUB_CLIENT_SECRET ?? '',
     githubOrg: overrides.githubOrg ?? env.SLIDES_GITHUB_ORG ?? '',
+    githubAppId: overrides.githubAppId ?? env.SLIDES_GITHUB_APP_ID ?? '',
+    githubAppPrivateKey,
+    githubAppInstallationId: overrides.githubAppInstallationId ?? env.SLIDES_GITHUB_APP_INSTALLATION_ID ?? '',
+    githubApiBase: (overrides.githubApiBase ?? env.SLIDES_GITHUB_API_BASE ?? 'https://api.github.com').replace(/\/+$/, ''),
+    githubHost: (overrides.githubHost ?? env.SLIDES_GITHUB_HOST ?? 'https://github.com').replace(/\/+$/, ''),
+    allowLocalGitRemotes: overrides.allowLocalGitRemotes ?? env.SLIDES_ALLOW_LOCAL_GIT_REMOTES === '1',
     adminLogins,
     adminExternalIds,
     deckPort,

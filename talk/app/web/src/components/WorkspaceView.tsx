@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type Member, type Project } from '../api.ts';
+import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
 import { clearProjectCache, getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 
 type Props = {
@@ -74,6 +74,16 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [sourceSlides, setSourceSlides] = useState<{ index: number; heading: string; html: string }[]>([]);
   const [exportMode, setExportMode] = useState<'dark' | 'light'>('dark');
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
+  const [gitInfo, setGitInfo] = useState<GitStatusInfo | null>(null);
+  const [gitRepoInput, setGitRepoInput] = useState('');
+  const [gitBranchInput, setGitBranchInput] = useState('main');
+  const [gitAutoMinutes, setGitAutoMinutes] = useState(0);
+  const [gitMessage, setGitMessage] = useState('');
+  const [gitDiffText, setGitDiffText] = useState('');
+  const [gitShowDiff, setGitShowDiff] = useState(false);
+  const [gitCommits, setGitCommits] = useState<GitCommitEntry[]>([]);
+  const [gitConflictBranch, setGitConflictBranch] = useState<string | null>(null);
+  const [gitBusy, setGitBusy] = useState(false);
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
@@ -370,6 +380,104 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
+  const loadGit = async () => {
+    try {
+      const [st, lg] = await Promise.all([api.gitStatus(projectId), api.gitLog(projectId)]);
+      setGitInfo(st.status);
+      setGitRepoInput(st.githubRepo ?? '');
+      setGitBranchInput(st.githubBranch || 'main');
+      setGitAutoMinutes(st.autoBackupMinutes ?? 0);
+      setGitCommits(lg.commits);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load git status');
+    }
+  };
+
+  const openGit = async () => {
+    const next = drawer === 'git' ? null : 'git';
+    setDrawer(next);
+    if (next === 'git') await loadGit();
+  };
+
+  const saveGitLink = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    setGitBusy(true);
+    try {
+      await api.gitLink(projectId, { repo: gitRepoInput.trim(), branch: gitBranchInput.trim() || 'main', autoBackupMinutes: gitAutoMinutes });
+      await loadMeta();
+      await loadGit();
+      setStatusNote(gitRepoInput.trim() ? `Linked ${gitRepoInput.trim()}` : 'Unlinked GitHub repository');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update GitHub link');
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const runGitCommit = async (sync: boolean) => {
+    if (!canEdit) return;
+    setGitBusy(true);
+    try {
+      const res = await api.gitCommit(projectId, { message: gitMessage.trim() || undefined, sync });
+      setGitMessage('');
+      setGitInfo(res.status);
+      if (res.pull?.conflictBranch) setGitConflictBranch(res.pull.conflictBranch);
+      else setGitConflictBranch(null);
+      setStatusNote(res.pull?.conflictBranch ? `Saved conflict branch ${res.pull.conflictBranch}` : sync ? 'Committed and synced' : res.commit.message);
+      await loadGit();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Git commit failed');
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const runGitPull = async () => {
+    if (!canEdit) return;
+    setGitBusy(true);
+    try {
+      const res = await api.gitPull(projectId);
+      setGitInfo(res.status);
+      if (res.pull.conflictBranch) setGitConflictBranch(res.pull.conflictBranch);
+      else setGitConflictBranch(null);
+      setStatusNote(res.pull.message);
+      await loadGit();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Git pull failed');
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const runGitPush = async () => {
+    if (!canEdit) return;
+    setGitBusy(true);
+    try {
+      const res = await api.gitPush(projectId);
+      setGitInfo(res.status);
+      setStatusNote(`Pushed ${res.pushed.branch}`);
+      await loadGit();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Git push failed');
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const toggleGitDiff = async () => {
+    const next = !gitShowDiff;
+    setGitShowDiff(next);
+    if (next) {
+      try {
+        const res = await api.gitDiff(projectId);
+        setGitDiffText(res.diff || 'No working tree changes.');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not load git diff');
+      }
+    }
+  };
+
   if (missing)
     return (
       <div className="workspace">
@@ -413,6 +521,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         )}
         <button type="button" className="btn sm" onClick={openExports}>
           Export
+        </button>
+        <button type="button" className="btn sm" onClick={openGit}>
+          Git{gitInfo?.dirty ? ` (${gitInfo.files.length})` : ''}
         </button>
         {upgradeAvailable && canEdit && (
           <button type="button" className="btn violet sm" onClick={openUpgrade}>
@@ -577,6 +688,126 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                   ))}
                 </div>
               )}
+            </div>
+          </aside>
+        )}
+
+        {drawer === 'git' && (
+          <aside className="drawer" aria-label="Git sync">
+            <div className="drawer-head">
+              <h3>Git &amp; GitHub</h3>
+              <div className="row">
+                <button type="button" className="btn ghost sm" onClick={() => void loadGit()}>
+                  Refresh
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+            <div className="drawer-body">
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <span className="chip">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
+                {gitInfo?.dirty ? <span className="chip warn">{gitInfo.files.length} changed</span> : <span className="chip accent">Clean</span>}
+                {gitInfo && gitInfo.ahead > 0 && <span className="chip">↑{gitInfo.ahead}</span>}
+                {gitInfo && gitInfo.behind > 0 && <span className="chip">↓{gitInfo.behind}</span>}
+              </div>
+
+              {gitConflictBranch && (
+                <div className="error-line">
+                  Remote pull conflicted. Local slides were preserved on branch <code className="mono">{gitConflictBranch}</code> with no conflict markers written into index.html.
+                </div>
+              )}
+
+              {canEdit && (
+                <div className="stack">
+                  <input
+                    className="field"
+                    value={gitMessage}
+                    onChange={(e) => setGitMessage(e.target.value)}
+                    placeholder="Commit message (optional)"
+                  />
+                  <div className="row" style={{ flexWrap: 'wrap' }}>
+                    <button type="button" className="btn primary sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitCommit(true)}>
+                      Commit &amp; Sync
+                    </button>
+                    <button type="button" className="btn sm" disabled={gitBusy} onClick={() => void runGitCommit(false)}>
+                      Commit
+                    </button>
+                    <button type="button" className="btn sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitPull()}>
+                      Pull
+                    </button>
+                    <button type="button" className="btn sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitPush()}>
+                      Push
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {gitInfo && gitInfo.files.length > 0 && (
+                <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <strong style={{ fontSize: 13 }}>Changed files</strong>
+                    <button type="button" className="btn ghost sm" onClick={() => void toggleGitDiff()}>
+                      {gitShowDiff ? 'Hide diff' : 'View diff'}
+                    </button>
+                  </div>
+                  {gitInfo.files.map((f) => (
+                    <div className="row mono" key={f.path} style={{ fontSize: 12, justifyContent: 'space-between' }}>
+                      <span>{f.path}</span>
+                      <span className="chip">{f.status}</span>
+                    </div>
+                  ))}
+                  {gitShowDiff && (
+                    <pre className="code-editor" style={{ margin: 0, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                      {gitDiffText}
+                    </pre>
+                  )}
+                </div>
+              )}
+
+              {canManage && (
+                <form className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }} onSubmit={saveGitLink}>
+                  <strong style={{ fontSize: 13 }}>GitHub remote</strong>
+                  <input className="field mono" value={gitRepoInput} onChange={(e) => setGitRepoInput(e.target.value)} placeholder="owner/repo (optional)" />
+                  <div className="row">
+                    <input className="field mono" style={{ flex: 1 }} value={gitBranchInput} onChange={(e) => setGitBranchInput(e.target.value)} placeholder="main" />
+                    <select className="field" style={{ width: 120 }} value={gitAutoMinutes} onChange={(e) => setGitAutoMinutes(Number(e.target.value))}>
+                      <option value={0}>Auto: Off</option>
+                      <option value={5}>Every 5 min</option>
+                      <option value={15}>Every 15 min</option>
+                      <option value={30}>Every 30 min</option>
+                      <option value={60}>Every 60 min</option>
+                    </select>
+                  </div>
+                  <button type="submit" className="btn sm" disabled={gitBusy}>
+                    Save remote settings
+                  </button>
+                </form>
+              )}
+
+              <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+                <strong style={{ fontSize: 13 }}>Commit log</strong>
+                {gitCommits.length === 0 ? (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    No git commits yet. Fine-grained edits stay in Version History.
+                  </span>
+                ) : (
+                  gitCommits.map((c) => (
+                    <div className="stack" key={c.sha} style={{ gap: 2, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <strong style={{ fontSize: 12 }}>{c.subject}</strong>
+                        <span className="mono muted" style={{ fontSize: 11 }}>
+                          {c.shortSha}
+                        </span>
+                      </div>
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {c.author} · {new Date(c.date).toLocaleString()}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </aside>
         )}

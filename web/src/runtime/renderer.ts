@@ -2118,7 +2118,7 @@ class BodyDraw implements Draw {
   readonly size: number;
   /** The body's position at the last frame, for its label, or null when the reference does not match any set. */
   at: THREE.Vector3 | null = null;
-  /** True when the body's label was hidden under the label of another body when the labels were last placed. */
+  /** True when the body's label was hidden under the label or the disc of another body when the labels were last placed. */
   collided = false;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
@@ -3500,8 +3500,8 @@ export class PanelAreaRenderer implements ContextHolder {
    * since the body label is the name of the disc beside it. The title of an axis along the line of sight is hidden, since its tip is drawn
    * beside the origin. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
-   * Of two body labels that overlap where they are placed, only the label of the larger disc is shown, or the label of
-   * the earlier body layer when the two discs have the same size. The hidden label is shown again once it is `LABEL_CLEAR` px clear.
+   * A body is ranked above another by its larger disc, or by its earlier body layer when the two discs have the same size. A body label
+   * over the label or the disc of a body ranked above is hidden, and is shown again once it is `LABEL_CLEAR` px clear of both.
    */
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
     if (p.plan === null) return [];
@@ -3509,7 +3509,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const items: Item[] = [];
     // the tick numbers and the axis titles, which are hidden under a shown body label
     const under: Item[] = [];
-    const bodies: { item: Item; draw: BodyDraw; index: number }[] = [];
+    const bodies: { item: Item; disc: number[] | null; draw: BodyDraw; index: number }[] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
     const sight = p.camera.getWorldDirection(new THREE.Vector3());
@@ -3548,22 +3548,28 @@ export class PanelAreaRenderer implements ContextHolder {
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
         const item = add(d.label, d.at, d.size / 2 + 3, false);
+        const r = d.size / 2;
+        const cx = item.x - r - 3;
+        // a disc is left out when its body is behind the camera or its label is off the panel
+        const disc = item.hidden ? null : [cx - r, item.y - r, cx + r, item.y + r];
         if (bars !== null && labelOver(item, bars)) {
           items.pop();
           const left = add(d.label, d.at, -(d.size / 2 + 3), false);
           left.align = 'end';
-          bodies.push({ item: left, draw: d, index });
-        } else bodies.push({ item, draw: d, index });
+          bodies.push({ item: left, disc, draw: d, index });
+        } else bodies.push({ item, disc, draw: d, index });
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
     const shown: (readonly number[])[] = [];
-    for (const { item, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
+    const above: (readonly number[])[] = [];
+    for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
       const box = labelBox(item);
       const clear = draw.collided ? LABEL_CLEAR : 0;
-      draw.collided = !item.hidden && shown.some((s) => boxesOverlap(box, s, clear));
+      draw.collided = !item.hidden && (shown.some((s) => boxesOverlap(box, s, clear)) || above.some((s) => boxesOverlap(box, s, clear)));
       if (draw.collided) item.hidden = true;
       else if (!item.hidden) shown.push(box);
+      if (disc !== null) above.push(disc);
     }
     if (shown.length > 0)
       for (const t of under) {

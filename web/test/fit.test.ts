@@ -909,6 +909,42 @@ describe('a tick number under the label of a body', () => {
   });
 });
 
+describe('the label of a body over the disc of another body', () => {
+  it('is hidden when the other disc is the larger one, as L1 beside the Moon, and is shown over a smaller disc', () => {
+    // the label L1 runs from 101 px to 115 px, over the disc of the Moon from 109 px to 115 px. the label of the Moon starts at 118 px
+    const discs = (moon: number, l1: number): Disc[] => [
+      { label: 'Moon', at: [112, 4], size: moon },
+      { label: 'L1', at: [96, 0], size: l1 },
+    ];
+    expect(pixelPanel(discs(6, 4)).shown()).toEqual(['Moon']);
+    expect(pixelPanel(discs(4, 6)).shown()).toEqual(['Moon', 'L1']);
+  });
+  it('is hidden when the two discs have the same size and its body layer is the later one of the panel', () => {
+    const { shown } = pixelPanel([
+      { label: 'Moon', at: [112, 4], size: 4 },
+      { label: 'L1', at: [97, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['Moon']);
+  });
+  it('returns once it is 2 px clear of the disc, so that it does not flicker at its edge', () => {
+    // the label A ends 12 px right of its disc, 16 world units left of the center of a disc 10 px wide. in a window `width` wide around
+    // x = 200, it ends 17 - 6400 / width px left of the edge of the disc
+    const { show, shown } = pixelPanel([
+      { label: 'B', at: [200, 0], size: 10 },
+      { label: 'A', at: [184, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['B']);
+    show(340, 200);
+    expect(shown()).toEqual(['B']);
+    show(320, 200);
+    expect(shown()).toEqual(['B', 'A']);
+    show(370, 200);
+    expect(shown()).toEqual(['B', 'A']);
+    show(400, 200);
+    expect(shown()).toEqual(['B']);
+  });
+});
+
 describe('the revolutions of a reveal-none layer (revolutions)', () => {
   it('draw a pass each, where the revolutions coincide as where they do not, as the evaluator draws every revolution', () => {
     const c = loadCorpus('revolutions');

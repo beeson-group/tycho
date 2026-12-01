@@ -3497,7 +3497,8 @@ export class PanelAreaRenderer implements ContextHolder {
    * The labels of a panel at the last frame, in CSS pixels from the panel's corner. They are the tick
    * numbers and axis titles of a 2d camera, the axis titles at the tips of axes laid out from the
    * box, and the body labels beside their discs. A tick number or an axis title under a shown body label is hidden,
-   * since the body label is the name of the disc beside it. A body label that would cover the colorbars
+   * since the body label is the name of the disc beside it. The title of an axis along the line of sight is hidden, since its tip is drawn
+   * beside the origin. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
    * Of two body labels that overlap where they are placed, only the label of the larger disc is shown, or the label of
    * the earlier body layer when the two discs have the same size. The hidden label is shown again once it is `LABEL_CLEAR` px clear.
@@ -3511,7 +3512,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const bodies: { item: Item; draw: BodyDraw; index: number }[] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
-    const { normal } = cameraBasis(p.cameraSpec);
+    const sight = p.camera.getWorldDirection(new THREE.Vector3());
     const k = stretchOf(p.cameraSpec);
     const ox = p.rect.x - p.outer.x;
     const oy = p.rect.y - p.outer.y;
@@ -3543,7 +3544,7 @@ export class PanelAreaRenderer implements ContextHolder {
           const name = axisTitle(names[i], undefined);
           const factor = k.getComponent(i);
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
-          under.push(add(title, tip, 4, p.cameraSpec.kind === '2d' && Math.abs(tip.clone().normalize().dot(normal)) > 0.99));
+          under.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
         const item = add(d.label, d.at, d.size / 2 + 3, false);

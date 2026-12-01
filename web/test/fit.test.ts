@@ -691,6 +691,20 @@ describe('an axis title under the label of a body', () => {
   });
 });
 
+describe('an axis title at the tip of an axis along the line of sight', () => {
+  // the Moon is far from every tip, so that no title is hidden under its label
+  const far = (): [number, number, number] => [10, 1, 1];
+  it('is hidden under a 3d camera that looks down the z axis, at an elevation of 90, where the tip of z is beside the origin', () => {
+    const { stage, p, shown } = moonPanel({ kind: '3d', keyframes: [{ at: 0, center: [5, 0.5, 0], width: 16, azimuth: -90, elevation: 90 }] }, far);
+    stage.keyed3d(p, 0);
+    p.camera.updateMatrixWorld();
+    expect(shown()).toEqual(['x', 'y', 'Moon']);
+  });
+  it('is shown under a 3d camera that looks across the axis', () => {
+    expect(moonPanel({ kind: '3d' }, far).shown()).toEqual(['x', 'y', 'z', 'Moon']);
+  });
+});
+
 type Disc = { label: string; at: [number, number]; size?: number };
 
 /**

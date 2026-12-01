@@ -427,6 +427,49 @@ dd {
   cursor: crosshair;
 }
 
+/* The markers of the bifurcations. Each is a small diamond, in a button the size of a finger on a touch screen. */
+
+.marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mark {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: help;
+}
+
+.mark::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid var(--fg);
+  background: var(--bg);
+  transform: rotate(45deg);
+}
+
+@media (pointer: coarse) {
+  .mark {
+    width: var(--control);
+    height: var(--control);
+    margin: calc(var(--control) / -2) 0 0 calc(var(--control) / -2);
+  }
+
+  .mark::before {
+    inset: calc(var(--control) / 2 - 4px);
+  }
+}
+
 /* The table */
 
 #table {

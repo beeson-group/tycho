@@ -434,6 +434,24 @@ describe('the closing rule', () => {
     }
     expect(closure(stroke)).toBeNull();
   });
+  it('takes less than twice the time of a fit of 128 control points on a long stroke, also when the bounds of its quarters overlap', () => {
+    // a stroke of 6535 samples, 3 px apart, that runs back and forth on a line, and then on another line 40 px above it
+    const bounce = (i: number, from: number, to: number): number => from + Math.abs(((3 * i + to - from) % (2 * (to - from))) - (to - from));
+    const stroke = [0, -30];
+    for (let i = 0; i < 2100; i++) stroke.push(bounce(i, 0, 180), 35);
+    stroke.push(220, 35, 220, -5);
+    for (let i = 0; i < 4500; i++) stroke.push(bounce(i, 25, 155), -5);
+    const time = (f: () => unknown): number => {
+      const runs = Array.from({ length: 9 }, () => {
+        const t0 = performance.now();
+        f();
+        return performance.now() - t0;
+      });
+      return runs.sort((a, b) => a - b)[4]!;
+    };
+    // the live ring of the closing radius needs the closing rule in every frame in which the stroke grows, as the fit does
+    expect(time(() => closure(stroke))).toBeLessThan(2 * time(() => fitStroke(stroke, false, MAX_CONTROL_POINTS)));
+  });
   it('leaves a stroke of less than 64 px open, although its ends are within 16 px', () => {
     expect(closure(arc(100, 100, 9, 0, 6, 30))).toBeNull();
     expect(closure([0, 0, 10, 0, 10, 10, 0, 10])).toBeNull();

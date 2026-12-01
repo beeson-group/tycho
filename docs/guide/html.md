@@ -68,8 +68,10 @@ Shift with a drag, or a drag with the right button, pans the view, and the wheel
 While the pointer is over such a panel, its keys are listed at its foot, except under `minimal` and `kiosk` and on a device whose pointer does not hover, such as a phone.
 
 A colorbar shows a colormap against its values at the top right of a panel.
+Its two end numbers are written with as many significant digits as show their difference, and at least three.
 When a shared parameter input is over the same parameter, the colorbar acts as a second slider for this input, except on a kiosk page.
-A click or a drag on the colorbar jumps the input to the stop nearest the value under the pointer, and with the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
+A click or a drag on the colorbar sets the input to the value under the pointer, as a range input does, and the member with the nearest value is shown.
+With the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
 
 The keys below act while the viewer element has the keyboard focus, also on one of its tabs or buttons, unless the control takes the key itself, as a button takes Space.
 In a text field or a select, every key is left to the field.

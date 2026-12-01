@@ -183,6 +183,8 @@ The rule is `input` for an id that the scene does not declare and for a value th
 The rule is `input-scope` for an input that is kept per panel when `panel` is not the key of a shown panel.
 
 A colorbar is a slider of a shared input of kind `parameter`, as described under [Using the page](../guide/html.md#using-the-page).
+A drag on it gives the value under the pointer, also between the values of the members that the colored layer draws.
+A page that draws a few members of a family can thus select among all of them, one by one.
 The same holds for a scene that `loadArrays` showed, and a call of `updateArrays` during a drag on the bar does not end the drag.
 The page below shows a family that is colored by the parameter `jacobi`, with the shared input `c` over this parameter.
 It integrates the orbit of the member that the person at the page selects on the colorbar, where `integrate` is a function of the page that returns the arrays of this orbit.

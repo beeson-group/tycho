@@ -776,6 +776,12 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(themed('#102030', hostTheme(scene, 'dark', none))).toBe('#050505');
       expect(themed('#123456', hostTheme(scene, 'dark', none))).toBe('#123456');
     });
+    it('takes the color of sketches and pulls from the custom property --tycho-sketch of the host, and does not have one without it', () => {
+      const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };
+      expect(hostTheme(scene, 'dark', (p) => (p === '--tycho-sketch' ? ' #0AF ' : ''))).toMatchObject({ ...PALETTES.dark, sketch: '#00aaff' });
+      expect(hostTheme(scene, null, (p) => (p === '--tycho-sketch' ? '#123456' : ''))).toMatchObject({ ...scene, sketch: '#123456' });
+      expect(hostTheme(scene, 'dark', () => '')).not.toHaveProperty('sketch');
+    });
     it('reads a form of a color it cannot parse only through a canvas, and ignores what is not a color', () => {
       expect(cssColorHex('#AbCdEf')).toBe('#abcdef');
       expect(cssColorHex('')).toBeNull();

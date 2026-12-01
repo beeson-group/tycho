@@ -8,6 +8,12 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Board
+
+A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page sets, and the viewer sends it to the page as an event.
+
+Avoid "canvas" and "whiteboard".
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.
@@ -37,6 +43,16 @@ Avoid "active channel" and "independent variable".
 How the clock places each trajectory. In mode "fraction", every trajectory runs from its first to its last sample in one loop, whatever its period. In mode "epoch", every trajectory shows the same value of the clock channel, which is usually a time.
 
 Avoid "value" for the mode "epoch".
+
+## Closing rule
+
+The rule by which the viewer decides on the release of a stroke whether its sketch is closed, from where the stroke crosses itself and from how near it ends to its start.
+
+## Control point
+
+One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points, and an open sketch starts at its first control point and ends at its last one. The person at the page drags a control point to bend the curve near it.
+
+Avoid "handle", "node", and "vertex".
 
 ## Convention
 
@@ -166,6 +182,12 @@ An input that stores a mutable list of 2D coordinates edited in a compact 2D pic
 
 Avoid "picker_state".
 
+## Pull
+
+A vector that the person at the page draws on a board by a drag, from an origin to the pointer, as the band of a slingshot is pulled. The viewer sends the pull to the page while it is drawn, and keeps nothing of it.
+
+Avoid "drag" and "arrow", which is a kind of layer.
+
 ## Readout
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.
@@ -197,6 +219,12 @@ What is shown on a page, as described by the scene document `scene.tys` and the 
 ## Scene document
 
 The JSON file `scene.tys`, in which what is drawn from the arrays of the data container, and how, is described.
+
+## Sketch
+
+A curve that the person at the page draws on a board, kept as a cubic B-spline that the viewer fits to the stroke, i.e. to the path of the pointer from its press to its release.
+
+Avoid "drawing", "path", and "curve" for the fitted spline with its control points.
 
 ## Slider
 

@@ -9,7 +9,8 @@ const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
-const COLORMAP = 'blues';
+// one hue, teal, from dark to pale
+const COLORMAP = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
 
 /** The parameters of a member that the page shows, each with its label, its explanation, and its unit. */
 const PARAMETER = {
@@ -47,8 +48,8 @@ const TIP = {
 };
 
 const PALETTE = {
-  dark: { accent: '#5aa9ff', ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.2, 0.85] },
-  light: { accent: '#1560bd', ink: '#141413', dim: '#77756f', truncate: [0, 0.6] },
+  dark: { accent: '#00b9bc', ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.3, 1] },
+  light: { accent: '#006c78', ink: '#141413', dim: '#77756f', truncate: [0, 0.62] },
 };
 
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);

@@ -642,7 +642,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
       it('colors the family by the chosen parameter, with one colorbar that is titled as the parameter', async () => {
         const colors = await run<
-          { by: string; color: { parameter?: string; colormap?: string; range?: number[] }; label: string; bars: number; moved: string[] }[]
+          { by: string; color: { parameter?: string; colormap?: string[]; range?: number[] }; label: string; bars: number; moved: string[] }[]
         >(`
           const v = document.querySelector('tycho-viewer');
           const shown = (e) => e.getClientRects().length > 0;
@@ -658,7 +658,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         for (const c of colors) {
           expect(c.color.parameter).toBe('value');
-          expect(c.color.colormap).toBe('blues');
+          expect(c.color.colormap).toEqual(['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb']);
           expect(c.bars).toBe(1);
           expect(c.moved).toEqual([]);
         }

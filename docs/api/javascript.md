@@ -211,6 +211,7 @@ On release, the closing rule decides whether the sketch is closed, where L is th
 3. Any other stroke stays open, and so does every stroke with L below 64 px.
 
 While a release would close the stroke, a ring of the closing radius is drawn around its start.
+The ring of a stroke of more than 1,000 samples is decided on every k-th sample, for the least k that leaves 1,000 at most, hence the release, which reads every sample, may decide otherwise.
 
 The sketches of a panel are drawn while its mode is `'sketch'`, each with its curve, its control polygon, and its control points.
 In the modes `'off'` and `'pull'`, the sketches of a panel are kept and are not drawn.

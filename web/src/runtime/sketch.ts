@@ -11,6 +11,8 @@ export const MAX_CONTROL_POINTS = 128;
 export const SPACING = 2;
 /** The length in px below which a stroke is never closed. */
 export const MIN_CLOSED_LENGTH = 64;
+/** The largest number of samples to which the closing rule is applied in a frame of a stroke that is still drawn. */
+export const LIVE_SAMPLES = 1000;
 
 const MIN_CONTROL_POINTS = DEGREE + 1;
 /** The search for the number of control points tests every number up to this one, and hence finds the fewest that fit. */
@@ -416,4 +418,18 @@ export function thin(points: ArrayLike<number>): Float64Array {
   }
   if (out.length === 2 && m > 1) out.push(points[2 * m - 2], points[2 * m - 1]);
   return Float64Array.from(out);
+}
+
+/**
+ * At most `most` of the samples of a stroke, namely every k-th sample from the first on, for the least k that leaves few enough, and the
+ * last sample. A stroke of `most` samples or fewer is returned as it is.
+ */
+export function subsample(samples: ArrayLike<number>, most: number): ArrayLike<number> {
+  const m = samples.length >> 1;
+  const step = Math.ceil((m - 1) / (most - 1));
+  if (step <= 1) return samples;
+  const out: number[] = [];
+  for (let i = 0; i < m - 1; i += step) out.push(samples[2 * i], samples[2 * i + 1]);
+  out.push(samples[2 * m - 2], samples[2 * m - 1]);
+  return out;
 }

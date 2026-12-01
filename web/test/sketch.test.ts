@@ -10,8 +10,10 @@ import {
   fitSpline,
   fitStroke,
   knots,
+  LIVE_SAMPLES,
   MAX_CONTROL_POINTS,
   samplePoints,
+  subsample,
   thin,
   TOLERANCE,
 } from '../src/runtime/sketch';
@@ -466,6 +468,23 @@ describe('the closing rule', () => {
 describe('the thinning of points', () => {
   it('keeps the first point and every point that is at least 2 px from the last one kept', () => {
     expect([...thin([0, 0, 1, 0, 1.9, 0, 2, 0, 3, 0, 4.5, 0, 4.6, 0])]).toEqual([0, 0, 2, 0, 4.5, 0]);
+  });
+  it('leaves 1000 samples at most of a stroke that is still drawn, namely every k-th sample and the last', () => {
+    expect(LIVE_SAMPLES).toBe(1000);
+    const line = (count: number): number[] => Array.from({ length: count }, (_, i) => [3 * i, i % 7]).flat();
+    const whole = line(1000);
+    expect(subsample(whole, LIVE_SAMPLES)).toBe(whole);
+    for (const count of [1001, 1999, 2000, 6535, 30000]) {
+      const few = subsample(line(count), LIVE_SAMPLES);
+      expect(few.length / 2, `of ${count} samples`).toBeLessThanOrEqual(1000);
+      expect(few.length / 2, `of ${count} samples`).toBeGreaterThan(500);
+      expect(point(few, 0)).toEqual([0, 0]);
+      expect(point(few, few.length / 2 - 1)).toEqual([3 * (count - 1), (count - 1) % 7]);
+    }
+    // of 2000 samples, every third is kept, and then the last
+    const third = subsample(line(2000), LIVE_SAMPLES);
+    expect(Array.from(third).slice(0, 6)).toEqual([0, 0, 9, 3, 18, 6]);
+    expect(third.length / 2).toBe(668);
   });
   it('keeps the last point as well when it would keep the first alone', () => {
     expect([...thin([5, 5, 5.5, 5, 6, 5])]).toEqual([5, 5, 6, 5]);

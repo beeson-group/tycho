@@ -3,7 +3,7 @@
 import { ACCENT, mixHex, type Theme } from './colors.js';
 import { rgba } from './paint.js';
 import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
-import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, samplePoints, SPACING, thin } from './sketch.js';
+import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
 /** What a press on a panel of a 2d camera does: it moves the camera, draws a sketch, or draws a pull. */
 export type BoardMode = 'off' | 'sketch' | 'pull';
@@ -600,7 +600,8 @@ export class Board {
       // a stroke grows by a few samples per frame, hence the search starts at the number of control points of the last fit, which passes in most frames
       refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
-      g.ring = closure(px)?.radius ?? null;
+      // the closing rule compares the two end quarters of a stroke segment by segment, hence a frame applies it to a bounded number of samples
+      g.ring = closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
       this.sketchEvent(g.pid, 'add', true, g.sketch, g.board);
     }
   }

@@ -11,6 +11,7 @@ import { Container } from '../src/container';
 import { Board, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
 import { mixHex, PALETTES } from '../src/runtime/colors';
 import type { PanelAreaRenderer, PanelPlane } from '../src/runtime/renderer';
+import { closure, ends, LIVE_SAMPLES, subsample } from '../src/runtime/sketch';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { Chrome, findChrome } from './chrome-driver';
@@ -886,6 +887,47 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await mouse('mouseReleased', [cx + 80, cy + 20]);
     await frames();
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['end']);
+  }, 60000);
+
+  it('decides the ring of a stroke of more than 1000 samples on every k-th sample, and closes the stroke on release by all its samples', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    // an arc of 4.2 rad with a radius of 80 px, whose ends are 138 px apart. every second sample is 3 px further out, hence the samples
+    // are 3 px apart, and the stroke is many times as long as the arc
+    const arcOf = (count: number): [number, number][] =>
+      Array.from({ length: count }, (_, i) => {
+        const angle = (4.2 * i) / (count - 1);
+        return [cx + (80 + 3 * (i % 2)) * Math.cos(angle), cy + (80 + 3 * (i % 2)) * Math.sin(angle)];
+      });
+    const draw = async (path: [number, number][]): Promise<{ ring: number | null; added: SketchEvent }> => {
+      await call(`v.clearSketches('p1')`);
+      await mouse('mousePressed', path[0]!);
+      await chrome.evaluate(`(() => {
+        for (const [clientX, clientY] of ${JSON.stringify(path.slice(1))}) {
+          const at = { clientX, clientY, pointerId: pressed.pointerId, pointerType: pressed.pointerType, isPrimary: true, buttons: 1 };
+          pressed.target.dispatchEvent(new PointerEvent('pointermove', { ...at, bubbles: true, composed: true }));
+        }
+      })()`);
+      await frames();
+      const ring = await call<number | null>(`v.board.gesture.ring`);
+      await mouse('mouseReleased', path[path.length - 1]!);
+      await frames();
+      return { ring, added: (await events<SketchEvent>()).pop()! };
+    };
+    // the closing radius of 900 samples is 8 % of 2700 px, and the ends are within it
+    const short = arcOf(900);
+    const whole = await draw(short);
+    expect(whole.ring).toBeCloseTo(ends(short.flat()).radius, 3);
+    expect(whole.ring).toBeGreaterThan(200);
+    expect(whole.added).toMatchObject({ change: 'add', live: false, join: { how: 'gap' }, sketch: { closed: true } });
+    // of 1201 samples, the ring is decided on every second, which lie on the arc of 336 px, whose closing radius is 27 px
+    const long = arcOf(1201);
+    expect(closure(subsample(long.flat(), LIVE_SAMPLES))).toBeNull();
+    const thinned = await draw(long);
+    expect(thinned.ring).toBeNull();
+    expect(thinned.added).toMatchObject({ change: 'add', live: false, join: { how: 'gap' }, sketch: { closed: true } });
+    expect(thinned.added.join!.radius).toBeCloseTo(ends(long.flat()).radius, 3);
   }, 60000);
 
   it('draws along x and z on a panel of the plane xz', async () => {

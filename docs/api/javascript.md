@@ -177,6 +177,7 @@ The wheel, the middle and the right mouse button, and two fingers still move the
 A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
 The removal of the viewer from the page cancels the stroke or the pull as well.
 Its last event is then sent from a viewer that is not in the document, hence only a listener on the viewer itself gets it.
+An error that the viewer shows in place of its panels, as after a `load` that fails, cancels the stroke or the pull too.
 The boards are neither drawn nor given the pointer on a viewer with the attribute `kiosk`, and they are not drawn in a video export.
 A page sets the color of sketches and pulls with the custom property `--tycho-sketch`, as described under [the element](#the-element).
 

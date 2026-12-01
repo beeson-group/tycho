@@ -1193,6 +1193,59 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'end']);
   }, 60000);
 
+  it('cancels a pull, a stroke, and the drag of a control point when a load fails, and does not send their result at the release', async () => {
+    // the viewer shows the error in place of its panels, and the pressed mouse is still captured by the element of the panel
+    const fail = async (): Promise<void> => {
+      await chrome.evaluate(`v.load('{', new Uint8Array())`);
+      expect(await call(`v.shadowRoot.querySelector('.status').textContent`)).toMatch(/cannot be read/);
+    };
+    await open();
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await mouse('mousePressed', [cx, cy]);
+    await mouse('mouseMoved', [cx + 30, cy - 35]);
+    await frames();
+    await fail();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
+    await mouse('mouseReleased', [cx + 30, cy - 35]);
+    expect(await events()).toEqual([]);
+
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await mouse('mousePressed', [cx - 60, cy]);
+    for (let i = 1; i <= 12; i++) await mouse('mouseMoved', [cx - 60 + 10 * i, cy + 2 * i]);
+    await frames();
+    await fail();
+    const stroke = await events<SketchEvent>();
+    expect(stroke.length).toBeGreaterThan(1);
+    expect(stroke.pop()).toMatchObject({ change: 'remove', live: false });
+    expect(stroke.every((e) => e.change === 'add' && e.live)).toBe(true);
+    await mouse('mouseReleased', [cx + 60, cy + 24]);
+    expect(await events()).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await drag(arc(cx, cy, 100, 3.6, 5.8));
+    const before = (await events<SketchEvent>()).pop()!.sketch!;
+    const at = onPage(p, before.controlPoints[6]!, before.controlPoints[7]!);
+    await mouse('mousePressed', at);
+    await mouse('mouseMoved', [at[0] + 40, at[1] - 30]);
+    await frames();
+    await fail();
+    const edits = await events<SketchEvent>();
+    expect(edits.map((e) => [e.change, e.live])).toEqual([
+      ['edit', true],
+      ['edit', false],
+    ]);
+    expect(edits[0]!.sketch!.controlPoints).not.toEqual(before.controlPoints);
+    expect(edits[1]!.sketch!.controlPoints).toEqual(before.controlPoints);
+    await mouse('mouseReleased', [at[0] + 40, at[1] - 30]);
+    expect(await events()).toEqual([]);
+    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([before]);
+  }, 60000);
+
   it('goes on with a stroke and a pull that leave the panel area, and ends them where the pointer is released', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);

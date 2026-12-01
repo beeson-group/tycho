@@ -846,10 +846,12 @@ export class TychoViewerElement extends Base {
     this.addEventListener('keydown', (ev) => this.onKey(ev));
   }
 
+  /** Shows an error in place of the panels, which ends the stroke or the pull that was drawn on them. */
   private fail(message: string): void {
     this.statusEl.hidden = false;
     this.statusEl.className = 'status error';
     this.statusEl.textContent = message;
+    this.board.cancel();
   }
 
   /** The element that `selector` matches, or null when it does not match any or is not a valid selector, as most URLs are not. */

@@ -644,7 +644,10 @@ export class Board {
     body?.dispatchEvent(new PointerEvent('pointerdown', press));
   }
 
-  /** Ends the gesture under way without its result, as a second finger, a change of the mode, and the removal of the viewer from the page do. */
+  /**
+   * Ends the gesture under way without its result, as a second finger, a change of the mode, an error in place of the panels, and the
+   * removal of the viewer from the page do.
+   */
   cancel(): void {
     const g = this.gesture;
     if (g === null) return;

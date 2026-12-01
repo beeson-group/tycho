@@ -244,7 +244,7 @@ The control that sets an input of kind parameter or number, stopping at paramete
 
 ## Slot
 
-One of the two selected orbits of the catalog page, the departure orbit and the arrival orbit.
+The choice of one family branch of a catalog and of one of its members, with the filters of the members. The catalog page has one slot, and a page that compares two orbits has two.
 
 ## Source
 

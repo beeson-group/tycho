@@ -1,8 +1,8 @@
-# The periodic-orbit catalog
+# The periodic orbit catalog
 
 The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page is built, and where its input is downloaded from, is described in the docstring of [`build.py`](build.py).
 
-[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a drawing from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
+[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
 
 ## Importing the module
 
@@ -31,20 +31,20 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. A branch that is the mirror image of another branch is computed from it at its first use. |
-| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(property, i)`, `extent(property)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
+| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, selected with `select(i)`, and previewed with `spread(count)`. |
 | `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
-| `units` | The factors and the names of the units of a system, which are nondimensional or km, km/s, and days. |
+| `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
-| `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves in the xy plane and their distance, as described under the drawing test. |
-| `TOLERANCE`, `PROPERTIES` | The default tolerance of `propagate`, and the properties by which members are filtered. |
+| `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves in the xy plane and their distance, as described under the sketch test. |
+| `TOLERANCE`, `PARAMETERS` | The default tolerance of `propagate`, and the parameters by which members are filtered. |
 
 ## Integrator
 
 In `propagate`, a state is propagated with the 5(4) pair of [Dormand and Prince](<https://doi.org/10.1016/0771-050X(80)90013-3>) in adaptive steps. One number is taken as the relative and as the absolute tolerance.
 
-The default tolerance, $10^{-12}$, was chosen from the measurements below. For them, nine members of every branch of JPL's catalog, spread evenly over the branch, were propagated over one period. These are 2430 orbits in the 7 systems. The closure of an orbit is the distance between its first and its last position, in nondimensional length units. The times were measured in Node on one laptop, and are meant for comparing the rows.
+The default tolerance, $10^{-12}$, was chosen from the measurements below. For them, nine members of every branch of JPL's catalog, spread evenly over the branch, were propagated over one period. These are 2430 orbits in the 7 systems. The closure of an orbit is the distance between its first and its last position, in the nondimensional length unit DU, which JPL calls LU. The times were measured in Node on one laptop, and are meant for comparing the rows.
 
 | Tolerance | Steps, mean | Time per orbit, mean | Closure, median | Closure, 99% of the orbits |
 | --- | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ The default tolerance, $10^{-12}$, was chosen from the measurements below. For t
 | $10^{-12}$ | 789 | 0.33 ms | $3.2 \times 10^{-11}$ | $6.9 \times 10^{-9}$ |
 | $10^{-13}$ | 1228 | 0.51 ms | $3.7 \times 10^{-12}$ | $1.1 \times 10^{-9}$ |
 
-With $10^{-12}$, 99% of the orbits are closed to less than $10^{-8}$ length units, and the slowest orbit of the sample takes about 3 ms. The largest closure is $10^{-5}$ at every tolerance from $10^{-10}$ on. It is the closure of one member of the Sun-Earth axial family at L5, whose initial state in JPL's data is not closer to a periodic orbit. The value of `jacobi` differs from the Jacobi constant in JPL's data by at most $7 \times 10^{-15}$.
+With $10^{-12}$, 99% of the orbits are closed to less than $10^{-8}$ DU, and the slowest orbit of the sample takes about 3 ms. The largest closure is $10^{-5}$ at every tolerance from $10^{-10}$ on. It is the closure of one member of the Sun-Earth axial family at L5, whose initial state in JPL's data is not closer to a periodic orbit. The value of `jacobi` differs from the Jacobi constant in JPL's data by at most $7 \times 10^{-15}$.
 
 The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method propagated 37 orbits at a tolerance of $10^{-13}$. Of them, 23 are members of JPL's catalog and 14 are members that PyDyLAN added, and all 7 systems are among them. After half a period and after one period, every entry of the state of `propagate` differs from the one of PyDyLAN by less than $3 \times 10^{-10}$. The orbits are in `web/test/periodic-orbit-catalog.pydylan.json`, and the test of the module holds the difference below $10^{-9}$.
 
@@ -66,29 +66,29 @@ With another number $n$ of samples, sample $j$ lies at the step position $j s / 
 
 In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 
-The two selected orbits are shown over the same time, which is the longer of their two periods. The shorter orbit is repeated over this time with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit whose period is less than a 63rd of the longer one is repeated 63 times, and its marker then rests at its initial state in the rotating frame until the longer orbit has ended its period. This is then written under the viewer.
+A page that shows two orbits over the same time repeats the shorter one with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit whose period is less than a 63rd of the time is repeated 63 times, and it then stays at its initial state in the rotating frame. The page of this example shows one orbit over its own period, without `tile`.
 
-## Drawing test
+## Sketch test
 
-For a planar family, the page offers the control "Draw it yourself". With it the orbits are hidden, and the xy panel becomes a board of the viewer, on which the person draws the selected member as one closed curve. When the orbits are shown again, the page states the distance of the drawing from this member, and the member of the branch that is nearest to the drawing.
+With the module, a page can test how well the person at the page sketches a member of a planar family. Such a page hides the orbits and turns an xy panel of its viewer into a board, on which the person sketches the member as one closed curve. When the orbits are shown again, the page states the distance of the sketch from this member, and the member of the branch that is nearest to the sketch. The page of this example has no board, and this part of the module is not used in it.
 
-A curve is a flat array of the x and the y of its points, in nondimensional length units, and its last point is joined to its first. A sketch of the board is turned into a curve with `splineCurve`, and a propagated orbit with `orbitCurve`. With `resample`, a curve is sampled again at equal steps of its length.
+A curve is a flat array of the x and the y of its points, in DU, and its last point is joined to its first. A sketch of the board is turned into a curve with `splineCurve`, and a propagated orbit with `orbitCurve`. With `resample`, a curve is sampled again at equal steps of its length.
 
 ```js
-const drawing = resample(splineCurve(sketch.controlPoints), 256);
-const { mean, largest } = branch.distance(slot.member, drawing);
-const nearest = branch.nearest(drawing); // { index, mean, largest }
+const curve = resample(splineCurve(sketch.controlPoints), 256);
+const { mean, largest } = branch.distance(slot.member, curve);
+const nearest = branch.nearest(curve); // { index, mean, largest }
 ```
 
 `curveDistance` returns two numbers. The mean distance is the average of two means, from each point of one curve to the polyline of the other. The largest distance is the larger of the two largest such distances. Both are measured at the points of the two curves only. The largest distance is therefore near the Hausdorff distance of the curves only when both have many points, as the curves of `resample` and `orbitCurve` have. Both distances are independent of the direction and of the first point of a curve.
 
-In `Branch.distance`, the drawing is compared with the orbit of one member, sampled 512 to 1024 times at a tolerance of $10^{-9}$. With a drawing of 256 points, the mean distance of a member from its own curve is below $3 \times 10^{-4}$ length units, and the largest distance below $3 \times 10^{-3}$, for the members of the test.
+In `Branch.distance`, the sketch is compared with the orbit of one member, sampled 512 to 1024 times at a tolerance of $10^{-9}$. With a sketch of 256 points, the mean distance of a member from its own curve is below $3 \times 10^{-4}$ DU, and the largest distance below $3 \times 10^{-3}$, for the members of the test.
 
-In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the drawing and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated has infinite distances. When no member of the branch can be propagated, the distances of the returned member are infinite, and a member is then not named on the page.
+In `Branch.nearest`, every member of the branch is first compared coarsely, with 48 points of the sketch and 32 to 48 samples of the orbit at a tolerance of $10^{-6}$. The 8 best members are then compared as in `Branch.distance`, and so are the neighbors of the best of them, for as long as a neighbor is nearer. A member that cannot be propagated has infinite distances. When no member of the branch can be propagated, the distances of the returned member are infinite, and a page then names no member.
 
-`Branch.search` is the same search as a generator. It yields after each comparison of a member, with the number of comparisons so far, and it returns what `Branch.nearest` returns. On the page, the generator is run for about 12 ms at a time, and a frame is drawn between two such runs, so that the playback and the controls stay alive. A search is dropped when its drawing is cleared or its slot is moved to another branch.
+`Branch.search` is the same search as a generator. It yields after each comparison of a member, with the number of comparisons so far, and it returns what `Branch.nearest` returns. A page runs the generator for about 12 ms at a time, and lets the browser draw a frame between two such runs, so that the playback and the controls stay alive.
 
-For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, another member may be returned in place of the nearest one. The distance of the drawing from the returned member is then within about $10^{-3}$ length units of the smallest distance. In the Saturn-Enceladus family, the xy curves of all members agree within about $10^{-5}$ length units, and the returned member is one of them.
+For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the processor slowed down 6 times, on the laptop of the measurements above. The search is slow for the long-period families of a system with a small mass ratio, whose orbits last hundreds of revolutions of the primaries. For the 242 members of the Saturn-Enceladus long-period family at L4, it takes 2.8 s with the same slowdown. In these families, and where the xy curves of distant members of a family almost coincide, another member may be returned in place of the nearest one. The distance of the sketch from the returned member is then within about $10^{-3}$ DU of the smallest distance. In the Saturn-Enceladus family, the xy curves of all members agree within about $10^{-5}$ DU, and the returned member is one of them.
 
 ## Tests
 

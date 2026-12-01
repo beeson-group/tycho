@@ -1,6 +1,6 @@
 # Gallery
 
-Each page here but the periodic-orbit catalog is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
+Each page here but the periodic orbit catalog is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
 The page is built for each release, attached as a file to its [GitHub Release](https://github.com/beeson-group/tycho/releases), and copied into this site when the site is built.
 The page thus always matches the release whose runtime wrote it.
 
@@ -124,11 +124,11 @@ Every family branch is thinned to at most 1000 members, at equal steps along the
 A branch that is the mirror image of another one, such as the southern halo orbits, is not stored, and the page computes it.
 
 ```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
-<a href="examples/periodic-orbit-catalog.html"><img class="tycho-poster" src="examples/periodic-orbit-catalog.png" alt="A still of the periodic-orbit catalog page"></a>
+<a href="examples/periodic-orbit-catalog.html"><img class="tycho-poster" src="examples/periodic-orbit-catalog.png" alt="A still of the periodic orbit catalog page"></a>
 ```
 
 ```{only} periodic_orbit_catalog_page
-[Open the periodic-orbit catalog page](site:examples/periodic-orbit-catalog.html).
+[Open the periodic orbit catalog page](site:examples/periodic-orbit-catalog.html).
 The interactive page has a size of {{ periodic_orbit_catalog_size }}, about {{ periodic_orbit_catalog_transfer }} to download in compressed form, and it opens separately.
 ```
 

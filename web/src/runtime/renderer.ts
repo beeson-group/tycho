@@ -478,6 +478,12 @@ export class Shared {
     return v;
   }
 
+  /** Has three upload `array` again, which was written again in place. */
+  touch(array: Float32Array): void {
+    for (const v of this.cache.values())
+      if ((v instanceof THREE.BufferAttribute || v instanceof THREE.InterleavedBuffer) && v.array === array) v.needsUpdate = true;
+  }
+
   /** Disposes of the geometries. three deletes a buffer on the GPU only with a geometry that holds it and that it drew on the WebGL context. */
   dispose(): void {
     for (const v of this.cache.values()) if (v instanceof THREE.BufferGeometry) v.dispose();
@@ -1014,6 +1020,8 @@ interface TrajectorySource {
   kernel: boolean;
   /** For a dashed layer, the arclength of every sample from the first of its trajectory in the frame of the buffers, else null. */
   dist: Float32Array | null;
+  /** The arclengths of a free aspect as two vertices per segment, which are kept by this source alone, else null. */
+  distPairs: Float32Array | null;
 }
 
 /**
@@ -1078,7 +1086,7 @@ class Pass {
         u: ctx.shared.get(`u\0${set.id}\0${readings.channel}`, () => pairReadings(set, readings.u)),
         tr: ctx.shared.get(`t\0${set.id}`, () => pairTrajectories(set)),
         col: c.kind === 'sample' ? ctx.shared.get(`c\0${set.id}\0${colorKey}`, () => pairs(set, c.rgb, 3)) : null,
-        dist: dist === null ? null : ctx.shared.get(`d\0${set.id}\0${display}\0${keyOf(dist)}`, () => pairs(set, dist, 1)),
+        dist: dist === null ? null : (this.src.distPairs ?? ctx.shared.get(`d\0${set.id}\0${display}\0${keyOf(dist)}`, () => pairs(set, dist, 1))),
       };
     }
     const s = set.start(what);
@@ -1312,8 +1320,7 @@ function trajectoryTexture(trajectories: number): { data: Float32Array; texture:
  * The arclength of every sample from the first of its trajectory, along the positions `pos` of x, y, z per sample, with the
  * component along axis `up` scaled by `ratio`, so that a free aspect, which scales the two axes of the plane apart, dashes evenly.
  */
-function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1): Float32Array {
-  const out = new Float32Array(set.samples);
+function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out: Float32Array = new Float32Array(set.samples)): Float32Array {
   const k = [1, 1, 1];
   k[up] = ratio;
   for (let t = 0; t < set.trajectories; t++) {
@@ -1510,6 +1517,7 @@ export class TrajectoryDraw implements Draw {
       coloring: color,
       kernel: this.kernel !== null,
       dist: dashed ? ctx.shared.get(`dist\0${set.id}\0${this.geo.frame}`, () => arclengths(set, this.geo.positions)) : null,
+      distPairs: null,
     };
     this.width = layer.width ?? 1;
     this.hiWidth = layer.highlight?.width ?? this.width;
@@ -1592,15 +1600,23 @@ export class TrajectoryDraw implements Draw {
 
   /**
    * Sets the pixels per unit of the display frame across and up the screen, which a dash is measured in. Under a free aspect the two
-   * differ, and the arclengths are computed again, and the passes built again, when their ratio changes.
+   * differ, and the arclengths are computed again, and the passes built again, when their ratio changes. The arclengths of a free aspect
+   * are kept in arrays of this layer alone. They are written again into the same arrays, so that three uploads them into the same buffers.
    */
   setPixels(across: number, up: number): void {
-    if (this.uniforms.uPixels === undefined || this.src.dist === null) return;
+    const s = this.src;
+    if (this.uniforms.uPixels === undefined || s.dist === null) return;
     this.uniforms.uPixels.value = across;
     const ratio = up / Math.max(across, 1e-12);
     if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return;
     this.dashRatio = ratio;
-    this.src.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
+    if (s.distPairs === null) {
+      s.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
+      s.distPairs = pairs(this.set, s.dist, 1);
+    } else {
+      arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio, s.dist);
+      s.ctx.shared.touch(pairs(this.set, s.dist, 1, s.distPairs));
+    }
     for (const p of this.passes.values()) {
       p.holder.removeFromParent();
       p.dispose();

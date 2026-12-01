@@ -453,8 +453,7 @@ function eachSegment(set: SetData, f: (j: number, s: number) => void): void {
 }
 
 /** Per-sample values of width `k`, as two vertices per segment. */
-export function pairs(set: SetData, values: ArrayLike<number>, k: number): Float32Array {
-  const out = new Float32Array(2 * k * segmentCount(set));
+export function pairs(set: SetData, values: ArrayLike<number>, k: number, out: Float32Array = new Float32Array(2 * k * segmentCount(set))): Float32Array {
   eachSegment(set, (j, s) => {
     for (let c = 0; c < k; c++) {
       out[2 * k * j + c] = values[k * s + c]!;

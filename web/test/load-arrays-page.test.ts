@@ -387,6 +387,43 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, error: 0 });
   }, 120000);
 
+  it('draws a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
+    const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
+      const v = await second((s) => {
+        s.panels.main.camera = { kind: '2d', aspect: 'free' };
+        for (const layer of s.panels.main.layers) layer.dash = [12, 8];
+      });
+      // the viewer is drawn by hand from here on, twice per width, since the passes of a new aspect are filled at the second draw
+      cancelAnimationFrame(v.raf);
+      v.raf = 0;
+      v.schedule = () => {};
+      const r = v.renderer;
+      const g = context(v);
+      const picture = (w) => {
+        for (let k = 0; k < 2; k++) r.renderAt(v.store.state, 0.6, w, 540, 1);
+        const pixels = new Uint8Array(4 * g.drawingBufferWidth * g.drawingBufferHeight);
+        g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pixels);
+        return pixels.join();
+      };
+      // the arclengths of a dash are computed for the aspect of the panel, hence they change with its width
+      const narrow = picture(600);
+      const wide = picture(800);
+      const before = [held(v), r.gl.info.memory.geometries];
+      let same = true;
+      for (let k = 0; k < 20; k++) {
+        same &&= picture(600) === narrow;
+        same &&= picture(800) === wide;
+      }
+      const grew = [held(v) - before[0], r.gl.info.memory.geometries - before[1]];
+      // the draws of new arrays compute their arclengths for the width of their first draw
+      await v.updateArrays(half());
+      const result = { same: same && picture(800) === wide, differ: narrow !== wide, grew, error: g.getError() };
+      v.remove();
+      return result;
+    })()`);
+    expect(result).toEqual({ same: true, differ: true, grew: [0, 0], error: 0 });
+  }, 120000);
+
   it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
     await after(`await viewer.loadArrays(scene('first'), half())`);
     const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);

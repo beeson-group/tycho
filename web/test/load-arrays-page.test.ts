@@ -243,6 +243,27 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
+  it('decodes the image of a body from a typed array over shared memory', async () => {
+    const errors = await chrome.evaluate<(string | null)[]>(`(async () => {
+      const s = scene('moon');
+      s.version = '0.4';
+      s.bodies = { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } };
+      s.panels.main.layers.push({ kind: 'body', body: 'moon' });
+      const c = new OffscreenCanvas(8, 8);
+      c.getContext('2d').fillRect(0, 0, 8, 8);
+      const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      // the memory of a WebAssembly module that threads share is a SharedArrayBuffer, also on a page that is not cross-origin isolated
+      const moon = new Uint8Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer, 0, png.length);
+      moon.set(png);
+      await viewer.loadArrays(s, { ...half(), moon });
+      await settle();
+      await viewer.renderer.ready();
+      await settle();
+      return ['p1', 'p2'].map((pid) => viewer.renderer.panels.get(pid).error);
+    })()`);
+    expect(errors).toEqual([null, null]);
+  }, 120000);
+
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);
     const rules = await chrome.evaluate<string[]>(`(async () => {

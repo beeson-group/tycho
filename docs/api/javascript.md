@@ -258,6 +258,7 @@ The promise is also rejected when the viewer does not show a scene of `loadArray
 The arrays are not copied, and the viewer reads them for as long as their scene is shown.
 The page must hence not write into a typed array before a later call has replaced it.
 A typed array over the memory of a WebAssembly module is detached when this memory grows, hence the page gives a new typed array, or a copy, after the memory grew.
+A typed array over a shared memory, i.e. a `SharedArrayBuffer`, is not detached, and it keeps its length when the memory grows.
 The image of a body is decoded once per typed array that holds its file, hence another image is given as another typed array.
 
 The state of a scene that `loadArrays` showed is neither restored from the local storage nor stored there.

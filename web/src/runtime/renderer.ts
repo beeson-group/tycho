@@ -2060,7 +2060,9 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   if (t === undefined) {
     t = (async () => {
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), { imageOrientation: 'flipY' });
+      // a Blob does not take a view of a SharedArrayBuffer, e.g. of the memory of a WebAssembly module that threads share
+      const unshared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
+      const bitmap = await createImageBitmap(new Blob([unshared], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
       // Sampled pixel by pixel from one level, as matplotlib draws a photograph: an image about the size it is shown at stays as
       // crisp as its own pixels wherever the body falls between two device pixels, where a linear blend would soften it.

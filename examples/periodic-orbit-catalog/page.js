@@ -431,7 +431,8 @@ document.addEventListener('focusin', (event) => {
 document.addEventListener('focusout', hideTip);
 document.addEventListener('keydown', (event) => event.key === 'Escape' && hideTip());
 document.addEventListener('scroll', hideTip, { capture: true, passive: true });
-document.documentElement.addEventListener('pointerleave', hideTip);
+// the pointer of a finger leaves the page when the finger is lifted, before the click that opens an explanation
+document.documentElement.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hideTip());
 
 // The controls of the first screen.
 

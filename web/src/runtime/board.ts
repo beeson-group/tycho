@@ -3,73 +3,127 @@ import { rgba } from './paint.js';
 import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
-/** What a press on a panel of a 2d camera does: it moves the camera, draws a sketch, or draws a pull. */
+/**
+ * What a press on a board, i.e. a shown panel with a 2d camera, does. In `off`, the mode of every panel at first, it moves the camera. In
+ * `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it draws a pull ({@link PullDetail}).
+ *
+ * On a board, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second finger, the
+ * removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
+ *
+ * Sketches are drawn, with their control polygons, only in `sketch`. There, a press within 12 px of a control point with a mouse, or 22 px
+ * with a finger or a pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn
+ * stronger.
+ */
 export type BoardMode = 'off' | 'sketch' | 'pull';
 
-/** How the ends of a closed sketch were joined. */
+/**
+ * How the ends of a closed sketch were joined. On release, the closing rule decides whether a stroke of on-screen length L is closed.
+ *
+ * 1. A stroke whose last quarter crosses its first quarter is closed at the first such crossing, and both tails are cut off.
+ *
+ * 2. Otherwise, a stroke that ends within the closing radius of its start, 8 % of L and at least 16 px, is closed. Its tail is cut at the
+ * point of its last quarter nearest to the start.
+ *
+ * 3. Any other stroke stays open, and so does every stroke shorter than 64 px.
+ *
+ * While a release would close the stroke, a ring of the closing radius is drawn around its start.
+ */
 export interface SketchJoin {
-  /**
-   * `crossing` and `gap` are the two cases of the closing rule. `button` is a call of `closeSketch`. `forced` is a call of `addSketch`
-   * with `closed: true` for points whose ends the closing rule did not join.
-   */
+  /** `crossing` and `gap` are the first two cases of the closing rule, `button` is `closeSketch`, and `forced` is `addSketch` with `closed: true`. */
   how: 'crossing' | 'gap' | 'button' | 'forced';
-  /** The distance in px from the end of the stroke to its start, at the scale at which the sketch was closed. */
+  /** The distance in px from the end of the stroke to its start, after the cut of case 2 and before the cut of case 1. */
   gap: number;
-  /** The closing radius of the stroke in px. */
+  /** The closing radius of the whole stroke in px, at the scale at which the sketch was closed. */
   radius: number;
 }
 
 /** The options of `addSketch`. */
 export interface SketchOptions {
-  /** True closes the sketch, and false leaves it open. Without it, the closing rule decides. */
+  /** True closes the sketch even when the closing rule does not join its ends, and false leaves it open. By default, the rule decides. */
   closed?: boolean;
-  /** The px per unit of the display frame at which the points are fitted and joined, as one number or as two for across and up the panel. */
+  /**
+   * The px per unit of the display frame at which the points are fitted, one number or two for across and up. By default, the current scale
+   * of the panel, which must have been drawn. A page that adds recorded strokes again gives the scale at which each was drawn.
+   */
   pixelsPerUnit?: number | [number, number];
   /**
-   * True takes the points as the control points of the sketch, four or more, without a fit and without the closing rule. The sketch is then
-   * open unless `closed` is true, and `pixelsPerUnit` is ignored.
+   * True takes the points as the control points, without a fit or the closing rule, and ignores `pixelsPerUnit`. The `error` is then 0.
+   * Control points read from `sketches` give the same sketches again, under new ids.
    */
   controlPoints?: boolean;
 }
 
-/** A sketch as the page reads it, i.e. a uniform cubic B-spline in the display frame of its panel. */
+/**
+ * A sketch, i.e. a uniform cubic B-spline in the display frame of its panel. Each sketch that the page gets holds its own arrays.
+ *
+ * A stroke is the path of the pointer from press to release, sampled every 2 px. A spline with the fewest control points within 4 px of
+ * every sample is fitted to it, with at least 4 and at most 128 control points. Above 64, a few more than the fewest may be taken. The
+ * spline is fitted again in every frame in which the stroke grew, and on release. A stroke of fewer than three samples is removed on
+ * release, and the closing rule of {@link SketchJoin} decides whether the others are closed.
+ *
+ * The first two derivatives along the parameter are continuous, and folded control points give a cusp. A sketch is kept in the display
+ * plane, hence it stays at the same coordinates when the display frame changes.
+ */
 export interface Sketch {
   /** A positive integer that no other sketch of the viewer has. */
   id: number;
+  /** Whether the spline is a closed curve. */
   closed: boolean;
+  /** The degree of the spline, 3. */
   degree: number;
-  /** x, y, and z of each control point. A closed sketch lists each control point once. */
+  /** x, y, and z of each control point in the display frame, 0 along the normal of the display plane. A closed sketch lists each control point once. */
   controlPoints: Float64Array;
   /**
-   * For an open sketch of n control points, the n + 4 knots of a clamped uniform spline. For a closed sketch, the n + 7 knots from 0 to
-   * n + 6 of the spline whose control points are followed by the first three again, which runs once around from the knot 3 to n + 3.
+   * The knots. An open sketch of n control points is clamped, with 0 four times, then 1 to n - 4, then n - 3 four times. A closed sketch
+   * has the knots 0 to n + 6, for its control points followed by the first three again, and runs around once from 3 to n + 3. Another
+   * B-spline library hence takes the knots as they are, with the first three control points appended for a closed sketch.
    */
   knots: Float64Array;
 }
 
-/** The detail of the event `tycho-sketch`. */
+/**
+ * The detail of the event `tycho-sketch`, fired when a sketch changes.
+ *
+ * A stroke fires `add` with `live: true` at most once per frame while it is drawn, and one `add` with `live: false` on release. A
+ * control-point drag fires `edit` likewise. A cancelled stroke, or one of fewer than three samples, ends with `remove`. Method calls fire
+ * with `live: false`, and only when something changed. The events of a change are fired once it is done, hence a listener may call the
+ * board methods.
+ */
 export interface SketchDetail {
+  /** The key of the panel in `state.panels`. */
   panel: string;
+  /**
+   * `add` for a new sketch, `edit` for a dragged or closed one, `remove` for a stroke that does not become a sketch, `undo` for
+   * `undoSketch`, and `clear` for `clearSketches`, `reset`, or a dropped board.
+   */
   change: 'add' | 'edit' | 'remove' | 'clear' | 'undo';
   /** True during a drag, and false on release and after a call. */
   live: boolean;
-  /** The sketch that changed, or null when all sketches of the panel were removed. */
+  /** The sketch after the change, or the sketch that was removed. It is null with `clear`. */
   sketch: Sketch | null;
-  /** How the sketch was closed, or null for an open sketch and when all sketches were removed. */
+  /** How the sketch was closed, or null for an open sketch and with `clear`. */
   join: SketchJoin | null;
-  /** The largest distance in px between the stroke and the spline, at the scale of the panel. */
+  /** The largest distance in px between a sample of the stroke and the spline, at the scale of the panel. */
   error: number;
 }
 
-/** The detail of the event `tycho-pull`. */
+/**
+ * The detail of the event `tycho-pull`. A pull is a vector from an origin, the point of the press unless moved with `setPullOrigin`, to the
+ * pointer. It is drawn as a band while under way, and nothing of it is kept.
+ */
 export interface PullDetail {
+  /** The key of the panel in `state.panels`. */
   panel: string;
+  /**
+   * `start` at the press, `move` at most once per frame, and `end` at the release, or `cancel`, e.g. by a second finger, `setBoardMode`, or
+   * a dropped board.
+   */
   phase: 'start' | 'move' | 'end' | 'cancel';
   /** x, y, and z of the origin in the display frame of the panel. */
   origin: [number, number, number];
-  /** From the origin to the pointer, in the display frame. */
+  /** The vector from the origin to the pointer, in the display frame. It is zero at `start`. */
   vector: [number, number, number];
-  /** The id of the display frame. */
+  /** The id of the display frame of the panel. */
   frame: string;
   /** `mouse`, `touch`, or `pen`. */
   pointerType: string;
@@ -77,12 +131,15 @@ export interface PullDetail {
   pixelsPerUnit: [number, number];
 }
 
-/** The part of the display plane that a panel of a 2d camera shows, and the rectangle of its drawing in CSS px from the top left corner of the viewer. */
+/** The view of a panel with a 2d camera, with which a page converts between the display frame and the page, e.g. to lay a marker over a panel. */
 export interface PanelView {
+  /** The part of the display plane that the panel shows, from `x0` to `x1` along the right axis of the camera. */
   x0: number;
   x1: number;
+  /** The part of the display plane that the panel shows, from `y0` to `y1` along the up axis of the camera. */
   y0: number;
   y1: number;
+  /** The rectangle of the drawing in CSS px, measured from the top left corner of the viewer element. */
   left: number;
   top: number;
   width: number;

@@ -703,8 +703,9 @@ export function oncePerFrame<T>(run: (value: T) => void): (value: T) => void {
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 /**
- * The class of the `<tycho-viewer>` element. It reads its attributes once, when it connects, apart from `theme`, and shows the
- * error of a scene that cannot be read in place of the panels.
+ * The class of the `<tycho-viewer>` element. Its attributes, style, and events are described in the [JavaScript
+ * guide](https://pytycho.readthedocs.io/en/stable/api/javascript.html). A scene that cannot be read shows its error, with the name of the
+ * broken rule, in place of the panels.
  */
 export class TychoViewerElement extends Base {
   static readonly observedAttributes = ['theme', 'noexport'];
@@ -935,8 +936,11 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Loads a scene from the text of scene.tys and the bytes of data.tyd, and resolves once the scene or
-   * its error shows. A load begun later takes precedence over this one.
+   * Shows the scene of the text of scene.tys and the bytes of data.tyd, and resolves once the scene or its error shows. A later `load`,
+   * `loadArrays`, or `updateArrays` takes precedence over a load that is still decoding. The warnings of {@link validate} are written to
+   * the console with the prefix `TyCHO:`.
+   *
+   * The state is kept where it fits the new scene, the cameras are fitted again, and the boards are kept as {@link setBoardMode} describes.
    */
   async load(sceneText: string, dataBytes: Uint8Array): Promise<void> {
     if (this.shadowRoot === null) this.buildShell();
@@ -978,12 +982,26 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Shows a scene from arrays in memory, and resolves once the viewer holds it. `scene` is the scene or its JSON text. `arrays` maps the
-   * name of each array to a typed array, or to `{ data, shape }` for an array of more than one dimension. The arrays are read where they
-   * are, without a copy. The scene and the arrays are checked as `load` checks them. When a check fails, the promise is rejected with a
-   * TychoError, and the viewer stays as it was. The WebGL context, the panels, and the state stay where they fit the new scene. With
-   * `keepView` every view stays too, and without it each panel is fitted to what it draws. A call takes precedence over a `load` that
-   * is still read.
+   * Shows a scene from arrays in memory, e.g. computed with a propagator compiled to WebAssembly, and resolves once the viewer holds it.
+   * `scene` is the scene or its JSON text.
+   *
+   * The scene and the arrays are checked as by `load`. On a broken rule, the promise is rejected with a TychoError and the previous scene
+   * stays. Other errors, e.g. JSON that cannot be parsed, are rejected under rule `scene`. At most 100 distinct warnings per viewer are
+   * written to the console.
+   *
+   * The WebGL context, the panels, and the state are kept, and the state is repaired against the new scene as a stored state is. A `playTo`
+   * under way still pauses at its step when the new scene has the same clock and step. The top bar, the footer, and the panel headers are
+   * built again, closing any open menu, unless the scenes differ only in their trajectory sets and layers. Scenes are compared as JSON
+   * text, in which the order of the keys counts, and passing the same text again is cheapest.
+   *
+   * Without `keepView`, each panel is fitted to what it draws. With `keepView: true`, the cameras, the views of the camera switch, and the
+   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter.
+   *
+   * The arrays are not copied, hence a typed array must not be written into until a later call has replaced it. A typed array over the
+   * fixed-length `ArrayBuffer` of a WebAssembly memory is detached when the memory grows, and must then be given again. The image of a body
+   * is decoded once per typed array.
+   *
+   * The state and the boards of such a scene are not stored.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
     const ticket = this.loads;
@@ -1002,9 +1020,9 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Replaces the arrays named in `arrays` in the scene that `loadArrays` showed, and resolves once the viewer holds them. The arrays are
-   * given and checked as in `loadArrays`, and their lengths may change. The views and the state stay. The promise is rejected with a
-   * TychoError, and the viewer stays as it was, when a check fails or when the viewer does not show a scene of `loadArrays`.
+   * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer holds them. The
+   * views and the state stay. On a failed check, or without a scene of `loadArrays`, the promise is rejected with a TychoError and the
+   * viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
     const scene = this.scene;
@@ -1284,7 +1302,7 @@ export class TychoViewerElement extends Base {
     this.syncPencils();
   }
 
-  /** Returns to the scene's initial state, removes the sketches of every board, releases every pencil, and discards what was stored of them. */
+  /** Returns to the initial state, clears every board, releases every pencil, and discards the stored state and boards, without the event `tycho-input`. */
   reset(): void {
     if (this.scene === null || this.store === null) return;
     const scene = this.scene;
@@ -1306,16 +1324,23 @@ export class TychoViewerElement extends Base {
     for (const pid of this.panelDom.keys()) this.renderer?.refit(pid);
   }
 
-  /** The current state snapshot of section 2.8, or null before a scene loads. */
+  /**
+   * The current state (rule `state`), or null before a scene loads. It holds the shown panels, their layout and cameras, the input values,
+   * and the clock channel.
+   *
+   * The state is kept in local storage under a hash of scene.tys, hence two pages of one scene on one site share it. A stored state is
+   * repaired against the scene before use.
+   */
   get state(): State | null {
     return this.store?.state ?? null;
   }
 
   /**
-   * Sets the value of an input of the scene shown, as a control of the viewer does, without the event `tycho-input`. `panel` is the id
-   * of a shown panel, which an input of scope `per_panel` needs and any other input ignores. A TychoError is thrown, and the state stays,
-   * when the viewer does not show a scene (rule `scene`), for an input that the scene does not declare or a value that does not fit the
-   * input (rule `input`), and for an input of scope `per_panel` without a shown panel (rule `input-scope`).
+   * Sets an input as a control of the viewer does, without the event `tycho-input`. `panel`, a key of `state.panels`, is needed for an
+   * input of scope `per_panel`. A `parameter` input shows the member with the nearest value.
+   *
+   * @throws A TychoError, with the state unchanged, without a scene (rule `scene`), for an unknown input or a value that does not fit it
+   * (rule `input`), and for a `panel` that is not shown (rule `input-scope`).
    */
   setInput(id: string, value: InputValue, panel?: string): void {
     const scene = this.scene;
@@ -1349,50 +1374,84 @@ export class TychoViewerElement extends Base {
     return { declared: shown.panel, axes: camera === '3d' ? null : planeAxes({ plane: camera }) };
   }
 
-  /** Sets what a press on a shown panel with a 2d camera does: `off` moves the camera, `sketch` draws a sketch, and `pull` draws a pull. */
+  /**
+   * Sets the {@link BoardMode} of a board, i.e. a shown panel with a 2d camera. `panel` is a key of `state.panels`, here and in the other
+   * board methods.
+   *
+   * A board is kept across `load` when the new scene shows a panel under the same key, from the same declared panel, in the same plane. Any
+   * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
+   * then cancelled, and its sketches are cleared, in the plane of the dropped board.
+   *
+   * Boards are not drawn under `kiosk` or in a video.
+   *
+   * @throws A RangeError for a panel that is not shown, for a 3d camera, and for an unknown mode.
+   */
   setBoardMode(panel: string, mode: BoardMode): void {
     this.board.setMode(panel, mode);
     this.syncPencils();
     this.save();
   }
 
-  /** The sketches of every shown panel with a 2d camera, by the key of the panel. */
+  /** The sketches of every board, under the key of its panel, as a copy. */
   get sketches(): Record<string, Sketch[]> {
     return this.board.sketches;
   }
 
   /**
-   * Fits a sketch to points of the display frame, given as x, y, and z of each, as if they were drawn at the scale that the panel has now,
-   * or at the scale `pixelsPerUnit`. With `closed` true the sketch is closed, with false it stays open, and otherwise the closing rule decides.
-   * With `controlPoints` true, the points are the control points of the sketch, and nothing is fitted.
+   * Fits a sketch to `points`, flat x, y, and z in the display frame, as if they were the samples of a stroke, and returns it with the
+   * event `tycho-sketch`.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, for fewer than two finite points, or four with `controlPoints:
+   * true`, for a `pixelsPerUnit` that is not positive, and for points too far apart in px to fit. An Error is thrown, without
+   * `pixelsPerUnit` and `controlPoints`, for a panel not yet drawn.
    */
   addSketch(panel: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     return this.board.add(panel, points, options);
   }
 
-  /** Closes an open sketch, and returns the closed sketch. A sketch that is closed already is returned as it is. */
+  /**
+   * Closes the open sketch `id` with a closed spline at the current scale of the panel, and returns it with the event `tycho-sketch`. A
+   * closed sketch is returned as it is, without an event.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an unknown id. An Error is thrown for a panel not yet
+   * drawn.
+   */
   closeSketch(panel: string, id: number): Sketch {
     return this.board.close(panel, id);
   }
 
-  /** Removes the active sketch of a panel. */
+  /**
+   * Removes the active sketch of a panel with the change `undo`.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
   undoSketch(panel: string): void {
     this.board.undo(panel);
   }
 
-  /** Removes every sketch of a panel. */
+  /**
+   * Removes every sketch of a panel with the change `clear`.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
   clearSketches(panel: string): void {
     this.board.clear(panel);
   }
 
-  /** Moves the origin of the pull under way on a panel to a point of the display frame, e.g. to a marker near it. */
+  /**
+   * Moves the origin of the pull under way to `point`, x, y, and z in the display frame, e.g. to a marker near the press. A listener of the
+   * `start` event can call it.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, and for a point that is not three finite numbers.
+   */
   setPullOrigin(panel: string, point: ArrayLike<number>): void {
     this.board.setPullOrigin(panel, point);
   }
 
   /**
-   * The part of the display plane that a panel with a 2d camera shows, along the right and up axes of the camera, and the rectangle of
-   * its drawing in CSS px from the top left corner of the viewer. Null for a 3d camera and for a panel that has not been drawn yet.
+   * The {@link PanelView} of a panel, or null for a 3d camera and for a panel not yet drawn, e.g. right after `load`.
+   *
+   * @throws A RangeError for a panel that is not shown.
    */
   panelView(panel: string): PanelView | null {
     const plane = this.board.view(panel);
@@ -1513,10 +1572,9 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Counts a draw presented at `now`, the time given to a callback of requestAnimationFrame, in the frame rate. A page that draws over
-   * the viewer calls it after each of its draws. A time at or before the last counted draw is not counted, hence a frame drawn by both
-   * the page and the viewer is counted once. One timer shows dashes one second after the last draw, and it is set again only when it
-   * fires while draws still come, rather than at every draw.
+   * Counts a draw at `now`, the time of a requestAnimationFrame callback, in the frame rate of the Playback group (see {@link
+   * FrameReport}). A page that draws over the viewer calls it after each of its draws. A frame drawn by both the page and the viewer is
+   * counted once.
    */
   countDraw(now: number): void {
     if (now <= this.lastDraw) return;
@@ -1671,7 +1729,7 @@ export class TychoViewerElement extends Base {
     store.setFrame(store.frame + by);
   }
 
-  /** The steps of the scene, in order of time. */
+  /** The steps of the scene (rule `steps`), i.e. its named times for a presentation, in order of time. */
   get steps(): { id: string; at: number; label?: string }[] {
     return [...(this.scene?.steps ?? [])];
   }
@@ -1699,7 +1757,7 @@ export class TychoViewerElement extends Base {
     return i;
   }
 
-  /** Shows time `t` of the timeline, in seconds, paused. A time at the end of the loop holds its last picture. */
+  /** Shows time `t` of the timeline (rule `timeline`), in seconds, paused. A time at the end of the loop holds its last picture. */
   seek(t: number): void {
     const scene = this.scene;
     const store = this.store;
@@ -1714,7 +1772,11 @@ export class TychoViewerElement extends Base {
     this.invalidate();
   }
 
-  /** Shows a step, given by its id or its index, paused. */
+  /**
+   * Shows a step, given by its id or index, paused.
+   *
+   * @throws An Error for a step that the scene does not have.
+   */
   goto(step: string | number): void {
     this.seek(this.steps[this.stepIndex(step)]!.at);
   }
@@ -1848,7 +1910,10 @@ export class TychoViewerElement extends Base {
     return true;
   }
 
-  /** Returns every panel with camera keyframes to its keyframes, and fits every other panel's camera to what it draws. */
+  /**
+   * Returns each panel with camera keyframes to them (rule `camera-keyframes`), shows every member in each parameter panel, and fits every
+   * other panel to what it draws.
+   */
   fitAll(): void {
     this.renderer?.refitAll();
     for (const dom of this.panelDom.values()) dom.plot?.reset();
@@ -1962,10 +2027,14 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Exports a video of the current state, at the viewer's playback speed unless `options.speed` is set, and resolves to an MP4
-   * blob. The frames show what a kiosk viewer of this size shows when `options.kiosk` is true, which is the default for a kiosk
-   * viewer, and the panel area over its caption readouts otherwise. It rejects for the reasons that exportVideo in export.ts lists, and
-   * when the viewer has not loaded a scene.
+   * Records the video of the [Export video button](https://pytycho.readthedocs.io/en/stable/guide/html.html#the-video-export) and resolves
+   * to the MP4 as a blob. The options are described under {@link ExportOptions}.
+   *
+   * The frames are painted from a hidden copy of the viewer laid out at the size of the video, which inherits the fonts and custom
+   * properties of the page. The color is stated in the MP4 as BT.709 primaries and matrix, the sRGB transfer function, and limited range.
+   *
+   * The promise is rejected with an `AbortError` when `options.signal` aborts, and with its reason without a scene, without a WebCodecs
+   * H.264 encoder for the size, and beyond `options.limits`.
    */
   exportVideo(options: ExportOptions = {}): Promise<Blob> {
     if (this.scene === null || this.store === null || this.geometry === null) return Promise.reject(new Error('the viewer has not loaded a scene'));
@@ -3061,8 +3130,8 @@ export class TychoViewerElement extends Base {
 }
 
 /**
- * Registers TychoViewerElement as the custom element `tag`, which a page passes when the default name is taken. It does
- * not do anything when an element named `tag` is already defined or where the environment lacks custom elements (e.g. Node).
+ * Registers TychoViewerElement as the custom element `tag`, for a page on which the default name is taken. Either bundle calls it with the
+ * default name. It does not do anything when `tag` is taken or without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
   if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, TychoViewerElement);

@@ -1,10 +1,15 @@
 import { fail, TychoError } from './errors.js';
 
+/** The dtype of an array of the data container, i.e. the type of its elements. */
 export type Dtype = 'int8' | 'uint8' | 'int16' | 'uint16' | 'int32' | 'uint32' | 'float32' | 'float64';
 
+/** The typed array of each {@link Dtype}, e.g. a `Float64Array` for `float64`. */
 export type TypedArray = Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array;
 
-/** One named array, with its elements flat in C order (rule `c-order`), its shape, and its dtype. */
+/**
+ * One named array, with its elements flat in C order (rule `c-order`), i.e. one row after another with the last index varying fastest,
+ * its shape, and its dtype.
+ */
 export interface DataArray {
   readonly name: string;
   readonly dtype: Dtype;
@@ -12,13 +17,16 @@ export interface DataArray {
   readonly data: TypedArray;
 }
 
-/** The interface through which the evaluator reads arrays. `array` throws for a name that is missing. */
+/**
+ * The arrays that {@link validate} and {@link evaluate} read, through `has` and `array`, which throws for a missing name. Arrays in memory
+ * can implement it, so that a scene is evaluated without a data.tyd.
+ */
 export interface DataStore {
   has(name: string): boolean;
   array(name: string): DataArray;
 }
 
-/** An array stored as its little-endian bytes in C order, at `offset` in the payload. */
+/** An array stored as its little-endian bytes in C order, at the byte `offset` in the payload, i.e. in the part of the file that follows the header. */
 export interface RawArrayInfo {
   dtype: Dtype;
   shape: number[];
@@ -36,8 +44,10 @@ export interface EncodedArrayInfo {
   chunks: [number, number][];
 }
 
+/** How one array is stored (rule `container`): its dtype, its shape, and its encoding, with the place of its bytes in the payload. */
 export type ArrayInfo = RawArrayInfo | EncodedArrayInfo;
 
+/** The parsed JSON header of a data container, whose `arrays` give the {@link ArrayInfo} of each array. */
 export interface DataHeader {
   format: 'tycho-data';
   version: 2;
@@ -46,6 +56,7 @@ export interface DataHeader {
   arrays: Record<string, ArrayInfo>;
 }
 
+/** The version of the data container that this runtime reads. */
 export const DATA_VERSION = 2;
 const MAGIC = [...'TYCD'].map((c) => c.charCodeAt(0));
 const PREAMBLE = 12;
@@ -228,8 +239,9 @@ function checkArray(name: string, v: unknown, payloadSize: number): asserts v is
   });
 }
 
-/** A parsed data.tyd. Raw arrays are built once, on first access, and encoded arrays by `parse`. */
+/** A parsed data.tyd. Raw arrays are built once, on first access, and encoded arrays by `parse`. The class does not require a DOM. */
 export class Container implements DataStore {
+  /** The parsed JSON header. */
   readonly header: DataHeader;
   private readonly bytes: DataView;
   private readonly payloadStart: number;
@@ -242,8 +254,8 @@ export class Container implements DataStore {
   }
 
   /**
-   * Parses a data container, checks rules `array-dtype`, `array-keys`, `container-version`, and
-   * `shuffle-delta-deflate` for every array, and decodes every encoded array. The decoding rejects a chunk that does not inflate to the byte length of its rows (rule `shuffle-delta-deflate`).
+   * Parses a data container, checking rules `array-dtype`, `array-keys`, `container-version`, and `shuffle-delta-deflate`, and inflates its
+   * arrays with `DecompressionStream`.
    */
   static async parse(input: ArrayBufferLike | ArrayBufferView): Promise<Container> {
     const bytes = ArrayBuffer.isView(input) ? new DataView(input.buffer, input.byteOffset, input.byteLength) : new DataView(input);
@@ -292,14 +304,17 @@ export class Container implements DataStore {
     return container;
   }
 
+  /** Whether the container holds an array named `name`. */
   has(name: string): boolean {
     return Object.hasOwn(this.header.arrays, name);
   }
 
+  /** The names of the arrays that the container holds. */
   names(): string[] {
     return Object.keys(this.header.arrays);
   }
 
+  /** The array named `name`. It throws a TychoError for a name that the container does not hold. */
   array(name: string): DataArray {
     const cached = this.cache.get(name);
     if (cached) return cached;
@@ -317,7 +332,10 @@ export class Container implements DataStore {
   }
 }
 
-/** An array given in memory, either as a typed array, which is an array of one dimension, or as its elements in C order with its shape. */
+/**
+ * An array in memory, as a typed array of one dimension or as `{data, shape}` with the elements in C order. Its dtype is that of the typed
+ * array. `Uint8ClampedArray`, `BigInt64Array`, and `BigUint64Array` are not taken.
+ */
 export type ArrayInput = TypedArray | { readonly data: TypedArray; readonly shape: readonly number[] };
 
 const DTYPE_OF = new Map(Object.entries(CONSTRUCTORS).map(([dtype, c]) => [c.name, dtype as Dtype]));
@@ -372,10 +390,7 @@ export function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/**
- * Decodes a file embedded in a page as text. The only encoding is `base64`, which the caller
- * passes from the `data-encoding` attribute of the element. The function runs without a DOM.
- */
+/** Decodes the base64 text of an embedded `<script>` block into bytes, without a DOM. `encoding` is its `data-encoding`. */
 export function decodeEmbedded(text: string, encoding = 'base64'): Uint8Array<ArrayBuffer> {
   if (encoding !== 'base64') fail('container', `data encoding ${encoding} is not base64`);
   return base64ToBytes(text);

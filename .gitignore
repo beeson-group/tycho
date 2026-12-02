@@ -32,3 +32,4 @@ examples/**/*.png
 .zed/
 
 docs/reference.md
+docs/api/javascript-reference.md

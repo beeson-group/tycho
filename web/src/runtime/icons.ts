@@ -65,6 +65,14 @@ export const GLYPHS = {
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
 
+/**
+ * The name of an icon of the viewer. The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`,
+ * a cog, are not shown in the viewer. They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an
+ * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. Every
+ * icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
+ *
+ * @useDeclaredType
+ */
 export type IconName = keyof typeof GLYPHS;
 
 export function icon(name: IconName, cls?: string): SVGSVGElement {

@@ -2,6 +2,7 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import type { Clock } from '../scene.js';
 import { REVOLUTION_SECONDS, loopPosition, loopSeconds, positionIndex, positionProgress } from './readouts.js';
 
+/** The longest export allowed, in frames and in seconds. One loop of 72 s at 60 fps, 4320 frames, needs `{frames: 4320, seconds: 72}` or more. */
 export interface ExportLimits {
   frames: number;
   seconds: number;
@@ -46,21 +47,24 @@ export function defaultExportFps(frameCount: number, speed: number, seconds = RE
   return null;
 }
 
+/** A size of the video export, whose sizes are given by {@link sizePreset}. */
 export type SizePreset = '720p' | '1080p' | 'panels';
 
+/** The size of a video. */
 export interface ExportSize {
-  /** The size of the video in pixels, as `width` and `height`. */
+  /** The size of the video in video pixels, as `width` and `height`. */
   width: number;
   height: number;
-  /** Video pixels per CSS pixel. The layout, the fit, the line widths, and the text are laid out at a width of width / pixelRatio CSS pixels. */
+  /** Video pixels per CSS pixel. The layout is made at width / pixelRatio CSS pixels, hence a higher ratio draws it at a higher density. */
   pixelRatio: number;
 }
 
 /**
- * A preset's size at `fps`. The presets 720p and 1080p share one layout of 1280 by 720 CSS pixels,
- * at pixel ratios of 1 and 1.5. The preset `panels` is the size of the panel area rounded down to even pixels,
- * at the whole pixel ratio nearest the screen's, at most 2. Where H.264 cannot hold the size and the
- * rate there, the ratio is lowered in eighths to the largest at which it can. Both sides are kept even, as required by H.264.
+ * The {@link ExportSize} of a preset at `fps`, e.g. for an export dialog of a page.
+ *
+ * - `720p` is 1280 by 720 at a pixel ratio of 1. - `1080p` is the same layout at 1920 by 1080 and a pixel ratio of 1.5. - `panels` is
+ * `panelArea`, the panel area in CSS pixels rounded down to even sides, at the whole pixel ratio nearest `devicePixelRatio` and at most 2.
+ * The ratio is lowered in eighths until a level of H.264 up to 5.2 takes the size at `fps` and neither side exceeds 4096.
  */
 export function sizePreset(preset: SizePreset, panelArea = { w: 1280, h: 720 }, devicePixelRatio = 1, fps = 30): ExportSize {
   if (preset === '720p') return { width: 1280, height: 720, pixelRatio: 1 };
@@ -131,32 +135,38 @@ export class Mp4Writer {
   }
 }
 
+/** The options of a video export. */
 export interface ExportOptions {
-  /** A preset, or an explicit size. Defaults to 720p. */
+  /** A preset, or an explicit size. Defaults to `720p`. */
   size?: SizePreset | ExportSize;
+  /** The frames per second. Defaults to 30. */
   fps?: number;
+  /** The number of loops of the clock that the video holds. Defaults to 1. */
   loops?: number;
-  /** The playback speed, at which a revolution of the clock lasts 8 s divided by the speed. Defaults to 1. */
+  /** The playback speed, by default that of the viewer. A loop lasts `clock.seconds`, or 8 s per revolution (rule `revolutions`), divided by the speed. */
   speed?: number;
   /** The frame index of the first frame. Defaults to 0. */
   start?: number;
-  /**
-   * Whether each frame is the picture of a kiosk viewer of the video's size in CSS pixels, i.e. the panel area alone. Otherwise a frame
-   * holds the panel area over the caption readouts. Defaults to whether the viewer has the attribute `kiosk`.
-   */
+  /** Whether each frame holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
   kiosk?: boolean;
-  /** The longest export allowed, by default EXPORT_LIMITS. */
+  /** The longest export allowed, by default {@link EXPORT_LIMITS}. */
   limits?: ExportLimits;
+  /** The target bitrate in bits per second, by default 0.08 bits per pixel per frame, within 1 to 40 Mbit/s. */
   bitrate?: number;
-  /** The number of frames from one key frame to the next, by default twice the frame rate. Infinity makes the first frame the only key frame. */
+  /**
+   * The frames from one key frame to the next, by default twice the frame rate. Infinity, for a video that loops on a slide, avoids the
+   * jump of the picture at each key frame of a software encoder.
+   */
   keyFrameInterval?: number;
   /** The hardware acceleration asked of the H.264 encoder, by default `no-preference`. */
   hardwareAcceleration?: HardwareAcceleration;
   /** Called with the encoder configuration the browser accepted, before the first frame. */
   onConfig?: (config: VideoEncoderConfig) => void;
-  /** Called with each frame, as a canvas of the video's size, after it is drawn and before it is encoded. */
+  /** Called with each frame, as a canvas, and its index before it is encoded, e.g. to keep a still for a poster. */
   onFrame?: (frame: HTMLCanvasElement, k: number) => void;
+  /** Called after each frame with the number of frames done and the total. */
   onProgress?: (done: number, total: number) => void;
+  /** Cancels the export when it aborts. */
   signal?: AbortSignal;
 }
 

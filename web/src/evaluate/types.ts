@@ -1,17 +1,16 @@
-/**
- * The value that `evaluate` returns, as section 3 of spec/tycho-scene.md defines it. Positions are
- * plain arrays of three float64 numbers, thus JSON.stringify writes the result as it is.
- */
-
+/** A position, as a plain array of three float64 numbers, which JSON.stringify writes as it is. */
 export type Vec3 = [number, number, number];
 
+/** One drawn member of a trajectories layer. */
 export interface MemberResult {
   index: number;
+  /** The polyline that is drawn (rule `polyline`). */
   line: Vec3[];
-  /** Present only when the layer has `head: true`. Null while the trajectory is hidden. */
+  /** The position of the moving point, present only when the layer has `head: true`. Null while the trajectory is hidden. */
   head?: Vec3 | null;
 }
 
+/** The result of a trajectories layer, with the matched set and one result per drawn member. */
 export interface TrajectoriesLayerResult {
   kind: 'trajectories';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -19,6 +18,7 @@ export interface TrajectoriesLayerResult {
   members: MemberResult[];
 }
 
+/** One drawn member of an arrow layer. */
 export interface ArrowMemberResult {
   index: number;
   /** The point at the reading. Null while the trajectory is hidden. */
@@ -27,6 +27,7 @@ export interface ArrowMemberResult {
   tip: Vec3 | null;
 }
 
+/** The result of an arrow layer, with the matched set and one result per drawn member. */
 export interface ArrowLayerResult {
   kind: 'arrow';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -34,6 +35,7 @@ export interface ArrowLayerResult {
   members: ArrowMemberResult[];
 }
 
+/** The result of an inset box layer, with the map from the display frame of the target panel into the display frame of the panel of the layer. */
 export interface InsetBoxLayerResult {
   kind: 'inset_box';
   /** The declared panel whose window the box outlines. */
@@ -48,6 +50,7 @@ export interface InsetBoxLayerResult {
   axes: [Vec3, Vec3, Vec3] | null;
 }
 
+/** The result of a body layer. */
 export interface BodyLayerResult {
   kind: 'body';
   body: string;
@@ -59,22 +62,26 @@ export interface BodyLayerResult {
   axes?: [Vec3, Vec3, Vec3] | null;
 }
 
+/** The result of a layer of axes or of a grid, for which the evaluator does not compute anything. */
 export interface MarkLayerResult {
   kind: 'axes' | 'grid';
 }
 
+/** The result of a label layer. */
 export interface LabelLayerResult {
   kind: 'label';
   /** The anchor in the display frame (rule `label`), or null for an anchor on the screen or one that does not resolve. */
   position: Vec3 | null;
 }
 
+/** One drawn member of a points layer. */
 export interface PointsMemberResult {
   index: number;
   /** The drawn samples in storage order (rule `points`). Empty while the member is hidden or before its first sample is reached. */
   points: Vec3[];
 }
 
+/** The result of a points layer, with the matched set and one result per drawn member. */
 export interface PointsLayerResult {
   kind: 'points';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -93,12 +100,14 @@ export interface MorphRegionResult {
   points: Vec3[];
 }
 
+/** The result of a morph layer. */
 export interface MorphLayerResult {
   kind: 'morph';
   alpha: number;
   items: (MorphLineResult | MorphRegionResult)[];
 }
 
+/** The result of a surface layer. */
 export interface SurfaceLayerResult {
   kind: 'surface';
   source: 'grid' | 'rational_s' | 'rational_z';
@@ -112,6 +121,7 @@ export interface SurfaceLayerResult {
   z_den?: [number, number][];
 }
 
+/** The result of one layer, whose kind is told apart by `kind`. */
 export type LayerResult =
   | TrajectoriesLayerResult
   | ArrowLayerResult
@@ -131,7 +141,9 @@ export interface CameraResult {
   height: number | null;
 }
 
+/** The result of a panel with a camera, with one result per layer. */
 export interface PanelResult {
+  /** The display frame of the panel, i.e. the frame that it draws in. */
   frame: string;
   layers: LayerResult[];
   /** Present only when the camera of the panel has keyframes, and null when the camera does not have a window at the frame (rule `camera-keyframes`). */
@@ -152,6 +164,7 @@ export interface ParameterSetResult {
   current: number | null;
 }
 
+/** The result of a parameter panel (rule `parameter-panel`). */
 export interface ParameterPanelResult {
   kind: 'parameters';
   x: ParameterAxis;
@@ -159,6 +172,7 @@ export interface ParameterPanelResult {
   layers: { sets: ParameterSetResult[] }[];
 }
 
+/** The value that {@link evaluate} returns, as section 3 of the spec defines it, i.e. the result of each shown panel by its key. */
 export interface EvaluateResult {
   panels: Record<string, PanelResult | ParameterPanelResult>;
 }

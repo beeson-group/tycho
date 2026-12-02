@@ -292,13 +292,16 @@ export function readoutTiles(parts: readonly Part[]): ReadoutTile[] | null {
   return [...tiles.filter((t) => !constant(t)), ...tiles.filter(constant)];
 }
 
-/** How the last second of draws went: draws presented, late ones, and the display's refresh interval. It is the detail of the event `tycho-fps`. */
+/**
+ * The detail of the event `tycho-fps`, i.e. how the last second of draws went. It is fired when the frame rate of the Playback group
+ * changes, also when it is hidden, and with null after a second without draws.
+ */
 export interface FrameReport {
   /** Draws presented in the last second. */
   drawn: number;
-  /** Draws during playback that came more than half a refresh interval after the one they should have followed, and 0 outside playback. */
+  /** Draws during playback that came more than half a refresh interval late, and 0 outside playback. */
   late: number;
-  /** The estimated refresh interval of the display in milliseconds. */
+  /** The refresh interval of the display in milliseconds, estimated from the draws of the last second. */
   refresh: number;
 }
 

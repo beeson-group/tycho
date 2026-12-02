@@ -331,6 +331,1300 @@
   }
  },
  {
+  "name": "morph: a sample of a zeta morph at the pole s = 1",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.0,
+          0.0
+         ],
+         "to": [
+          2.0,
+          0.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph at s = 1 + 2 pi j / ln 2",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          1.0,
+          9.064720283654388
+         ],
+         "to": [
+          2.0,
+          9.064720283654388
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph within 1e-4 of 1 - 2^(1 - s) = 0",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          1.00005,
+          9.064720283654388
+         ],
+         "to": [
+          2.0,
+          9.064720283654388
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a hidden item of a zeta morph at the pole s = 1",
+  "rule": "morph",
+  "state": {
+   "inputs": {
+    "extra": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.0,
+          0.0
+         ],
+         "to": [
+          2.0,
+          0.0
+         ],
+         "samples": 3,
+         "visible": {
+          "input": "extra"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph where M overflows, s = -800 and 400 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -800.0,
+          0.0
+         ],
+         "to": [
+          -799.0,
+          0.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph whose denominator overflows, s = -2000",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -2000.0,
+          0.0
+         ],
+         "to": [
+          -1999.0,
+          0.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph whose sum is not finite, s = 0.5 + 4e307 j and 400 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          4e+307
+         ],
+         "to": [
+          0.6,
+          4e+307
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph where M is above 1e12, s = -100 + 3j and 400 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -100.0,
+          3.0
+         ],
+         "to": [
+          -99.0,
+          3.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph where M is above 1e12, s = -21.08 and 400 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -21.08,
+          0.0
+         ],
+         "to": [
+          0.5,
+          0.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a sample of a zeta morph where M is 1e13, s = -10.97 and 40 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 40,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -10.97,
+          0.0
+         ],
+         "to": [
+          -10.9,
+          0.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a hidden item of a zeta morph where M overflows",
+  "rule": "morph",
+  "state": {
+   "inputs": {
+    "extra": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          -800.0,
+          0.0
+         ],
+         "to": [
+          -799.0,
+          0.0
+         ],
+         "samples": 3,
+         "visible": {
+          "input": "extra"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph with terms 0",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 0,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph with terms 401, one past the greatest",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 401,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph with terms 2.5",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 2.5,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph without terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph with a period",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ],
+       "period": 1.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a zeta morph with a Nyquist coordinate",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.0,
+          {
+           "nyquist": 1
+          }
+         ],
+         "to": [
+          1.0,
+          2.0
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "morph: a conformal_exp morph with terms and a period",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "conformal_exp",
+       "alpha": 0.0,
+       "terms": 30,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          13.0
+         ],
+         "to": [
+          0.5,
+          15.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "line",
+         "visible": {
+          "input": "extra"
+         },
+         "from": [
+          -1.0,
+          2.0
+         ],
+         "to": [
+          2.0,
+          2.0
+         ],
+         "samples": 3
+        },
+        {
+         "kind": "region",
+         "u": [
+          -1.0,
+          0.0
+         ],
+         "v": [
+          1.0,
+          2.0
+         ],
+         "samples": [
+          2,
+          2
+         ]
+        }
+       ],
+       "period": 1.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "surface: improper transfer function (more zeros than poles)",
   "rule": "surface",
   "state": {

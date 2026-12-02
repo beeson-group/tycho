@@ -417,15 +417,38 @@ The rules for declared panels and layers follow.
   {"kind": "inset_box", "panel": "closeup", "color": "#ffffff", "opacity": 0.5, "width": 1, "dash": [4, 3], "min_size": 12}
   ```
 
-- `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under the conformal rolling-ribbon homotopy `h_alpha(s)`.
+- `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under a homotopy `h_alpha(s)`, which is given by the `map` of the layer, `"conformal_exp"` or `"zeta"`.
+  The `alpha` of the layer is a number or a keyframed value (rule `keyframes`).
+  A sample at the coordinates `u` and `v` is the complex number `s = u + j * v`, where `j` is the imaginary unit.
+  The map `"conformal_exp"` is the conformal rolling-ribbon homotopy.
   For `alpha` in `[0, 1]` and positive period `T`, write `c(alpha) = alpha * ((1 - alpha) * T + alpha)` and `w = alpha * s * T`.
   When `alpha < 1e-5` or `|w| < 1e-4`, evaluate `h_alpha(s) = alpha + (s * T / ((1 - alpha) * T + alpha)) * (1 + w / 2 + w^2 / 6 + w^3 / 24)`, and otherwise evaluate `h_alpha(s) = alpha + (exp(w) - 1) / c(alpha)`.
-  The `alpha` of the layer is a number or a keyframed value (rule `keyframes`), and its `period` is a positive number or `{"input": id}`, which refers to an input of kind `number`.
+  The `period` of the layer is a positive number or `{"input": id}`, which refers to an input of kind `number`.
   Coordinates in `items` are either a finite number or `{"nyquist": k}`, which evaluates to `k * pi / T`.
+  The map `"zeta"` is the linear homotopy `h_alpha(s) = (1 - alpha) * s + alpha * zeta_n(s)`, where `n` is the `terms` of the layer, an integer from 1 to 400.
+  The function `zeta_n(s)` is the Riemann zeta function summed from `n` terms of its alternating Dirichlet series with the weights of Borwein's algorithm.
+  The weights are `w_k = 1 - d_k / d_n` for `k` from 0 to `n - 1`, where `d_k` is the sum of `a_0` to `a_k`, `a_0 = 1`, and `a_(i+1) = a_i * 4 * (n + i) * (n - i) / ((2 * i + 1) * (2 * i + 2))`.
+  The sums and the products are computed in float64 in the order of their indices.
+  Then `zeta_n(s) = (w_0 * exp(-s * ln(1)) - w_1 * exp(-s * ln(2)) + w_2 * exp(-s * ln(3)) - ...) / (1 - exp((1 - s) * ln(2)))`, with `n` terms in the numerator.
+  For `Re(s) >= 1/2`, the error of `zeta_n(s)` grows as `exp(pi * |Im(s)| / 2) / (3 + sqrt(8))^n`, hence `n` should be at least `|Im(s)|` for a few digits.
+  For `Re(s) < 1/2` the error is larger, since it also grows with `1 / |Gamma(s)|`, and `n` has to be larger as well.
+  The bound of 400 on `n` keeps the weights finite, since `d_n` overflows float64 above `n = 403`.
   Each item of kind `"line"` maps `samples` points uniformly from `from` to `to`, and each item of kind `"region"` maps `(nu + 1) * (nv + 1)` grid points across intervals `u` and `v` in row-major order.
   A line has 64 samples by default and at least 2, and the `samples` of a region are `[nu, nv]`, each at least 1 and 24 by default.
   Each evaluated point is `(x, y, 0)` in the display frame of the panel, where `x` and `y` are the real and the imaginary part of `h_alpha(s)`.
-  A reader rejects a `map` other than `"conformal_exp"`, an `alpha` outside `[0, 1]`, a `period` that is not positive or that refers to an input of another kind, and `samples` below these minimums.
+  A reader rejects a `map` other than `"conformal_exp"` or `"zeta"`, an `alpha` outside `[0, 1]`, and `samples` below these minimums.
+  For `"conformal_exp"`, a reader rejects a `period` that is not positive or that refers to an input of another kind, a missing `period`, and `terms`.
+  For `"zeta"`, a reader rejects `terms` that is not an integer from 1 to 400, a `period`, a Nyquist coordinate, and a sample at which `|1 - exp((1 - s) * ln(2))|` is less than `1e-4`.
+  This denominator is 0 at every `s = 1 + 2 * pi * j * k / ln(2)` for a whole number `k`, and the sample is rejected within about `1.5e-4` of each of these points.
+  The point of `k = 0` is the pole `s = 1` of the function, and at the others the sum is 0 divided by 0.
+  A reader also rejects a sample at which the denominator `|1 - exp((1 - s) * ln(2))|`, `M(s)`, or the sum is not finite, or at which `M(s)` is above `1e12`, whatever `alpha` is.
+  Here `M(s) = (w_0 * exp(-Re(s) * ln(1)) + w_1 * exp(-Re(s) * ln(2)) + ... + w_(n-1) * exp(-Re(s) * ln(n))) / |1 - exp((1 - s) * ln(2))|`, whose `n` terms are summed in the order of their indices.
+  The weights are not negative, hence `M(s)` bounds `|zeta_n(s)|` without any cancellation.
+  Near the real axis, the rounding error of the alternating sum is about `1e-16` times `M(s)`, and it grows about in proportion to `|Im(s)| * ln(n)`, e.g. to about `1e-13` times `M(s)` at `|Im(s)|` of 700.
+  Above `1e12` this error can be seen in the image, so the sample is rejected.
+  The sum is not finite while `M(s)` is where `|Im(s)| * ln(n)` overflows float64, since the phases of the terms then have no value.
+  Where `Re(s)` is very negative and `n` is at least 3, `M(s)` grows with the greatest power `k^(-Re(s))` of the sum, e.g. on the real axis it passes `1e12` near `Re(s) = -10.1` for `n = 40`, `-7.3` for `n = 100`, and `-4.9` for `n = 400`.
+  A reader checks every item of a `"zeta"` layer for these rules, including an item whose `visible` toggle is false.
   A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
   Any item whose `visible` toggle is false is omitted from the evaluated items list.
   A writer lists the feature `layers.morph` in `requires` (section 4) for a scene with a `morph` layer.

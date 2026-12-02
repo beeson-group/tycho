@@ -1,7 +1,7 @@
 // Tests the renderer under Node, without WebGL, for a camera that was chosen with the camera switch of a panel (rule `camera-switch`).
 // The tests are about the camera that a shown panel shows, the place that a camera returns to, and the transition between two cameras.
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import { TRANSITION_MS, PanelAreaRenderer, Shared, shownCameraSpec } from '../src/runtime/renderer';
@@ -349,5 +349,62 @@ describe('the transition of the camera switch', () => {
     unfitted.p.needsFit = true;
     unfitted.choose('3d');
     expect(unfitted.p.transition).toBeNull();
+  });
+  it('draws each frame with its own camera, without the texts that the camera of the panel places, and asks for the next frame', () => {
+    const t = panel({ kind: '2d' }, (scene) => scene.panels.main!.layers.push({ kind: 'label', text: 'A', at: { point: [5, 0.5, 0] } }));
+    // a WebGL renderer that only records the camera of each draw
+    const cameras: THREE.Camera[] = [];
+    const record = { render: (_: THREE.Object3D, camera: THREE.Camera) => void cameras.push(camera) };
+    const gl = new Proxy(record, { get: (target, key) => (key === 'render' ? target.render : () => undefined) });
+    let asked = 0;
+    Object.assign(t.stage, {
+      gl,
+      size: { w: 0, h: 0, ratio: 0 },
+      background: new THREE.Color(),
+      cacheStatic: false,
+      transitions: true,
+      onChange: () => asked++,
+    });
+    const now = vi.spyOn(performance, 'now');
+    /** Draws a frame of the whole panel area at the time `at` in milliseconds, and returns the cameras of its draws and what was placed over the panel. */
+    const frame = (state: State, at: number) => {
+      now.mockReturnValue(at);
+      cameras.length = 0;
+      asked = 0;
+      t.stage.renderAt(state, 0, 400, 400, 1);
+      return { cameras: [...new Set(cameras)], labels: t.stage.labels('p1').length, texts: t.stage.paintInfo('p1').labels.length, asked };
+    };
+    try {
+      expect(frame(t.scene.initial, 0)).toEqual({ cameras: [t.p.camera], labels: expect.any(Number), texts: 1, asked: 0 });
+      const xz = withCamera(t.scene, t.scene.initial, 'p1', 'xz');
+      const first = frame(xz, 1000);
+      expect(t.p.transition).not.toBeNull();
+      expect(first).toEqual({ cameras: [t.p.transition.camera], labels: 0, texts: 0, asked: 1 });
+      expect(frame(xz, 1000 + TRANSITION_MS / 2)).toEqual(first);
+      const last = frame(xz, 1000 + TRANSITION_MS);
+      expect(t.p.transition).toBeNull();
+      expect(last.cameras).toEqual([t.p.camera]);
+      expect(last.labels).toBeGreaterThan(0);
+      expect([last.texts, last.asked]).toEqual([1, 0]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+  it('ends when the user moves the camera, and not when the camera is fitted', () => {
+    const t = panel({ kind: '2d' });
+    const listens = { addEventListener() {}, removeEventListener() {} };
+    let asked = 0;
+    Object.assign(t.stage, { transitions: true, onChange: () => asked++ });
+    // the controls of a camera are made only for a panel with an element, which here takes their listeners and never calls them
+    t.p.element = { ...listens, ownerDocument: listens, style: {} };
+    t.choose('3d');
+    t.stage.runTransition(t.p, 1000);
+    t.stage.runTransition(t.p, 1000 + TRANSITION_MS / 2);
+    // the fit of the chosen camera moved it through its controls
+    expect([t.p.transition === null, t.p.userMoved, t.p.drawn === t.p.camera, asked]).toEqual([false, false, false, 0]);
+    t.p.controls.rotateLeft(0.4);
+    t.p.controls.update();
+    expect([t.p.transition, t.p.userMoved, t.p.drawn === t.p.camera, asked]).toEqual([null, true, true, 1]);
+    expect(t.p.scene.scale.toArray()).toEqual([1, 1, 1]);
   });
 });

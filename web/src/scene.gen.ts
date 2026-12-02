@@ -1084,6 +1084,27 @@ export type MorphCoord =
       nyquist: number;
     };
 /**
+ * A fixed color is written #rrggbb, with two hexadecimal digits each for red, green, and blue.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "color".
+ */
+export type Color = string;
+/**
+ * A colormap is a name, or a list of at least two colors, which lie at equal steps from 0 for the first color to 1 for the last, and between which red, green, and blue are each interpolated linearly.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colormap".
+ */
+export type Colormap = ColormapName | [Color, Color, ...Color[]];
+/**
+ * A colormap is named after its matplotlib equivalent.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colormapName".
+ */
+export type ColormapName = 'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds';
+/**
  * A control is a widget on the page that sets an input or drives the clock. (rule `control`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -1369,13 +1390,6 @@ export type Overlay =
       column_spacing?: number;
     };
 /**
- * A fixed color is written #rrggbb, with two hexadecimal digits each for red, green, and blue.
- *
- * This interface was referenced by `Scene`'s JSON-Schema
- * via the `definition` "color".
- */
-export type Color = string;
-/**
  * A constant scalar is a number or an attribute, and it does not change along a trajectory. (rule `context-number`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -1449,20 +1463,6 @@ export type MemberRef =
     }
   | InputRef;
 /**
- * A colormap is named after its matplotlib equivalent.
- *
- * This interface was referenced by `Scene`'s JSON-Schema
- * via the `definition` "colormapName".
- */
-export type ColormapName = 'viridis' | 'plasma' | 'magma' | 'cividis' | 'blues' | 'reds';
-/**
- * A colormap is a name, or a list of at least two colors, which lie at equal steps from 0 for the first color to 1 for the last, and between which red, green, and blue are each interpolated linearly.
- *
- * This interface was referenced by `Scene`'s JSON-Schema
- * via the `definition` "colormap".
- */
-export type Colormap = ColormapName | [Color, Color, ...Color[]];
-/**
  * A color is a fixed color, a colormap over a parameter or a channel, or a color by thresholds of a channel.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -1470,30 +1470,7 @@ export type Colormap = ColormapName | [Color, Color, ...Color[]];
  */
 export type ColorSpec =
   | Color
-  | {
-      /**
-       * The colormap is taken over the parameter with this name, which the set of the layer carries.
-       */
-      parameter: Name;
-      /**
-       * The colormap is given, or it is picked by an input of kind choice.
-       */
-      colormap: Colormap | ColormapByChoice;
-      /**
-       * This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.
-       *
-       * @minItems 2
-       * @maxItems 2
-       */
-      range?: [number, number];
-      /**
-       * The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.
-       *
-       * @minItems 2
-       * @maxItems 2
-       */
-      truncate?: [number, number];
-    }
+  | ColorByParameter
   | {
       /**
        * The colormap is taken over the channel with this name, which the set of the layer carries.
@@ -2429,11 +2406,59 @@ export interface ParameterLayer {
   /**
    * The points take this fixed color or a colormap over a parameter, and the color of the theme's lines by default.
    */
-  color?: ColorSpec;
+  color?: Color | ColorByParameter;
   /**
    * With true, the default, the members of each set are joined by a line in the order of their indices.
    */
   line?: boolean;
+}
+/**
+ * Each trajectory takes one color from a colormap over a parameter.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colorByParameter".
+ */
+export interface ColorByParameter {
+  /**
+   * The colormap is taken over the parameter with this name, which the set of the layer carries.
+   */
+  parameter: Name;
+  /**
+   * The colormap is given, or it is picked by an input of kind choice.
+   */
+  colormap: Colormap | ColormapByChoice;
+  /**
+   * This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  range?: [number, number];
+  /**
+   * The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  truncate?: [number, number];
+}
+/**
+ * The colormap is picked by the panel's value of an input of kind choice.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "colormapByChoice".
+ */
+export interface ColormapByChoice {
+  /**
+   * The colormap is picked by the value of the input of kind choice with this id.
+   */
+  input: Id;
+  /**
+   * Every value of the choice, and only these values, is given a colormap.
+   */
+  map: {
+    [k: string]: Colormap | undefined;
+  };
 }
 /**
  * One named preset for a points_2d control.
@@ -2506,24 +2531,6 @@ export interface Theme {
    * The color of the panel area behind the panels and of the gutters between them, on the page and in a video, is a blend of the foreground and the background by default.
    */
   gutter?: Color;
-}
-/**
- * The colormap is picked by the panel's value of an input of kind choice.
- *
- * This interface was referenced by `Scene`'s JSON-Schema
- * via the `definition` "colormapByChoice".
- */
-export interface ColormapByChoice {
-  /**
-   * The colormap is picked by the value of the input of kind choice with this id.
-   */
-  input: Id;
-  /**
-   * Every value of the choice, and only these values, is given a colormap.
-   */
-  map: {
-    [k: string]: Colormap | undefined;
-  };
 }
 /**
  * The clock is the time of the animation, shared by every panel, so that all panels move together. (rule `clock`)

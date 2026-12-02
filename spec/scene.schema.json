@@ -984,6 +984,52 @@
         }
       }
     },
+    "colorByParameter": {
+      "description": "Each trajectory takes one color from a colormap over a parameter.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parameter",
+        "colormap"
+      ],
+      "properties": {
+        "parameter": {
+          "description": "The colormap is taken over the parameter with this name, which the set of the layer carries.",
+          "$ref": "#/$defs/name"
+        },
+        "colormap": {
+          "description": "The colormap is given, or it is picked by an input of kind choice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colormap"
+            },
+            {
+              "$ref": "#/$defs/colormapByChoice"
+            }
+          ]
+        },
+        "range": {
+          "description": "This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "truncate": {
+          "description": "The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
     "colorSpec": {
       "description": "A color is a fixed color, a colormap over a parameter or a channel, or a color by thresholds of a channel.",
       "anyOf": [
@@ -991,50 +1037,7 @@
           "$ref": "#/$defs/color"
         },
         {
-          "description": "Each trajectory takes one color from a colormap over a parameter.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "parameter",
-            "colormap"
-          ],
-          "properties": {
-            "parameter": {
-              "description": "The colormap is taken over the parameter with this name, which the set of the layer carries.",
-              "$ref": "#/$defs/name"
-            },
-            "colormap": {
-              "description": "The colormap is given, or it is picked by an input of kind choice.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/colormap"
-                },
-                {
-                  "$ref": "#/$defs/colormapByChoice"
-                }
-              ]
-            },
-            "range": {
-              "description": "This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.",
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "truncate": {
-              "description": "The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.",
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          }
+          "$ref": "#/$defs/colorByParameter"
         },
         {
           "description": "Each sample takes a color from a colormap over a channel, hence the color varies along the trajectory.",
@@ -2893,7 +2896,14 @@
         },
         "color": {
           "description": "The points take this fixed color or a colormap over a parameter, and the color of the theme's lines by default.",
-          "$ref": "#/$defs/colorSpec"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/color"
+            },
+            {
+              "$ref": "#/$defs/colorByParameter"
+            }
+          ]
         },
         "line": {
           "description": "With true, the default, the members of each set are joined by a line in the order of their indices.",

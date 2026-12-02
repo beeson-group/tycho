@@ -1128,6 +1128,20 @@ def test_a_parameter_panel_through_the_api_gives_the_corpus_answers():
         compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
 
 
+def test_the_schema_refuses_a_color_of_a_parameter_layer_that_is_not_over_a_parameter():
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text()))
+    document = parameter_panel_scene().to_document()
+    layer = document["panels"]["chart"]["layers"][0]
+    for color in ("#aa3300", {"parameter": "ecc", "colormap": "viridis", "range": [0.0, 1.0], "truncate": [1.0, 0.0]}):
+        layer["color"] = color
+        validator.validate(document)
+    for color in ({"channel": "t", "colormap": "viridis"}, {"channel": "t", "thresholds": [0.0], "colors": ["#000000", "#ffffff"]}):
+        layer["color"] = color
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(document)
+
+
 def test_a_scene_without_a_parameter_panel_does_not_require_the_feature():
     assert "panels.parameters" not in rotating_loop().to_document().get("requires", [])
 

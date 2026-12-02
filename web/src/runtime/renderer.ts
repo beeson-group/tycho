@@ -2895,11 +2895,12 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
     const canvas = this.canvas;
-    // The browser may take the context, e.g. for a newer one beyond its limit. The shared geometries, and the draws of a scene that is no
-    // longer drawn, are disposed of while the context is lost. Disposed of later, on the context that the browser gave back, three would
-    // delete their buffers of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
+    // The browser may take the context, e.g. for a newer one beyond its limit. Every draw and the shared geometries are disposed of while
+    // the context is lost, and the next frame builds the draws again. Disposed of later, on the context that the browser gave back, three
+    // would delete their buffers and textures of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
     canvas.addEventListener('webglcontextlost', () => {
       if (this.canvas !== canvas || this.gl === null) return;
+      this.retireDraws();
       this.dropRetired();
       this.ctx.shared.dispose();
       this.onContext();
@@ -2952,6 +2953,17 @@ export class PanelAreaRenderer implements ContextHolder {
    * panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted to what it draws.
    */
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
+    this.retireDraws();
+    for (const p of this.panels.values()) {
+      p.keepView = keepView;
+      if (!keepView) this.refit(p.id);
+    }
+    this.retired.push(this.ctx.shared);
+    this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
+  }
+
+  /** Moves the draws of every panel to `retired`, for the next frame to build them again. */
+  private retireDraws(): void {
     for (const p of this.panels.values()) {
       for (const d of p.draws.values()) {
         d.group.removeFromParent();
@@ -2959,11 +2971,7 @@ export class PanelAreaRenderer implements ContextHolder {
       }
       p.draws.clear();
       p.underlayDirty = true;
-      p.keepView = keepView;
-      if (!keepView) this.refit(p.id);
     }
-    this.retired.push(this.ctx.shared);
-    this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
     this.lastState = null;
   }
 

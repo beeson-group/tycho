@@ -1,7 +1,8 @@
 // Tests in a headless Google Chrome that every tab of a tabs control can be reached, also on a page narrower than the tabs in one row,
 // and that a row of tabs which is too wide does not widen the panels past the page. The pages show the corpus scene broucke-mini with a
-// choice of seven values, or with a choice of two values, one of whose labels is wider than a phone. The test runs where Chrome is found,
-// and fails in CI when it is not.
+// choice of seven values, with a choice of two values, one of whose labels is wider than a phone, or with a choice of nine values, which
+// is shown as a compact select, and one of whose labels is wider than a phone. The test runs where Chrome is found, and fails in CI when
+// it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,7 @@ if (chromePath === null && process.env.CI) throw new Error('the tabs test needs 
 
 const NAMES: [string, ...string[]] = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
 const LONG = 'a label of a tab that is longer than the screen of a phone is wide, and is wrapped within its tab';
+const NINE: [string, ...string[]] = [...NAMES, 'eighth', 'ninth'];
 
 /** A box in CSS pixels of the page. */
 interface Box {
@@ -68,6 +70,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       NAMES.map((n) => `${n} line`),
     );
     await page('long.html', ['short', 'long'], ['short', LONG]);
+    await page('compact.html', NINE, ['High-resolution propagation with eccentricity near the upper bound of the analysis interval', ...NINE.slice(1)]);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -76,8 +79,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The boxes of the tabs and of the panels on page `name` at a size of `width` by `height`. */
-  async function boxes(width: number, height: number, name = 'page.html'): Promise<{ tabs: Box[]; panels: Box[] }> {
+  /** The boxes of the tabs, of the panels, and of the selects and their chevrons on page `name` at a size of `width` by `height`. */
+  async function boxes(width: number, height: number, name = 'page.html'): Promise<{ tabs: Box[]; panels: Box[]; selects: Box[]; chevrons: Box[] }> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });
     return chrome.evaluate(`(async () => {
@@ -90,7 +93,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       await document.fonts.ready;
       for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
       const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-      return { tabs: [...v.shadowRoot.querySelectorAll('.seg button')].map(box), panels: [...v.shadowRoot.querySelectorAll('.panel')].map(box) };
+      const all = (s) => [...v.shadowRoot.querySelectorAll(s)].map(box);
+      return { tabs: all('.seg button'), panels: all('.panel'), selects: all('.vars select'), chevrons: all('.vars .sel > .chev') };
     })()`);
   }
 
@@ -117,6 +121,16 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(tabs).toHaveLength(2);
     for (const [i, b] of [...tabs, ...panels].entries()) {
       const at = `${['the short tab', 'the long tab'][i] ?? 'the panel'} at ${JSON.stringify(b)}`;
+      expect(b.left, at).toBeGreaterThanOrEqual(0);
+      expect(b.right, at).toBeLessThanOrEqual(390);
+    }
+  }, 60000);
+
+  it('keeps a compact select whose label is wider than the page, and its chevron, inside the page, at 390 by 844', async () => {
+    const { selects, chevrons, panels } = await boxes(390, 844, 'compact.html');
+    expect([selects.length, chevrons.length]).toEqual([1, 1]);
+    for (const [i, b] of [...selects, ...chevrons, ...panels].entries()) {
+      const at = `${['the select', 'its chevron'][i] ?? 'the panel'} at ${JSON.stringify(b)}`;
       expect(b.left, at).toBeGreaterThanOrEqual(0);
       expect(b.right, at).toBeLessThanOrEqual(390);
     }

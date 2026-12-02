@@ -1995,6 +1995,71 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ).toBe(true);
         });
 
+      if (phone)
+        it('has no line to drag between columns in its one column', async () => {
+          expect(await run(`return document.querySelector('#divider').getClientRects().length;`)).toBe(0);
+        });
+      else
+        it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and draws the viewer and the parameter panel again', async () => {
+          await open(width, height, phone);
+          interface Columns {
+            line: number;
+            stage: number;
+            look: number;
+            viewer: number;
+            chart: number;
+            focused: boolean;
+            label: string | null;
+          }
+          const columns = (): Promise<Columns> =>
+            run(`
+              await new Promise((r) => setTimeout(r, 100));
+              await settle();
+              const r = (e) => e.getBoundingClientRect();
+              const divider = document.querySelector('#divider');
+              return {
+                line: Math.round(r(divider).left + r(divider).width / 2),
+                stage: Math.round(r(document.querySelector('#stage')).width),
+                look: Math.round(r(document.querySelector('#look')).left),
+                viewer: Math.round(r(document.querySelector('tycho-viewer').shadowRoot.querySelector('canvas')).width),
+                chart: Math.round(r(document.querySelector('#chart canvas')).width),
+                focused: document.activeElement === divider,
+                label: divider.getAttribute('aria-label'),
+              };`);
+          const drag = async (from: number, to: number): Promise<Columns> => {
+            const y = height / 2;
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from, y });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from, y, button: 'left', buttons: 1, clickCount: 1 });
+            for (const x of [from + (to - from) / 2, to])
+              await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to, y, button: 'left', buttons: 0, clickCount: 1 });
+            return columns();
+          };
+          const first = await columns();
+          expect(first.label).toBeTruthy();
+          expect(first.line).toBe(first.look);
+          expect(first.stage).toBe(first.look);
+          const wider = await drag(first.line, first.line - 200);
+          expect(wider.look).toBe(first.look - 200);
+          expect(wider.stage).toBe(wider.look);
+          expect(wider.line).toBe(wider.look);
+          expect(wider.chart).toBe(first.chart + 200);
+          expect(wider.viewer).toBeLessThan(first.viewer - 150);
+          expect(wider.focused).toBe(true);
+          await chrome.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+          const keyed = await columns();
+          expect(keyed.look).toBeGreaterThan(wider.look);
+          expect(keyed.stage).toBe(keyed.look);
+          const narrowest = await drag(keyed.line, width);
+          expect(width - narrowest.look).toBeGreaterThanOrEqual(360);
+          const widest = await drag(narrowest.line, 0);
+          expect(widest.stage).toBeGreaterThanOrEqual(480);
+          expect(await run(`return document.documentElement.scrollWidth - innerWidth;`)).toBeLessThanOrEqual(0);
+          expect(await errors()).toEqual([]);
+          await open(width, height, phone);
+        });
+
       it('sets a bound of a filter from a thumb, from its field, and from the arrow keys of the field, under a histogram of the members', async () => {
         await open(width, height, phone);
         interface Filter {

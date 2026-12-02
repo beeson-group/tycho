@@ -3077,7 +3077,22 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.element === null) return;
     // the controls take the axis they turn about from the camera's up when they are made, and three makes a camera with up +y
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
-    const c = new OrbitControls(p.camera, p.element);
+    const c = new OrbitControls(p.camera);
+    // three keeps the position of a finger alone, and pairs a finger with any other pressed pointer, whose position it then lacks. a
+    // pointer that is a finger while the first pressed one is not, or the reverse, as a finger during a pull of a pen, is kept from them
+    const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
+    const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
+    const kept = new Set<number>();
+    let touch = false;
+    own._onPointerDown = (e) => {
+      if (own._pointers.length === 0) touch = e.pointerType === 'touch';
+      else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
+      kept.delete(e.pointerId);
+      down(e);
+    };
+    own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
+    own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+    c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
     c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };

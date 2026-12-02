@@ -131,6 +131,10 @@ function listed(label: string, items: string[]): string {
   return ` ${items.length} ${label}: ${shown}${items.length > LISTED ? `, and ${items.length - LISTED} more` : ''}.`;
 }
 
+function refuseNetwork(external: string[]): void {
+  if (external.length) throw new Error(`This export would fetch from the network at show time, so it was not made.${listed('addresses need the network at show time', external)} Put these files into the project and link them from there.`);
+}
+
 export function readyMessage(missing: string[], external: string[]): string {
   return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}`;
 }
@@ -340,13 +344,15 @@ export class ExportQueue {
           throw e;
         }
         if (!built) throw new Error('the single web page could not be built');
+        refuseNetwork(built.external);
         await writePieces(outPath, built.single.size, (at, length) => built.single.piece(at, length));
-        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage(built.missing, built.external) });
+        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage(built.missing, []) });
         return;
       }
 
       if (job.format === 'zip') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Packaging talk folder archive' });
+        refuseNetwork(await externalOf(root, html, resolved.overlays));
         let zip;
         try {
           zip = await zipOf(root, projectSlug, { html, bom: session.disk.bom, tex }, limit, () => true, resolved.overlays);
@@ -356,7 +362,7 @@ export class ExportQueue {
         }
         if (!zip) throw new Error('archive builder busy');
         await writePieces(outPath, zip.size, (at, length) => zip.piece(at, length));
-        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage([], await externalOf(root, html, resolved.overlays)) });
+        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: 'Ready to download.' });
         return;
       }
 

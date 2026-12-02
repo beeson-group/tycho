@@ -354,7 +354,7 @@ test('the message of a finished export names the files left out and the addresse
   assert.match(many, /7 addresses need the network at show time: .*4\.png, and 2 more\./);
 });
 
-test('a zip export reports the external addresses of its deck', async (t) => {
+test('a talk folder or single web page export that needs the network at show time fails and names the addresses', async (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-external-test-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
   const srv = await startAppServer(config, { log: () => {} });
@@ -385,16 +385,18 @@ test('a zip export reports the external addresses of its deck', async (t) => {
   assert.equal(res.status, 202);
   const { job } = await res.json();
   const done = await waitForExport(srv.url, alice.cookie, project.id, job.id);
-  assert.equal(done.status, 'done', done.error);
-  assert.match(done.message, /1 addresses need the network at show time: https:\/\/img\.example\.com\/plot\.png/);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error, /1 addresses need the network at show time: https:\/\/img\.example\.com\/plot\.png/);
+  assert.equal(done.fileName ?? null, null);
   const single = await send(`${srv.url}/api/projects/${project.id}/exports`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ format: 'single', mode: 'dark' }),
   });
   const singleDone = await waitForExport(srv.url, alice.cookie, project.id, (await single.json()).job.id);
-  assert.equal(singleDone.status, 'done', singleDone.error);
-  assert.match(singleDone.message, /https:\/\/img\.example\.com\/plot\.png/);
+  assert.equal(singleDone.status, 'failed');
+  assert.match(singleDone.error, /https:\/\/img\.example\.com\/plot\.png/);
+  assert.equal(singleDone.fileName ?? null, null);
 });
 
 test('a PowerPoint video must be a real file inside the staged project', (t) => {

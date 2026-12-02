@@ -37,7 +37,8 @@ their bifurcations included, and builds a small page from the result into ``OUT`
 Slide: with ``--slide``, the script writes only ``periodic-orbit-catalog-slide.html``, a page for a slide of a talk.
 Its ``<tycho-viewer minimal="slide">`` is written in its HTML, so that a host page can set ``autoplay`` and ``noexport`` on it.
 The page does not hold the catalog, the side panel, or ``page.js``.
-The viewer shows the branch ``SLIDE`` as the dark page shows it at first, in the rotating frame.
+The viewer shows the branch ``SLIDE`` in the colors of the dark page, in the rotating frame.
+Its camera looks from where the camera of the page looks at first, and it frames the family in a panel of 16:9.
 The ``SLIDE_MEMBERS`` members that the page previews are drawn faint.
 They are taken from the members that the page built with the same ``--members`` and ``--rule`` keeps.
 The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock.
@@ -79,6 +80,9 @@ RULES = ("arc", "every")
 # first, i.e. `count` of `view` in page.js
 SLIDE = {"system": "earth-moon", "family": "halo", "libr": 1, "branch": "N"}
 SLIDE_MEMBERS = 30
+# the angles in degrees at which a 3d camera stands at first, at which the camera of the slide frames the family in a panel of 16:9
+SLIDE_VIEW = {"azimuth": -58.0, "elevation": 25.5}
+SLIDE_ASPECT = 16 / 9
 PLACEHOLDER = "document.body.textContent = 'examples/periodic-orbit-catalog/page.js does not exist yet.';"
 EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
 IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])\./catalog\.js\2[ \t]*;?[ \t]*$", re.MULTILINE)
@@ -319,15 +323,30 @@ def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple
     return positions, (steps[k, 0] + f[:, 0] * (steps[k + 1, 0] - steps[k, 0])) * period
 
 
+def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float) -> dict:
+    """The camera keyframe at ``azimuth`` and ``elevation`` that frames ``points`` in a panel whose width over height is ``aspect``."""
+    a, e = np.radians(azimuth), np.radians(elevation)
+    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+    right = np.cross([0.0, 0.0, 1.0], normal)
+    right /= np.linalg.norm(right)
+    up = np.cross(normal, right)
+    across, upward = points @ right, points @ up
+    middle = points.mean(0)
+    center = middle + right * ((across.min() + across.max()) / 2 - middle @ right) + up * ((upward.min() + upward.max()) / 2 - middle @ up)
+    width = 1.12 * max(np.ptp(across), np.ptp(upward) * aspect)
+    return {"at": 0, "center": center.tolist(), "width": float(width), "azimuth": azimuth, "elevation": elevation}
+
+
 def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc") -> ty.Scene:
-    """The scene of the slide variant, i.e. the branch ``SLIDE`` as the dark page shows it at first, without the side panel.
+    """The scene of the slide variant, i.e. the branch ``SLIDE`` in the colors of the dark page, without the side panel.
 
     The faint family is the ``SLIDE_MEMBERS`` members that the page spreads evenly over the members kept by the thinning with
     ``members`` and ``rule``. The bold orbit is the current member of the page, the middle one of the kept members, and its head
     goes around it once in each loop of the clock. Both are integrated over one period and sampled as on the page, by
     :func:`sampled` with the options ``FAINT`` and ``BOLD`` of ``page.js``. The colors and the clock are read from ``page.js``,
     the layers are styled as in ``page.js``, and the positions are in the nondimensional rotating frame, as on the page in its
-    first units.
+    first units. The camera looks from where a 3d camera looks at first, and it frames the family and the bold orbit in a panel of
+    16:9.
     """
     catalog = source.meta["catalog"]
     entry = next(b for b in catalog["branches"] if all(b[k] == v for k, v in SLIDE.items()))
@@ -354,13 +373,16 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
         scene.body(f"L{k + 1}", frame=rotating, position=point, label=f"L{k + 1}", color=palette["dim"])
 
     family = scene.trajectory_set("family", frame=rotating)
+    drawn = []
     for i in shown:
         positions, time = sampled(state[i], float(period[i]), mu, faint)
         family.add(positions, channels={"time": time}, parameters={"jacobi": float(jacobi[i])})
+        drawn.append(positions)
     family.describe("jacobi", label="C")
     orbit = scene.trajectory_set("orbit", frame=rotating)
     positions, time = sampled(state[current], float(period[current]), mu, bold)
     orbit.add(positions, channels={"time": time}, parameters={"jacobi": float(jacobi[current])})
+    drawn.append(positions)
     orbit.describe("jacobi", label="C")
     surfaces = scene.trajectory_set("surfaces", frame=rotating)
     circle = np.linspace(0, 2 * np.pi, 49)
@@ -390,7 +412,8 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
         ty.grid(),
     ]
     scene.clock(**literal("CLOCK"))
-    scene.panel("rotating", frame=rotating, reference=ty.reference(orbit, 0), layers=layers, camera={"kind": "3d"}, label="rotating")
+    camera = {"kind": "3d", "keyframes": [framing(np.concatenate(drawn), **SLIDE_VIEW, aspect=SLIDE_ASPECT)]}
+    scene.panel("rotating", frame=rotating, reference=ty.reference(orbit, 0), layers=layers, camera=camera, label="rotating")
     scene.layout("rotating")
     scene.playback()
     return scene

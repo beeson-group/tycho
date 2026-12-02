@@ -470,6 +470,26 @@ def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sa
     assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
 
 
+def test_the_slide_frames_the_family_in_a_panel_of_16_by_9(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, runtime="")
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    (keyframe,) = scene["panels"]["rotating"]["camera"]["keyframes"]
+    a, e = np.radians(keyframe["azimuth"]), np.radians(keyframe["elevation"])
+    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+    right = np.cross([0, 0, 1], normal)
+    right /= np.linalg.norm(right)
+    up = np.cross(normal, right)
+    points = np.concatenate([data.array(scene["trajectory_sets"][name]["positions"]) for name in ("family", "orbit")])
+    across, upward = (points - keyframe["center"]) @ right, (points - keyframe["center"]) @ up
+    half = keyframe["width"] / 2
+    # the family is within the window, and it fills its width or its height but for a margin
+    assert np.abs(across).max() < half
+    assert np.abs(upward).max() < half * 9 / 16
+    assert max(np.ptp(across) / (2 * half), np.ptp(upward) / (2 * half * 9 / 16)) > 0.85
+
+
 def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():
     page = (HERE / "page.js").read_text(encoding="utf-8")
     slot = re.search(

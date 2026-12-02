@@ -446,7 +446,8 @@ The rules for declared panels and layers follow.
   A reader that lets the person at the page pick a member of the layer writes the value that the input's parameter has at this member into the input.
   Every matched set carries the parameters of both axes and the parameter of the layer's input, and the values of a parameter whose axis is logarithmic are positive on every member of every matched set.
   A writer rejects a scene that breaks one of these two conditions for a value that the inputs can take, and a reader rejects it in the state that it reads.
-  A reader also rejects a parameter panel that lacks `x`, `y`, or `layers`, an axis that refers to an input of another kind than `choice`, a layer that lacks `sets`, and a layer whose `input` is not a shared input of kind `parameter`.
+  A reader also rejects a parameter panel that lacks `x`, `y`, or `layers`, and an axis that refers to an input of another kind than `choice`.
+  It rejects a layer that lacks `sets`, and a layer whose `input` is not a shared input of kind `parameter`.
   The `color` of a layer is a `#rrggbb` color or a colormap over a parameter that every matched set carries.
   Its `line`, true by default, joins the members of each set in the order of their indices.
   A writer lists the feature `panels.parameters` in `requires` (section 4) for a scene with a parameter panel.

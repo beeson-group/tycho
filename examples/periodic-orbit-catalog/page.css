@@ -286,7 +286,7 @@ button[name='play'] {
   grid-area: look;
 }
 
-/* what the pointer or the keyboard touches in the viewer, such as a panel chip that is dragged and the place where it is dropped, is in
+/* what the pointer or the keyboard touches in the viewer, such as a handle that is dragged and the place where it is dropped, is in
    the accent of the page. the viewer sets its colors in its style attribute, hence the declarations are important */
 tycho-viewer {
   --accent-2: var(--touch) !important;

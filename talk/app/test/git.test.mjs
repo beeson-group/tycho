@@ -354,7 +354,7 @@ test('links to GitHub are checked against the account, and only the git routes c
   assert.deepEqual(await srv.store.listScheduledBackups(), []);
 });
 
-test('a project keeps its history on a relink, and a branch with unrelated history is refused with a pointer to a new project', async (t) => {
+test('a project keeps its history on a relink, a branch with unrelated history is refused with a pointer to a new project, and the backup interval of the refused branch can still be changed', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-unrelated-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [first, other, empty] = ['first.git', 'other.git', 'empty.git'].map((name) => join(root, name));
@@ -390,13 +390,16 @@ test('a project keeps its history on a relink, and a branch with unrelated histo
   assert.equal(git(srv.pool.projectDir(unlinked.id), 'remote'), '');
   assert.equal((await status(unlinkedBase)).githubRepo, null);
 
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: empty })).status, 200);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: empty, autoBackupMinutes: 5 })).status, 200);
   assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Relinked', sync: true })).json()).pushed, true);
   assert.match(execFileSync('git', ['--git-dir', empty, 'log', '--format=%s', 'main'], { encoding: 'utf8' }), /^Init$/m);
 
   git(talk, 'push', '-q', '-f', empty, 'main');
   await refused(await post(srv, alice.cookie, `${base}/git/pull`));
   await refused(await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Sync', sync: true }));
+  const off = await post(srv, alice.cookie, `${base}/git/link`, { repo: empty, branch: 'main', autoBackupMinutes: 0 });
+  assert.equal(off.status, 200);
+  assert.deepEqual([(await status(base)).autoBackupMinutes, await srv.store.listScheduledBackups()], [0, []]);
 });
 
 test('a link or unlink that cannot be saved keeps the earlier link working', async (t) => {

@@ -906,8 +906,9 @@ export async function startAppServer(
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
             const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
+            const unchanged = parsed.normalized === current.githubRepo && branch === (current.githubBranch || 'main');
             const linked = await withRemoteRollback(dir, async () => {
-              const done = await linkGitRepo(dir, config, parsed.normalized, branch);
+              const done = unchanged ? { repo: parsed.normalized, branch } : await linkGitRepo(dir, config, parsed.normalized, branch);
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });

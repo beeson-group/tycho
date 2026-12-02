@@ -3,11 +3,13 @@ and the page built from the sample of JPL's answers in ``examples/periodic-orbit
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.error
@@ -441,6 +443,50 @@ def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
         f"earth-moon/halo/L1/N/{a}" for a in ("period", "source", "stability", "state")
     ]
     assert data.array("earth-moon/halo/L1/N/state").shape == (41, 6)
+
+
+def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, runtime="")
+    assert page == tmp_path / "periodic-orbit-catalog-slide.html"
+    html = page.read_text(encoding="utf-8")
+    assert '<tycho-viewer minimal="slide">' in html
+    assert "<script src=" not in html
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', html))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    assert set(scene["trajectory_sets"]) == {"family", "orbit", "surfaces"}
+    assert scene["frames"].keys() == {"rotating"}
+    source = Container.read(sample_input)
+    key = "earth-moon/halo/L1/N"
+    keep = build.kept(source, key, build.MEMBERS, "arc")
+    assert len(keep) == 41
+    jacobi = source.array(f"{key}/jacobi")
+    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
+    assert len(shown) == build.SLIDE_MEMBERS
+    # the members are spread over the kept members from end to end
+    assert np.isin(shown, jacobi[keep]).all()
+    assert [shown[0], shown[-1]] == [jacobi[keep[0]], jacobi[keep[-1]]]
+    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
+    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
+
+
+def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():
+    answer = json.loads((SAMPLE / "earth-moon_halo_L1_N.json").read_text(encoding="utf-8"))
+    mu = float(answer["system"]["mass_ratio"])
+    row = [float(v) for v in answer["data"][len(answer["data"]) // 2]]
+    state, period = np.array(row[:6]), row[answer["fields"].index("period")]
+    options = {"rtol": 1e-9, "minSamples": 96, "maxSamples": 160}
+    positions, time = build.sampled(state, period, mu, options)
+    assert 96 <= len(time) <= 160
+    assert time[0] == 0
+    assert time[-1] == pytest.approx(period, rel=1e-12)
+    assert (np.diff(time) > 0).all()
+    assert positions[0] == pytest.approx(state[:3], abs=1e-12)
+    assert positions[-1] == pytest.approx(state[:3], abs=1e-6)
+    # between the ends of the steps, the samples lie on the orbit
+    for j in (17, 61, 113):
+        end = bifurcations.integrate(state[None], np.array([time[j]]), mu, 1e-12)[0][0]
+        assert positions[j] == pytest.approx(end[:3], abs=1e-5)
 
 
 @pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")

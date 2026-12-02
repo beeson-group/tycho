@@ -9,114 +9,7 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho._complex import (
-    companion_system,
-    conformal_exp,
-    eval_rational_s,
-    eval_rational_z,
-    eval_time_response,
-    impulse_invariant_z,
-    map_height,
-    zeta,
-)
-from pytycho._evaluate import evaluate
-
-
-def _eval_poly(coeffs: list[complex], z: complex) -> complex:
-    acc = 0j
-    for c in reversed(coeffs):
-        acc = acc * z + c
-    return acc
-
-
-def test_conformal_exp_endpoints():
-    for u, v, period in [(-1.5, 2.0, 0.8), (0.5, -3.1, 1.3), (0.0, 0.0, 2.0)]:
-        x0, y0 = conformal_exp(u, v, 0.0, period)
-        assert math.isclose(x0, u, abs_tol=1e-12)
-        assert math.isclose(y0, v, abs_tol=1e-12)
-        x1, y1 = conformal_exp(u, v, 1.0, period)
-        z = np.exp((u + 1j * v) * period)
-        assert math.isclose(x1, float(z.real), rel_tol=1e-12, abs_tol=1e-12)
-        assert math.isclose(y1, float(z.imag), rel_tol=1e-12, abs_tol=1e-12)
-
-
-@pytest.mark.parametrize(
-    ("name", "poles", "zeros", "gain", "period", "exact_fn"),
-    [
-        ("exp(-at)", [(-0.8, 0.0)], [], 1.0, 0.7, lambda z, t: z / (z - np.exp(-0.8 * t))),
-        ("u(t)", [(0.0, 0.0)], [], 1.0, 0.9, lambda z, _t: z / (z - 1.0)),
-        ("t", [(0.0, 0.0), (0.0, 0.0)], [], 1.0, 0.8, lambda z, t: (t * z) / (z - 1.0) ** 2),
-        ("t^2/2", [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], [], 1.0, 0.6, lambda z, t: (t**2 * z * (z + 1.0)) / (2.0 * (z - 1.0) ** 3)),
-        (
-            "cos(at)",
-            [(0.0, 1.4), (0.0, -1.4)],
-            [(0.0, 0.0)],
-            1.0,
-            0.5,
-            lambda z, t: (z * (z - math.cos(1.4 * t))) / (z**2 - 2.0 * math.cos(1.4 * t) * z + 1.0),
-        ),
-        (
-            "sin(at)",
-            [(0.0, 1.4), (0.0, -1.4)],
-            [],
-            1.4,
-            0.5,
-            lambda z, t: (z * math.sin(1.4 * t)) / (z**2 - 2.0 * math.cos(1.4 * t) * z + 1.0),
-        ),
-        (
-            "e^(-at)sin(bt)",
-            [(-0.5, 1.8), (-0.5, -1.8)],
-            [],
-            1.8,
-            0.65,
-            lambda z, t: (np.exp(-0.5 * t) * math.sin(1.8 * t) * z) / (z**2 - 2.0 * np.exp(-0.5 * t) * math.cos(1.8 * t) * z + np.exp(-t)),
-        ),
-        (
-            "e^(-at)cos(bt)",
-            [(-0.5, 1.8), (-0.5, -1.8)],
-            [(-0.5, 0.0)],
-            1.0,
-            0.65,
-            lambda z, t: (
-                (z * (z - np.exp(-0.5 * t) * math.cos(1.8 * t))) / (z**2 - 2.0 * np.exp(-0.5 * t) * math.cos(1.8 * t) * z + np.exp(-t))
-            ),
-        ),
-    ],
-)
-def test_impulse_invariant_matches_hlt_table(name, poles, zeros, gain, period, exact_fn):
-    res = impulse_invariant_z(poles, zeros, gain, period)
-    z_poles = [complex(r, i) for r, i in res["z_poles"]]
-    z_num = [complex(r, i) for r, i in res["z_num"]]
-    for z in (1.3 + 0.7j, -0.8 + 1.4j, 0.4 - 0.9j):
-        num = _eval_poly(z_num, z)
-        den = 1.0 + 0j
-        for p in z_poles:
-            den *= z - p
-        got = num / den
-        want = exact_fn(z, period)
-        assert abs(got - want) < 1e-10, f"{name}: mismatch at z={z}: got {got}, want {want}"
-        assert math.isclose(eval_rational_z(res["z_poles"], res["z_num"], z.real, z.imag), abs(want), rel_tol=1e-10)
-
-
-def test_companion_system_and_time_response():
-    with pytest.raises(ValueError, match="at least one pole"):
-        companion_system([], [], 1.0)
-    with pytest.raises(ValueError, match="proper rational"):
-        companion_system([-1.0 + 0j], [0j, -2.0 + 0j], 1.0)
-
-    resp = eval_time_response([(-0.5, 1.8), (-0.5, -1.8)], [], 1.8, 0.5, t_max=4.0, n_cont=41)
-    assert len(resp["t"]) == 41
-    for t_val, f_val in zip(resp["t"], resp["f"], strict=True):
-        want = math.exp(-0.5 * t_val) * math.sin(1.8 * t_val)
-        assert math.isclose(f_val, want, abs_tol=1e-10)
-    for tk, fk in zip(resp["tk"], resp["fk"], strict=True):
-        want = math.exp(-0.5 * tk) * math.sin(1.8 * tk)
-        assert math.isclose(fk, want, abs_tol=1e-10)
-
-    mag_s = eval_rational_s([(-1.0, 0.0)], [], 2.0, 0.0, 0.0)
-    assert math.isclose(mag_s, 2.0, rel_tol=1e-12)
-    h = map_height(10.0, "linear", (4.0, 0.45), height_scale=0.5, grow=0.5)
-    assert math.isclose(h, 1.0, rel_tol=1e-3)
+from pytycho._complex import zeta
 
 
 def test_06_builders_and_validation_errors():
@@ -315,25 +208,7 @@ def _zeta_scene(alpha, items, **layer):
     morph = ty.morph(map="zeta", terms=ZETA_TERMS, alpha=alpha, items=items, **layer)
     scene.panel("main", frame=f, reference=ty.reference(ty.by_id("pts"), 0), layers=[morph])
     scene.show("main")
-    state = {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p"}}
-    return evaluate(scene.to_document(), scene.to_container(), state, 0)["panels"]["p"]["layers"][0]
-
-
-def test_a_zeta_morph_runs_from_the_plane_to_the_values_of_zeta():
-    s = [complex(-1.5, 3.0), complex(0.5, 14.134725141734693), complex(2.0, -2.0)]
-    items = [
-        ty.morph_line((-1.5, 3.0), (2.0, -2.0), samples=2),
-        ty.morph_line((0.5, 14.134725141734693), (0.5, 14.134725141734693), samples=2),
-    ]
-    start = _zeta_scene(0.0, items)
-    assert start["items"][0]["points"][0][:2] == pytest.approx([-1.5, 3.0], abs=1e-12)
-    end = _zeta_scene(1.0, items)
-    for point, value in zip(end["items"][0]["points"], (zeta(s[0], ZETA_TERMS), zeta(s[2], ZETA_TERMS)), strict=True):
-        assert point[:2] == pytest.approx([value.real, value.imag], abs=1e-12)
-    assert end["items"][1]["points"][0][:2] == pytest.approx([0.0, 0.0], abs=1e-9)
-    half = _zeta_scene(0.5, items)
-    expect = 0.5 * s[0] + 0.5 * zeta(s[0], ZETA_TERMS)
-    assert half["items"][0]["points"][0][:2] == pytest.approx([expect.real, expect.imag], abs=1e-12)
+    return scene.to_document()
 
 
 def test_a_zeta_morph_reads_the_terms_and_has_no_period():

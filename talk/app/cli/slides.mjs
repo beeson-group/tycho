@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const LOCK_WAIT_MS = 10_000;
+const STALE_CLAIM_KEEP_MS = 60_000;
 const HOOK_TIMEOUT_MS = 1500;
 const TURNS_KEPT = 32;
 const HOOK_TAG = /slides(?:\.mjs)?['"]? hook /;
@@ -184,6 +185,20 @@ function readContained(root, rel) {
   }
 }
 
+function readContainedWithInfo(root, rel) {
+  const { abs, exists } = contained(root, rel);
+  if (!exists) return null;
+  const fd = openSync(abs, constants.O_RDONLY | NOFOLLOW);
+  try {
+    const before = fstatSync(fd);
+    const bytes = readFileSync(fd);
+    const after = fstatSync(fd);
+    return { bytes, info: before.size === after.size && before.mtimeMs === after.mtimeMs ? after : null };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function writeContained(root, rel, bytes, mode) {
   const { abs } = contained(root, rel, true);
   writeAtomic(abs, bytes, mode);
@@ -252,10 +267,27 @@ function alive(pid) {
   }
 }
 
-function locked(root, work) {
+function claimStaleLock(dir, key) {
+  try {
+    writeFileSync(join(dir, `sync.lock.stale-${sha256(key).slice(0, 24)}`), '', { flag: 'wx' });
+  } catch (e) {
+    if (e.code === 'EEXIST') return false;
+    throw e;
+  }
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith('sync.lock.stale-')) continue;
+    try {
+      if (Date.now() - lstatSync(join(dir, name)).mtimeMs > STALE_CLAIM_KEEP_MS) rmSync(join(dir, name), { force: true });
+    } catch {}
+  }
+  return true;
+}
+
+export function locked(root, work) {
   return serialized(root, async () => {
     contained(root, '.slides-sync/sync.lock', true);
-    const file = join(root, '.slides-sync', 'sync.lock');
+    const dir = join(root, '.slides-sync');
+    const file = join(dir, 'sync.lock');
     const token = `${process.pid}:${randomBytes(6).toString('hex')}`;
     const deadline = Date.now() + LOCK_WAIT_MS;
     for (;;) {
@@ -265,14 +297,14 @@ function locked(root, work) {
       } catch (e) {
         if (e.code !== 'EEXIST') throw e;
         let cur = '';
-        let pid = 0;
-        let staleEmpty = false;
+        let info = null;
         try {
           cur = readFileSync(file, 'utf8');
-          pid = Number(cur.split(':')[0]);
-          if (!cur) staleEmpty = Date.now() - lstatSync(file).mtimeMs > 1000;
+          info = lstatSync(file);
         } catch {}
-        if ((cur && !alive(pid)) || staleEmpty) {
+        const pid = Number(cur.split(':')[0]);
+        const stale = !!info && (cur ? !alive(pid) : Date.now() - info.mtimeMs > 1000);
+        if (stale && claimStaleLock(dir, cur || `${info.ino}:${info.mtimeMs}`)) {
           try {
             if (readFileSync(file, 'utf8') === cur) rmSync(file, { force: true });
           } catch {}
@@ -357,15 +389,12 @@ async function syncLocked(root, origin, token, agent) {
     writeContained(root, kept, bytes);
     result.conflicts.push({ path: rel, kept });
   };
-  const record = (rel, sha, there, localInfo) => {
+  const record = (rel, sha, there) => {
     if (sha === null) {
       delete files[rel];
     } else {
-      let info = localInfo;
-      if (info === undefined) {
-        const { abs, exists } = contained(root, rel);
-        info = exists ? lstatSync(abs) : null;
-      }
+      const now = readContainedWithInfo(root, rel);
+      const info = now && sha256(now.bytes) === sha ? now.info : null;
       files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
     }
     save();
@@ -405,9 +434,7 @@ async function syncLocked(root, origin, token, agent) {
       record(rel, bytes === null ? null : sha256(bytes), there);
     };
     const upload = async () => {
-      const { abs, exists } = contained(root, rel);
-      const beforeInfo = exists ? lstatSync(abs) : null;
-      const bytes = exists ? readContained(root, rel) : null;
+      const bytes = readContained(root, rel);
       if (!bytes) return;
       const sentHash = sha256(bytes);
       try {
@@ -417,10 +444,7 @@ async function syncLocked(root, origin, token, agent) {
           headers: { 'x-slides-expected-sha256': remoteSha ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
         });
         result.uploaded.push(rel);
-        const afterBytes = readContained(root, rel);
-        const unchanged = afterBytes !== null && afterBytes.equals(bytes);
-        const { abs: nowAbs, exists: nowExists } = unchanged ? contained(root, rel) : { abs: null, exists: false };
-        record(rel, sentHash, null, unchanged ? (nowExists ? lstatSync(nowAbs) : beforeInfo) : null);
+        record(rel, sentHash, null);
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 409)) throw e;
         keepConflict(rel, bytes);
@@ -428,10 +452,7 @@ async function syncLocked(root, origin, token, agent) {
         place(rel, fresh, sentHash);
         if (fresh === null) result.removed.push(rel);
         else result.downloaded.push(rel);
-        const afterBytes = readContained(root, rel);
-        const freshHash = fresh ? sha256(fresh) : null;
-        const matchesFresh = (fresh === null && afterBytes === null) || (fresh !== null && afterBytes !== null && afterBytes.equals(fresh));
-        record(rel, freshHash, null, matchesFresh ? undefined : null);
+        record(rel, fresh ? sha256(fresh) : null, null);
       }
     };
     const same = (a, b) => (!a && !b) || (!!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs);

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from '../../scripts/slide-problems.mjs';
 import { deriveTex } from '../../src/edit/tex.ts';
+import { classesOf, tokenize } from '../../src/editor/tokens.ts';
+import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ProjectPool } from './pool.ts';
@@ -56,49 +58,54 @@ const LIST_SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]
   return stack.length ? [...stack].map((_, v) => [h, v]) : [[h, 0]];
 })`;
 
-export function splitTopSections(html: string): string[] {
-  return sectionsOf(html, 1);
+type DeckSlides = { leaves: string[]; coords: [number, number][]; frame: string };
+
+export function deckSlides(html: string): DeckSlides {
+  const tops: { start: number; open: number; end: number; children: { start: number; end: number }[] }[] = [];
+  const stack: { name: string; start: number }[] = [];
+  const close = (at: number, end: number) => {
+    const top = tops[tops.length - 1];
+    if (at === 1 && stack[1].name === 'section') top.end = end;
+    else if (at === 2 && stack[1].name === 'section' && stack[2].name === 'section') top.children.push({ start: stack[2].start, end });
+  };
+  for (const t of tokenize(html)) {
+    if (!stack.length) {
+      if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) stack.push({ name: 'div', start: t.start });
+      continue;
+    }
+    if (t.type === 'start' && !VOID.has(t.name)) {
+      if (stack.length === 1 && t.name === 'section') tops.push({ start: t.start, open: t.end, end: html.length, children: [] });
+      stack.push({ name: t.name, start: t.start });
+    } else if (t.type === 'end') {
+      const at = stack.map((open) => open.name).lastIndexOf(t.name);
+      if (at < 0) continue;
+      for (let i = stack.length - 1; i >= Math.max(at, 1); i--) close(i, i === at ? t.end : t.start);
+      stack.length = at;
+      if (!at) break;
+    }
+  }
+  const leaves: string[] = [];
+  const coords: [number, number][] = [];
+  let frame = '';
+  let from = 0;
+  tops.forEach((top, h) => {
+    const openTag = html.slice(top.start, top.open);
+    if (!top.children.length) {
+      leaves.push(html.slice(top.start, top.end));
+      coords.push([h, 0]);
+    }
+    top.children.forEach((child, v) => {
+      leaves.push(`${openTag}${html.slice(child.start, child.end)}`);
+      coords.push([h, v]);
+    });
+    frame += html.slice(from, top.start);
+    from = top.end;
+  });
+  return { leaves, coords, frame: frame + html.slice(from) };
 }
 
 export function leafSlides(html: string): string[] {
-  return sectionsOf(html, 2);
-}
-
-function sectionsOf(html: string, levels: 1 | 2): string[] {
-  const slidesStart = html.search(/<div\b[^>]*class=["'][^"']*\bslides\b[^"']*["'][^>]*>/i);
-  if (slidesStart < 0) return [];
-  const body = html.slice(slidesStart);
-  const tops: { openTag: string; start: number; end: number; children: { start: number; end: number }[] }[] = [];
-  const tag = /<!--[\s\S]*?-->|<(script|style|textarea)\b[\s\S]*?<\/\1\s*>|<\/?(section|div)\b[^>]*>/gi;
-  const open: { start: number; tag: string }[] = [];
-  const children: { start: number; end: number }[] = [];
-  let divDepth = 0;
-  let m: RegExpExecArray | null;
-  while ((m = tag.exec(body)) !== null) {
-    if (/^<div\b/i.test(m[0])) {
-      if (!/\/>$/.test(m[0])) divDepth++;
-      continue;
-    }
-    if (/^<\/div\b/i.test(m[0])) {
-      if (--divDepth <= 0) break;
-      continue;
-    }
-    if (!/^<\/?section/i.test(m[0])) continue;
-    if (!m[0].startsWith('</')) {
-      open.push({ start: m.index, tag: m[0] });
-      continue;
-    }
-    const popped = open.pop();
-    if (!popped) continue;
-    const end = m.index + m[0].length;
-    if (open.length === 0) tops.push({ openTag: popped.tag, start: popped.start, end, children: children.splice(0) });
-    else if (open.length === 1) children.push({ start: popped.start, end });
-  }
-  return tops.flatMap((top) =>
-    levels === 2 && top.children.length
-      ? top.children.map((r) => `${top.openTag}${body.slice(r.start, r.end)}`)
-      : [body.slice(top.start, top.end)],
-  );
+  return deckSlides(html).leaves;
 }
 
 export function diffChangedSlides(checked: Set<string> | undefined, slides: string[]): number[] {
@@ -107,6 +114,8 @@ export function diffChangedSlides(checked: Set<string> | undefined, slides: stri
 }
 
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
+
+const UNSTAGED = new Set(['index.html', 'project.json']);
 
 export function inputsStamp(root: string, tex: string | null): string {
   const hash = createHash('sha256').update(tex ?? '');
@@ -118,24 +127,19 @@ export function inputsStamp(root: string, tex: string | null): string {
       return;
     }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.') || (!rel && UNSTAGED.has(entry.name))) continue;
       const abs = join(dir, entry.name);
-      if (entry.isDirectory()) walk(abs, `${rel}/${entry.name}`);
+      const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(abs, path);
       else if (entry.isFile()) {
         try {
           const info = statSync(abs);
-          hash.update(`${rel}/${entry.name}\0${info.size}\0${info.mtimeMs}\n`);
+          hash.update(`${path}\0${info.size}\0${info.mtimeMs}\n`);
         } catch {}
       }
     }
   };
-  for (const dir of ['figures', 'media', 'styles']) walk(join(root, dir), dir);
-  for (const file of ['tex.js', 'preamble.tex', 'references.bib']) {
-    try {
-      const info = statSync(join(root, file));
-      if (info.isFile()) hash.update(`${file}\0${info.size}\0${info.mtimeMs}\n`);
-    } catch {}
-  }
+  walk(root, '');
   return hash.digest('base64url').slice(0, 22);
 }
 
@@ -143,7 +147,7 @@ function stageProject(root: string, html: string, tex: string | null, overlays: 
   const dir = mkdtempSync(join(tmpdir(), 'slides-verify-'));
   try {
     for (const entry of readdirSync(root)) {
-      if (entry.startsWith('.') || entry === 'index.html' || entry === 'tex.js' || entry === 'project.json') continue;
+      if (entry.startsWith('.') || UNSTAGED.has(entry) || entry === 'tex.js') continue;
       try {
         symlinkSync(join(root, entry), join(dir, entry));
       } catch {}
@@ -335,12 +339,13 @@ export class WarmVerifier {
   ): Promise<VerifyResult> {
     const html = session.authority.text;
     const version = session.authority.version;
-    const slides = leafSlides(html);
+    const source = deckSlides(html);
+    const slides = source.leaves;
     const totalSlides = slides.length;
-    const hashes = slides.map(hashOf);
+    let hashes = slides.map(hashOf);
     const derived = deriveTex(session.root, html);
     const tex = derived.sources && !derived.unread.length ? derived.text : null;
-    const stamp = `${options.themeVersion}:${inputsStamp(session.root, tex)}`;
+    const stamp = `${options.themeVersion}:${inputsStamp(session.root, tex)}:${hashOf(source.frame)}`;
     let known = this.known.get(options.projectId);
     if (known && known.stamp !== stamp) known = undefined;
     const includeImages = options.includeImages !== false;
@@ -372,6 +377,13 @@ export class WarmVerifier {
       await page.goto(deckUrl(staged.deck, 'theme=dark&still'));
       await page.waitFor(deckSettled);
       const coords = (await page.evaluate(LIST_SLIDES)) as [number, number][];
+      const agrees = JSON.stringify(coords) === JSON.stringify(source.coords);
+      if (!agrees) {
+        this.log(`the slides of the source of ${options.projectId} do not match the slides of reveal.js, checking all of them`);
+        hashes = coords.map((_, i) => `${version}:${i}`);
+        known = undefined;
+        if (!options.slides?.length) requested = coords.map((_, i) => i + 1);
+      }
       const measured = (await page.evaluate(stepsMeasured)) && (await page.evaluate(stepWatch));
       const problems: VerifyProblem[] = [];
       const allowed: VerifyProblem[] = [];
@@ -446,7 +458,8 @@ export class WarmVerifier {
       const checked = new Set([...(known?.checked ?? [])].filter((hash) => current.has(hash)));
       for (const slideNo of requested) checked.add(hashes[slideNo - 1]);
       for (const hash of [...facts.keys()]) if (!current.has(hash)) facts.delete(hash);
-      this.known.set(options.projectId, { stamp, checked, facts });
+      if (agrees) this.known.set(options.projectId, { stamp, checked, facts });
+      else this.known.delete(options.projectId);
 
       const result: VerifyResult = {
         version,

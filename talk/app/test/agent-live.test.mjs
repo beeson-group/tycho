@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   checkProjectCommand,
   hookCommand,
   listProjectsCommand,
+  locked,
   loginCommand,
   normalizeOrigin,
   openProjectCommand,
@@ -27,6 +29,7 @@ import { entries } from '../../test/helpers/zip.mjs';
 import { zipOf } from '../../src/edit/zip.ts';
 import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } from '../../src/media-bust.ts';
 import { loadConfig } from '../server/config.ts';
+import { blankDeckHtml } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { inputsStamp, leafSlides, WarmVerifier } from '../server/verify.ts';
 
@@ -552,4 +555,172 @@ test('verifier tracks parent vertical stack attributes, stops at .slides, and in
   writeFileSync(join(stampDir, 'tex.js'), 'window.A = 12345;\n');
   const s2 = inputsStamp(stampDir, null);
   assert.notEqual(s1, s2);
+});
+
+test('a file replaced while the CLI records an upload or a 409 is never cached with the digest of other bytes', async (t) => {
+  const work = join(root, 'cli-replace');
+  const file = join(work, 'preamble.tex');
+  const baseBody = Buffer.from('base\n');
+  const v1Body = Buffer.from('local-v1\n');
+  const v2Body = Buffer.from('local-v2, put in place while the upload was recorded\n');
+  const remoteBody = Buffer.from('remote-conflict\n');
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  let mode = 'upload-200';
+  let serverBody = baseBody;
+  let replaceAfterReading = null;
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function (target, ...rest) {
+    const bytes = realRead.call(this, target, ...rest);
+    if (typeof target === 'number' && replaceAfterReading && Buffer.isBuffer(bytes) && bytes.equals(replaceAfterReading)) {
+      replaceAfterReading = null;
+      fs.writeFileSync(join(work, 'replacement'), v2Body);
+      fs.renameSync(join(work, 'replacement'), file);
+    }
+    return bytes;
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.readFileSync = realRead;
+    syncBuiltinESMExports();
+  });
+  const fake = createServer((req, res) => {
+    const url = req.url ?? '';
+    if (url.endsWith('/files')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ files: [{ path: 'preamble.tex', size: serverBody.length, mtimeMs: 1 }] }));
+      return;
+    }
+    if (url.includes('/files/preamble.tex') && req.method === 'GET') {
+      res.end(serverBody);
+      return;
+    }
+    if (url.includes('/files/preamble.tex') && req.method === 'PUT') {
+      const parts = [];
+      req.on('data', (part) => parts.push(part));
+      req.on('end', () => {
+        const sent = Buffer.concat(parts);
+        if (mode === 'upload-409') {
+          serverBody = remoteBody;
+          replaceAfterReading = remoteBody;
+          res.statusCode = 409;
+          res.end('{}');
+          return;
+        }
+        serverBody = sent;
+        if (mode === 'upload-200') replaceAfterReading = sent;
+        res.end('{"ok":true}');
+      });
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((done) => fake.listen(0, '127.0.0.1', done));
+  t.after(() => fake.close());
+  const origin = `http://127.0.0.1:${fake.address().port}`;
+  const credFile = join(root, 'replace-creds.json');
+  writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
+  const replaceEnv = { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' };
+  const startFrom = (local) => {
+    mkdirSync(join(work, '.slides-sync'), { recursive: true });
+    writeFileSync(file, v1Body);
+    writeFileSync(join(work, '.slides-sync', 'state.json'), JSON.stringify({ serverUrl: origin, projectId: 'p1', files: { 'preamble.tex': { sha: sha(baseBody), remote: { size: baseBody.length, mtimeMs: 1 }, local } } }));
+  };
+  const assertCacheTrue = () => {
+    const cached = readSyncState(work).files['preamble.tex'];
+    const now = statSync(file);
+    if (cached.local && cached.local.size === now.size && cached.local.mtimeMs === now.mtimeMs) assert.equal(cached.sha, sha(readFileSync(file)), 'the cached digest belongs to the bytes on disk');
+  };
+
+  startFrom({ size: baseBody.length, mtimeMs: 1 });
+  assert.deepEqual((await syncProjectCommand(work, replaceEnv)).uploaded, ['preamble.tex']);
+  assert.equal(replaceAfterReading, null, 'the file was replaced while the upload was recorded');
+  assertCacheTrue();
+  mode = 'plain';
+  assert.deepEqual((await syncProjectCommand(work, replaceEnv)).uploaded, ['preamble.tex']);
+  assert.ok(serverBody.equals(v2Body));
+
+  mode = 'upload-409';
+  serverBody = baseBody;
+  startFrom({ size: 0, mtimeMs: 0 });
+  await syncProjectCommand(work, replaceEnv);
+  assert.equal(replaceAfterReading, null, 'the file was replaced while the 409 was recorded');
+  assertCacheTrue();
+});
+
+test('two processes that find the same stale sync lock never both take it', async (t) => {
+  const work = join(root, 'stale-lock');
+  mkdirSync(join(work, '.slides-sync'), { recursive: true });
+  const lock = join(work, '.slides-sync', 'sync.lock');
+  const staleToken = `${spawnSync(process.execPath, ['-e', '']).pid}:000000000000`;
+  writeFileSync(lock, staleToken);
+  const inside = join(work, 'inside');
+  const childIn = join(work, 'child-in');
+  const childScript = `import { locked } from ${JSON.stringify(pathToFileURL(CLI).href)};
+import { rmSync, writeFileSync } from 'node:fs';
+await locked(${JSON.stringify(work)}, async () => {
+  writeFileSync(${JSON.stringify(inside)}, 'child', { flag: 'wx' });
+  writeFileSync(${JSON.stringify(childIn)}, '');
+  await new Promise((done) => setTimeout(done, 800));
+  rmSync(${JSON.stringify(inside)});
+});`;
+  let child = null;
+  const realRm = fs.rmSync;
+  fs.rmSync = function (target, ...rest) {
+    if (target === lock && !child && fs.readFileSync(lock, 'utf8') === staleToken) {
+      child = spawn(process.execPath, ['--input-type=module', '-e', childScript], { stdio: 'inherit' });
+      const until = Date.now() + 1500;
+      while (!fs.existsSync(childIn) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+    return realRm.call(this, target, ...rest);
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.rmSync = realRm;
+    syncBuiltinESMExports();
+  });
+  await locked(work, async () => {
+    writeFileSync(inside, 'parent', { flag: 'wx' });
+    await new Promise((done) => setTimeout(done, 50));
+    rmSync(inside);
+  });
+  assert.ok(child, 'a second process came for the stale lock while it was taken over');
+  assert.equal(await new Promise((done) => child.on('exit', done)), 0);
+});
+
+test('the verifier finds slides as the editor does, follows the slides of Reveal, and rechecks every slide when the head or a staged file changes', async (t) => {
+  const deck = (slides, head = '') =>
+    blankDeckHtml('Verify')
+      .replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`)
+      .replace('</head>', `${head}</head>`);
+  const quoted = '<section><h2>One</h2><p title="Type </div> to close the container">A</p></section><section><h2>Two</h2></section>';
+  assert.equal(leafSlides(deck(quoted)).length, 2);
+  const parent = (style) => `<section data-label="x > y" style="${style}"><section><h2>One</h2></section></section>`;
+  assert.notEqual(leafSlides(deck(parent('color: red')))[0], leafSlides(deck(parent('color: blue')))[0]);
+
+  const stampDir = mkdtempSync(join(root, 'stamp-data-'));
+  const before = inputsStamp(stampDir, null);
+  mkdirSync(join(stampDir, 'data'));
+  writeFileSync(join(stampDir, 'data', 'paths.json'), '[]');
+  assert.notEqual(inputsStamp(stampDir, null), before);
+
+  const deckRoot = mkdtempSync(join(root, 'verify-deck-'));
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
+  const session = { root: deckRoot, authority: { text: deck(quoted), version: 'v1' } };
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) });
+  t.after(() => verifier.close());
+  const changed = () => verifier.check({ projectId: 'verify', projectSlug: 'verify', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
+
+  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
+  assert.deepEqual((await changed()).slidesChecked, []);
+  session.authority = { text: deck(quoted, '<style>h2 { letter-spacing: 4px; }</style>\n'), version: 'v2' };
+  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
+  mkdirSync(join(deckRoot, 'data'));
+  writeFileSync(join(deckRoot, 'data', 'paths.json'), '[]');
+  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
+
+  session.authority = { text: deck('<section><p>Intro<section><h2>B</h2></section><section><h2>C</h2></section></section>'), version: 'v3' };
+  const unclosed = await changed();
+  assert.deepEqual([unclosed.slidesChecked, unclosed.totalSlides], [[1, 2], 2]);
+  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
 });

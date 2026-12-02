@@ -380,9 +380,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
-  const loadGit = async () => {
+  const loadGit = async (fetch = false) => {
     try {
-      const [st, lg] = await Promise.all([api.gitStatus(projectId), api.gitLog(projectId)]);
+      const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch), api.gitLog(projectId)]);
       setGitInfo(st.status);
       setGitRepoInput(st.githubRepo ?? '');
       setGitBranchInput(st.githubBranch || 'main');
@@ -697,7 +697,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             <div className="drawer-head">
               <h3>Git &amp; GitHub</h3>
               <div className="row">
-                <button type="button" className="btn ghost sm" onClick={() => void loadGit()}>
+                <button type="button" className="btn ghost sm" onClick={() => void loadGit(true)}>
                   Refresh
                 </button>
                 <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>

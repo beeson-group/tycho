@@ -241,9 +241,9 @@ export const api = {
   startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
 
-  gitStatus: (projectId: string) =>
+  gitStatus: (projectId: string, fetch = false) =>
     request<{ status: GitStatusInfo; githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/git/status`,
+      `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
     ),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log`),

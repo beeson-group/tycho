@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createSign } from 'node:crypto';
+import { createSign, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -247,7 +247,9 @@ export function collectCoAuthors(
     byPerson.set(personIdOf(m.userId), { name: m.name, email: userGitEmail(m), userId: m.userId });
   }
   const primaryPerson = personIdOf(primaryUser.id);
-  const found = new Map<string, CoAuthor>();
+  const candidates: string[] = [];
+  let open: string[] = [];
+  let openAfterCommit = sinceMs === 0;
   const lines = readFileSync(historyPath, 'utf8').split(/\r?\n/);
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -257,17 +259,21 @@ export function collectCoAuthors(
     } catch {
       continue;
     }
-    const candidates: string[] = [];
-    if (entry.kind === 'version' && typeof entry.time === 'number' && entry.time >= sinceMs && Array.isArray(entry.authors)) {
-      for (const a of entry.authors) if (typeof a === 'string') candidates.push(a);
+    if (entry.kind === 'version') {
+      open = [];
+      if (typeof entry.time !== 'number') continue;
+      openAfterCommit = sinceMs === 0 || entry.time >= sinceMs;
+      if (entry.time >= sinceMs && Array.isArray(entry.authors)) for (const a of entry.authors) if (typeof a === 'string') candidates.push(a);
     } else if (entry.kind === 'open' && typeof entry.author === 'string') {
-      candidates.push(entry.author);
+      open.push(entry.author);
     }
-    for (const pid of candidates) {
-      if (pid === primaryPerson || pid === 'file') continue;
-      const member = byPerson.get(pid);
-      if (member && !found.has(member.userId)) found.set(member.userId, { name: member.name, email: member.email });
-    }
+  }
+  if (openAfterCommit) candidates.push(...open);
+  const found = new Map<string, CoAuthor>();
+  for (const pid of candidates) {
+    if (pid === primaryPerson || pid === 'file') continue;
+    const member = byPerson.get(pid);
+    if (member && !found.has(member.userId)) found.set(member.userId, { name: member.name, email: member.email });
   }
   return [...found.values()];
 }
@@ -307,6 +313,13 @@ export async function gitPush(dir: string, config: ServerConfig, repo: string, b
   await runGit(dir, ['push', '-u', 'origin', `HEAD:refs/heads/${safeBranch}`], env);
   const sha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim());
   return { branch: safeBranch, sha };
+}
+
+export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<void> {
+  if (!existsSync(join(dir, '.git'))) return;
+  const safeBranch = validateBranchName(branch);
+  const env = await gitEnv(config, repo);
+  await runGit(dir, ['fetch', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
 }
 
 export async function gitPullSafe(
@@ -351,7 +364,7 @@ export async function gitPullSafe(
       coAuthors: options.coAuthors,
     });
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-    const conflictBranch = `slides-conflict-${stamp}`;
+    const conflictBranch = `slides-conflict-${stamp}-${randomBytes(2).toString('hex')}`;
     await runGit(dir, ['branch', conflictBranch, committed.sha!], env);
     await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env).catch(() => {});
     return {
@@ -411,7 +424,7 @@ export async function gitPullSafe(
   }
 
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const conflictBranch = `slides-conflict-${stamp}`;
+  const conflictBranch = `slides-conflict-${stamp}-${randomBytes(2).toString('hex')}`;
   await runGit(dir, ['branch', conflictBranch, headSha], env);
   await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env).catch(() => {});
   return {

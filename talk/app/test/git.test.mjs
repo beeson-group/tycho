@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
-import { createAppJwt } from '../server/git.ts';
+import { collectCoAuthors, createAppJwt } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
+import { personIdOf } from '../../src/edit/people.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -99,6 +100,20 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   });
   assert.equal(editorLink.status, 403);
 
+  const bobCreated = await fetch(`${srv.url}/api/projects`, {
+    method: 'POST',
+    headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Bob Talk', template: 'blank' }),
+  });
+  assert.equal(bobCreated.status, 201);
+  const bobProject = (await bobCreated.json()).project;
+  const ownerLocalLink = await fetch(`${srv.url}/api/projects/${bobProject.id}/git/link`, {
+    method: 'POST',
+    headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: bareRemote, branch: 'main' }),
+  });
+  assert.equal(ownerLocalLink.status, 403);
+
   const viewerCommit = await fetch(`${srv.url}/api/projects/${project.id}/git/commit`, {
     method: 'POST',
     headers: { Cookie: carol.cookie, 'Content-Type': 'application/json' },
@@ -151,6 +166,11 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   execFileSync('git', ['-C', peerDir, 'commit', '-m', 'Add macro remotely'], { env: gitEnv });
   execFileSync('git', ['-C', peerDir, 'push', 'origin', 'main'], { env: gitEnv });
 
+  const stale = await (await fetch(`${srv.url}/api/projects/${project.id}/git/status`, { headers: { Cookie: alice.cookie } })).json();
+  assert.equal(stale.status.behind, 0);
+  const fetched = await (await fetch(`${srv.url}/api/projects/${project.id}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } })).json();
+  assert.equal(fetched.status.behind, 1);
+
   const cleanPull = await fetch(`${srv.url}/api/projects/${project.id}/git/pull`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
@@ -183,7 +203,7 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   assert.equal(conflictPull.status, 200);
   const conflictData = await conflictPull.json();
   assert.equal(conflictData.pull.status, 'conflict-branch');
-  assert.match(conflictData.pull.conflictBranch, /^slides-conflict-/);
+  assert.match(conflictData.pull.conflictBranch, /^slides-conflict-\d{14}-[0-9a-f]{4}$/);
 
   const liveHtml = readFileSync(join(srv.pool.projectDir(project.id), 'index.html'), 'utf8');
   assert.doesNotMatch(liveHtml, /^<{7}/m);
@@ -206,4 +226,26 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   });
   const ran = await srv.gitAutoBackup.tick(Date.now() + 10 * 60_000);
   assert.deepEqual(ran, [project.id]);
+});
+
+test('collectCoAuthors credits open authors only when their open version began after the last commit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-coauthors-test-'));
+  try {
+    mkdirSync(join(dir, '.session'));
+    const members = ['bob', 'carol', 'dave'].map((login) => ({ userId: `u-${login}`, login, name: login }));
+    const pid = (login) => personIdOf(`u-${login}`);
+    const primary = { id: 'u-alice', login: 'alice', name: 'alice' };
+    const names = (lines, since) => {
+      writeFileSync(join(dir, '.session', 'history.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
+      return collectCoAuthors(dir, since, primary, members).map((c) => c.name).sort();
+    };
+    assert.deepEqual(names([{ kind: 'version', time: 1000, authors: [pid('bob')] }, { kind: 'open', author: pid('carol') }], 2000), []);
+    assert.deepEqual(
+      names([{ kind: 'version', time: 1000, authors: [pid('bob')] }, { kind: 'open', author: pid('bob') }, { kind: 'version', time: 3000, authors: [pid('carol')] }, { kind: 'open', author: pid('dave') }], 2000),
+      ['carol', 'dave'],
+    );
+    assert.deepEqual(names([{ kind: 'open', author: pid('dave') }], 0), ['dave']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

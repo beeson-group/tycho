@@ -40,7 +40,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { collectCoAuthors, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, gitLog, gitPullSafe, gitPush, gitStatus, lastCommitTimestampMs, linkGitRepo, userGitEmail } from './git.ts';
+import { collectCoAuthors, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, lastCommitTimestampMs, linkGitRepo, userGitEmail, validateRepoInput } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -837,6 +837,9 @@ export async function startAppServer(
 
       if (sub === 'git/status' && method === 'GET') {
         if (pool.isLoaded(project.id)) await pool.get(project.id, project.slug, project.themeVersion).disk.flush();
+        if (url.searchParams.get('fetch') === '1' && project.githubRepo) {
+          await gitFetch(dir, config, project.githubRepo, project.githubBranch || 'main').catch((e: unknown) => log(`git fetch ${project.id}: ${e instanceof Error ? e.message : String(e)}`));
+        }
         const status = await gitStatus(dir, project.githubBranch || 'main');
         writeJson(res, 200, {
           status,
@@ -873,6 +876,14 @@ export async function startAppServer(
             ? Math.floor(body.autoBackupMinutes)
             : (project.autoBackupMinutes ?? 0);
         if (repo) {
+          let local = false;
+          try {
+            local = validateRepoInput(repo, config.allowLocalGitRemotes).isLocal;
+          } catch {}
+          if (local && auth.user.role !== 'admin') {
+            writeJson(res, 403, { error: 'admin permission required to link a local repository' });
+            return;
+          }
           const linked = await linkGitRepo(dir, config, repo, branch);
           await store.updateProject(auth.tokenHash, project.id, {
             githubRepo: linked.repo,

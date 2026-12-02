@@ -31,7 +31,12 @@ for (const kind of ['error', 'warn']) {
 <script>
 // a scene of one trajectory, which only gives the panel its reference, and a zeta morph layer at the given alpha. The line of the critical
 // line is whole, the dashed line is revealed up to 0.6 of its length, and the region is revealed up to 0.5 of its radius
-function scene(alpha, terms) {
+const ITEMS = [
+  { kind: 'line', from: [0.5, -5], to: [0.5, 5], samples: 161, color: '#38d0e8', width: 4 },
+  { kind: 'line', from: [2, -5], to: [2, 5], samples: 81, color: '#f0a050', width: 3, dash: [6, 3], reveal: 0.6 },
+  { kind: 'region', u: [-1, 0], v: [1, 3], samples: [4, 16], color: '#b06ef3', opacity: 0.6, reveal: 0.5, reveal_origin: [-0.5, 2] },
+];
+function scene(alpha, terms, items) {
   return {
     format: 'tycho-scene', version: '0.6', requires: ['layers.morph', 'camera.keyframes'], title: 'zeta',
     theme: { background: '#000000', foreground: '#ffffff', grid: '#202020' },
@@ -41,11 +46,7 @@ function scene(alpha, terms) {
     panels: { main: {
       frame: 'a', reference: { sets: { set: 's' }, member: { index: 0 } },
       camera: { kind: '2d', keyframes: [{ at: 0, center: [0, 0], width: 14 }] },
-      layers: [{ kind: 'morph', map: 'zeta', terms, alpha, items: [
-        { kind: 'line', from: [0.5, -5], to: [0.5, 5], samples: 161, color: '#38d0e8', width: 4 },
-        { kind: 'line', from: [2, -5], to: [2, 5], samples: 81, color: '#f0a050', width: 3, dash: [6, 3], reveal: 0.6 },
-        { kind: 'region', u: [-1, 0], v: [1, 3], samples: [4, 16], color: '#b06ef3', opacity: 0.6, reveal: 0.5, reveal_origin: [-0.5, 2] },
-      ] }],
+      layers: [{ kind: 'morph', map: 'zeta', terms, alpha, items: items ?? ITEMS }],
     } },
     initial: { clock: { channel: 'time' }, panels: { main: { panel: 'main' } }, layout: { kind: 'panel', id: 'main' } },
   };
@@ -53,12 +54,12 @@ function scene(alpha, terms) {
 const arrays = () => ({ off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(0, 0, 0, 1, 0, 0), shape: [2, 3] }, time: Float64Array.of(0, 1) });
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 // a new kiosk viewer, which shows the scene once it is drawn
-async function show(alpha, terms = 24) {
+async function show(alpha, terms = 24, items) {
   document.querySelector('tycho-viewer')?.remove();
   const v = document.createElement('tycho-viewer');
   v.setAttribute('kiosk', '');
   document.body.append(v);
-  await v.loadArrays(scene(alpha, terms), arrays());
+  await v.loadArrays(scene(alpha, terms, items), arrays());
   v.pause();
   for (let k = 0; k < 6; k++) await frame();
   await new Promise((r) => setTimeout(r, 250));
@@ -129,11 +130,12 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
   }
 
   /** Shows the scene at `alpha` and `terms`, and measures the screenshot of the viewer. */
-  async function look(alpha: number, terms = 24): Promise<Ink & { errors: string[] }> {
-    await chrome.evaluate(`(async () => { await show(${alpha}, ${terms}); })()`);
+  async function look(alpha: number, terms = 24, items?: unknown[]): Promise<Ink & { errors: string[]; panelError: string | null }> {
+    await chrome.evaluate(`(async () => { await show(${alpha}, ${terms}, ${JSON.stringify(items ?? null)} ?? undefined); })()`);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
     const ink = await chrome.evaluate<Ink>(`measure('${data}')`);
-    return { ...ink, errors: await chrome.evaluate<string[]>('__errors') };
+    const panelError = await chrome.evaluate<string | null>(`document.querySelector('tycho-viewer').renderer.panels.get('main').error ?? null`);
+    return { ...ink, errors: await chrome.evaluate<string[]>('__errors'), panelError };
   }
 
   it('compiles its shaders and draws its lines, its dashed line, and its region without an error on the console', async () => {
@@ -162,5 +164,15 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     expect(most.errors).toEqual([]);
     expect(most.cyan).toBeGreaterThan(300);
     expect(most.extent).toBeGreaterThan(60);
+  });
+  it('shows a sample whose sum overflows as an error of the panel and draws nothing of the layer, as the evaluators reject it', async () => {
+    const line = { kind: 'line', from: [-800, 0], to: [-799, 0], samples: 2, color: '#38d0e8', width: 4 };
+    const bad = await look(0.5, 400, [line]);
+    expect(bad.panelError).toMatch(/^\[morph\] a sample of a zeta morph is at s = -800 \+ j 0/);
+    expect(bad.cyan).toBe(0);
+    // the same layer with a sample whose sum is finite is drawn, hence the panel shows no error
+    const fine = await look(0.5, 400, [{ ...line, from: [0.5, -5], to: [0.5, 5], samples: 161 }]);
+    expect(fine.panelError).toBeNull();
+    expect(fine.cyan).toBeGreaterThan(300);
   });
 });

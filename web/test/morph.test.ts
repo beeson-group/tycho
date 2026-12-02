@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import * as complex from '../src/evaluate/complex';
-import type { LayerEnv } from '../src/evaluate/layers';
+import { morphLayer, type LayerEnv } from '../src/evaluate/layers';
+import { TychoError } from '../src/errors';
 import { MorphDraw } from '../src/runtime/morph';
 import { Shared, type DrawContext } from '../src/runtime/renderer';
 import { sceneTheme } from '../src/runtime/colors';
@@ -130,5 +131,29 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
     expect(zetaCalls.n).toBe(2 * summed);
     new MorphDraw(ctx, { ...layer, terms: 25 }, 'key', 0).dispose();
     expect(zetaCalls.n).toBe(3 * summed);
+  });
+  it('fails by rule `morph`, as the evaluator does, where the sum of a zeta sample overflows, also in an item that a toggle hides', () => {
+    const { ctx, env } = zetaContext();
+    const thrown = (f: () => void): unknown => {
+      try {
+        f();
+      } catch (e) {
+        return e;
+      }
+      return null;
+    };
+    // the terms exp(-s * ln k) overflow at s = -800 for 400 terms, and the sum of s = -100 + 3j is finite but above 1e30
+    for (const from of [-800, -100]) {
+      const layer = zetaLayer({ terms: 400, items: [{ kind: 'line', from: [from, 3], to: [from + 1, 3], samples: 2 }] });
+      const e = thrown(() => new MorphDraw(ctx, layer, 'key', 0));
+      expect(e, String(from)).toBeInstanceOf(TychoError);
+      expect((e as TychoError).rule).toBe('morph');
+      expect((e as TychoError).message).toBe((thrown(() => morphLayer(env, layer)) as TychoError).message);
+      const hidden = zetaLayer({ terms: 400, items: [{ kind: 'line', from: [from, 3], to: [from + 1, 3], samples: 2, visible: { input: 'extra' } }] });
+      expect(
+        thrown(() => new MorphDraw(ctx, hidden, 'key', 0)),
+        String(from),
+      ).toBeInstanceOf(TychoError);
+    }
   });
 });

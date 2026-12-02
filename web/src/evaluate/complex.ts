@@ -56,11 +56,24 @@ export function conformalExp(u: number, v: number, alpha: number, period: number
 }
 
 const LN2 = Math.log(2);
-const zetaWeightCache = new Map<number, Float64Array>();
 
-/** The weights 1 - d_k / d_n of the first `terms` terms of Borwein's algorithm, where d_k is the partial sum of its series a_i (rule `morph`). */
-function zetaWeights(terms: number): Float64Array {
-  const cached = zetaWeightCache.get(terms);
+/** The greatest number of terms of a zeta morph, above which the partial sums of Borwein's weights overflow (rule `morph`). */
+export const ZETA_MAX_TERMS = 400;
+
+/** The sum of a zeta morph is not evaluated where |1 - 2^(1 - s)| is below this bound (rule `morph`). */
+export const ZETA_POLE_RADIUS = 1e-4;
+
+interface ZetaTable {
+  /** The weights 1 - d_k / d_n of the first n terms of Borwein's algorithm, where d_k is the partial sum of its series a_i. */
+  weights: Float64Array;
+  /** The natural logarithms of the numbers 1 to n, which are the same for every sample. */
+  logs: Float64Array;
+}
+
+const zetaTables = new Map<number, ZetaTable>();
+
+function zetaTable(terms: number): ZetaTable {
+  const cached = zetaTables.get(terms);
   if (cached !== undefined) return cached;
   const partial = new Float64Array(terms + 1);
   let a = 1.0;
@@ -70,21 +83,31 @@ function zetaWeights(terms: number): Float64Array {
     partial[i + 1] = partial[i]! + a;
   }
   const weights = new Float64Array(terms);
-  for (let k = 0; k < terms; k++) weights[k] = 1.0 - partial[k]! / partial[terms]!;
-  zetaWeightCache.set(terms, weights);
-  return weights;
+  const logs = new Float64Array(terms);
+  for (let k = 0; k < terms; k++) {
+    weights[k] = 1.0 - partial[k]! / partial[terms]!;
+    logs[k] = Math.log(k + 1.0);
+  }
+  const table = { weights, logs };
+  zetaTables.set(terms, table);
+  return table;
 }
 
-/** The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series, or null at the pole s = 1. */
+/**
+ * The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series (rule `morph`), or null where
+ * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. at the pole s = 1 and near each point s = 1 + 2 pi j k / ln 2.
+ * Throws a RangeError for `terms` that is not an integer from 1 to `ZETA_MAX_TERMS`.
+ */
 export function zeta(u: number, v: number, terms: number): [number, number] | null {
+  if (!Number.isInteger(terms) || terms < 1 || terms > ZETA_MAX_TERMS) throw new RangeError(`zeta has terms ${terms}, not from 1 to ${ZETA_MAX_TERMS}`);
   const e = Math.exp((1.0 - u) * LN2);
   const denom = cpx(1.0 - e * Math.cos(v * LN2), e * Math.sin(v * LN2));
-  if (denom.re === 0 && denom.im === 0) return null;
-  const weights = zetaWeights(terms);
+  if (cAbs(denom) < ZETA_POLE_RADIUS) return null;
+  const { weights, logs } = zetaTable(terms);
   let re = 0;
   let im = 0;
   for (let k = 0; k < terms; k++) {
-    const ln = Math.log(k + 1.0);
+    const ln = logs[k]!;
     const mag = (k % 2 === 0 ? weights[k]! : -weights[k]!) * Math.exp(-u * ln);
     re += mag * Math.cos(v * ln);
     im -= mag * Math.sin(v * ln);

@@ -16,7 +16,7 @@ import {
   type TrajectoriesLayer,
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
-import { conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
+import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
 import { scalarValue, type Context, type Frames } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
@@ -471,12 +471,12 @@ export function resolveMorphCoord(coord: MorphCoord, period: number): number {
   return (coord.nyquist * Math.PI) / period;
 }
 
-/** The sampling period of a conformal_exp morph layer, or NaN for a zeta layer, whose terms must be an integer of at least 1 and which has no period. */
+/** The sampling period of a conformal_exp morph layer, or NaN for a zeta layer, whose terms must be an integer from 1 to 400 and which has no period. */
 export function morphPeriod(env: LayerEnv, layer: MorphLayer): number {
   if (layer.map === 'zeta') {
     const terms = layer.terms;
-    if (typeof terms !== 'number' || !Number.isInteger(terms) || terms < 1 || layer.period !== undefined) {
-      fail('morph', `a zeta morph has terms ${JSON.stringify(terms)}, not an integer >= 1, or a period`);
+    if (typeof terms !== 'number' || !Number.isInteger(terms) || terms < 1 || terms > ZETA_MAX_TERMS || layer.period !== undefined) {
+      fail('morph', `a zeta morph has terms ${JSON.stringify(terms)}, not an integer from 1 to ${ZETA_MAX_TERMS}, or a period`);
     }
     return Number.NaN;
   }
@@ -489,7 +489,7 @@ export function morphPeriod(env: LayerEnv, layer: MorphLayer): number {
 export function morphImage(layer: MorphLayer, alpha: number, period: number, u: number, v: number): [number, number] {
   if (layer.map !== 'zeta') return conformalExp(u, v, alpha, period);
   const z = zeta(u, v, layer.terms!);
-  if (z === null) fail('morph', `a sample of a zeta morph is at the pole s = ${u} + j ${v}`);
+  if (z === null) fail('morph', `a sample of a zeta morph is at s = ${u} + j ${v}, which is at or near a pole of the sum, where 1 - 2^(1 - s) is 0`);
   return [(1.0 - alpha) * u + alpha * z[0], (1.0 - alpha) * v + alpha * z[1]];
 }
 
@@ -499,13 +499,7 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
   checkKeyframed(layer.alpha, "a morph layer's alpha", isOpacity, 'morph');
   const s = timeAt(env.clock, env.q);
   const alpha = opacityAt(layer.alpha, s, 0);
-  const items: (MorphLineResult | MorphRegionResult)[] = [];
-  for (const item of layer.items) {
-    if (item.visible !== undefined) {
-      const def = inputDef(env.scope.scene, item.visible.input);
-      if (def === undefined || def.kind !== 'toggle') fail('visible', `a morph item's visible names ${item.visible.input}, which is not a toggle`);
-      if (inputValue(env.scope, item.visible.input) === false) continue;
-    }
+  const build = (item: MorphLayer['items'][number]): MorphLineResult | MorphRegionResult => {
     if (item.kind === 'line') {
       const samples = item.samples ?? 64;
       if (!Number.isInteger(samples) || samples < 2) fail('morph', `a morph line's samples is ${String(samples)}, not an integer >= 2`);
@@ -519,8 +513,9 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
         const [x, y] = morphImage(layer, alpha, period, u0 + t * (u1 - u0), v0 + t * (v1 - v0));
         points.push([x, y, 0]);
       }
-      items.push({ kind: 'line', points });
-    } else if (item.kind === 'region') {
+      return { kind: 'line', points };
+    }
+    if (item.kind === 'region') {
       const grid = item.samples ?? [24, 24];
       const [nu, nv] = grid;
       if (!Number.isInteger(nu) || nu < 1 || !Number.isInteger(nv) || nv < 1) {
@@ -539,10 +534,22 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
           points.push([x, y, 0]);
         }
       }
-      items.push({ kind: 'region', grid: [nu, nv], points });
-    } else {
-      fail('morph', `a morph item has unknown kind ${JSON.stringify((item as { kind: unknown }).kind)}`);
+      return { kind: 'region', grid: [nu, nv], points };
     }
+    return fail('morph', `a morph item has unknown kind ${JSON.stringify((item as { kind: unknown }).kind)}`);
+  };
+  const items: (MorphLineResult | MorphRegionResult)[] = [];
+  for (const item of layer.items) {
+    let hidden = false;
+    if (item.visible !== undefined) {
+      const def = inputDef(env.scope.scene, item.visible.input);
+      if (def === undefined || def.kind !== 'toggle') fail('visible', `a morph item's visible names ${item.visible.input}, which is not a toggle`);
+      hidden = inputValue(env.scope, item.visible.input) === false;
+    }
+    if (hidden && layer.map !== 'zeta') continue;
+    // an item of a zeta morph is checked while it is hidden too, since its toggle could turn it on
+    const built = build(item);
+    if (!hidden) items.push(built);
   }
   return { kind: 'morph', alpha, items };
 }

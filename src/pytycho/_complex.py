@@ -15,6 +15,9 @@ import numpy as np
 
 _LN2 = math.log(2.0)
 
+ZETA_MAX_TERMS = 400
+ZETA_POLE_RADIUS = 1e-4
+
 # Pade [6/6] weights (12 - k)! * 6! / (12! * k! * (6 - k)!) for k in 0..6
 _PADE6 = (
     1.0,
@@ -59,10 +62,12 @@ def zeta_weights(terms: int) -> tuple[float, ...]:
 
 def zeta(s: complex, terms: int) -> complex:
     """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights."""
+    if not 1 <= terms <= ZETA_MAX_TERMS:
+        raise ValueError(f"zeta has terms {terms}, not from 1 to {ZETA_MAX_TERMS}")
     s = complex(s)
     denom = 1.0 - cmath.exp((1.0 - s) * _LN2)
-    if denom == 0.0:
-        raise ValueError(f"zeta has a pole at s = {s}")
+    if abs(denom) < ZETA_POLE_RADIUS:
+        raise ValueError(f"zeta has no value at s = {s}, which is at or near a pole of the sum, where 1 - 2^(1 - s) is 0")
     acc = 0.0 + 0.0j
     for k, w in enumerate(zeta_weights(terms)):
         acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * math.log(k + 1.0))

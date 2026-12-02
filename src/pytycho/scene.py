@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 
 from . import __version__
+from ._complex import ZETA_MAX_TERMS
 from ._evaluate import Context, FrameTree
 from ._thin import select
 from .container import ContainerWriter
@@ -1164,8 +1165,8 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if "period" in layer:
                 raise SceneError("morph: a zeta morph does not have a period")
             terms = _integer(layer.get("terms"), "morph: a zeta morph's terms")
-            if terms < 1:
-                raise SceneError(f"morph: a zeta morph's terms is {terms}, not at least 1")
+            if not 1 <= terms <= ZETA_MAX_TERMS:
+                raise SceneError(f"morph: a zeta morph's terms is {terms}, not from 1 to {ZETA_MAX_TERMS}")
             out["terms"] = terms
         else:
             if "terms" in layer:

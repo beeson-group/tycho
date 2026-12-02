@@ -1855,6 +1855,36 @@
             "alpha",
             "items"
           ],
+          "if": {
+            "required": [
+              "map"
+            ],
+            "properties": {
+              "map": {
+                "const": "zeta"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "terms"
+            ],
+            "not": {
+              "required": [
+                "period"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "period"
+            ],
+            "not": {
+              "required": [
+                "terms"
+              ]
+            }
+          },
           "properties": {
             "kind": {
               "description": "The kind is \"morph\".",
@@ -1884,9 +1914,10 @@
               ]
             },
             "terms": {
-              "description": "The number of terms of the sum that gives the map \"zeta\" is an integer of at least 1. (rule `morph`)",
+              "description": "The number of terms of the sum that gives the map \"zeta\" is an integer from 1 to 400. (rule `morph`)",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 400
             },
             "items": {
               "description": "The lines and regions deformed by the homotopy.",

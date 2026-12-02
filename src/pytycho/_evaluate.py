@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from ._complex import conformal_exp, eval_rational_s, eval_rational_z, impulse_invariant_z, map_height, zeta
+from ._complex import ZETA_MAX_TERMS, conformal_exp, eval_rational_s, eval_rational_z, impulse_invariant_z, map_height, zeta
 from .container import Container
 
 INDEX = "@index"
@@ -1303,8 +1303,8 @@ class _Panel:
         alpha = self._unit_keyframed(layer.get("alpha"), 0.0, "morph", "a morph layer's alpha")
         if kind == "zeta":
             terms = layer.get("terms")
-            if isinstance(terms, bool) or not isinstance(terms, int) or terms < 1 or "period" in layer:
-                raise EvaluationError(f"morph: a zeta morph has terms {terms!r}, not an integer >= 1, and no period")
+            if isinstance(terms, bool) or not isinstance(terms, int) or not 1 <= terms <= ZETA_MAX_TERMS or "period" in layer:
+                raise EvaluationError(f"morph: a zeta morph has terms {terms!r}, not an integer from 1 to {ZETA_MAX_TERMS}, and no period")
             period = math.nan
 
             def image(u: float, v: float) -> tuple[float, float]:
@@ -1335,20 +1335,7 @@ class _Panel:
                 raise EvaluationError(f"morph: a morph coordinate is {c!r}, not finite")
             return float(c)
 
-        out_items: list[dict[str, Any]] = []
-        items = layer.get("items")
-        if not isinstance(items, list):
-            raise EvaluationError("morph: items must be a list")
-        for item in items:
-            if not isinstance(item, Mapping):
-                raise EvaluationError("morph: an item must be an object")
-            if "visible" in item:
-                vis = item["visible"]
-                viid = vis.get("input") if isinstance(vis, Mapping) else None
-                if viid is None or self.ev.inputs.get(viid, {}).get("kind") != "toggle":
-                    raise EvaluationError(f"visible: a morph item's visible names {viid!r}, which is not a toggle")
-                if self.input(viid) is False:
-                    continue
+        def build(item: Mapping[str, Any]) -> dict[str, Any]:
             ikind = item.get("kind")
             if ikind == "line":
                 samples = item.get("samples", 64)
@@ -1361,8 +1348,8 @@ class _Panel:
                     t = i / (samples - 1)
                     x, y = image(u0 + t * (u1 - u0), v0 + t * (v1 - v0))
                     pts.append([x, y, 0.0])
-                out_items.append({"kind": "line", "points": pts})
-            elif ikind == "region":
+                return {"kind": "line", "points": pts}
+            if ikind == "region":
                 grid_spec = item.get("samples", [24, 24])
                 if (
                     not isinstance(grid_spec, list)
@@ -1380,9 +1367,29 @@ class _Panel:
                         u = u0 + (i / nu) * (u1 - u0)
                         x, y = image(u, v)
                         pts.append([x, y, 0.0])
-                out_items.append({"kind": "region", "grid": [nu, nv], "points": pts})
-            else:
-                raise EvaluationError(f"morph: unknown item kind {ikind!r}")
+                return {"kind": "region", "grid": [nu, nv], "points": pts}
+            raise EvaluationError(f"morph: unknown item kind {ikind!r}")
+
+        out_items: list[dict[str, Any]] = []
+        items = layer.get("items")
+        if not isinstance(items, list):
+            raise EvaluationError("morph: items must be a list")
+        for item in items:
+            if not isinstance(item, Mapping):
+                raise EvaluationError("morph: an item must be an object")
+            hidden = False
+            if "visible" in item:
+                vis = item["visible"]
+                viid = vis.get("input") if isinstance(vis, Mapping) else None
+                if viid is None or self.ev.inputs.get(viid, {}).get("kind") != "toggle":
+                    raise EvaluationError(f"visible: a morph item's visible names {viid!r}, which is not a toggle")
+                hidden = self.input(viid) is False
+            if hidden and kind != "zeta":
+                continue
+            # an item of a zeta morph is checked while it is hidden too, since its toggle could turn it on
+            built = build(item)
+            if not hidden:
+                out_items.append(built)
         return {"kind": "morph", "alpha": alpha, "items": out_items}
 
     def surface_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:

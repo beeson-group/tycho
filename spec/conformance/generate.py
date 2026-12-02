@@ -2882,20 +2882,32 @@ def complex_domains():
         layer = doc["panels"]["zeta"]["layers"][0]
         shown = {**doc["initial"], "panels": {"p1": {"panel": "zeta"}}}
 
-        def reject(name, **change):
+        def reject(name, state=shown, **change):
             patched = {key: value for key, value in {**layer, **change}.items() if value is not None}
-            return {"name": name, "rule": "morph", "state": shown, "scene": {"panels": {"zeta": {"layers": [patched]}}}}
+            return {"name": name, "rule": "morph", "state": state, "scene": {"panels": {"zeta": {"layers": [patched]}}}}
 
+        def line(start, end, **extra):
+            return {"kind": "line", "from": start, "to": end, "samples": 3, **extra}
+
+        # the other poles of the denominator 1 - 2^(1 - s), where the sum is 0 divided by 0
+        zero_over_zero = [1.0, 2.0 * math.pi / math.log(2.0)]
+        near = [1.0 + 5e-5, zero_over_zero[1]]
+        hidden = {**shown, "inputs": {"extra": False}}
+        yield reject("morph: a sample of a zeta morph at the pole s = 1", items=[line([0.0, 0.0], [2.0, 0.0])])
+        yield reject("morph: a sample of a zeta morph at s = 1 + 2 pi j / ln 2", items=[line(zero_over_zero, [2.0, zero_over_zero[1]])])
+        yield reject("morph: a sample of a zeta morph within 1e-4 of 1 - 2^(1 - s) = 0", items=[line(near, [2.0, near[1]])])
         yield reject(
-            "morph: a sample of a zeta morph at the pole s = 1",
-            items=[{"kind": "line", "from": [0.0, 0.0], "to": [2.0, 0.0], "samples": 3}],
+            "morph: a hidden item of a zeta morph at the pole s = 1",
+            state=hidden,
+            items=[line([0.0, 0.0], [2.0, 0.0], visible={"input": "extra"})],
         )
         yield reject("morph: a zeta morph with terms 0", terms=0)
+        yield reject("morph: a zeta morph with terms 401, one past the greatest", terms=401)
+        yield reject("morph: a zeta morph with terms 2.5", terms=2.5)
+        yield reject("morph: a zeta morph without terms", terms=None)
         yield reject("morph: a zeta morph with a period", period=1.0)
-        yield reject(
-            "morph: a zeta morph with a Nyquist coordinate", items=[{"kind": "line", "from": [0.0, {"nyquist": 1}], "to": [1.0, 2.0]}]
-        )
-        yield reject("morph: a conformal_exp morph with terms and without a period", map="conformal_exp", alpha=0.0)
+        yield reject("morph: a zeta morph with a Nyquist coordinate", items=[line([0.0, {"nyquist": 1}], [1.0, 2.0])])
+        yield reject("morph: a conformal_exp morph with terms and a period", map="conformal_exp", alpha=0.0, period=1.0)
 
     rejections = [
         {

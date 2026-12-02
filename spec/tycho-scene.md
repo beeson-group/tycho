@@ -414,18 +414,22 @@ The rules for declared panels and layers follow.
   When `alpha < 1e-5` or `|w| < 1e-4`, evaluate `h_alpha(s) = alpha + (s * T / ((1 - alpha) * T + alpha)) * (1 + w / 2 + w^2 / 6 + w^3 / 24)`, and otherwise evaluate `h_alpha(s) = alpha + (exp(w) - 1) / c(alpha)`.
   The `period` of the layer is a positive number or `{"input": id}`, which refers to an input of kind `number`.
   Coordinates in `items` are either a finite number or `{"nyquist": k}`, which evaluates to `k * pi / T`.
-  The map `"zeta"` is the linear homotopy `h_alpha(s) = (1 - alpha) * s + alpha * zeta_n(s)`, where `n` is the `terms` of the layer, an integer of at least 1.
+  The map `"zeta"` is the linear homotopy `h_alpha(s) = (1 - alpha) * s + alpha * zeta_n(s)`, where `n` is the `terms` of the layer, an integer from 1 to 400.
   The function `zeta_n(s)` is the Riemann zeta function summed from `n` terms of its alternating Dirichlet series with the weights of Borwein's algorithm.
   The weights are `w_k = 1 - d_k / d_n` for `k` from 0 to `n - 1`, where `d_k` is the sum of `a_0` to `a_k`, `a_0 = 1`, and `a_(i+1) = a_i * 4 * (n + i) * (n - i) / ((2 * i + 1) * (2 * i + 2))`.
   The sums and the products are computed in float64 in the order of their indices.
   Then `zeta_n(s) = (w_0 * exp(-s * ln(1)) - w_1 * exp(-s * ln(2)) + w_2 * exp(-s * ln(3)) - ...) / (1 - exp((1 - s) * ln(2)))`, with `n` terms in the numerator.
-  The error of `zeta_n(s)` grows as `exp(pi * |Im(s)| / 2) / (3 + sqrt(8))^n` for `Re(s) >= -(n - 1)`, hence `n` should be at least `|Im(s)|` for a few digits.
+  For `Re(s) >= 1/2`, the error of `zeta_n(s)` grows as `exp(pi * |Im(s)| / 2) / (3 + sqrt(8))^n`, hence `n` should be at least `|Im(s)|` for a few digits.
+  For `Re(s) < 1/2` the error is larger, since it also grows with `1 / |Gamma(s)|`, and `n` has to be larger as well.
+  The bound of 400 on `n` keeps the weights finite, since `d_n` overflows float64 above `n = 403`.
   Each item of kind `"line"` maps `samples` points uniformly from `from` to `to`, and each item of kind `"region"` maps `(nu + 1) * (nv + 1)` grid points across intervals `u` and `v` in row-major order.
   A line has 64 samples by default and at least 2, and the `samples` of a region are `[nu, nv]`, each at least 1 and 24 by default.
   Each evaluated point is `(x, y, 0)` in the display frame of the panel, where `x` and `y` are the real and the imaginary part of `h_alpha(s)`.
   A reader rejects a `map` other than `"conformal_exp"` or `"zeta"`, an `alpha` outside `[0, 1]`, and `samples` below these minimums.
   For `"conformal_exp"`, a reader rejects a `period` that is not positive or that refers to an input of another kind, a missing `period`, and `terms`.
-  For `"zeta"`, a reader rejects `terms` that is not an integer of at least 1, a `period`, a Nyquist coordinate, and a sample at `s = 1`, where `1 - exp((1 - s) * ln(2))` is 0.
+  For `"zeta"`, a reader rejects `terms` that is not an integer from 1 to 400, a `period`, a Nyquist coordinate, and a sample at which `|1 - exp((1 - s) * ln(2))|` is less than `1e-4`.
+  This denominator is 0 at `s = 1`, where the function has its pole, and at every `s = 1 + 2 * pi * j * k / ln(2)`, where the sum is 0 divided by 0, and the sample is rejected within about `1.5e-4` of each of these points.
+  A reader checks every item of a `"zeta"` layer for these rules, including an item whose `visible` toggle is false.
   A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
   Any item whose `visible` toggle is false is omitted from the evaluated items list.
   A writer lists the feature `layers.morph` in `requires` (section 4) for a scene with a `morph` layer.

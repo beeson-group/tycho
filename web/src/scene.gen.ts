@@ -653,7 +653,7 @@ export type Layer =
        */
       period?: number | InputRef;
       /**
-       * The number of terms of the sum that gives the map "zeta" is an integer of at least 1. (rule `morph`)
+       * The number of terms of the sum that gives the map "zeta" is an integer from 1 to 400. (rule `morph`)
        */
       terms?: number;
       /**

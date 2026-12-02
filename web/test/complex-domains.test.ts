@@ -94,6 +94,16 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(Math.hypot(...at(0.5, 14.134725141734693))).toBeLessThan(1e-9);
     expect(Math.hypot(...at(0.5, 21.022039638771555))).toBeLessThan(1e-9);
     expect(zeta(1, 0, terms)).toBeNull();
+    // the other zeros of 1 - 2^(1 - s), where the sum is 0 divided by 0, are poles of the sum too
+    const sk = (2 * Math.PI) / Math.LN2;
+    expect(zeta(1, sk, 30)).toBeNull();
+    expect(zeta(1 + 5e-5, sk, 30)).toBeNull();
+    expect(zeta(1, sk - 5e-5, 30)).toBeNull();
+    expect(Math.hypot(...zeta(1 + 3e-4, sk, 30)!)).toBeLessThan(1e3);
+    expect(zeta(0.5, 14, 400)).not.toBeNull();
+    expect(() => zeta(0.5, 14, 401)).toThrow(RangeError);
+    expect(() => zeta(0.5, 14, 0)).toThrow(RangeError);
+    expect(() => zeta(0.5, 14, 2.5)).toThrow(RangeError);
     const error = (n: number): number => Math.hypot(...(zeta(-0.5, 6, n)!.map((x, i) => x - zeta(-0.5, 6, 80)![i]!) as [number, number]));
     const errors = [4, 8, 16, 32].map(error);
     expect(errors).toEqual([...errors].sort((a, b) => b - a));
@@ -200,6 +210,8 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     };
     expect(validate(zetaScene({}), data)).toEqual([]);
     const zetaRejected = (change: Record<string, unknown>) => expect(() => validate(zetaScene(change), data));
+    expect(validate(zetaScene({ terms: 400 }), data)).toEqual([]);
+    zetaRejected({ terms: 401 }).toThrow(/^\[morph\]/);
     zetaRejected({ terms: 0 }).toThrow(/^\[morph\]/);
     zetaRejected({ terms: 2.5 }).toThrow(/^\[morph\]/);
     zetaRejected({ terms: undefined }).toThrow(/^\[morph\]/);

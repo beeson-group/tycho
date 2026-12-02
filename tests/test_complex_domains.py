@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -358,3 +360,50 @@ def test_a_zeta_morph_reads_the_terms_and_has_no_period():
 def test_a_zeta_morph_rejects_a_sample_at_the_pole():
     with pytest.raises(EvaluationError, match="pole"):
         _zeta_scene(1.0, [ty.morph_line((0.0, 0.0), (2.0, 0.0), samples=3)])
+
+
+def test_the_truncated_zeta_has_no_value_where_the_denominator_of_the_sum_is_nearly_zero():
+    # the points s = 1 + 2 pi j k / ln 2 are zeros of 1 - 2^(1 - s), where the sum is 0 divided by 0
+    s_k = complex(1.0, 2.0 * math.pi / math.log(2.0))
+    for s in (s_k, s_k + 5e-5, s_k - 5e-5j):
+        with pytest.raises(ValueError, match="pole"):
+            zeta(s, 30)
+    assert math.isfinite(abs(zeta(s_k + 3e-4, 30)))
+
+
+def test_the_truncated_zeta_takes_up_to_400_terms():
+    items = [ty.morph_line((-1.0, 2.0), (1.0, 2.0), samples=2)]
+    assert ty.morph(map="zeta", terms=400, alpha=0.0, items=items)["terms"] == 400
+    with pytest.raises(ty.SceneError, match="terms"):
+        ty.morph(map="zeta", terms=401, alpha=0.0, items=items)
+    assert math.isfinite(abs(zeta(complex(0.5, 14.0), 400)))
+    with pytest.raises(ValueError, match="terms"):
+        zeta(complex(0.5, 14.0), 401)
+
+
+@pytest.mark.parametrize(
+    ("change", "valid"),
+    [
+        ({}, True),
+        ({"terms": 400}, True),
+        ({"terms": 401}, False),
+        ({"terms": 0}, False),
+        ({"terms": 2.5}, False),
+        ({"terms": None}, False),
+        ({"period": 1.0}, False),
+        ({"map": "conformal_exp", "terms": None, "period": 1.0}, True),
+        ({"map": "conformal_exp", "terms": None}, False),
+        ({"map": "conformal_exp", "period": 1.0}, False),
+    ],
+)
+def test_the_schema_ties_the_keys_of_a_morph_layer_to_its_map(change, valid):
+    jsonschema = pytest.importorskip("jsonschema")
+    root = Path(__file__).resolve().parent.parent
+    schema = json.loads((root / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
+    doc = json.loads((root / "spec" / "conformance" / "complex-domains" / "scene.tys").read_text(encoding="utf-8"))
+    layer = doc["panels"]["zeta"]["layers"][0]
+    layer.update(change)
+    for key in [key for key, value in layer.items() if value is None]:
+        del layer[key]
+    errors = list(jsonschema.Draft202012Validator(schema).iter_errors(doc))
+    assert (errors == []) is valid

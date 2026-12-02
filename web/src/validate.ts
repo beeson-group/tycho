@@ -6,6 +6,7 @@
 import type { DataStore } from './container.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
+import { ZETA_MAX_TERMS } from './evaluate/complex.js';
 import { Frames } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
@@ -438,8 +439,8 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
     }
   } else {
     if (layer.period !== undefined) fail('morph', `panel ${id}: a zeta morph has a period`);
-    if (!Number.isInteger(layer.terms) || layer.terms! < 1)
-      fail('morph', `panel ${id}: a zeta morph has terms ${JSON.stringify(layer.terms)}, not an integer >= 1`);
+    if (!Number.isInteger(layer.terms) || layer.terms! < 1 || layer.terms! > ZETA_MAX_TERMS)
+      fail('morph', `panel ${id}: a zeta morph has terms ${JSON.stringify(layer.terms)}, not an integer from 1 to ${ZETA_MAX_TERMS}`);
   }
   checkKeyframed(layer.opacity, `panel ${id}: a morph layer's opacity`, isOpacity, 'morph');
   if (!Array.isArray(layer.items)) fail('morph', `panel ${id}: morph items is not a list`);

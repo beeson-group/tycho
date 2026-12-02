@@ -546,6 +546,19 @@ test('a denial or a 404 of the metadata of a project, and a denial met by a pref
   assert.equal((await save('secret.png', 'gone.png')).ok, false);
 });
 
+test('a prefetch skips a 404 of a theme file that the pinned release does not ship, and fails on a 5xx or a network error of it', async () => {
+  const noStore = { 'Cache-Control': 'no-store' };
+  const sw = serviceWorker({ '/p/p1/theme/editor.js': { body: 'js' }, '/p/p1/theme/session.js': { status: 404, body: '{}', headers: noStore } });
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  const save = () => sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js', '/p/p1/theme/session.js'] });
+
+  assert.deepEqual(await save(), { ok: true, count: 1 });
+  sw.routes['/p/p1/theme/session.js'] = { status: 503, body: '{}', headers: noStore };
+  assert.equal((await save()).ok, false);
+  delete sw.routes['/p/p1/theme/session.js'];
+  assert.equal((await save()).ok, false);
+});
+
 test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {
   const siblings = '<section><h2>original</h2></section><section><h2>two</h2></section>';
   const mine = siblings.replace('original', 'origami');

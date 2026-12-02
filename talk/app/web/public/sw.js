@@ -120,7 +120,8 @@ async function prefetch(id, urls) {
       if (storable(res)) {
         if (await putUnlessStale(cache, path, res, id, mark)) count++;
         else failed++;
-      } else if (!res.ok || !noStore(res)) failed++;
+      } else if (res.status === 404 && path.startsWith(`${prefix}theme/`)) continue;
+      else if (!res.ok || !noStore(res)) failed++;
     } catch {
       failed++;
     }

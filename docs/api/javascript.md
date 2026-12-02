@@ -593,4 +593,29 @@ The function `colormapCss(name, t)` gives the same color as a CSS `rgb()` string
 A legend or a plot outside the viewer drawn with these functions thus matches the colors of the viewer.
 The maps `blues` and `reds` are the lighter part of matplotlib's `Blues` and `Reds`, from a mid blue or a mid red up to the lightest tint and without the near-black end of the full maps, so that their low end still shows on black.
 
+## Icons
+
+The function `icon(name)` returns one of the viewer's icons as a new `<svg>` element, with which a page around the viewer shows the same icons as the viewer.
+The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'plus'`, `'download'`, `'info'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
+The icons `info`, a circled "i", and `settings`, a cog, are not shown in the viewer.
+They are meant for a page, e.g. for an icon that opens an explanation and for a button that opens the settings of the display.
+Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
+
+The `<svg>` does not have a size.
+Set its `width` and `height` in the stylesheet of the page, as below, since the stylesheet of the viewer is not applied outside the viewer.
+The icon is drawn in the text color of the element around it, and it thus follows the `color` of its button.
+
+```html
+<style>
+  .cog svg { width: 16px; height: 16px; }
+</style>
+<button class="cog" type="button" aria-label="Display settings"></button>
+<script>
+  document.querySelector('.cog').append(tycho.icon('settings'));
+</script>
+```
+
+The `<svg>` is hidden from assistive technology, such as a screen reader.
+The label is therefore given to the button and not to the icon, e.g. with `aria-label`.
+
 The package does not export anything else.

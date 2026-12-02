@@ -95,7 +95,19 @@ import {
   type Theme,
 } from './colors.js';
 import type { ContextHolder } from './contexts.js';
-import { markerCanvas, markerStroke, plainText, SCRIPT_SIZE, staticRuns, SUB_DROP, SUP_RISE, TICK_SIZE, type BoxPaint } from './paint.js';
+import {
+  LABEL_SIZE,
+  linesRect,
+  markerCanvas,
+  markerStroke,
+  plainText,
+  SCRIPT_SIZE,
+  staticRuns,
+  SUB_DROP,
+  SUP_RISE,
+  TICK_SIZE,
+  type BoxPaint,
+} from './paint.js';
 import {
   EMPTY_RANGE,
   GeometryCache,
@@ -890,6 +902,33 @@ export function labelBox(l: PanelLabel): [number, number, number, number] {
   const from = l.align === 'center' ? -along / 2 : l.align === 'end' ? -along : 0;
   // a rotated label is set upward, hence its start is at the bottom of its box
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
+}
+
+/**
+ * The box of the text of a label layer whose anchor is at (0, 0), in CSS pixels, as [left, top, right, bottom], or null for a text that is not
+ * estimated. The box is moved by the offset of the layer, and it is grown by the pad of the layer's `box`. Its width is estimated as in `labelBox`, at the
+ * size of the layer, from the strings, the subscripts, and the superscripts of the text. A part that shows a value is left out, since its text
+ * is evaluated only where the panel area is painted.
+ */
+export function layerLabelBox(layer: LabelLayer): [number, number, number, number] | null {
+  const parts = typeof layer.text === 'string' ? [layer.text] : layer.text;
+  const lines = parts
+    .map((p) => (typeof p === 'string' ? p : 'sub' in p ? p.sub : 'sup' in p ? p.sup : ''))
+    .join('')
+    .split('\n');
+  const size = layer.size ?? LABEL_SIZE;
+  const w = (Math.max(...lines.map(tickWidth)) * size) / 12;
+  if (w <= 0) return null;
+  const [dx, dy] = layer.offset ?? [0, 0];
+  const style = {
+    size,
+    align: layer.align ?? 'start',
+    baseline: layer.baseline ?? 'middle',
+    ...(layer.linespacing === undefined ? {} : { linespacing: layer.linespacing }),
+  };
+  const [left, top, , h] = linesRect(w, lines.length, dx!, dy!, style);
+  const pad = layer.box === undefined ? 0 : (layer.box.pad ?? 4);
+  return [left - pad, top - pad, left + w + pad, top + h + pad];
 }
 
 /** A text with `suffix` appended, as a string or as runs. */
@@ -2063,13 +2102,19 @@ class LabelDraw implements Draw {
   readonly layer: LabelLayer;
   /** The anchor in the display frame at the last frame, or null on the screen or when it does not resolve. */
   at: THREE.Vector3 | null = null;
+  /** The box of the text about its anchor, as `layerLabelBox` estimates it. */
+  readonly box: [number, number, number, number] | null;
+  /** The opacity of the text at the last frame. */
+  opacity = 1;
 
   constructor(layer: LabelLayer, key: string) {
     this.key = key;
     this.layer = layer;
+    this.box = layerLabelBox(layer);
   }
 
   update(env: LayerEnv, plan: LabelPlan, reference: Reference): void {
+    this.opacity = opacityAt(this.layer.opacity, timeAt(env.clock, env.q));
     const r = labelLayer(env, this.layer, plan.set, reference);
     this.at = r.position === null ? null : new THREE.Vector3(...r.position);
   }
@@ -3498,7 +3543,8 @@ export class PanelAreaRenderer implements ContextHolder {
    * The labels of a panel at the last frame, in CSS pixels from the panel's corner. They are the tick
    * numbers and axis titles of a 2d camera, the axis titles at the tips of axes laid out from the
    * box, and the body labels beside their discs. A tick number or an axis title under a shown body label is hidden,
-   * since the body label is the name of the disc beside it. The title of an axis along the line of sight is hidden, since its tip is drawn
+   * since the body label is the name of the disc beside it. One under the shown text of a label layer is hidden as well, since the place of
+   * this text is set in the scene. The title of an axis along the line of sight is hidden, since its tip is drawn
    * beside the origin. A body label that would cover the colorbars
    * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
    * A body is ranked above another by its larger disc, or by its earlier body layer when the two discs have the same size. A body label
@@ -3508,9 +3554,11 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.plan === null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
-    // the tick numbers and the axis titles, which are hidden under a shown body label
+    // the tick numbers and the axis titles, which are hidden under a shown body label and under the shown text of a label layer
     const under: Item[] = [];
     const bodies: { item: Item; disc: number[] | null; draw: BodyDraw; index: number }[] = [];
+    // the boxes of the shown texts of the label layers, which the panel area paints
+    const texts: number[][] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
     const sight = p.camera.getWorldDirection(new THREE.Vector3());
@@ -3559,6 +3607,9 @@ export class PanelAreaRenderer implements ContextHolder {
           left.align = 'end';
           bodies.push({ item: left, disc, draw: d, index });
         } else bodies.push({ item, disc, draw: d, index });
+      } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
+        const a = this.labelAnchor(p, d, k);
+        if (a !== null) texts.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
@@ -3572,12 +3623,28 @@ export class PanelAreaRenderer implements ContextHolder {
       else if (!item.hidden) shown.push(box);
       if (disc !== null) above.push(disc);
     }
+    shown.push(...texts);
     if (shown.length > 0)
       for (const t of under) {
         const box = labelBox(t);
         if (shown.some((s) => boxesOverlap(box, s))) t.hidden = true;
       }
     return items;
+  }
+
+  /**
+   * The anchor of a label layer at the last frame, in CSS pixels from the corner of the panel's `rect`, or null while its text is not drawn.
+   * `k` is the stretch of the panel's camera. A text at a point is not drawn while its anchor does not resolve, is behind the camera, or
+   * is outside the plot, as matplotlib clips an annotation.
+   */
+  private labelAnchor(p: PanelRender, d: LabelDraw, k: THREE.Vector3): [number, number] | null {
+    const at = d.layer.at as { screen?: [number, number] };
+    if (at !== null && typeof at === 'object' && 'screen' in at && at.screen !== undefined) return [at.screen[0] * p.rect.w, at.screen[1] * p.rect.h];
+    if (d.at === null) return null;
+    const v = d.at.clone().multiply(k).project(p.camera);
+    const x = ((v.x + 1) / 2) * p.rect.w;
+    const y = ((1 - v.y) / 2) * p.rect.h;
+    return v.z > -1 && v.z < 1 && x >= -0.5 && x <= p.rect.w + 0.5 && y >= -0.5 && y <= p.rect.h + 0.5 ? [x, y] : null;
   }
 
   /** The labels a panel shows at the last frame, for a page or a video frame to write as text. */
@@ -3748,23 +3815,14 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p === undefined || p.plan === null || p.error !== null) return null;
     const scene = this.ctx.scene;
     const k = stretchOf(p.cameraSpec);
-    const project = (at: THREE.Vector3): [number, number] | null => {
-      const v = at.clone().multiply(k).project(p.camera);
-      if (!(v.z > -1 && v.z < 1)) return null;
-      return [p.rect.x + ((v.x + 1) / 2) * p.rect.w, p.rect.y + ((1 - v.y) / 2) * p.rect.h];
-    };
     const labels: PanelPaint['labels'] = [];
     let box: PanelPaint['box'] = null;
     let boxTitles: PanelPaint['boxTitles'];
     for (const lp of p.plan.layers) {
       const d = p.draws.get(lp.index);
       if (d instanceof LabelDraw) {
-        const at = d.layer.at as { screen?: [number, number] };
-        let xy: [number, number] | null;
-        const screen = at !== null && typeof at === 'object' && 'screen' in at && at.screen !== undefined;
-        if (screen) xy = [p.rect.x + at.screen![0] * p.rect.w, p.rect.y + at.screen![1] * p.rect.h];
-        else xy = d.at === null ? null : project(d.at);
-        if (xy !== null) labels.push({ layer: d.layer, x: xy[0], y: xy[1], clip: !screen });
+        const xy = this.labelAnchor(p, d, k);
+        if (xy !== null) labels.push({ layer: d.layer, x: p.rect.x + xy[0], y: p.rect.y + xy[1] });
       } else if (d instanceof MarkDraw && d.box !== null && p.view !== null && p.cameraSpec.kind === '2d') {
         const frame = scene.frames[p.plan.display];
         const names = frame?.axes;
@@ -3805,8 +3863,8 @@ export interface PanelPaint {
   opacity: Panel['opacity'];
   /** The titles of the box's axes layer, when it gives its own (section 2.11). */
   boxTitles?: MarkLayer extends never ? never : Extract<MarkLayer, { kind: 'axes' }>['titles'];
-  /** The labels at their anchors, `clip` for an anchor at a point, which is hidden outside the plot. */
-  labels: { layer: LabelLayer; x: number; y: number; clip: boolean }[];
+  /** The labels that are drawn, at their anchors. */
+  labels: { layer: LabelLayer; x: number; y: number }[];
   /** The box of an axes layer, with the opacity of the layer, which the panel area reads at the time of the timeline. */
   box: (Omit<BoxPaint, 'opacity'> & { opacity: MarkLayer['opacity'] }) | null;
 }

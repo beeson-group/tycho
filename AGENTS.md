@@ -96,8 +96,9 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 
 - Show labels and numbers only. Explain only what cannot be read from a label.
 - Write each explanation as the tooltip of an info icon, i.e. a circled "i", beside the label. Open the tooltip by a hover over the icon, by the focus of the keyboard, and by a tap. Never open it from the label or the control.
+- The tooltip of a mark of a chart, such as the marker of a bifurcation, may be opened from the mark itself.
 - Open the settings of the display, such as the units and the coloring, from a button that shows only a cog icon.
-- Take both icons from Lucide (`info` and `settings`), as the icons of the viewer are.
+- Take both icons from the runtime, as `tycho.icon('info')` and `tycho.icon('settings')`.
 - Never let a change of a control, of the data, or of the units move another part of the page. Keep a control that does not apply in its place, and disable it. A section that is closed at first may move the parts below it when it is opened from its title.
 - Never let two labels overlap.
 

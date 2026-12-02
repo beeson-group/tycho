@@ -90,6 +90,18 @@ PR-Agent reviews PRs in the workflow `pr-agent`. A person needs effective write 
 - Where the two evaluators disagree, the corpus answer is taken as right. Reword the rule to match it. Add a case when the disagreement is not covered by the corpus. Then fix both implementations.
 - Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. `python3 .github/check_versions.py` fails while the four disagree.
 
+## Pages
+
+Follow these rules on every page that is built around the viewer, i.e. on the pages in `examples/` and on host pages in other repositories.
+
+- Show labels and numbers only. Explain only what cannot be read from a label.
+- Write each explanation as the tooltip of an info icon, i.e. a circled "i", beside the label. Open the tooltip by a hover over the icon, by the focus of the keyboard, and by a tap. Never open it from the label or the control.
+- The tooltip of a mark of a chart, such as the marker of a bifurcation, may be opened from the mark itself.
+- Open the settings of the display, such as the units and the coloring, from a button that shows only a cog icon.
+- Take both icons from the runtime, as `tycho.icon('info')` and `tycho.icon('settings')`.
+- Never let a change of a control, of the data, or of the units move another part of the page. Keep a control that does not apply in its place, and disable it. A section that is closed at first may move the parts below it when it is opened from its title.
+- Never let two labels overlap.
+
 ## Documentation and writing
 
 - Renderer changes are not written into `spec/`.

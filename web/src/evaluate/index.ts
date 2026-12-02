@@ -1,8 +1,3 @@
-/**
- * The pure evaluator of section 3 of spec/tycho-scene.md. For every panel of a state, it returns
- * the display frame and one entry per layer, computed in float64 throughout. It throws a TychoError
- * for a scene it cannot evaluate. It does not run every check of validate().
- */
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import type { Panel, Scene, State, TrajectoriesLayer } from '../scene.js';
@@ -41,13 +36,11 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   const revolutions = clockRevolutions(scene.clock);
   const channel = state.clock.channel;
   const q = progress(scene.clock.frame_count, frameIndex);
-  // a null prototype, so that a panel id like "__proto__" is an own key of the result
   const panels: Record<string, PanelResult> = Object.create(null) as Record<string, PanelResult>;
   for (const [pid, panel] of Object.entries(state.panels)) {
     const declared = scene.panels[panel!.panel]!;
     const scope: PanelScope = { scene, state, panel: panel! };
     const display = displayFrame(scope, declared);
-    // the reference is resolved for every panel, whether or not a layer uses it (section 2.7)
     const referenceId = oneSet(scope, declared.reference.sets);
     const reference = referenceId === null ? null : { set: sets.get(referenceId), trajectory: 0 };
     if (reference) {
@@ -97,16 +90,10 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
 
 const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
 
-/** The lists of camera keyframes that passed `checkCameraKeyframes`, each with whether it was checked for a camera of free aspect. */
 const checkedKeyframes = new WeakMap<object, boolean>();
 
-/**
- * The window of a 2d camera with keyframes at the environment's progress (rule `camera-keyframes`). A follow key's center is the mean of its targets'
- * points, projected onto the plane, plus its offset, and its `center` when every target's set query fails to match.
- */
 export function cameraAt(env: LayerEnv, panel: Panel, sets: SetCache, reference: Reference): CameraResult | null {
   const cam = panel.camera as Extract<Panel['camera'], { kind: '2d' }> & {};
-  // a renderer asks for the window at every frame, hence a list of keyframes is checked once
   const free = cam.aspect === 'free';
   if (typeof cam.keyframes !== 'object' || cam.keyframes === null || checkedKeyframes.get(cam.keyframes) !== free) {
     checkCameraKeyframes(cam.keyframes, free, 'the camera');

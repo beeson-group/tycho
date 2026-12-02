@@ -318,21 +318,21 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   const from = (i: number): number => Math.hypot(samples[2 * i] - samples[0], samples[2 * i + 1] - samples[1]);
   const radius = closingRadius(length);
   // The segment i runs from the sample i to the sample i + 1. Head segments start in the first quarter, and tail segments end in the last.
-  let head = 0;
-  while (head + 1 < m - 1 && s[head + 1] < length / 4) head++;
-  let tail = m - 2;
-  while (tail > 0 && s[tail] > (3 * length) / 4) tail--;
+  let lastHeadSegment = 0;
+  while (lastHeadSegment + 1 < m - 1 && s[lastHeadSegment + 1] < length / 4) lastHeadSegment++;
+  let firstTailSegment = m - 2;
+  while (firstTailSegment > 0 && s[firstTailSegment] > (3 * length) / 4) firstTailSegment--;
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;
   let y1 = -Infinity;
-  for (let i = 0; i <= head + 1; i++) {
+  for (let i = 0; i <= lastHeadSegment + 1; i++) {
     x0 = Math.min(x0, samples[2 * i]);
     x1 = Math.max(x1, samples[2 * i]);
     y0 = Math.min(y0, samples[2 * i + 1]);
     y1 = Math.max(y1, samples[2 * i + 1]);
   }
-  for (let j = Math.max(tail, 2); j < m - 1; j++) {
+  for (let j = Math.max(firstTailSegment, 2); j < m - 1; j++) {
     const qx = samples[2 * j];
     const qy = samples[2 * j + 1];
     const wx = samples[2 * j + 2] - qx;
@@ -341,7 +341,7 @@ export function closure(samples: ArrayLike<number>): Closure | null {
     let first = Infinity;
     let at = -1;
     let along = 0;
-    for (let i = 0; i <= Math.min(head, j - 2); i++) {
+    for (let i = 0; i <= Math.min(lastHeadSegment, j - 2); i++) {
       const px = samples[2 * i];
       const py = samples[2 * i + 1];
       const rx = samples[2 * i + 2] - px;
@@ -371,13 +371,13 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   let cut = m - 2;
   let at = 1;
   let gap = from(m - 1);
-  for (let j = m - 2; j >= tail; j--) {
+  for (let j = m - 2; j >= firstTailSegment; j--) {
     const qx = samples[2 * j];
     const qy = samples[2 * j + 1];
     const wx = samples[2 * j + 2] - qx;
     const wy = samples[2 * j + 3] - qy;
     if (wx === 0 && wy === 0) continue;
-    const t0 = j === tail ? ((3 * length) / 4 - s[j]) / (s[j + 1] - s[j]) : 0;
+    const t0 = j === firstTailSegment ? ((3 * length) / 4 - s[j]) / (s[j + 1] - s[j]) : 0;
     const t = Math.min(1, Math.max(t0, ((samples[0] - qx) * wx + (samples[1] - qy) * wy) / (wx * wx + wy * wy)));
     const d = Math.hypot(qx + t * wx - samples[0], qy + t * wy - samples[1]);
     if (d > gap) continue;

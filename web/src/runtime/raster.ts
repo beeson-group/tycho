@@ -1,12 +1,3 @@
-/**
- * Paints a laid-out element tree onto a 2D canvas, for a video frame that shows what the page shows. The browser lays the tree out,
- * and `rasterize` draws every box, text run, and canvas where the layout put it, in the colors, fonts, and shadows of its computed
- * style. The painter covers the CSS that the viewer uses over its panel area: background colors and linear gradients, solid borders (also
- * a triangle made of borders), box and text shadows, opacity, overflow clipping, 2D transforms, absolutely positioned `::before` and
- * `::after` boxes without text, and canvases. Boxes are painted in tree order, which is the order of their z-index in the viewer.
- * Visibility is not read, since the tree is hidden while it is painted.
- */
-
 type G = CanvasRenderingContext2D;
 
 interface Shadow {
@@ -23,7 +14,6 @@ const px = (s: string): number => {
   return Number.isFinite(v) ? v : 0;
 };
 
-/** Splits a computed list at its top-level commas, i.e. outside parentheses. */
 function splitTop(s: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -42,7 +32,6 @@ function splitTop(s: string): string[] {
 
 const COLOR = /^(rgba?\([^)]*\)|#[0-9a-f]+|[a-z]+)/i;
 
-/** The shadows of a computed `text-shadow` or `box-shadow`, whose color Chrome writes first. Exported for the tests. */
 export function parseShadows(s: string): Shadow[] {
   if (s === 'none' || s === '') return [];
   return splitTop(s).map((one) => {
@@ -53,10 +42,6 @@ export function parseShadows(s: string): Shadow[] {
   });
 }
 
-/**
- * The direction and the stops of a computed `linear-gradient(...)`, or null for any other image. The direction is a unit vector in
- * CSS pixels with y down, and each stop is a position in [0, 1] and a color. Exported for the tests.
- */
 export function parseGradient(s: string): { dir: [number, number]; stops: [number, string][] } | null {
   const m = /^linear-gradient\((.*)\)$/.exec(s.trim());
   if (m === null) return null;
@@ -78,11 +63,6 @@ export function parseGradient(s: string): { dir: [number, number]; stops: [numbe
 
 const clear = (c: string) => c === 'transparent' || c === '' || /rgba\([^)]*,\s*0\)$/.test(c);
 
-/**
- * Paints the shadow `s` of a shape without the shape. `draw` draws the shape moved by its argument along x, far off the canvas, and
- * the shadow is offset back, since a canvas draws a shadow only together with its shape. The blur and the offset of a canvas shadow
- * are in device pixels, hence they are scaled by the current transform.
- */
 function shadowOnly(g: G, s: Shadow, draw: (dx: number) => void): void {
   const m = g.getTransform();
   const far = 1e5;
@@ -96,7 +76,6 @@ function shadowOnly(g: G, s: Shadow, draw: (dx: number) => void): void {
   g.restore();
 }
 
-/** Paints the borders of a box as four trapezoids, which also draws a triangle made of borders. */
 function borders(g: G, x: number, y: number, w: number, h: number, cs: CSSStyleDeclaration): void {
   const t = cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth);
   const r = cs.borderRightStyle === 'none' ? 0 : px(cs.borderRightWidth);
@@ -119,7 +98,6 @@ function borders(g: G, x: number, y: number, w: number, h: number, cs: CSSStyleD
   }
 }
 
-/** Paints the outer shadows, the background, and the borders of a box at (x, y) of size w by h in the current coordinates. */
 function box(g: G, x: number, y: number, w: number, h: number, cs: CSSStyleDeclaration): void {
   for (const s of parseShadows(cs.boxShadow).reverse()) {
     if (s.inset || clear(s.color)) continue;
@@ -134,7 +112,6 @@ function box(g: G, x: number, y: number, w: number, h: number, cs: CSSStyleDecla
   }
   const grad = parseGradient(cs.backgroundImage);
   if (grad !== null) {
-    // the gradient line of CSS runs through the center, as long as the box projected on its direction
     const [dx, dy] = grad.dir;
     const half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
     const cx = x + w / 2;
@@ -147,12 +124,10 @@ function box(g: G, x: number, y: number, w: number, h: number, cs: CSSStyleDecla
   borders(g, x, y, w, h, cs);
 }
 
-/** Whether a computed transform turns, scales, or skews, rather than only moving a box, whose client rect then stays its box. */
 const turns = (t: string): boolean => t !== 'none' && t !== '' && !/^matrix\(1, 0, 0, 1, [^,]+, [^,]+\)$/.test(t);
 
 const fontOf = (cs: CSSStyleDeclaration) => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
 
-/** Paints a run of text whose alphabetic baseline starts at (x, y), over the text shadows of `cs`. */
 function run(g: G, s: string, x: number, y: number, cs: CSSStyleDeclaration): void {
   y = snapY(g, y);
   g.font = fontOf(cs);
@@ -164,10 +139,6 @@ function run(g: G, s: string, x: number, y: number, cs: CSSStyleDeclaration): vo
   g.fillText(s, x, y);
 }
 
-/**
- * The ascent and the descent of the font of `cs` in CSS pixels. The page lays text out in device pixels, in which it rounds them to
- * whole pixels, hence they are measured at the size in device pixels of the current transform of `g`.
- */
 function metrics(g: G, cs: CSSStyleDeclaration): [number, number] {
   const m = g.getTransform();
   const scale = Math.hypot(m.a, m.b) || 1;
@@ -176,10 +147,6 @@ function metrics(g: G, cs: CSSStyleDeclaration): [number, number] {
   return [Math.round(t.fontBoundingBoxAscent) / scale, Math.round(t.fontBoundingBoxDescent) / scale];
 }
 
-/**
- * A box snapped to whole device pixels, as the page paints a box, when the transform of `g` only scales and moves. Each edge goes
- * to the nearest device pixel.
- */
 function snap(g: G, x: number, y: number, w: number, h: number): [number, number, number, number] {
   const m = g.getTransform();
   if (m.b !== 0 || m.c !== 0 || m.a === 0 || m.d === 0) return [x, y, w, h];
@@ -188,37 +155,25 @@ function snap(g: G, x: number, y: number, w: number, h: number): [number, number
   return [sx(x), sy(y), sx(x + w) - sx(x), sy(y + h) - sy(y)];
 }
 
-/** A y coordinate snapped to a whole device pixel, as the page lays a text baseline, when the transform of `g` only scales and moves. */
 function snapY(g: G, y: number): number {
   const m = g.getTransform();
   return m.b !== 0 || m.c !== 0 || m.d === 0 ? y : (Math.round(y * m.d + m.f) - m.f) / m.d;
 }
 
-/**
- * A baseline at `y` moved to a whole device pixel from `from`, the top of the nearest transformed box, since the page sets text in the
- * coordinates of that box before it moves the box.
- */
 function settle(g: G, y: number, from: number): number {
   const m = g.getTransform();
   const k = Math.hypot(m.a, m.b) || 1;
   return from + Math.round((y - from) * k) / k;
 }
 
-/** The corner of the painted root on the page, and the page's scale of it, e.g. under a CSS transform of a slide. */
 interface Origin {
   x: number;
   y: number;
   scale: number;
-  /** The start of the baseline of the first line of a text node, in the CSS pixels of the root, where a probe measured it. */
   baselines: Map<Text, { x: number; y: number }>;
-  /** The transform of the canvas at the corner of the root, by which a point of the root is mapped into a transformed box. */
   base: DOMMatrix;
 }
 
-/**
- * Paints `root` and its descendants, inside its open shadow root too, onto `g`. The transform of `g` maps the CSS pixels of the
- * root, from its top left corner, to the canvas.
- */
 export function rasterize(g: G, root: HTMLElement): void {
   const r = root.getBoundingClientRect();
   const width = root.offsetWidth || r.width;
@@ -233,11 +188,6 @@ export function rasterize(g: G, root: HTMLElement): void {
   }
 }
 
-/**
- * Puts an empty inline block before each text node of the tree, since the top of an empty inline block lies on the baseline of its
- * line, which the DOM does not give otherwise. A text node in a flex or grid container is left out, since a probe there would be an
- * item of its own.
- */
 function placeProbes(e: HTMLElement, probes: Map<Text, HTMLElement>): void {
   if (!e.checkVisibility()) return;
   const item = /flex|grid/.test(getComputedStyle(e).display);
@@ -251,16 +201,10 @@ function placeProbes(e: HTMLElement, probes: Map<Text, HTMLElement>): void {
   }
 }
 
-/** A client rect in the CSS pixels of the root. */
 function local(o: Origin, r: DOMRect): { x: number; y: number; w: number; h: number } {
   return { x: (r.left - o.x) / o.scale, y: (r.top - o.y) / o.scale, w: r.width / o.scale, h: r.height / o.scale };
 }
 
-/**
- * Paints one element. Outside a transform, the box of `e` is its client rect, and `from` is the top of the nearest box that a
- * transform moves. Inside one, `at` is the corner of the offset parent of `e` in the coordinates of the transformed ancestor, and its
- * text is laid out as one line.
- */
 function paintElement(g: G, e: HTMLElement, o: Origin, at: { x: number; y: number } | null, from = 0): void {
   if (!e.checkVisibility()) return;
   const cs = getComputedStyle(e);
@@ -272,7 +216,6 @@ function paintElement(g: G, e: HTMLElement, o: Origin, at: { x: number; y: numbe
   g.save();
   if (at === null && !transformed) ({ x, y, w, h } = local(o, e.getBoundingClientRect()));
   else {
-    // the layout box before the transform, placed from the offset parent, whose box is not transformed
     w = e.offsetWidth;
     h = e.offsetHeight;
     if (at !== null) [x, y] = [at.x + e.offsetLeft, at.y + e.offsetTop];
@@ -317,28 +260,21 @@ function paintElement(g: G, e: HTMLElement, o: Origin, at: { x: number; y: numbe
   g.restore();
 }
 
-/**
- * Paints a text node. Inside a transform, `inside` is the corner of the parent's box, in which the text is one line. Outside one,
- * `from` is the top of the nearest box that a transform moves.
- */
 function text(g: G, n: Text, o: Origin, cs: CSSStyleDeclaration, inside: { x: number; y: number } | null, from: number): void {
   const s = n.data;
   if (s.trim() === '') return;
   const probe = o.baselines.get(n);
   if (inside !== null && probe !== undefined) {
-    // the probe's point on the page, mapped back through the transforms of the boxes around the text
     const p = g.getTransform().inverse().multiply(o.base).transformPoint(new DOMPoint(probe.x, probe.y));
     run(g, s, p.x, settle(g, p.y, 0), cs);
     return;
   }
   const [a, d] = metrics(g, cs);
   if (inside !== null) {
-    // the line box puts half the leading above the content area
     const lh = cs.lineHeight === 'normal' ? a + d : px(cs.lineHeight);
     run(g, s, inside.x + px(cs.paddingLeft) + px(cs.borderLeftWidth), inside.y + px(cs.paddingTop) + px(cs.borderTopWidth) + (lh - a - d) / 2 + a, cs);
     return;
   }
-  // a line lies a probe's baseline below the top of the first line, or else, without a probe, one ascent below the top of its rect
   const range = document.createRange();
   range.selectNodeContents(n);
   const first = range.getClientRects()[0];
@@ -352,7 +288,6 @@ function text(g: G, n: Text, o: Origin, cs: CSSStyleDeclaration, inside: { x: nu
     return r === undefined ? null : local(o, r);
   };
   if (/tabular-nums/.test(cs.fontVariantNumeric)) {
-    // a canvas does not set tabular figures, hence each character goes where the page put it
     for (let i = 0; i < s.length; i++) {
       const l = /\s/.test(s[i]!) ? null : at(i, i + 1);
       if (l !== null) run(g, s[i]!, l.x, base(l.y), cs);
@@ -369,7 +304,6 @@ function text(g: G, n: Text, o: Origin, cs: CSSStyleDeclaration, inside: { x: nu
     });
     return;
   }
-  // a run that the page wrapped is laid out word by word
   let i = 0;
   for (const word of s.split(/(\s+)/)) {
     const l = word.trim() === '' ? null : at(i, i + word.length);
@@ -378,7 +312,6 @@ function text(g: G, n: Text, o: Origin, cs: CSSStyleDeclaration, inside: { x: nu
   }
 }
 
-/** Paints the absolutely positioned `::before` or `::after` box of `e`, without text, in the padding box of `e`. */
 function pseudo(g: G, e: Element, which: '::before' | '::after', x: number, y: number, w: number, h: number, ecs: CSSStyleDeclaration): void {
   const cs = getComputedStyle(e, which);
   if (cs.content === 'none' || cs.content === 'normal' || cs.display === 'none' || cs.position !== 'absolute') return;
@@ -389,7 +322,6 @@ function pseudo(g: G, e: Element, which: '::before' | '::after', x: number, y: n
   const ex = px(cs.borderLeftWidth) + px(cs.borderRightWidth) + px(cs.paddingLeft) + px(cs.paddingRight);
   const ey = px(cs.borderTopWidth) + px(cs.borderBottomWidth) + px(cs.paddingTop) + px(cs.paddingBottom);
   const auto = (v: string) => v === 'auto' || v === '';
-  // an empty box of auto size shrinks to its borders and padding, unless both of its insets are set
   const span = (start: string, end: string, size: string, full: number, extra: number): [number, number] => {
     let inner = auto(size) ? (auto(start) || auto(end) ? 0 : full - px(start) - px(end) - extra) : px(size);
     if (cs.boxSizing === 'border-box' && !auto(size)) inner -= extra;

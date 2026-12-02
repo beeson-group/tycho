@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { companionSystem, conformalExp, evalRationalS, evalRationalZ, evalTimeResponse, impulseInvariantZ, mapHeight } from '../src/evaluate/complex.js';
+import {
+  cDiv as divide,
+  companionSystem,
+  conformalExp,
+  cpx,
+  evalRationalS,
+  evalRationalZ,
+  evalTimeResponse,
+  impulseInvariantZ,
+  mapHeight,
+} from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
 import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
@@ -77,6 +87,10 @@ function minimalScene06(): { scene: Scene; data: DataStore } {
 }
 
 describe('complex-domain evaluation and 0.6 controls', () => {
+  it('divides complex numbers whose squared magnitudes overflow a double, by the division of Smith', () => {
+    expect(divide(cpx(2 ** 1000, 2 ** 1000), cpx(2 ** 1000, 2 ** 1000))).toEqual({ re: 1, im: 0 });
+    expect(divide(cpx(1e300, 0), cpx(0, 1e300))).toEqual({ re: 0, im: -1 });
+  });
   it('evaluates conformalExp smoothly near alpha = 0 and matches exp(sT) at alpha = 1', () => {
     expect(conformalExp(-1.2, 0.9, 0.0, 0.7)).toEqual([-1.2, 0.9]);
     const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
@@ -369,7 +383,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
 
   it('keeps surface depth prepass materials in the transparent bucket with invariant position and slope offset', () => {
     const src = readFileSync(new URL('../src/runtime/surface.ts', import.meta.url), 'utf8');
-    const vsMatches = [...src.matchAll(/const SURFACE_(?:RATIONAL|GRID)_VS = \/\* glsl \*\/ `([\s\S]*?)`;/g)];
+    const vsMatches = [...src.matchAll(/const SURFACE_(?:RATIONAL|GRID)_VS = `([\s\S]*?)`;/g)];
     expect(vsMatches.length).toBe(2);
     for (const m of vsMatches) expect(m[1]).toContain('invariant gl_Position;');
     const blocks = [...src.matchAll(/this\.depthMat\s*=\s*new THREE\.ShaderMaterial\(\{([\s\S]*?)\}\);/g)];
@@ -540,7 +554,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const sliceKeyMatch = src.match(/const sliceKey = ([^;]+);/);
     expect(sliceKeyMatch).not.toBeNull();
     expect(sliceKeyMatch![1]).not.toContain('grow');
-    const vsMatch = src.match(/const SLICE_VS = \/\* glsl \*\/ `([\s\S]*?)`;/);
+    const vsMatch = src.match(/const SLICE_VS = `([\s\S]*?)`;/);
     expect(vsMatch).not.toBeNull();
     expect(vsMatch![1]).toContain('uniform float uGrow;');
     expect(vsMatch![1]).toContain('attribute float aZOffset;');

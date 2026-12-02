@@ -1,8 +1,3 @@
-/**
- * The TyCHO browser runtime: the scene format reader, its pure evaluator, and the
- * `<tycho-viewer>` element, which is registered on load wherever custom elements exist.
- * It is bundled as an immediately invoked function expression (IIFE) that exposes `tycho`, and as an ES module.
- */
 export { Container, DATA_VERSION, decodeEmbedded } from './container.js';
 export type { ArrayInfo, ArrayInput, DataArray, DataHeader, DataStore, Dtype, EncodedArrayInfo, RawArrayInfo, TypedArray } from './container.js';
 export { TychoError } from './errors.js';

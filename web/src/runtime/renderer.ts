@@ -367,8 +367,8 @@ void main() {
 #ifdef HEAD
   vec2 p = position.y > 0.5 ? b : neck + nrm * position.x * 0.5 * uHeadWidth * head;
 #else
-  // the shaft runs half a pixel into the head, so that the two do not leave a seam
-  vec2 p = (position.y > 0.5 ? neck + dir * min(0.5, head) : a) + nrm * position.x * 0.5 * uWidth;
+  float seamOverlap = min(0.5, head);
+  vec2 p = (position.y > 0.5 ? neck + dir * seamOverlap : a) + nrm * position.x * 0.5 * uWidth;
 #endif
   gl_Position = vec4(p / half_, 0.0, 1.0);
 }
@@ -730,6 +730,7 @@ export function referenceMatrix(
 
 /** Above this many products of a sample and a reference context, the fit of a layer in the reference trajectory's context maps the corners of its box. */
 const REFERENCE_FIT_BUDGET = 4_000_000;
+const BOX_CORNERS = 8;
 
 /**
  * The box of a layer in the reference trajectory's context, which holds its members as they are drawn at every sample of the
@@ -752,8 +753,8 @@ function referenceFitBox(
   const varies = frames.requirements(from, display).channels.size > 0;
   const m = varies ? reference.set.count(reference.trajectory) : 1;
   let points = l.members.length === l.set.trajectories ? own.positions : Float64Array.from(l.members.flatMap((t) => [...own.trajectory(t, 0)]));
-  // points holds 3 numbers per point, and the 8 corners save work only on a layer of more than 8 points
-  if (points.length > 24 && (points.length / 3) * m * (varies ? revolutions : 1) > budget) {
+  const pointCount = points.length / 3;
+  if (pointCount > BOX_CORNERS && pointCount * m * (varies ? revolutions : 1) > budget) {
     const [x0, y0, z0, x1, y1, z1] = own.bounds();
     points = Float64Array.from([x0, y0, z0, x1, y0, z0, x0, y1, z0, x1, y1, z0, x0, y0, z1, x1, y0, z1, x0, y1, z1, x1, y1, z1]);
   }
@@ -804,6 +805,8 @@ export function fitBox(plan: PanelPlan, geometry: GeometryCache, budget = REFERE
 /** Whether a camera is a 2d camera with a free aspect, under which the two axes of its plane are scaled separately in the fit (section 2.7). */
 const freeAspect = (cam: Camera): boolean => cam.kind === '2d' && cam.aspect === 'free';
 
+const ROUNDING_OF_MAGNITUDE = 1e-9;
+
 /**
  * An orthographic fit, given as the center of the box and half the view's width and height, for a viewport
  * whose width over height is `aspect`. A tenth of margin is added. One world unit is as long across the
@@ -821,10 +824,8 @@ export function orthoFit(box: THREE.Box3, cam: Camera, aspect: number): { center
   const half = Math.max(hh, hw / aspect) * 1.1;
   const halfHeight = half > 1e-12 ? half : Math.max(radius, 1);
   if (!freeAspect(cam)) return { center, halfWidth: halfHeight * aspect, halfHeight };
-  // an axis is flat when its extent is within the rounding of its values, i.e. below a billionth of their magnitude, e.g. the
-  // height of a horizontal line, while a residual of 1e-13 against an iteration count is still solid
   const magnitude = (v: THREE.Vector3) => Math.max(Math.abs(box.min.dot(v)), Math.abs(box.max.dot(v)));
-  const solid = (extent: number, m: number) => extent > 0 && extent > 1e-9 * m;
+  const solid = (extent: number, m: number) => extent > 0 && extent > ROUNDING_OF_MAGNITUDE * m;
   return { center, halfWidth: solid(hw, magnitude(right)) ? hw * 1.1 : halfHeight * aspect, halfHeight: solid(hh, magnitude(up)) ? hh * 1.1 : halfHeight };
 }
 
@@ -2142,9 +2143,8 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   if (t === undefined) {
     t = (async () => {
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      // a Blob does not take a view of a SharedArrayBuffer, e.g. of the memory of a WebAssembly module that threads share
-      const unshared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
-      const bitmap = await createImageBitmap(new Blob([unshared], { type }), { imageOrientation: 'flipY' });
+      const notShared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
+      const bitmap = await createImageBitmap(new Blob([notShared], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
       // Sampled pixel by pixel from one level, as matplotlib draws a photograph: an image about the size it is shown at stays as
       // crisp as its own pixels wherever the body falls between two device pixels, where a linear blend would soften it.
@@ -2596,7 +2596,7 @@ class MarkDraw implements Draw {
       // The lengths are taken in the stretched box and divided by the stretch, which the scene's scale applies again
       const seen = size.clone().multiply(stretch);
       const most = Math.max(seen.x, seen.y, seen.z, 1e-9);
-      const len = (e: number) => niceStep(freeAspect(cam) && e > 1e-9 * most ? e : most, 2);
+      const len = (e: number) => niceStep(freeAspect(cam) && e > ROUNDING_OF_MAGNITUDE * most ? e : most, 2);
       const fg = hexRgb(this.theme.foreground);
       this.tips = [
         new THREE.Vector3(len(seen.x) / stretch.x, 0, 0),
@@ -2789,6 +2789,32 @@ class PanelRender {
 }
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
+
+function keepOtherPointerKindFromControls(c: OrbitControls): void {
+  const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
+  const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
+  const kept = new Set<number>();
+  let touch = false;
+  own._onPointerDown = (e) => {
+    if (own._pointers.length === 0) touch = e.pointerType === 'touch';
+    else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
+    kept.delete(e.pointerId);
+    down(e);
+  };
+  own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
+  own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+}
+
+function raiseZoomSpeedForDragAlone(c: OrbitControls): void {
+  const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
+  const dolly = controls._handleMouseMoveDolly?.bind(c);
+  if (dolly === undefined) return;
+  controls._handleMouseMoveDolly = (e) => {
+    c.zoomSpeed = DRAG_ZOOM_SPEED;
+    dolly(e);
+    c.zoomSpeed = 1;
+  };
+}
 
 /** A 3d camera turns with the clock when it has a nonzero turn. */
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
@@ -3080,34 +3106,12 @@ export class PanelAreaRenderer implements ContextHolder {
     // the controls take the axis they turn about from the camera's up when they are made, and three makes a camera with up +y
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
     const c = new OrbitControls(p.camera);
-    // three keeps the position of a finger alone, and pairs a finger with any other pressed pointer, whose position it then lacks. a
-    // pointer that is a finger while the first pressed one is not, or the reverse, as a finger during a pull of a pen, is kept from them
-    const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
-    const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
-    const kept = new Set<number>();
-    let touch = false;
-    own._onPointerDown = (e) => {
-      if (own._pointers.length === 0) touch = e.pointerType === 'touch';
-      else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
-      kept.delete(e.pointerId);
-      down(e);
-    };
-    own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
-    own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+    keepOtherPointerKindFromControls(c);
     c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
     c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
-    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone, and a three without the method zooms a drag at its own speed
-    const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
-    const dolly = controls._handleMouseMoveDolly?.bind(c);
-    if (dolly !== undefined) {
-      controls._handleMouseMoveDolly = (e) => {
-        c.zoomSpeed = DRAG_ZOOM_SPEED;
-        dolly(e);
-        c.zoomSpeed = 1;
-      };
-    }
+    raiseZoomSpeedForDragAlone(c);
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;
@@ -3196,14 +3200,15 @@ export class PanelAreaRenderer implements ContextHolder {
       // which draw their static layers again before they next copy them back, rather than copy this panel's. A panel drawn earlier in
       // this frame copied its region back before, and the tiles of one frame do not overlap, hence a further frame is not needed.
       for (const q of this.panels.values()) if (q !== p && overlaps(q.underlay, vp)) q.underlayDirty = true;
-      // Leaving a render target, three floors the canvas's viewport and scissor in device pixels, where setViewport and setScissor
-      // round them. At a fractional pixel ratio the rest of the panel would then be drawn a pixel shorter, and shifted by half a
-      // pixel, at every frame that draws the underlay again, hence the panel's own viewport and scissor are set once more.
-      gl.setViewport(gl.getViewport(this.cssViewport));
-      gl.setScissor(gl.getScissor(this.cssScissor));
+      this.restoreViewportFlooredByThree(gl);
     }
     this.blit.material.uniforms.uUnderlay!.value = this.underlay.texture;
     gl.render(this.blit.scene, this.blit.camera);
+  }
+
+  private restoreViewportFlooredByThree(gl: THREE.WebGLRenderer): void {
+    gl.setViewport(gl.getViewport(this.cssViewport));
+    gl.setScissor(gl.getScissor(this.cssScissor));
   }
 
   /** Draws a panel's static layers straight into its region of `target`, which is not multisampled. */

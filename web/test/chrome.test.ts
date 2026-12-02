@@ -173,14 +173,17 @@ describe('keys', () => {
     expect(keyAction('[', false, 480, 'BracketLeft')).toBeNull();
   });
 
-  it('turn the view of an 3d camera by 90 degrees with Shift, whichever character the layout then gives', () => {
-    // a US keyboard
+  it('turn the view of an 3d camera by 90 degrees with Shift on a US keyboard', () => {
     expect(keyAction('>', true, 480, 'Period')).toEqual({ kind: 'turn', degrees: 90 });
     expect(keyAction('<', true, 480, 'Comma')).toEqual({ kind: 'turn', degrees: -90 });
-    // a German or an Italian keyboard, on which Shift with the two keys gives ":" and ";"
+  });
+
+  it('turn the view of an 3d camera by 90 degrees with Shift on a German or an Italian keyboard, on which the two keys then give ":" and ";"', () => {
     expect(keyAction(':', true, 480, 'Period')).toEqual({ kind: 'turn', degrees: 90 });
     expect(keyAction(';', true, 480, 'Comma')).toEqual({ kind: 'turn', degrees: -90 });
-    // the same characters from other keys of a US keyboard do not turn the view
+  });
+
+  it('do not turn the view for ":" and ";" from their own keys of a US keyboard', () => {
     expect(keyAction(':', true, 480, 'Semicolon')).toBeNull();
     expect(keyAction(';', false, 480, 'Semicolon')).toBeNull();
   });
@@ -222,6 +225,11 @@ describe('chrome tokens', () => {
     for (const v of Object.values(bad)) expect(v).toMatch(/^#[0-9a-f]{6}([0-9a-f]{2})?$/);
   });
 });
+
+function subscribeAsStartDoes(v: { unsubscribe: unknown; store: { subscribe(f: (c: string) => void): unknown }; onChange(c: string): void }): void {
+  v.unsubscribe = v.store.subscribe((c) => v.onChange(c));
+  v.onChange('state');
+}
 
 /** The broucke-mini scene dressed as examples/broucke is, with controls, readouts, a colormap by eccentricity, and two panels. */
 function dressedBroucke(): { scene: Scene; text: string; bytes: Uint8Array } {
@@ -456,9 +464,7 @@ describe('the chrome under a DOM stand-in', () => {
         },
       });
       await v.load(text, bytes);
-      // the next two lines do what start() does once a renderer exists
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       const shadow = v.shadowRoot as FakeElement;
       const root = byClass(shadow, 'root')[0]!;
       const one = (cls: string, under: FakeElement = root) => {
@@ -681,8 +687,7 @@ describe('the chrome under a DOM stand-in', () => {
         },
       });
       await v.load(text, bytes);
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
       const vars = byClass(root, 'vars')[0]!;
       const modeField = byClass(vars, 'field').find((f) => byClass(f, 'k')[0]!.textContent === 'mode')!;
@@ -757,8 +762,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     const { bytes } = dressedBroucke();
     const { v, host } = viewer(attributes);
     await v.load(text, bytes);
-    v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-    v.onChange('state');
+    subscribeAsStartDoes(v);
     v.renderer = { connected: true, live: true, release() {}, onChange() {}, setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined };
     v.syncShown();
     return { v, host };
@@ -1113,8 +1117,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       edit(scene, L);
       const { v } = viewer();
       await v.load(JSON.stringify(scene), bytes);
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       v.renderer = { setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined };
       v.dispatchEvent = vi.fn();
       v.syncShown();

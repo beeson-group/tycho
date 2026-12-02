@@ -1,8 +1,3 @@
-/**
- * The checks a reader makes before evaluating a scene. `validate` throws a TychoError that gives the
- * rule, and returns warnings for what a reader only reports: unknown top-level keys (section 2)
- * and a panel value of a shared input (rule `input-scope`).
- */
 import type { DataStore } from './container.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
@@ -58,7 +53,6 @@ const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross'
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
-/** Whether `c` is a colormap, i.e. a name or a list of at least two #rrggbb colors (section 2.7). */
 const isColormap = (c: unknown): boolean =>
   typeof c === 'string' ? COLORMAPS.includes(c) : Array.isArray(c) && c.length >= 2 && c.every((x) => typeof x === 'string' && COLOR.test(x));
 const NOT_A_COLORMAP = `not one of ${COLORMAPS.join(', ')} or a list of at least two #rrggbb colors`;
@@ -70,7 +64,6 @@ const checkId = (id: string, what: string): void => {
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** Adds a warning for each key of `value` outside `known`. An unknown key is a warning at every level that the schema closes (section 2). */
 function unknownKeys(value: unknown, known: readonly string[], where: string, warnings: string[]): void {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
   for (const k of Object.keys(value)) if (!known.includes(k)) warnings.push(`${where} has a key ${JSON.stringify(k)} that this reader does not know`);
@@ -119,7 +112,6 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
 const THEME_KEYS = ['background', 'foreground', 'grid', 'font', 'gutter'];
 
-/** Checks the format, the version, and `requires` (rule `version` and section 2). */
 function checkVersion(scene: Scene): void {
   if (scene.format !== 'tycho-scene') fail('scene', `the format is ${JSON.stringify(scene.format)}, not "tycho-scene"`);
   const problems: string[] = [];
@@ -163,14 +155,12 @@ function checkQuery(scene: Scene, q: SetQuery): void {
 
 const unit = (x: unknown): boolean => typeof x === 'number' && x >= 0 && x <= 1;
 
-/** Checks a trail's fraction and taper (section 2.7). */
 function checkTrail(id: string, trail: Trail): void {
   if (!(trail.fraction > 0 && trail.fraction <= 1)) fail('panel', `panel ${id}: a trail fraction is ${trail.fraction}, not in (0, 1]`);
   if (trail.taper !== undefined && !(unit(trail.taper.width ?? 0) && unit(trail.taper.opacity ?? 0)))
     fail('panel', `panel ${id}: a trail taper is not in [0, 1]`);
 }
 
-/** Checks a marker or a head, whose color the layer may give instead. */
 function checkMarker(id: string, m: Marker & { glow?: unknown }, rule: string): void {
   if (m.shape !== undefined && !SHAPES.includes(m.shape))
     fail(rule, `panel ${id}: a marker's shape is ${JSON.stringify(m.shape)}, not one of ${SHAPES.join(', ')}`);
@@ -181,7 +171,6 @@ function checkMarker(id: string, m: Marker & { glow?: unknown }, rule: string): 
   checkKeyframed(m.edge_width, `panel ${id}: a marker's edge_width`, (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0, rule);
 }
 
-/** Checks a layer's own clock (rule `layer-clock`). */
 function checkLayerClock(id: string, c: LayerClock | undefined): void {
   if (c === undefined) return;
   if (c === null || typeof c !== 'object' || typeof c.channel !== 'string')
@@ -196,7 +185,6 @@ function checkLayerClock(id: string, c: LayerClock | undefined): void {
   if (c.keyframes !== undefined) checkKeyframes(c.keyframes, `panel ${id}: the clock of a layer on ${c.channel}`);
 }
 
-/** Checks the parts of a readout, a label, or an overlay (section 2.9 and rule `timeline-parts`). */
 function checkParts(scene: Scene, parts: unknown, what: string): void {
   if (typeof parts === 'string') return;
   if (!Array.isArray(parts)) fail('control', `${what} has text ${JSON.stringify(parts)}, not a string or a list of parts`);
@@ -241,7 +229,6 @@ function checkParts(scene: Scene, parts: unknown, what: string): void {
   }
 }
 
-/** True for a static text, a string or a list of strings and `sub` and `sup` parts (rule `timeline-parts`). */
 function isStaticText(t: unknown): boolean {
   const part = (x: unknown) =>
     typeof x === 'string' ||
@@ -252,7 +239,6 @@ function isStaticText(t: unknown): boolean {
   return typeof t === 'string' || (Array.isArray(t) && t.every(part));
 }
 
-/** Checks the style of a label or a text overlay (rule `label`). */
 function checkTextStyle(
   id: string,
   t: { align?: unknown; baseline?: unknown; size?: unknown; color?: unknown; weight?: unknown; linespacing?: unknown; box?: Box; opacity?: unknown },
@@ -464,7 +450,6 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
 
 type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
 
-/** Checks a preset of a `points_2d` control (rule `control`), i.e. a proper rational function within the counts of the inputs that hold it. */
 function checkPreset(scene: Scene, control: Points2dControl, preset: NonNullable<Points2dControl['presets']>[number]): void {
   const what = `preset ${JSON.stringify(preset?.id)} of a points_2d control`;
   const pairs = (v: unknown): v is [number, number][] => Array.isArray(v) && v.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(finite));
@@ -499,7 +484,6 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
     }
   } else if (src.kind === 'rational_s' || src.kind === 'rational_z') {
     checkInputRef(scene, src.poles.input, 'points_2d', 'surface');
-    // the function that the inputs default to is one that the evaluator takes
     const polesDef = inputDef(scene, src.poles.input);
     const poles = polesDef?.kind === 'points_2d' ? polesDef.default.length : 1;
     if (poles < 1 || poles > 6) fail('surface', `panel ${id}: the poles of a surface default to ${poles} points, outside [1, 6]`);
@@ -556,7 +540,6 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
   checkKeyframed(layer.opacity, `panel ${id}: a surface layer's opacity`, isOpacity, 'surface');
 }
 
-/** Checks the color of a trajectories layer or of a points layer's marker (section 2.7). */
 function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): void {
   if (typeof color !== 'object') return;
   if (color === null) fail('panel', `panel ${id}: a color is null, not a #rrggbb color or a colormap`);
@@ -570,7 +553,6 @@ function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): voi
   } else {
     const cmap = color.colormap;
     if (typeof cmap === 'object' && cmap !== null && !Array.isArray(cmap)) {
-      // a colormap keyed on a choice gives a colormap for every value of the choice, and only for these values
       checkInputRef(scene, cmap.input, 'choice', 'panel');
       const values = (inputDef(scene, cmap.input) as { values: string[] }).values;
       const keys = Object.keys(cmap.map ?? {});
@@ -584,7 +566,6 @@ function checkColor(scene: Scene, id: string, color: ColorSpec | undefined): voi
   }
 }
 
-/** Checks that a trajectory set carries the channel or the parameter of a color over it (section 2.7). */
 function colorData(pid: string, id: string, set: TrajectorySet, color: ColorSpec | undefined): void {
   if (typeof color !== 'object') return;
   if ('channel' in color && !Object.hasOwn(set.channels ?? {}, color.channel))
@@ -628,8 +609,6 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     for (const id of Object.keys(table ?? {})) checkId(id, what);
   }
 
-  // The Frames constructor checks the frame tree: one root without edge fields, scales that are not a constant zero, and rule `body-origin-cycle`.
-  // It also checks that every body origin refers to a declared body.
   const frames = new Frames(scene);
   const isFrame = (id: string) => frames.tree.has(id);
   for (const [id, f] of Object.entries(scene.frames)) {
@@ -879,7 +858,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     for (const v of Object.values(scene.panels))
       for (const l of v!.layers) if ('clock' in l && l.clock !== undefined && l.clock.channel !== INDEX_CHANNEL) layerChannels.add(l.clock.channel);
     for (const id of Object.keys(scene.trajectory_sets)) {
-      const s = sets.get(id); // checks the shapes of section 2.1 and rule `two-samples`
+      const s = sets.get(id);
       for (const name of Object.keys(s.def.channels ?? {})) s.channel(name);
       for (const name of Object.keys(s.def.parameters ?? {})) {
         const p = s.parameter(name);
@@ -909,7 +888,6 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   return warnings;
 }
 
-/** Checks one state against section 2.8, rules `origin`, `transform-channels`, `clock-channel-carried`, `revolutions` and `members`, and section 2.9. */
 function validateState(scene: Scene, frames: Frames, state: State, warnings: string[]): void {
   checkState(scene, state);
   for (const id of layoutIds(state.layout)) checkId(id, 'panel');
@@ -937,7 +915,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
     const declared = scene.panels[panel!.panel]!;
     const scope: PanelScope = { scene, state, panel: panel! };
     const display = displayFrame(scope, declared);
-    /** Rules `transform-channels` and `origin` for the path from `from` to the display frame, or for `req` when given, evaluated in the contexts of trajectory set `setId`. */
     const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
       const set = scene.trajectory_sets[setId]!;
       const ch = [...req.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c));
@@ -948,7 +925,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
           `panel ${pid}: trajectory set ${setId} lacks ${[...ch.map((c) => `channel ${c}`), ...at.map((a) => `attribute ${a}`)].join(', ')} for ${what} in frame ${display}`,
         );
       }
-      // rule `origin` for an attribute scale on the path, which is constant per trajectory set
       for (const fid of edgesUsed(frames, scene, from, display)) {
         const s = scene.frames[fid]!.scale;
         if (s !== undefined && typeof s === 'object' && 'attr' in s && (s.factor ?? 1) * (set.attrs?.[s.attr] ?? NaN) + (s.offset ?? 0) === 0) {
@@ -958,7 +934,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
     };
     const clocked = (setId: string, what: string, own?: LayerClock) => {
       const set = scene.trajectory_sets[setId]!;
-      // a layer with a clock of its own reads its channel alone, in one revolution (rule `layer-clock`)
       const channels = own === undefined ? scene.clock.channels : [own.channel];
       const missing = channels.filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c));
       if (missing.length > 0) fail('clock-channel-carried', `panel ${pid}: trajectory set ${setId}, ${what}, lacks clock channels ${missing.join(', ')}`);
@@ -1002,7 +977,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       if (layer.kind === 'trajectories') {
         const id = oneSet(scope, layer.sets);
         if (id === null) continue;
-        // a layer that reads from the reference takes the edges from the frame of its set on the set of the reference trajectory (rule `read-from`)
         if (layer.read_from !== 'reference') need(id, scene.trajectory_sets[id]!.frame, 'its trajectories');
         else if (reference !== null) need(reference, scene.trajectory_sets[id]!.frame, `a layer of trajectory set ${id} that reads from the reference`);
         member(id, layer.members);
@@ -1081,7 +1055,6 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
   }
 }
 
-/** The frames whose edge is evaluated to take a point from `from` to `to`, through body origins too. */
 function edgesUsed(frames: Frames, scene: Scene, from: string, to: string, stack: string[] = []): Set<string> {
   const { up, down } = frames.tree.path(from, to);
   const used = new Set<string>();

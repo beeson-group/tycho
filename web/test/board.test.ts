@@ -22,15 +22,15 @@ if (chromePath === null && process.env.CI) throw new Error('the board test needs
 
 type Logged<T> = T & { type: string; frameNo: number };
 /** A sketch as a Chrome test reads it. A value comes from the page as JSON, hence the page turns the typed arrays into arrays. */
-type Read = Omit<Sketch, 'controlPoints' | 'knots'> & { controlPoints: number[]; knots: number[] };
-type SketchEvent = Logged<Omit<SketchDetail, 'sketch'> & { sketch: Read | null }>;
+type PlainSketch = Omit<Sketch, 'controlPoints' | 'knots'> & { controlPoints: number[]; knots: number[] };
+type SketchEvent = Logged<Omit<SketchDetail, 'sketch'> & { sketch: PlainSketch | null }>;
 type PullEvent = Logged<PullDetail>;
 
 /**
  * The point of a sketch at the parameter `u`, by the algorithm of de Boor on the data that the page reads. The knots of a closed sketch
  * are those of the spline whose control points are followed by the first three again, hence the index of a control point wraps.
  */
-function splineAt(s: Sketch | Read, u: number): [number, number, number] {
+function splineAt(s: Sketch | PlainSketch, u: number): [number, number, number] {
   const p = s.degree;
   const points = Array.from(s.controlPoints);
   const knots = Array.from(s.knots);
@@ -637,15 +637,15 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(open_).toMatchObject({ change: 'add', live: false, join: null, sketch: { closed: false } });
     expect(open_.sketch!.id).toBeGreaterThan(crossed.sketch!.id);
     expect(open_.sketch!.knots.slice(0, 4)).toEqual([0, 0, 0, 0]);
-    const closed = await call<Read>(`v.closeSketch('p1', ${open_.sketch!.id})`);
+    const closed = await call<PlainSketch>(`v.closeSketch('p1', ${open_.sketch!.id})`);
     const edits = await events<SketchEvent>();
     expect(edits).toMatchObject([{ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } }]);
     // the call returns the closed sketch, and a second call returns the same sketch without an event
     expect(closed).toEqual(edits[0]!.sketch);
     expect(await call(`typed(v.closeSketch('p1', ${open_.sketch!.id}))`)).toBe(true);
-    expect(await call<Read>(`v.closeSketch('p1', ${open_.sketch!.id})`)).toEqual(closed);
+    expect(await call<PlainSketch>(`v.closeSketch('p1', ${open_.sketch!.id})`)).toEqual(closed);
     expect(await events<SketchEvent>()).toEqual([]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([crossed.sketch, closed]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([crossed.sketch, closed]);
   }, 60000);
 
   it('removes a stroke of fewer than three samples on release', async () => {
@@ -655,7 +655,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await drag([at, [at[0] + 1, at[1]]]);
     const log = await events<SketchEvent>();
     expect(log).toMatchObject([{ change: 'remove', live: false, join: null, sketch: { closed: false } }]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('drags a control point that is pressed within reach, which changes this control point alone', async () => {
@@ -764,7 +764,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
       if (mode === 'sketch') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
       else expect((await pixel(curve[100]!))[3], mode).toBe(0);
       expect((await pixel(farthest))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
-      expect((await call<Record<string, Read[]>>(`v.sketches`)).p1, mode).toEqual([s]);
+      expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, mode).toEqual([s]);
     }
     // a pull on a panel that keeps a sketch paints its band alone
     await call(`v.setBoardMode('p1', 'pull')`);
@@ -796,7 +796,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await call(`v.setBoardMode('p1', 'off')`);
     await frames();
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toHaveLength(1);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toHaveLength(1);
     await double();
     const fitted = await view();
     expect(fitted.x1 - fitted.x0).toBeCloseTo(p.x1 - p.x0, 9);
@@ -840,7 +840,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(moves[moves.length - 1]!.vector).toEqual(end.vector);
     // the band is removed after the end, and a pull does not leave a sketch
     expect((await pixel([cx - 40, cy + 25]))[3]).toBe(0);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('paints sketches, the ring of the closing radius, and the band of a pull in the color of the custom property --tycho-sketch of the host', async () => {
@@ -1004,7 +1004,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await call(`v.setBoardMode('p1', 'sketch')`);
     const [cx, cy] = center(fitted);
     await drag(arc(cx, cy, 80, 3.6, 5.8));
-    const sketches = await call<Record<string, Read[]>>(`v.sketches`);
+    const sketches = await call<Record<string, PlainSketch[]>>(`v.sketches`);
     const zoom = async (): Promise<PanelView> => {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx - 60, y: cy + 30, deltaX: 0, deltaY: -300 });
       await frames();
@@ -1101,7 +1101,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const zoomed = await view();
     expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.8 * (p.x1 - p.x0));
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toHaveLength(1);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toHaveLength(1);
     // a pull is canceled in the same way
     await call(`v.setBoardMode('p1', 'pull')`);
     await touch('touchStart', [a]);
@@ -1300,7 +1300,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(stroke.every((e) => e.change === 'add' && e.live)).toBe(true);
     await mouse('mouseReleased', [cx + 60, cy + 24]);
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
 
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
@@ -1320,7 +1320,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(edits[1]!.sketch!.controlPoints).toEqual(before.controlPoints);
     await mouse('mouseReleased', [at[0] + 40, at[1] - 30]);
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([before]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([before]);
   }, 60000);
 
   it('goes on with a stroke and a pull that leave the panel area, and ends them where the pointer is released', async () => {
@@ -1378,7 +1378,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
       ['p1', 'remove', false, live[0]!.sketch!.id],
       ['p1', 'clear', false, null],
     ]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toBeUndefined();
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toBeUndefined();
     await mouse('mouseReleased', [cx - 28, cy + 84]);
     await frames();
     expect(await events()).toEqual([]);
@@ -1471,12 +1471,12 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames(3);
     await mouse('mouseReleased', [cx + 30, cy - 36]);
     await frames();
-    const added = await call<Read>(`added`);
+    const added = await call<PlainSketch>(`added`);
     expect(added.controlPoints.slice(-3)).toEqual([expect.closeTo(2, 9), 0, expect.closeTo(3, 9)]);
     const log = await events<SketchEvent | PullEvent>();
     expect(log.map((e) => ('phase' in e ? e.phase : e.change))).toEqual(['start', 'move', 'cancel', 'add']);
     expect((log[3] as SketchEvent).sketch).toEqual(added);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([added]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([added]);
     // the left mouse button draws on the new board, along x and z
     const before = await view();
     await drag(arc(cx, cy, 80, 3.6, 5.8));
@@ -1514,7 +1514,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames(3);
     await mouse('mouseReleased', [cx + 30, cy - 36]);
     await frames();
-    const added = await call<Read[]>(`added`);
+    const added = await call<PlainSketch[]>(`added`);
     const log = await events<SketchEvent | PullEvent>();
     // a page that keeps the sketches by their events has the two new ones, as the viewer does
     expect(log.map((e) => [e.panel, 'phase' in e ? e.phase : e.change])).toEqual([
@@ -1527,7 +1527,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log.slice(3).map((e) => (e as SketchEvent).sketch)).toEqual(added);
     // both sketches are along x and z, also the one on the board that was dropped after the board of the listener
     for (const s of added) expect(s.controlPoints.slice(-3)).toEqual([expect.closeTo(2, 9), 0, expect.closeTo(3, 9)]);
-    expect(await call<Record<string, Read[]>>(`v.sketches`)).toEqual({ p1: [added[0]], p2: [added[1]] });
+    expect(await call<Record<string, PlainSketch[]>>(`v.sketches`)).toEqual({ p1: [added[0]], p2: [added[1]] });
   }, 60000);
 
   it('leaves a board in the mode that a listener of its canceled pull set after the listener showed another plane', async () => {
@@ -1581,7 +1581,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     // the drag pans the camera by its 80 px, and nothing is drawn
     expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(80, 0);
     expect(await events()).toEqual([]);
-    expect((await call<Record<string, Read[]>>(`v.sketches`)).p1).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
 
   it('does not select the labels of a panel with a press, a drag, or a tap, in any mode of its board', async () => {
@@ -1673,8 +1673,8 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
   }
   /** The sketches of a panel without their ids, which a reload gives anew. */
-  const kept = async (panel = 'p1'): Promise<Omit<Read, 'id'>[]> =>
-    (await call<Record<string, Read[]>>(`v.sketches`))[panel]!.map(({ id: _, ...rest }) => rest);
+  const kept = async (panel = 'p1'): Promise<Omit<PlainSketch, 'id'>[]> =>
+    (await call<Record<string, PlainSketch[]>>(`v.sketches`))[panel]!.map(({ id: _, ...rest }) => rest);
   const early = (): Promise<{ panel: string; change: string; live: boolean; join: SketchDetail['join']; error: number }[]> => call(`early`);
   const resetScene = `v.shadowRoot.querySelector('[aria-label="Reset scene"]').click()`;
 
@@ -1856,8 +1856,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`)).toEqual([]);
   }, 60000);
 
-  /** Waits until the viewer has stored what was changed, which it does 300 ms after the last change. */
-  const settle = (): Promise<void> => chrome.evaluate(`new Promise((r) => setTimeout(r, 400))`);
+  const settle = (): Promise<void> => chrome.evaluate(`(async () => { while (v.saveTimer !== 0) await new Promise((r) => setTimeout(r, 20)); })()`);
   const boardKeys = (): Promise<string[]> => call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`);
   const square = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
 
@@ -1937,7 +1936,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const [cx, cy] = center(await view());
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     await click(await middle(pencil()));
-    const before = await call<Read[]>(`v.sketches.p1`);
+    const before = await call<PlainSketch[]>(`v.sketches.p1`);
     expect(before).toHaveLength(1);
     // a kiosk viewer of the same scene neither adds the stored sketches nor stores its own
     await open('pencil-kiosk.html', false, true);
@@ -1950,7 +1949,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
       await v.load(new TextDecoder().decode(bytes('scene')), bytes('data'));
     })()`;
     // a board whose pencil is released keeps its sketches over a second load, under their ids, and the stored ones are not added to them
-    const shown = await call<Read[]>(`v.sketches.p1`);
+    const shown = await call<PlainSketch[]>(`v.sketches.p1`);
     await events();
     await chrome.evaluate(again);
     await frames();
@@ -2020,8 +2019,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const [cx, cy] = center(await view());
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     expect((await events<SketchEvent>()).pop()).toMatchObject({ change: 'add', live: false });
-    // the viewer tries to store the boards 300 ms after a change, and when the page is hidden
-    await chrome.evaluate(`new Promise((r) => setTimeout(r, 500))`);
+    await settle();
     await chrome.evaluate(`window.dispatchEvent(new Event('pagehide'))`);
     await click(await middle(pencil()));
     expect(await pressed()).toBe('false');

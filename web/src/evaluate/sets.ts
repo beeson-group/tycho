@@ -1,7 +1,3 @@
-/**
- * Read access to one trajectory set's arrays (spec section 2.1), checked against the shapes given in
- * the same section. Every value is returned as a float64 number, whatever the stored dtype.
- */
 import type { DataStore, TypedArray } from '../container.js';
 import { fail } from '../errors.js';
 import { INDEX_CHANNEL, INDEX_PARAMETER, type Scene, type TrajectorySet } from '../scene.js';
@@ -11,7 +7,6 @@ export class SetData {
   readonly id: string;
   readonly def: TrajectorySet;
   readonly trajectories: number;
-  /** The number S of samples over all trajectories. */
   readonly samples: number;
   readonly dim: 2 | 3;
   private readonly data: DataStore;
@@ -55,17 +50,14 @@ export class SetData {
     return this.def.periodic === true;
   }
 
-  /** Index of the first sample of trajectory `t` in the concatenated arrays. */
   start(t: number): number {
     return this.offsets[t]!;
   }
 
-  /** The number m of samples of trajectory `t`. */
   count(t: number): number {
     return this.offsets[t + 1]! - this.offsets[t]!;
   }
 
-  /** Sample `i` of trajectory `t`, in the trajectory set's frame. A two-component position has z = 0. */
   position(t: number, i: number): Vec3 {
     const row = (this.offsets[t]! + i) * this.dim;
     const p = this.positions;
@@ -76,7 +68,6 @@ export class SetData {
     return name === INDEX_CHANNEL || Object.hasOwn(this.def.channels ?? {}, name);
   }
 
-  /** The stored values of a channel, of shape (S,). `@index` does not have stored values. */
   channel(name: string, rule = 'transform-channels'): TypedArray {
     const cached = this.channels.get(name);
     if (cached) return cached;
@@ -92,11 +83,6 @@ export class SetData {
     return v.data;
   }
 
-  /**
-   * The value of a channel at sample `i` of trajectory `t` (rule `index-channel` for `@index`), raised by the
-   * channel's advance over the trajectory once per revolution (rules `periodic` and `revolutions`). A shifted context is one
-   * revolution lower (rule `trail-wrap`).
-   */
   channelAt(name: string, t: number, i: number, shifted: boolean, revolution = 0): number {
     const m = this.count(t);
     const periods = revolution - (shifted ? 1 : 0);
@@ -111,7 +97,6 @@ export class SetData {
     return name === INDEX_PARAMETER || Object.hasOwn(this.def.parameters ?? {}, name);
   }
 
-  /** The values of a parameter, one per member, of shape (trajectories,). The built-in parameter `@index` has the value `t` for member `t`. */
   parameter(name: string, rule = 'input'): TypedArray {
     const cached = this.parameters.get(name);
     if (cached) return cached;
@@ -143,7 +128,6 @@ export class SetData {
   }
 }
 
-/** One SetData per trajectory set, built on first use. */
 export class SetCache {
   private readonly scene: Scene;
   private readonly data: DataStore;

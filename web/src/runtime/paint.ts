@@ -1,8 +1,3 @@
-/**
- * The 2D painting of markers, labels, the box of an axes layer, and the overlays. The page
- * paints them onto a canvas over the panel area, and a video export onto each of its frames, with the same functions, so that a frame of a
- * video shows what the page shows. Every text is canvas text, never markup (rule `plain-text`).
- */
 import type { Box, LabelLayer, Layout, Marker, Overlay, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt, sizeAt } from '../evaluate/timeline.js';
@@ -20,7 +15,6 @@ export const rgba = (hex: string, a: number): string => {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 };
 
-/** Draws a marker of `shape`, `d` CSS pixels across, centered at (x, y). A ring, a cross, and a plus are stroked in `fill`. */
 export function drawMarker(g: G, shape: string, x: number, y: number, d: number, fill: string | null, edge: string | null, edgeWidth: number): void {
   const r = d / 2;
   g.beginPath();
@@ -52,7 +46,6 @@ export function drawMarker(g: G, shape: string, x: number, y: number, d: number,
       break;
     case 'cross':
     case 'plus': {
-      // a cross spans the square of the marker's size, corner to corner, as matplotlib's x does
       if (shape === 'cross') {
         g.moveTo(x - r, y - r);
         g.lineTo(x + r, y + r);
@@ -91,18 +84,12 @@ export function drawMarker(g: G, shape: string, x: number, y: number, d: number,
   }
 }
 
-/** The width of the stroke of a marker: its outline, or the line of a ring, a cross, or a plus. */
 export function markerStroke(marker: Marker, size: number): number {
   const shape = marker.shape ?? 'disc';
   const ew = typeof marker.edge_width === 'number' ? marker.edge_width : marker.edge !== undefined ? 1 : 0;
   return shape === 'ring' || shape === 'cross' || shape === 'plus' ? Math.max(1, ew || size / 6) : marker.edge !== undefined ? ew : 0;
 }
 
-/**
- * A square canvas holding a marker for the texture of a sprite of `size` plus its stroke CSS pixels across, drawn at `scale` texture
- * pixels per CSS pixel. The shape is `size` across, and its stroke is centered on its outline, as matplotlib draws a marker's edge.
- * Without a fill color, the shape is white, so that a sprite's vertex color tints it.
- */
 export function markerCanvas(marker: Marker, size: number, scale = 4): HTMLCanvasElement {
   const lw = markerStroke(marker, size);
   const sprite = size + lw;
@@ -116,16 +103,12 @@ export function markerCanvas(marker: Marker, size: number, scale = 4): HTMLCanva
   return c;
 }
 
-/**
- * The text metrics of matplotlib's layout, in units of the font size, which the labels, the overlays, the legends, and the boxes
- * follow: a line's box is 0.984 tall with its baseline 0.227 above its bottom, and the lines of a text are 1.15 apart.
- */
 export const TEXT_HEIGHT = 0.984;
 export const TEXT_DESCENT = 0.227;
 export const TEXT_ASCENT = TEXT_HEIGHT - TEXT_DESCENT;
 export const LINE_PITCH = 1.15;
-/** The gap matplotlib leaves at either end of an annotation's line, 2 points at a text of 14 points, in units of the text size. */
-const LEADER_SHRINK = 2 / 14;
+const MATPLOTLIB_FONT_POINTS = 14;
+const LEADER_SHRINK = 2 / MATPLOTLIB_FONT_POINTS;
 
 export interface TextStyle {
   size: number;
@@ -133,34 +116,25 @@ export interface TextStyle {
   weight: 'normal' | 'bold';
   font: string;
   align: 'start' | 'center' | 'end';
-  /** `alphabetic` puts the baseline of the last line at the anchor, as matplotlib's `va="baseline"` does. */
   baseline: 'top' | 'middle' | 'bottom' | 'alphabetic';
   opacity: number;
   box?: Box;
-  /** The spacing of the lines, as matplotlib's `linespacing`, 1.2 by default. */
   linespacing?: number;
 }
 
-/**
- * The distance between the baselines of two lines of a text, in units of its size. Matplotlib puts each line's baseline its
- * ascent times `linespacing` below the descent of the line before, hence the default pitch grows by the ascent per unit.
- */
 export function linePitch(linespacing = 1.2): number {
   return LINE_PITCH + TEXT_ASCENT * (linespacing - 1.2);
 }
 
-/** A run of a text, set lowered and smaller as a subscript, raised and smaller as a superscript, or on the baseline (rule `timeline-parts`). */
 export interface TextRun {
   text: string;
   shift?: 'sub' | 'sup';
 }
 
-/** A subscript or a superscript is set at this fraction of the size, lowered or raised by the fractions below, as mathtext sets them. */
 export const SCRIPT_SIZE = 0.7;
 export const SUB_DROP = 0.18;
 export const SUP_RISE = 0.42;
 
-/** The runs of a text as its lines, split at its newline characters. */
 function runLines(text: string | TextRun[]): TextRun[][] {
   const runs = typeof text === 'string' ? [{ text }] : text;
   const lines: TextRun[][] = [[]];
@@ -176,7 +150,6 @@ function runLines(text: string | TextRun[]): TextRun[][] {
 const fontOf = (style: TextStyle, run?: TextRun): string =>
   `${style.weight === 'bold' ? 'bold ' : ''}${run?.shift ? SCRIPT_SIZE * style.size : style.size}px ${style.font}`;
 
-/** The width of a line of runs in `style`. */
 function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   let w = 0;
   for (const r of line) {
@@ -186,10 +159,8 @@ function lineWidth(g: G, line: TextRun[], style: TextStyle): number {
   return w;
 }
 
-/** The plain text of a text of runs. */
 export const plainText = (text: string | TextRun[]): string => (typeof text === 'string' ? text : text.map((r) => r.text).join(''));
 
-/** The rectangle that a text of `lines` lines, the widest of them `w` wide, covers when drawn at (x, y) in `style`, as [left, top, width, height]. */
 export function linesRect(
   w: number,
   lines: number,
@@ -204,7 +175,6 @@ export function linesRect(
   return [left, top, w, h];
 }
 
-/** The rectangle a text of possibly several lines covers when drawn at (x, y) in `style`, as [left, top, width, height]. */
 export function textRect(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): [number, number, number, number] {
   const lines = runLines(text);
   const w = Math.max(0, ...lines.map((l) => lineWidth(g, l, style)));
@@ -212,7 +182,6 @@ export function textRect(g: G, text: string | TextRun[], x: number, y: number, s
   return linesRect(w, lines.length, x, y, style);
 }
 
-/** Draws a text of possibly several lines at (x, y), aligned by `style`, on its box when it has one. */
 export function drawText(g: G, text: string | TextRun[], x: number, y: number, style: TextStyle): void {
   if (style.opacity <= 0 || plainText(text) === '') return;
   const [left, top, w, h] = textRect(g, text, x, y, style);
@@ -265,7 +234,6 @@ function roundRect(g: G, x: number, y: number, w: number, h: number, r: number):
   g.closePath();
 }
 
-/** The style of a label or a text overlay at time `s` of the timeline. */
 export function styleOf(
   spec: Pick<LabelLayer, 'size' | 'color' | 'weight' | 'align' | 'baseline' | 'opacity' | 'box' | 'linespacing'>,
   theme: Theme,
@@ -288,10 +256,6 @@ export function styleOf(
   };
 }
 
-/**
- * Draws a label (rule `label`) whose anchor lies at (ax, ay), with its text `offset` pixels away and the leader between them. The leader
- * runs from the anchor to the nearest point of the text's rectangle, and stops 3 pixels short of it.
- */
 export function drawLabel(g: G, layer: LabelLayer, text: string | TextRun[], ax: number, ay: number, theme: Theme, s: number): void {
   const style = styleOf(layer, theme, s);
   if (style.opacity <= 0 || plainText(text) === '') return;
@@ -299,8 +263,6 @@ export function drawLabel(g: G, layer: LabelLayer, text: string | TextRun[], ax:
   const x = ax + dx;
   const y = ay + dy;
   if (layer.leader !== undefined && layer.leader !== false && (dx !== 0 || dy !== 0)) {
-    // as matplotlib's annotation, the line aims from the anchor at the center of the text's box, starts where it leaves the box, and
-    // stops short of both ends
     const [left, top, w, h] = textRect(g, text, x, y, style);
     const pad = layer.box !== undefined ? (layer.box.pad ?? 4) : 0;
     const cx = left + w / 2;
@@ -334,16 +296,13 @@ export function drawLabel(g: G, layer: LabelLayer, text: string | TextRun[], ax:
   drawText(g, text, x, y, style);
 }
 
-/** The steps of matplotlib's tick locator, i.e. 1, 2, 2.5, and 5 times a power of ten. */
 const TICK_MANTISSAS = [1, 2, 2.5, 5, 10];
 
-/** Ticks across [lo, hi] at the smallest round step of at least (hi - lo) / bins, as matplotlib's MaxNLocator picks them. */
 export function boxTicks(lo: number, hi: number, bins: number): { values: number[]; step: number } {
   const range = hi - lo;
   if (!(range > 0) || !Number.isFinite(range)) return { values: [], step: 1 };
   const raw = range / Math.max(1, bins);
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  // the steps from the smallest round one of at least raw downward, since matplotlib keeps at least two ticks in view
   const all = [10, 1, 0.1, 0.01].flatMap((k) => TICK_MANTISSAS.map((m) => m * mag * k));
   const up = all.filter((x) => x >= raw * (1 - 1e-9)).sort((x, y) => x - y);
   const down = all.filter((x) => x < raw * (1 - 1e-9)).sort((x, y) => y - x);
@@ -359,7 +318,6 @@ export function boxTicks(lo: number, hi: number, bins: number): { values: number
   return { values, step };
 }
 
-/** A tick number with the decimals its step needs, and a true minus. */
 export function tickLabel(v: number, step: number): string {
   let decimals = 0;
   while (decimals < 10 && Math.abs(Math.round(step * 10 ** decimals) - step * 10 ** decimals) > 1e-9 * 10 ** decimals) decimals++;
@@ -367,33 +325,26 @@ export function tickLabel(v: number, step: number): string {
 }
 
 export interface BoxPaint {
-  /** The part of the panel the camera draws, in pixels of the panel area. */
   rect: Rect;
-  /** The visible window along the camera's right and up axes. */
   x0: number;
   x1: number;
   y0: number;
   y1: number;
-  /** The axes that carry tick numbers. */
   ticks: { x: boolean; y: boolean };
   size: number;
-  /** The axis titles, the frame's or the axes layer's own, as text or as runs with subscripts. */
   titles: [string | TextRun[], string | TextRun[]];
   opacity: number;
 }
 
-/** Draws the box of an axes layer with `"span": "box"` around its rectangle, with ticks pointing out, tick numbers, and the axis titles. */
 export function drawBox(g: G, b: BoxPaint, theme: Theme): void {
   if (b.opacity <= 0 || b.rect.w < 2 || b.rect.h < 2) return;
   const { x, y, w, h } = b.rect;
   const font = theme.font ?? FONT;
   const fg = theme.foreground;
-  // the tick length, the pad of the tick numbers, the pad of the titles, and the width of the lines of matplotlib's defaults,
-  // relative to its tick numbers of 14 points
-  const tick = (3.5 / 14) * b.size;
-  const pad = (3.5 / 14) * b.size;
-  const titlePad = (4 / 14) * b.size;
-  const lineWidth = (0.8 / 14) * b.size;
+  const tick = (3.5 / MATPLOTLIB_FONT_POINTS) * b.size;
+  const pad = (3.5 / MATPLOTLIB_FONT_POINTS) * b.size;
+  const titlePad = (4 / MATPLOTLIB_FONT_POINTS) * b.size;
+  const lineWidth = (0.8 / MATPLOTLIB_FONT_POINTS) * b.size;
   g.save();
   g.globalAlpha *= b.opacity;
   g.strokeStyle = fg;
@@ -403,7 +354,6 @@ export function drawBox(g: G, b: BoxPaint, theme: Theme): void {
   g.font = `${b.size}px ${font}`;
   const sx = (v: number) => x + ((v - b.x0) / (b.x1 - b.x0)) * w;
   const sy = (v: number) => y + h - ((v - b.y0) / (b.y1 - b.y0)) * h;
-  // matplotlib allows a tick per three heights of a tick number across, and per two up
   const xt = boxTicks(b.x0, b.x1, Math.max(1, Math.floor(w / (3 * b.size))));
   const yt = boxTicks(b.y0, b.y1, Math.max(1, Math.floor(h / (2 * b.size))));
   g.beginPath();
@@ -427,17 +377,15 @@ export function drawBox(g: G, b: BoxPaint, theme: Theme): void {
     for (const v of yt.values) {
       const t = tickLabel(v, yt.step);
       yLabelWidth = Math.max(yLabelWidth, g.measureText(t).width);
-      // matplotlib centers a y tick number on the middle of its letters above the baseline (va="center_baseline")
       g.fillText(t, x - tick - pad, sy(v) + (TEXT_ASCENT / 2) * b.size);
     }
   }
-  const title = (16 / 14) * b.size;
+  const title = (16 / MATPLOTLIB_FONT_POINTS) * b.size;
   const style: TextStyle = { size: title, color: fg, weight: 'normal', font, align: 'center', baseline: 'alphabetic', opacity: 1 };
   if (plainText(b.titles[0]) !== '') {
     drawText(g, b.titles[0], x + w / 2, y + h + tick + pad + (b.ticks.x ? TEXT_HEIGHT * b.size : 0) + titlePad + TEXT_ASCENT * title, style);
   }
   if (plainText(b.titles[1]) !== '') {
-    // turned to read upward, the title's descent faces the box, and its box ends the title pad from the tick numbers
     g.save();
     g.translate(x - tick - pad - (b.ticks.y ? yLabelWidth : 0) - titlePad, y + h / 2);
     g.rotate(-Math.PI / 2);
@@ -447,7 +395,6 @@ export function drawBox(g: G, b: BoxPaint, theme: Theme): void {
   g.restore();
 }
 
-/** Draws a legend overlay on a panel area of `w` by `h` pixels. */
 export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w: number, h: number, theme: Theme, s: number): void {
   const opacity = opacityAt(legend.opacity, s);
   if (opacity <= 0 || legend.entries.length === 0) return;
@@ -462,7 +409,6 @@ export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w
   const columns = Math.max(1, Math.min(legend.columns ?? legend.entries.length, legend.entries.length));
   const rows = Math.ceil(legend.entries.length / columns);
   const handleWidth = (_: (typeof legend.entries)[number]) => handle;
-  // matplotlib fills a legend's columns from top to bottom, and so does this one
   const cells = legend.entries.map((e, i) => ({ e, col: Math.floor(i / rows), row: i % rows }));
   const colWidth: number[] = Array.from({ length: columns }, () => 0);
   const labelStyle: TextStyle = {
@@ -476,12 +422,9 @@ export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w
   };
   for (const c of cells) colWidth[c.col] = Math.max(colWidth[c.col]!, handleWidth(c.e) + gap + textRect(g, staticRuns(c.e.label), 0, 0, labelStyle)[2]);
   const total = colWidth.reduce((a, b) => a + b, 0) + columnGap * (columns - 1);
-  // matplotlib's legend: rows of a text's height and half a size apart, inside a border of 0.4 sizes, which keeps half a size from its anchor
   const lh = (TEXT_HEIGHT + 0.5) * size;
   const inner = 0.4 * size;
   const outer = 0.5 * size;
-  // A label with a subscript reaches further down, as its mathtext does in matplotlib, whose legend stacks the entries of a column by
-  // the heights of their texts, hence the entries below it in its column move down by as much.
   const below = (e: (typeof legend.entries)[number]): number =>
     staticRuns(e.label).some((r) => r.shift === 'sub') ? (SUB_DROP + (SCRIPT_SIZE - 1) * TEXT_DESCENT) * size : 0;
   const offsets = cells.map(({ col, row }) => {
@@ -499,7 +442,6 @@ export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w
   for (const [i, { e, col }] of cells.entries()) {
     const cx = left + colWidth.slice(0, col).reduce((a, b) => a + b, 0) + columnGap * col;
     const ty = top + offsets[i]! + (TEXT_HEIGHT / 2) * size;
-    // matplotlib's handle box is 0.7 sizes tall and stands on the label's baseline, and its line runs through the middle of it
     const cy = ty + (TEXT_ASCENT - TEXT_HEIGHT / 2 - 0.35) * size;
     const hw = handleWidth(e);
     if (e.colors !== undefined) {
@@ -521,7 +463,6 @@ export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w
       g.globalAlpha = opacity * (e.line.opacity ?? 1);
       g.strokeStyle = themed(e.line.color ?? theme.foreground, theme);
       g.lineWidth = e.line.width ?? 2;
-      // matplotlib's lines end in projecting caps
       g.lineCap = e.line.dash === undefined ? 'square' : 'butt';
       if (e.line.dash !== undefined) g.setLineDash(e.line.dash);
       g.beginPath();
@@ -551,7 +492,6 @@ export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w
   g.restore();
 }
 
-/** Covers a panel with the background at `1 - opacity`, which fades it as a whole. */
 export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
   if (opacity >= 1) return;
   g.save();
@@ -560,13 +500,8 @@ export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
   g.restore();
 }
 
-/** The gutter color of a video, the theme's or a blend of its foreground and background. */
 export const gutterColor = (theme: Theme): string => theme.gutter ?? mixHex(theme.foreground, theme.background, 0.9);
 
-/**
- * Paints, for every panel of `state`, the cover of its opacity, the box of its axes layer, and its labels, and then the
- * overlays of the scene, onto `g`, a 2D context in pixels of the panel area. `text` gives the text of a list of parts in a panel.
- */
 export function paintPanelArea(
   g: CanvasRenderingContext2D,
   renderer: PanelAreaRenderer,
@@ -618,7 +553,6 @@ export function paintPanelArea(
   }
 }
 
-/** The runs of a text from its parts and the text of each part, a `sub` or a `sup` part set as a script (rule `timeline-parts`). */
 export function runsOf(parts: Readout['parts'], pieces: string[]): TextRun[] {
   return pieces.map((text, i) => {
     const p = parts[i] as object | string | undefined;
@@ -628,7 +562,6 @@ export function runsOf(parts: Readout['parts'], pieces: string[]): TextRun[] {
   });
 }
 
-/** The runs of a static text, e.g. the label of a legend entry or an axis title of a frame (rule `timeline-parts`). */
 export function staticRuns(label: StaticText): TextRun[] {
   if (typeof label === 'string') return [{ text: label }];
   return label.map((p) => (typeof p === 'string' ? { text: p } : 'sub' in p ? { text: p.sub, shift: 'sub' as const } : { text: p.sup, shift: 'sup' as const }));

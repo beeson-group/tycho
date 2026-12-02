@@ -1,30 +1,20 @@
-/**
- * The timeline of section 2.11 of spec/tycho-scene.md: the time of a progress, keyframes and their eases
- * (rules `keyframes` and `ease`), the shared value of a clock with keyframes (rule `clock-keyframes`), and the window of a camera with
- * keyframes (rule `camera-keyframes`). Everything here is pure, so that the evaluator and the renderer read the same numbers.
- */
 import { fail } from '../errors.js';
 import type { Camera, Clock, Opacity, Size } from '../scene.js';
 
-/** Seconds one revolution of the clock lasts at speed 1, whatever its frame count. */
 export const REVOLUTION_SECONDS = 8;
 
 export const EASES: readonly string[] = ['linear', 'smooth', 'in', 'out', 'in-out', 'hold'];
 
-/** A keyframe as the scene gives it, `[t, v]` or `[t, v, ease]`. */
 export type Keyframe = readonly unknown[];
 
-/** The seconds that one loop of the clock lasts at speed 1: its `seconds` when given, else REVOLUTION_SECONDS for each of its revolutions (rule `revolutions`). */
 export function loopSeconds(clock: Pick<Clock, 'seconds' | 'revolutions'> & Partial<Clock>): number {
   return clock.seconds ?? REVOLUTION_SECONDS * (clock.revolutions ?? 1);
 }
 
-/** The time of the timeline at progress `q`, `s = q * L` (section 2.11). */
 export function timeAt(clock: Pick<Clock, 'seconds' | 'revolutions'> & Partial<Clock>, q: number): number {
   return q * loopSeconds(clock);
 }
 
-/** The ease E(x) of rule `ease`. */
 export function ease(name: unknown, x: number): number {
   switch (name ?? 'linear') {
     case 'linear':
@@ -49,7 +39,6 @@ export function ease(name: unknown, x: number): number {
   }
 }
 
-/** Checks a list of keyframes (rules `keyframes` and `ease`), with numbers for values unless `values` says otherwise, and returns it. */
 export function checkKeyframes(keys: unknown, what: string, values: (v: unknown) => boolean = (v) => typeof v === 'number' && Number.isFinite(v)): Keyframe[] {
   if (!Array.isArray(keys) || keys.length === 0) fail('keyframes', `${what} has keyframes ${JSON.stringify(keys)}, not a list of at least one keyframe`);
   let last = -Infinity;
@@ -66,13 +55,8 @@ export function checkKeyframes(keys: unknown, what: string, values: (v: unknown)
   return keys as Keyframe[];
 }
 
-/**
- * The segment of a list of keyframes at time `s` (rule `keyframes`): the index `i` of the last keyframe at or before `s`, and the eased
- * weight `e` toward keyframe `i + 1`, or `e = null` when `s` lies before the first keyframe (i = 0) or at or after the last.
- */
 export function segmentAt(times: (i: number) => number, count: number, s: number, easeOf: (i: number) => unknown): { i: number; e: number | null } {
   let i = -1;
-  // the last keyframe with t_i <= s, by bisection, since the times are nondecreasing
   let lo = 0;
   let hi = count - 1;
   while (lo <= hi) {
@@ -88,7 +72,6 @@ export function segmentAt(times: (i: number) => number, count: number, s: number
   return { i, e: ease(easeOf(i + 1), x) };
 }
 
-/** The value of a list of keyframes at time `s` (rule `keyframes`). */
 export function keyframesValue(keys: readonly Keyframe[], s: number): number {
   const { i, e } = segmentAt(
     (j) => keys[j]![0] as number,
@@ -101,24 +84,20 @@ export function keyframesValue(keys: readonly Keyframe[], s: number): number {
   return v + e * ((keys[i + 1]![1] as number) - v);
 }
 
-/** A number that may be keyframed, at time `s`, or `fallback` when it is absent. */
 export function numberAt(value: number | { keyframes: unknown } | undefined, s: number, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value === 'number') return value;
   return keyframesValue(value.keyframes as Keyframe[], s);
 }
 
-/** An opacity that may be keyframed, at time `s`, clamped into [0, 1]. */
 export function opacityAt(value: Opacity | undefined, s: number, fallback = 1): number {
   return Math.min(1, Math.max(0, numberAt(value, s, fallback)));
 }
 
-/** A size that may be keyframed, at time `s`, never below zero. */
 export function sizeAt(value: Size | undefined, s: number, fallback: number): number {
   return Math.max(0, numberAt(value, s, fallback));
 }
 
-/** Checks a number that may be keyframed, whose values `ok` accepts, e.g. an opacity in [0, 1]. */
 export function checkKeyframed(value: unknown, what: string, ok: (v: unknown) => boolean, rule = 'panel'): void {
   if (value === undefined) return;
   if (typeof value === 'number') {
@@ -130,11 +109,9 @@ export function checkKeyframed(value: unknown, what: string, ok: (v: unknown) =>
 }
 
 export const isOpacity = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 1;
-/** A value of the keyframes of a split (section 2.11), the share of its first side, in [0, 1]. */
 export const isShare = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 1;
 export const isPositive = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/** The shared value of a clock in epoch mode at progress `q`, by its range (rule `clock-mode`) or its keyframes (rule `clock-keyframes`). */
 export function clockValue(clock: Clock, q: number): number {
   if (clock.keyframes !== undefined) {
     if (clock.range !== undefined) fail('clock-keyframes', 'the clock has both a range and keyframes');
@@ -145,24 +122,18 @@ export function clockValue(clock: Clock, q: number): number {
   return a + q * (b - a);
 }
 
-/** The two axes of a 2d camera's plane, as indices of x, y, and z. */
 export function planeAxes(cam: { plane?: 'xy' | 'xz' | 'yz' }): [number, number] {
   return cam.plane === 'xz' ? [0, 2] : cam.plane === 'yz' ? [1, 2] : [0, 1];
 }
 
 export type CameraKeyframe = NonNullable<Extract<Camera, { kind: '2d' }>['keyframes']>[number];
 
-/** The window of a camera at a time (rule `camera-keyframes`), with `height` null when the panel's aspect ratio gives it. */
 export interface CameraWindow {
   center: [number, number];
   width: number;
   height: number | null;
 }
 
-/**
- * The window of a camera with keyframes at time `s` (rule `camera-keyframes`). `center(i)` gives the center of keyframe `i` at `s`, a follow keyframe's
- * mean of its targets plus its offset, or null when the keyframe does not have a center then.
- */
 export function cameraWindow(keys: readonly CameraKeyframe[], s: number, center: (i: number) => [number, number] | null): CameraWindow | null {
   const { i, e } = segmentAt(
     (j) => keys[j]!.at,
@@ -185,7 +156,6 @@ export function cameraWindow(keys: readonly CameraKeyframe[], s: number, center:
   };
 }
 
-/** Checks the keyframes of a 2d camera (rule `camera-keyframes`), apart from the targets of its follow keyframes, which need the layers of the panel. */
 export function checkCameraKeyframes(keys: unknown, free: boolean, what: string): void {
   if (!Array.isArray(keys) || keys.length === 0)
     fail('camera-keyframes', `${what} has keyframes ${JSON.stringify(keys)}, not a list of at least one camera keyframe`);
@@ -221,7 +191,6 @@ export function checkCameraKeyframes(keys: unknown, free: boolean, what: string)
 
 export type CameraKeyframe3d = NonNullable<Extract<Camera, { kind: '3d' }>['keyframes']>[number];
 
-/** The view of a 3d camera at a time (rule `camera-keyframes-3d`), with the two angles in degrees. */
 export interface CameraView {
   center: [number, number, number];
   width: number;
@@ -229,7 +198,6 @@ export interface CameraView {
   elevation: number;
 }
 
-/** The view of a 3d camera with keyframes at time `s` (rule `camera-keyframes-3d`). */
 export function cameraView(keys: readonly CameraKeyframe3d[], s: number): CameraView {
   const { i, e } = segmentAt(
     (j) => keys[j]!.at,
@@ -255,7 +223,6 @@ export function cameraView(keys: readonly CameraKeyframe3d[], s: number): Camera
   };
 }
 
-/** Checks the keyframes of a 3d camera (rule `camera-keyframes-3d`). */
 export function checkCameraKeyframes3d(keys: unknown, what: string): void {
   const rule = 'camera-keyframes-3d';
   if (!Array.isArray(keys) || keys.length === 0) fail(rule, `${what} has keyframes ${JSON.stringify(keys)}, not a list of at least one camera keyframe`);

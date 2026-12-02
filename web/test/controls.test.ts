@@ -114,7 +114,7 @@ describe('the keys of an 3d camera', () => {
 
 describe('a drag that zooms a 3d camera', () => {
   // the zoom of a drag is set through _handleMouseMoveDolly and the base 0.95 of _getZoomScale in OrbitControls, which a release of three may change
-  type Dolly = {
+  type OrbitControlsInternals = {
     _handleMouseMoveDolly(e: { clientX: number; clientY: number }): void;
     _handleMouseWheel(e: { clientX: number; clientY: number; deltaY: number }): void;
   };
@@ -122,7 +122,7 @@ describe('a drag that zooms a 3d camera', () => {
 
   it('zooms in by a factor of 2 for each 100 px up the panel, and out by as much down it', () => {
     const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
-    const controls = p.controls as unknown as Dolly & { zoomSpeed: number };
+    const controls = p.controls as unknown as OrbitControlsInternals & { zoomSpeed: number };
     const start = distance(p);
     controls._handleMouseMoveDolly({ clientX: 0, clientY: -100 });
     expect(start / distance(p)).toBeCloseTo(2, 9);
@@ -132,7 +132,7 @@ describe('a drag that zooms a 3d camera', () => {
   });
 
   it('still makes the controls when three no longer has the method', () => {
-    const proto = OrbitControls.prototype as unknown as Partial<Dolly>;
+    const proto = OrbitControls.prototype as unknown as Partial<OrbitControlsInternals>;
     const dolly = proto._handleMouseMoveDolly;
     delete proto._handleMouseMoveDolly;
     try {
@@ -145,7 +145,7 @@ describe('a drag that zooms a 3d camera', () => {
   it('leaves the wheel at the speed of three', () => {
     const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
     const start = distance(p);
-    (p.controls as unknown as Dolly)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
+    (p.controls as unknown as OrbitControlsInternals)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
     expect(start / distance(p)).toBeCloseTo(1 / 0.95, 9);
   });
 });

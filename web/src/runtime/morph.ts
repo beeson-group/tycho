@@ -1,9 +1,3 @@
-/**
- * Parametric conformal morph layer for WebGL (rule `morph` of spec/tycho-scene.md).
- *
- * Allocates static region grids and instanced line-segment quads once per layer plan,
- * then updates only uniforms and optional dash arc-length buffers when `alpha` or `period` changes.
- */
 import * as THREE from 'three';
 import { conformalExp } from '../evaluate/complex.js';
 import { resolveMorphCoord, resolveNumber, type LayerEnv } from '../evaluate/layers.js';
@@ -13,14 +7,13 @@ import type { MorphItem, MorphLayer } from '../scene.js';
 import { hexRgb, themed } from './colors.js';
 import { flatten, type Draw, type DrawContext } from './renderer.js';
 
-const CONFORMAL_GLSL = /* glsl */ `
+const CONFORMAL_GLSL = `
 vec2 cmul(vec2 a, vec2 b) {
   return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 vec2 conformalExp(vec2 s, float alpha, float period) {
   float denomA = (1.0 - alpha) * period + alpha;
   vec2 w = alpha * period * s;
-  // Float32 exp(w) - 1 loses precision below |w| < 1e-3, where |w|^4 / 120 < 1e-14 is below float32 epsilon.
   if (alpha < 1e-4 || length(w) < 1e-3) {
     vec2 sScaled = (period / denomA) * s;
     vec2 t2 = vec2(1.0 / 6.0, 0.0) + w / 24.0;
@@ -35,7 +28,7 @@ vec2 conformalExp(vec2 s, float alpha, float period) {
 }
 `;
 
-const REGION_VS = /* glsl */ `
+const REGION_VS = `
 attribute vec2 aParam;
 uniform vec4 uRange;
 uniform float uAlpha;
@@ -52,7 +45,7 @@ void main() {
 }
 `;
 
-const REGION_FS = /* glsl */ `
+const REGION_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -75,7 +68,7 @@ void main() {
 }
 `;
 
-const LINE_VS = /* glsl */ `
+const LINE_VS = `
 attribute float aSide;
 attribute float aEnd;
 attribute vec2 aT;
@@ -127,7 +120,6 @@ void main() {
   clip.xy += (pxOff / halfRes) * clip.w;
   gl_Position = clip;
   float frac = (mix(t0, t1, aEnd) - aT.x) / max(1e-6, aT.y - aT.x);
-  // Estimate CSS pixels per world unit at this point for consistent dash cadence
   vec4 clipO = projectionMatrix * modelViewMatrix * vec4(p0, 0.001, 1.0);
   vec4 clipX = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.05, 0.0), 0.001, 1.0);
   vec4 clipY = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.0, 0.05), 0.001, 1.0);
@@ -138,7 +130,7 @@ void main() {
 }
 `;
 
-const LINE_FS = /* glsl */ `
+const LINE_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -150,6 +142,10 @@ void main() {
   gl_FragColor = vec4(uColor, uOpacity);
 }
 `;
+
+const STENCIL_VALUES = 256;
+const FIRST_MORPH_LINE_MARK = 128;
+const MORPH_LINE_MARKS_PER_LAYER = 16;
 
 type RegionItem = Extract<MorphItem, { kind: 'region' }>;
 type LineItem = Extract<MorphItem, { kind: 'line' }>;
@@ -252,7 +248,6 @@ function buildLineGeometry(
   return { geometry: g, distAttr, distArr };
 }
 
-/** Draws `morph` layer curves and regions using closed-form GPU shaders. */
 export class MorphDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -261,8 +256,7 @@ export class MorphDraw implements Draw {
   private lastAlpha = 0;
   private lastPeriod = 1;
 
-  /** `index` is the index of the layer in its panel, from which the stencil marks of its lines are taken. */
-  constructor(ctx: DrawContext, layer: MorphLayer, key: string, index: number) {
+  constructor(ctx: DrawContext, layer: MorphLayer, key: string, indexInPanel: number) {
     this.key = key;
     this.layer = layer;
     const fg = ctx.theme.foreground;
@@ -318,9 +312,8 @@ export class MorphDraw implements Draw {
             uOpacity: { value: 1 },
           },
         });
-        // The quads of two segments overlap at their joint, where a translucent line would be blended twice. Each solid line thus
-        // carries a mark of its own in 128 to 255, apart from the marks of the flat trajectories layers of a panel with fewer than 127 layers.
-        if (dash === undefined) flatten(material, 128 + ((16 * index + lines++) % 128));
+        if (dash === undefined)
+          flatten(material, FIRST_MORPH_LINE_MARK + ((MORPH_LINE_MARKS_PER_LAYER * indexInPanel + lines++) % (STENCIL_VALUES - FIRST_MORPH_LINE_MARK)));
         const mesh = new THREE.Mesh(geometry, material);
         mesh.frustumCulled = false;
         this.group.add(mesh);

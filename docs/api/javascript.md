@@ -66,7 +66,7 @@ This bundle registers the viewer like the ES module, and it also defines `tycho`
 | `theme` | `dark` or `light`, a built-in palette that replaces the theme of the scene. The viewer follows a later change of this attribute |
 | `autoplay` | present or absent, whatever its value. When present, the viewer plays once the scene is loaded and the element is visible |
 | `kiosk` | present or absent, whatever its value. When present, the viewer hides every control and plays as with `autoplay`, which suits a slide, and it neither restores nor stores the state |
-| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
+| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons and the camera switch of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group, the icons, and the camera switch of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
 | `noexport` | present or absent, whatever its value. When present, the footer does not show the Export video capsule, which suits a page that is not meant for videos. The viewer follows a later change of this attribute, which cancels an export started from the removed capsule. The method `exportVideo` stays available to scripts |
 
 The viewer takes each file from its child block marked `data-tycho="scene"` or `data-tycho="data"`, else from the attribute, else from the block with the id `tycho-scene` or `tycho-data`.
@@ -104,7 +104,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `load(sceneText, dataBytes)` | loads a scene from the text of `scene.tys` and the bytes of `data.tyd`, in place of the attributes, and returns a promise that resolves once the scene or its error shows. A load begun later takes precedence over one still decoding, whose result is then dropped |
 | `loadArrays(scene, arrays, options)` | shows a scene from typed arrays in memory, in place of the scene shown, as described under [Arrays in memory](#arrays-in-memory). It returns a promise that resolves once the viewer holds the scene, and that is rejected with a `TychoError` for a scene or arrays that break a rule |
 | `updateArrays(arrays)` | replaces the named arrays of a scene that `loadArrays` showed, and keeps the state and the view of each panel |
-| `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the values of the inputs, and the clock channel. It is `null` before a scene loads |
+| `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the camera that was chosen with the camera switch of a panel, the values of the inputs, and the clock channel. It is `null` before a scene loads |
 | `setInput(id, value, panel)` | sets the value of an input, as a control of the viewer does, without the event `tycho-input`, as described under [Inputs](#inputs) |
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
@@ -228,6 +228,7 @@ void viewer.updateArrays(integrate(3.05));
 
 A page can let the person at the page draw on a panel with a 2d camera, and read what was drawn.
 Such a panel is a board.
+The camera of a panel is the one that the person at the page chose with the camera switch in its header, and the declared camera otherwise.
 On a board, the pointer draws in the display plane of the panel in place of moving the camera, and the viewer sends each drawing to the page as an event.
 The viewer draws the input and does not compute anything from it.
 A program in the page, such as a trajectory optimizer or a propagator, takes its input from the events.
@@ -262,7 +263,7 @@ A board is kept when the new scene shows a panel under the same key, from the sa
 A board does not keep the view of its panel, and `load` fits the camera of every panel again.
 `panelView` returns `null` for a panel of the loaded scene until the panel is drawn.
 A stroke or a pull that is under way on a board that is kept goes on.
-Any other board is dropped, also when the person at the page removes its panel or shows another declared panel in it.
+Any other board is dropped, also when the person at the page removes its panel, shows another declared panel in it, or chooses a 3d camera or another plane with its camera switch.
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
 These last events are given in the plane of the dropped board, and the last event of a pull has the scale and the frame at which the pull was drawn.
 A panel that stays shown without its board has the mode `'off'`.

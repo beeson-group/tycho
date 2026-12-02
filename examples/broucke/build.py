@@ -28,6 +28,12 @@ PANELS = {
     "inertial-m2": ("inertial-m2", "inertial, centered on m2"),
 }
 BRANCHES = [("periapsis", 0.0), ("apoapsis", float(np.pi))]
+PHONE_COLORBARS = (
+    "@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {\n"
+    "  tycho-viewer::part(colorbars) { display: none; }\n"
+    "  tycho-viewer::part(colorbars-inertial-m2) { display: flex; }\n"
+    "}\n"
+)
 CHANNELS = ("true_anomaly", "rho", "time")
 PARAMETERS = ("eccentricity", "period", "closure_error")
 TITLE = "Broucke families in the elliptic restricted three-body problem"
@@ -192,7 +198,15 @@ def build(
     print(f"wrote {out_dir / f'{name}.tyd'} ({(out_dir / f'{name}.tyd').stat().st_size / 1e6:.1f} MB) in {time.time() - t0:.0f} s")
     page = out_dir / f"{name}.html"
     if write_page:
-        sizes = scene.write_html(page, title=TITLE, kiosk="panels gradients" if preview else False, runtime=runtime)
+        sizes = scene.write_html(
+            page,
+            title=TITLE,
+            kiosk="panels gradients" if preview else False,
+            kiosk_phone="gradients" if preview else False,
+            runtime=runtime,
+        )
+        if preview:
+            page.write_text(page.read_text(encoding="utf-8").replace("</style>", PHONE_COLORBARS + "</style>", 1), encoding="utf-8")
         print(f"wrote {page} ({sizes['page'] / 1e6:.1f} MB)")
     return page
 

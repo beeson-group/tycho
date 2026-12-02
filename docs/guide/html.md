@@ -125,6 +125,7 @@ The keys still work.
 It starts from the initial state every time and does not store anything.
 `write_html(path, kiosk="panels gradients")` writes a kiosk page that keeps the parts named in the string, here the panel headers and the gradients of the colorbars.
 The words are listed under `kiosk` in the [JavaScript API](../api/javascript.md).
+`write_html(path, kiosk_phone=True)` writes a page that is a kiosk on a phone only.
 `write_html(path, autoplay=True)` writes a page that plays once it is loaded, with every control in place.
 
 To put a scene on a slide without an iframe, paste the output of {func}`pytycho.build_embed` into the deck, and load {func}`pytycho.html.runtime_js` once per deck.

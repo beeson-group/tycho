@@ -230,7 +230,9 @@ def build(
     print(f"wrote {out_dir / f'{name}.tyd'} ({(out_dir / f'{name}.tyd').stat().st_size / 1e6:.1f} MB) in {time.time() - t0:.1f} s")
     page = out_dir / f"{name}.html"
     if write_page:
-        sizes = scene.write_html(page, title=title, autoplay=preview, minimal="slide" if preview else False, runtime=runtime)
+        sizes = scene.write_html(
+            page, title=title, kiosk_phone=preview, autoplay=preview, minimal="slide" if preview else False, runtime=runtime
+        )
         print(f"wrote {page} ({sizes['page'] / 1e6:.1f} MB)")
     return page
 

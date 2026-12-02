@@ -642,6 +642,9 @@ def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(t
     out = tmp_path / "preview.html"
     scene.write_html(out, kiosk="gradients", autoplay=True, runtime="")
     assert '<tycho-viewer kiosk="gradients" autoplay>' in out.read_text(encoding="utf-8")
+    assert "<tycho-viewer kiosk-phone>" in ty.build_html(document, data, runtime="", kiosk_phone=True)
+    scene.write_html(out, kiosk="panels gradients", kiosk_phone="gradients", runtime="")
+    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in out.read_text(encoding="utf-8")
 
 
 def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):

@@ -395,6 +395,8 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
     const { scene, data } = await testScene();
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
     writeFileSync(join(dir, 'parts.html'), page(scene, data, ' kiosk="panels picker gradients"'));
+    writeFileSync(join(dir, 'phone.html'), page(scene, data, ' minimal="slide" kiosk-phone="gradients"'));
+    writeFileSync(join(dir, 'parted.html'), page(scene, data, ' kiosk').replace('</style>', 'tycho-viewer::part(colorbars) { display: none; }\n</style>'));
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -414,6 +416,8 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
     inside: boolean;
     barText: boolean;
     gradient: boolean;
+    scroll: boolean;
+    parts: (string | null)[];
   }
 
   async function parts(name: string, width: number, height: number, mobile: boolean): Promise<Parts> {
@@ -451,6 +455,8 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
         inside: p.left >= host.left && p.right <= host.right && p.top >= host.top && p.bottom <= host.bottom,
         barText: all('.cbar-t, .cbar-n').some(shown),
         gradient: all('.cbar-g').some(shown),
+        scroll: document.documentElement.scrollHeight > innerHeight,
+        parts: all('.cbars').map((e) => e.getAttribute('part')),
       };
     })()`);
   }
@@ -476,5 +482,25 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
   it('keeps the picker collapsed over the panels in the 16:9 frame of a phone', async () => {
     const got = await parts('parts.html', 390, 219, true);
     expect(got).toMatchObject({ playing: true, bars: [false, false, false], headers: [true, true], picker: true, collapsed: true, inside: true });
+  });
+
+  it('names the colorbars of each panel after its declared panel, so that the page hides them with ::part', async () => {
+    expect((await parts('kiosk.html', 1024, 576, false)).parts).toEqual(['colorbars colorbars-main', 'colorbars colorbars-main']);
+    expect((await parts('parted.html', 1024, 576, false)).gradient).toBe(false);
+  });
+
+  it('is a kiosk with the parts named by kiosk-phone on a phone, and keeps its minimal bars elsewhere', async () => {
+    const desk = await parts('phone.html', 1024, 576, false);
+    expect([desk.bars[0], desk.bars[2], desk.headers, desk.barText]).toEqual([true, true, [true, true], true]);
+    const phone = await parts('phone.html', 390, 219, true);
+    expect(phone).toMatchObject({
+      playing: true,
+      bars: [false, false, false],
+      headers: [false, false],
+      picker: false,
+      barText: false,
+      gradient: true,
+      scroll: false,
+    });
   });
 });

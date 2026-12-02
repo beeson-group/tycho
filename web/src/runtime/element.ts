@@ -107,7 +107,7 @@ const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
   font-family: inherit; font-size: 13px; font-style: normal; font-weight: 400; line-height: 1.4; letter-spacing: normal;
   text-align: left; text-transform: none; overflow: hidden; min-height: 240px; }
-:host([kiosk]), :host([minimal~='slide']) { min-height: 0; }
+:host([kiosk]), :host([kiosk-phone]), :host([minimal~='slide']) { min-height: 0; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .out { visibility: hidden; }
@@ -858,13 +858,15 @@ export class TychoViewerElement extends Base {
   }
 
   private buildShell(): void {
-    this.kiosk = this.hasAttribute('kiosk') || this.twin === 'kiosk';
+    const phoneKiosk = this.hasAttribute('kiosk-phone') && typeof matchMedia === 'function' && matchMedia(PHONE).matches;
+    const kiosk = phoneKiosk ? this.getAttribute('kiosk-phone') : this.getAttribute('kiosk');
+    this.kiosk = kiosk !== null || this.twin === 'kiosk';
     this.boardPanel = this.getAttribute('board');
-    this.minimal = this.hasAttribute('minimal');
+    this.minimal = this.hasAttribute('minimal') && !phoneKiosk;
     const minTokens = this.minimal ? (this.getAttribute('minimal') ?? '').split(/\s+/) : [];
     this.keepPanels = minTokens.includes('panels');
     this.slideMode = minTokens.includes('slide');
-    const kept = this.hasAttribute('kiosk') ? (this.getAttribute('kiosk') ?? '').split(/\s+/) : [];
+    const kept = (kiosk ?? '').split(/\s+/);
     this.keepPicker = kept.includes('picker');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
@@ -2730,6 +2732,7 @@ export class TychoViewerElement extends Base {
     preadout.append(...readouts.map((r) => r.root));
     const error = el('div', 'perror');
     const bars = el('div', 'cbars');
+    bars.setAttribute('part', `colorbars colorbars-${panel.panel}`);
     const drop = el('div', 'drop');
     const dropLabel = el('span');
     drop.appendChild(dropLabel);

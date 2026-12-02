@@ -283,7 +283,7 @@ def _add_arrow_set(
     return ts
 
 
-def build_scene(*, slide: bool = False, preview: bool = False) -> ty.Scene:
+def build_scene(*, slide: bool = False) -> ty.Scene:
     theme = {"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"}
     scene = ty.Scene(title=None if slide else "Complex Domains: s to z", theme=theme)
 
@@ -565,7 +565,7 @@ def build_scene(*, slide: bool = False, preview: bool = False) -> ty.Scene:
         conjugate_lock=True,
         presets=None if slide else PRESETS,
         show_time_domain=show_time,
-        show_range=None if preview else (21.0, end_t),
+        show_range=(21.0, end_t),
     )
 
     scene.playback()
@@ -583,7 +583,7 @@ def build_scene(*, slide: bool = False, preview: bool = False) -> ty.Scene:
 def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, preview: bool = False, runtime: str | None = None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = "s-to-z-preview" if preview else "s-to-z-slide" if slide else "s-to-z"
-    scene = build_scene(slide=slide or preview, preview=preview)
+    scene = build_scene(slide=slide or preview)
     scene.write(out_dir / f"{stem}.tys", out_dir / f"{stem}.tyd")
     html_path = out_dir / f"{stem}.html"
     if write_page:

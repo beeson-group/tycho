@@ -109,7 +109,9 @@ def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_witho
     build = _example("broucke")
     page = build.build(BROUCKE_INPUT, tmp_path, 1, True, preview=True, runtime="")
     assert page == tmp_path / "broucke-preview.html"
-    assert '<tycho-viewer kiosk="panels gradients">' in page.read_text(encoding="utf-8")
+    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in page.read_text(encoding="utf-8")
+    assert build.PHONE_COLORBARS in page.read_text(encoding="utf-8")
+    assert "::part(colorbars-inertial-m2) { display: flex; }" in build.PHONE_COLORBARS
     doc = json.loads((tmp_path / "broucke-preview.tys").read_text())
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
     assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
@@ -203,7 +205,7 @@ def test_the_manifolds_preview_keeps_the_orbit_tabs_and_the_playback_bar_alone(t
     build = _example("manifolds")
     page = build.build(MANIFOLDS_INPUT, tmp_path, 3, True, preview=True, runtime="")
     assert page == tmp_path / "manifolds-preview.html"
-    assert '<tycho-viewer autoplay minimal="slide">' in page.read_text(encoding="utf-8")
+    assert '<tycho-viewer kiosk-phone autoplay minimal="slide">' in page.read_text(encoding="utf-8")
     doc = json.loads((tmp_path / "manifolds-preview.tys").read_text())
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
     assert len(doc["trajectory_sets"]) == 15
@@ -292,12 +294,7 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
     preview_doc = json.loads((tmp_path / "s-to-z-preview.tys").read_text(encoding="utf-8"))
     jsonschema.validate(preview_doc, SCHEMA)
     assert "title" not in preview_doc
-    assert {k: v for k, v in preview_doc.items() if k not in ("controls", "generator")} == {
-        k: v for k, v in slide_doc.items() if k not in ("controls", "generator")
-    }
-    assert [c for c in preview_doc["controls"] if c["kind"] == "points_2d"] == [
-        {k: v for k, v in c.items() if k != "show_range"} for c in slide_doc["controls"] if c["kind"] == "points_2d"
-    ]
+    assert {k: v for k, v in preview_doc.items() if k != "generator"} == {k: v for k, v in slide_doc.items() if k != "generator"}
 
 
 def test_zeta_example_builds_a_valid_scene(tmp_path):

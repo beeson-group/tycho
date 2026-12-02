@@ -140,7 +140,7 @@ With `--slide`, the script writes only `periodic-orbit-catalog-slide.html`, a pa
 
 ### Preview
 
-With `--preview`, the script writes `periodic-orbit-catalog-preview.html`, the page that claudiovestini.com shows in a 16:9 iframe. It is the page with `data-preview` on its `<html>` element. The page then hides its title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns, and its viewer plays on load as a kiosk viewer that keeps its panel headers. Below 1000 px, only the viewer is shown. With `--sample OUT`, the preview is written from the answers in `sample/`.
+With `--preview`, the script writes `periodic-orbit-catalog-preview.html`, the page that claudiovestini.com shows in a 16:9 iframe. It is the page with `data-preview` on its `<html>` element. The page then hides its title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns, and its viewer plays on load as a kiosk viewer that keeps its panel headers. Below 1000 px, the four menus are shown in one row without their labels, above the viewer. With `--sample OUT`, the preview is written from the answers in `sample/`.
 
 ## Packing the input
 

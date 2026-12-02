@@ -651,6 +651,17 @@ test('both exports refuse a deck that needs the network, and list the addresses 
   }
 });
 
+test('the export scan reads a legacy background as Reveal does, and lists the addresses of gradients and of previews of images and videos', () => {
+  const deck = [
+    '<section data-background="url(https://cdn.example.com/a.png)"><h2>A</h2></section>',
+    `<section data-background="#000 url('https://cdn.example.com/b.png') no-repeat"><h2>B</h2></section>`,
+    '<section data-background="media/a.png,https://cdn.example.com/c.png"><h2>C</h2></section>',
+    '<section data-background-gradient="linear-gradient(red, blue), url(https://cdn.example.com/d.png)"><h2>D</h2></section>',
+    '<section data-background="#123" data-background-gradient="radial-gradient(#fff, #000)"><img src="media/a.png" data-preview-image="https://cdn.example.com/e.png"><video data-preview-video="https://cdn.example.com/f.mp4"></video><img src="media/a.png" data-preview-image></section>',
+  ].join('\n');
+  assert.deepEqual(externalUrlsOf(deck).sort(), ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.mp4'].map((f) => `https://cdn.example.com/${f}`));
+});
+
 test('the single web page inlines local srcset candidates, and the zip wraps no managed metadata named by data-trajectories', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   mkdirSync(join(projectDir, 'media'));

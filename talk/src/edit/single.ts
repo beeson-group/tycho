@@ -24,8 +24,9 @@ const ONE_MAX = 384 * 1024 * 1024;
 const LARGE = ' (over 384 MB)';
 const EXTERNAL = /^\s*(?:(?:https?|ftp|wss?):|(?:[a-z][a-z0-9+.-]*:)?\/\/)/i;
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi;
-const URL_ATTRS = new Set(['src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background', 'data-background-iframe', 'background']);
-const URL_LISTS = /^(srcset|imagesrcset|data-background-(image|video))$/;
+const URL_ATTRS = new Set(['src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
+const URL_LISTS = /^(srcset|imagesrcset|data-background(-image|-video)?)$/;
+const CSS_ATTRS = /^(style|data-background(-gradient)?)$/;
 const FETCHED = /^(pre(load|fetch|render|connect)|modulepreload|dns-prefetch)$/i;
 const HREFS = new Set(['base', 'image', 'use', 'feimage']);
 const SRCSET: Record<string, string> = { img: 'srcset', source: 'srcset', link: 'imagesrcset' };
@@ -60,7 +61,7 @@ export function externalUrlsOf(html: string): string[] {
       const value = decodeAttr(a.value);
       if (URL_ATTRS.has(a.name) || (/^(xlink:)?href$/.test(a.name) && linked)) add(value);
       else if (URL_LISTS.test(a.name)) for (const candidate of value.split(',')) add(candidate.trim().split(/\s+/)[0] ?? '');
-      else if (a.name === 'style') for (const url of cssExternalUrls(value)) out.add(url);
+      if (CSS_ATTRS.test(a.name)) for (const url of cssExternalUrls(value)) out.add(url);
     }
   }
   return [...out];

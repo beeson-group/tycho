@@ -54,6 +54,10 @@ Adding a declared panel that is already shown makes a copy of it with a new id.
 When the panel handles would not fit on one line, one Add panel button takes their place.
 A page holds at most eight panels.
 
+On a phone on its side, i.e. a touch screen in landscape at most 500 px high, the panels take the whole height of the viewer.
+The top bar, the caption's tiles, and the footer are then stacked in a column at the right of the panels, and this column is scrolled with a finger.
+The name in a frame handle is then cut short before the icons of the panel header wrap to a second row.
+
 Each panel has a header along its top.
 The frame handle at the left of the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
 A chevron of the page points right while its list or menu is closed, and down while it is open.

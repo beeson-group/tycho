@@ -3,7 +3,7 @@
 // the box of every element of the page and of the viewer's shadow root is recorded. An element whose box moved or resized by more than
 // half a pixel is an offender, unless the change wrote its text, its children, its style, or its attribute `hidden`, or those of an
 // ancestor. The pages show the corpus scene broucke-mini at 128 frames, with a control of each kind, readouts, steps, a colorbar, and a pencil in the header of each panel,
-// in a plain viewer, under `minimal="slide"`, and under `kiosk`, at the size of a desktop and of a phone. The environment variable TYCHO_LAYOUT_PAGES may give the paths of more
+// in a plain viewer, under `minimal="slide"`, and under `kiosk`, at the size of a desktop, of a phone, and of a phone in landscape. The environment variable TYCHO_LAYOUT_PAGES may give the paths of more
 // pages separated by commas, e.g. of the pages built from `examples/`. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -295,6 +295,7 @@ const CHANGES: Change[] = [
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
+  { size: 'phone in landscape', width: 667, height: 375, mobile: true },
 ] as const;
 
 describe.skipIf(chromePath === null)('the layout of a page', () => {

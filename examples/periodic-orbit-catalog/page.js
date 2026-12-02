@@ -810,11 +810,7 @@ function buildClock() {
     step: '1',
     value: '0',
     'aria-label': 'Time',
-    oninput: () => {
-      viewer.seek((Number(ui.scrub.value) / CLOCK.frame_count) * CLOCK.seconds);
-      syncPlay();
-      syncClock();
-    },
+    oninput: () => viewer.seek((Number(ui.scrub.value) / CLOCK.frame_count) * CLOCK.seconds),
   });
   ui.time = el('span', { class: 'time' });
   ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time);
@@ -1729,6 +1725,13 @@ function applyTheme() {
 function makeViewer() {
   const made = el('tycho-viewer', { theme: view.theme, noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) });
   made.addEventListener('tycho-input', pickedOnBar);
+  // the viewer fires no event at a seek, which a script, e.g. web/scripts/poster.mjs, may call as well as the bar
+  const seek = made.seek.bind(made);
+  made.seek = (t) => {
+    seek(t);
+    syncPlay();
+    syncClock();
+  };
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;

@@ -1976,6 +1976,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.states.push(read());
           await set(scrub, 360);
           out.states.push(read());
+          // a script of another page, e.g. web/scripts/poster.mjs, moves the clock with seek
+          v.seek(3);
+          await settle();
+          out.states.push(read());
           out.moved = moved(before);
           const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
           out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
@@ -1997,7 +2001,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.capsules).toBe(0);
         expect(seen.readouts).toBe(0);
-        const [first, played, changed, paused, scrubbed] = seen.states as [Clock, Clock, Clock, Clock, Clock];
+        const [first, played, changed, paused, scrubbed, sought] = seen.states as [Clock, Clock, Clock, Clock, Clock, Clock];
         const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
         expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
         expect(played).toMatchObject({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1] });
@@ -2007,12 +2011,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(changed.label).toBe('Pause');
         expect(paused).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0] });
         // a paused clock shows the time of the current member at the place of the slider, to four digits
-        for (const clock of [paused, scrubbed]) {
+        for (const clock of [paused, scrubbed, sought]) {
           expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
           expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
         }
         expect(scrubbed.playing).toBe(false);
         expect(scrubbed.time).toBeCloseTo(6, 6);
+        expect(sought).toMatchObject({ playing: false, scrub: 180 });
         expect(seen.moved).toEqual([]);
         expect(seen.inside).toBe(true);
         expect(seen.below).toBe(true);

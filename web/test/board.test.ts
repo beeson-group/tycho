@@ -1200,6 +1200,41 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await chrome.evaluate('errors')).toEqual([]);
   }, 60000);
 
+  it('cancels a pull of a pen when a finger is pressed, and keeps the finger from the camera while the pen is pressed, without an error', async () => {
+    await open('page.html', true);
+    await chrome.evaluate(`(window.errors = [], window.addEventListener('error', (e) => errors.push(e.message)))`);
+    await call(`v.setBoardMode('p1', 'pull')`);
+    const [cx, cy] = center(await view());
+    const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number): Promise<unknown> =>
+      chrome.send('Input.dispatchMouseEvent', { type, x, y: cy, pointerType: 'pen', button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await pen('mousePressed', cx - 40);
+    await pen('mouseMoved', cx - 20);
+    await frames();
+    await touch('touchStart', [[cx + 40, cy + 20]]);
+    await frames();
+    await touch('touchEnd', []);
+    await frames();
+    await pen('mouseReleased', cx - 20);
+    await frames();
+    expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
+    expect(await chrome.evaluate('errors')).toEqual([]);
+    // without the board, the pen pans the camera, and a finger that is pressed and moved meanwhile neither pans nor zooms it
+    await call(`v.setBoardMode('p1', 'off')`);
+    await pen('mousePressed', cx);
+    await pen('mouseMoved', cx + 30);
+    await frames();
+    const before = await view();
+    await touch('touchStart', [[cx + 60, cy + 40]]);
+    for (let i = 1; i <= 6; i++) await touch('touchMove', [[cx + 60 + 10 * i, cy + 40]]);
+    await frames();
+    const after = await view();
+    expect([after.x0, after.x1, after.y0, after.y1]).toEqual([before.x0, before.x1, before.y0, before.y1]);
+    await touch('touchEnd', []);
+    await pen('mouseReleased', cx + 30);
+    await frames();
+    expect(await chrome.evaluate('errors')).toEqual([]);
+  }, 60000);
+
   it('cancels the pull of a viewer that is removed from the page, and draws the next pull with a fresh finger once the viewer is back', async () => {
     await open('page.html', true);
     await call(`v.setBoardMode('p1', 'pull')`);

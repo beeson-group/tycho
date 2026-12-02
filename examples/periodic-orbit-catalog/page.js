@@ -1402,44 +1402,40 @@ function drawChart() {
   g.stroke();
   g.restore();
   placeMarks(
-    mergeMarks(
-      bifurcations.map((b) => {
-        const i = Math.floor(b.at);
-        const f = b.at - i;
-        const [x0, y0] = at(i);
-        const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
-        const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-        const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-        const { hollow = false, collision = false } = BIFURCATION[b.type];
-        return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
-      }),
-    ),
+    bifurcations.map((b) => {
+      const i = Math.floor(b.at);
+      const f = b.at - i;
+      const [x0, y0] = at(i);
+      const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
+      const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
+      const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
+      const { hollow = false, collision = false } = BIFURCATION[b.type];
+      return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
+    }),
   );
 }
 
-/**
- * Joins the markers whose buttons would overlap into one, at the place of the first, so that no marker is hidden under another. The
- * diamonds come first, then the hollow circles, then the crosses. A joined marker has the shape of its first marker, and is `crossed` when
- * a cross is joined to a diamond or a hollow circle. Its tooltip lists the tooltips of all, one per line.
- */
-function mergeMarks(marks) {
-  const size = parseFloat(getComputedStyle(ui.marks).getPropertyValue('--mark'));
-  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
-  const groups = [];
-  for (const mark of marks.filter((m) => m.shown).sort((a, b) => rank(a) - rank(b))) {
-    const group = groups.find(([first]) => Math.max(Math.abs(mark.x - first.x), Math.abs(mark.y - first.y)) < size);
-    if (group) group.push(mark);
-    else groups.push([mark]);
-  }
-  return groups.map(([first, ...rest]) => ({
-    ...first,
-    tip: [first, ...rest].map((mark) => mark.tip).join('\n'),
-    crossed: !first.collision && rest.some((mark) => mark.collision),
-  }));
+/** The lines of a tooltip, each once, with the number of its repeats in front of a line that repeats. */
+function tipLines(tips) {
+  const counts = new Map();
+  for (const tip of tips) counts.set(tip, (counts.get(tip) ?? 0) + 1);
+  return [...counts].map(([tip, n]) => (n > 1 ? `${n} × ${tip}` : tip)).join('\n');
 }
 
-/** Puts the markers on the parameter panel. On a touch screen a tap opens the tooltip of a marker, and closes it. */
+/**
+ * Puts the markers that are shown on the parameter panel, each at its place, with the crosses over the other shapes. A marker whose center
+ * lies under the button of another marker gets no button of its own, and the tooltip of a button lists every marker whose center lies under
+ * it, one per line. The diamonds get their buttons first, then the hollow circles, then the crosses, and their lines are listed in this
+ * order. On a touch screen a tap opens the tooltip of a marker, and closes it.
+ */
 function placeMarks(marks) {
+  marks = marks.filter((mark) => mark.shown);
+  const half = parseFloat(getComputedStyle(ui.marks).getPropertyValue('--mark')) / 2;
+  const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half;
+  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
+  const ranked = [...marks].sort((a, b) => rank(a) - rank(b));
+  const buttons = [];
+  for (const mark of ranked) if (!buttons.some((button) => under(button, mark))) buttons.push(mark);
   const nodes = [...ui.marks.children];
   while (nodes.length < marks.length) {
     const node = el('button', {
@@ -1453,14 +1449,24 @@ function placeMarks(marks) {
   }
   for (const node of nodes.slice(marks.length)) node.remove();
   const explaining = explained?.dataset.tip;
-  marks.forEach(({ x, y, tip, hollow, collision, crossed }, k) => {
-    nodes[k].classList.toggle('hollow', hollow);
-    nodes[k].classList.toggle('collision', collision);
-    nodes[k].classList.toggle('crossed', crossed);
-    nodes[k].style.left = `${x}px`;
-    nodes[k].style.top = `${y}px`;
-    nodes[k].dataset.tip = tip;
-    nodes[k].setAttribute('aria-label', tip);
+  marks.forEach((mark, k) => {
+    const node = nodes[k];
+    const own = buttons.includes(mark);
+    node.classList.toggle('hollow', mark.hollow);
+    node.classList.toggle('collision', mark.collision);
+    node.classList.toggle('covered', !own);
+    node.style.left = `${mark.x}px`;
+    node.style.top = `${mark.y}px`;
+    node.tabIndex = own ? 0 : -1;
+    if (own) {
+      node.dataset.tip = tipLines(ranked.filter((other) => under(mark, other)).map((other) => other.tip));
+      node.setAttribute('aria-label', node.dataset.tip);
+      node.removeAttribute('aria-hidden');
+    } else {
+      delete node.dataset.tip;
+      node.removeAttribute('aria-label');
+      node.setAttribute('aria-hidden', 'true');
+    }
   });
   if (explained?.classList.contains('mark')) {
     if (explained.isConnected && explained.dataset.tip === explaining) showTip(explained);

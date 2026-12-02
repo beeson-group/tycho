@@ -666,13 +666,14 @@ button[name='home'] {
 }
 
 /* The markers of the bifurcations and collisions. Each is a small diamond, hollow circle, or cross, in a button the size of a finger on a
-   touch screen. */
+   touch screen. A marker whose center lies under the button of another one is only drawn. */
 
 .marks {
   --mark: 18px;
   position: absolute;
   inset: 0;
   overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
 }
 
@@ -712,14 +713,16 @@ button[name='home'] {
     linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
 }
 
-.mark.crossed::after {
-  content: '';
-  position: absolute;
-  inset: calc(50% - 8px);
-  background:
-    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
-    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
-  transform: rotate(45deg);
+.mark.hollow {
+  z-index: 1;
+}
+
+.mark.collision {
+  z-index: 2;
+}
+
+.mark.covered {
+  pointer-events: none;
 }
 
 @media (pointer: coarse) {

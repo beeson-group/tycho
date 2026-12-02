@@ -100,6 +100,16 @@ interface CsvFile {
   rows: string[];
 }
 
+/** The lines of the tooltips of markers, with a line that is written once as `n × line` given n times. */
+function lines(tips: string[]): string[] {
+  return tips
+    .flatMap((tip) => tip.split('\n'))
+    .flatMap((line) => {
+      const repeat = /^(\d+) × (.*)$/.exec(line);
+      return repeat ? Array<string>(Number(repeat[1])).fill(repeat[2]!) : [line];
+    });
+}
+
 const DEVICES = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
@@ -586,7 +596,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const stored = slot.record.bifurcations;
           slot.record.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
           await set(control('chart-x'), 'jacobi');
-          const fold = document.querySelector('#chart .mark:last-child').dataset.tip;
+          const fold = [...document.querySelectorAll('#chart .mark:not(.covered)')].flatMap((m) => m.dataset.tip.split('\\n')).find((tip) => tip.startsWith('Simple fold'));
           slot.record.bifurcations = stored;
           await set(control('chart-x'), 'jacobi');
           ui.chart.scrollIntoView({ block: 'center' });
@@ -605,10 +615,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const y = ui.hits.py[i] + f * (ui.hits.py[j] - ui.hits.py[i]);
             return Math.hypot(r.left + r.width / 2 - box.left - x, r.top + r.height / 2 - box.top - y);
           });
-          const halo = marks.find((m) => /Halo/.test(m.dataset.tip));
+          const halo = marks.find((m) => /Halo/.test(m.dataset.tip ?? ''));
           const r = halo.getBoundingClientRect();
           return {
-            tips: marks.map((m) => m.dataset.tip),
+            tips: marks.filter((m) => !m.classList.contains('covered')).map((m) => m.dataset.tip),
             stored: stored.map((b) => b.type),
             marked: marked.length,
             fold,
@@ -619,9 +629,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };`);
         expect(await errors()).toEqual([]);
         expect(seen.stored).toContain('tripling');
-        expect(seen.tips).toHaveLength(seen.marked);
+        expect(lines(seen.tips)).toHaveLength(seen.marked);
+        expect(seen.off).toHaveLength(seen.marked);
         expect(seen.marked).toBeGreaterThan(1);
-        for (const text of seen.tips) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
+        for (const text of lines(seen.tips)) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
         expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
         expect(seen.fold).toBe('Simple fold bifurcation.');
@@ -644,7 +655,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
       it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their switch is on', async () => {
         interface Marker {
-          tip: string;
+          tip: string | null;
           hollow: boolean;
           round: string;
           turned: boolean;
@@ -660,10 +671,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-x'), 'jacobi');
           // the shape of each marker that is shown, and the size of its button
           const read = () =>
-            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden).map((m) => {
+            [...document.querySelectorAll('#chart .mark')].map((m) => {
               const shape = getComputedStyle(m, '::before');
               return {
-                tip: m.dataset.tip,
+                tip: m.dataset.tip ?? null,
                 hollow: m.classList.contains('hollow'),
                 round: shape.borderRadius,
                 turned: shape.transform !== 'none',
@@ -689,7 +700,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           slot.record.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
-          out.matched = read().flatMap((m) => m.tip.split('\\n')).find((tip) => tip.includes('Vertical L4'));
+          out.matched = read().flatMap((m) => (m.tip ?? '').split('\\n')).find((tip) => tip.includes('Vertical L4'));
           slot.record.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
@@ -702,8 +713,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
-        // markers whose buttons would overlap are one, whose tooltip lists theirs, one per line
-        expect(seen.on.flatMap((m) => m.tip.split('\n')).sort()).toEqual(
+        // a marker whose center lies under the button of another one is named in the tooltip of this button, and of every other button over it
+        expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
           [
             doubling,
             tripling,
@@ -720,13 +731,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
           ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
         ]);
-        const diamond = seen.on[0]!;
-        expect(diamond).toMatchObject({ hollow: false, round: '0px', turned: true });
-        expect(seen.on.filter((m) => m.hollow).length).toBeGreaterThan(0);
+        // every marker keeps its shape, also where its center lies under the button of another one
+        expect(seen.on).toHaveLength(6);
+        expect(seen.on.filter((m) => m.hollow)).toHaveLength(3);
+        const diamond = seen.on.find((m) => !m.hollow)!;
+        expect(diamond).toMatchObject({ round: '0px', turned: true });
         for (const m of seen.on) {
-          const hollow = m.tip.split('\n').every((tip) => /^Period-(tripling|quadrupling)/.test(tip));
-          expect(m.hollow).toBe(hollow);
-          if (hollow) {
+          if (m.hollow) {
             expect(m).toMatchObject({ round: '50%', turned: false });
             expect(m.width).toBeCloseTo(7, 0);
           }
@@ -780,50 +791,145 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.cross.image.match(/linear-gradient/g)).toHaveLength(2);
       });
 
-      it('merges a collision and a bifurcation at one place into one marker, which names both and is not hidden', async () => {
-        const seen = await run<{ before: string[]; after: number; tips: string[]; label: string; reached: boolean; turned: boolean; cross: string }>(`
+      it('draws a collision beside a bifurcation over its marker, and names both in the tooltip of the button of the bifurcation', async () => {
+        const seen = await run<{
+          before: number;
+          after: number;
+          covered: boolean[];
+          tips: string[];
+          label: string;
+          reached: boolean;
+          over: string[];
+          x: number;
+          y: number;
+        }>(`
           const { slot } = catalogPage;
-          const axes = [control('chart-x').value, control('chart-y').value];
+          window.axes = [control('chart-x').value, control('chart-y').value];
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
           await set(control('chart-x'), 'jacobi');
-          const visible = () => [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden);
-          const before = visible().map((m) => m.dataset.tip);
+          const before = document.querySelectorAll('#chart .mark').length;
           const stored = slot.record.bifurcations;
           const bifurcation = stored.find((b) => b.type === 'fold' || b.type === 'doubling' || b.type === 'tangent');
-          slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }];
+          // the collision comes first along the family, as the Krein collisions before the folds of the butterfly families do
+          slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
           await set(control('chart-x'), 'jacobi');
-          const marks = visible();
-          const merged = marks.find((m) => m.classList.contains('crossed'));
-          merged.scrollIntoView({ block: 'center' });
-          const box = merged.getBoundingClientRect();
-          const out = {
+          const marks = [...document.querySelectorAll('#chart .mark')];
+          const cross = marks.find((m) => m.classList.contains('collision'));
+          const marker = marks[marks.indexOf(cross) + 1];
+          marker.scrollIntoView({ block: 'center' });
+          // the scroll hides an open tooltip, hence it ends before the pointer is moved
+          await settle();
+          const center = (m) => {
+            const r = m.getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+          };
+          const [x, y] = center(marker);
+          window.restoreMarks = () => (slot.record.bifurcations = stored);
+          return {
             before,
             after: marks.length,
-            tips: merged.dataset.tip.split('\\n'),
-            label: merged.getAttribute('aria-label'),
-            reached: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === merged,
-            turned: getComputedStyle(merged, '::before').transform !== 'none',
-            cross: getComputedStyle(merged, '::after').backgroundImage,
-          };
+            covered: [cross, marker].map((m) => m.classList.contains('covered')),
+            tips: marker.dataset.tip.split('\\n'),
+            label: marker.getAttribute('aria-label'),
+            reached: document.elementFromPoint(...center(cross)) === marker,
+            over: [cross, marker].map((m) => getComputedStyle(m).zIndex),
+            x,
+            y,
+          };`);
+        expect(await errors()).toEqual([]);
+        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        // the cross is drawn over the diamond, at its own place, and the button of the diamond covers it
+        expect(seen.after).toBe(seen.before + 1);
+        expect(seen.covered).toEqual([true, false]);
+        expect(seen.over).toEqual(['2', 'auto']);
+        expect(seen.reached).toBe(true);
+        expect(seen.tips).toHaveLength(2);
+        expect(seen.tips[0]).toMatch(/^(Simple fold|Period-doubling|Tangent) bifurcation/);
+        expect(seen.tips[1]).toBe(krein);
+        expect(seen.label).toBe(seen.tips.join('\n'));
+        const tip = () =>
+          run<{ hidden: boolean; text: string; lines: string }>(
+            `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.textContent, lines: getComputedStyle(t).whiteSpace };`,
+          );
+        if (phone) await press(seen.x, seen.y, true);
+        else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x, y: seen.y });
+        expect(await tip()).toEqual({ hidden: false, text: seen.tips.join('\n'), lines: 'pre-line' });
+        if (phone) await press(seen.x, seen.y, true);
+        else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x + 60, y: seen.y + 60 });
+        expect((await tip()).hidden).toBe(true);
+        await run(`
           scrollTo(0, 0);
-          slot.record.bifurcations = stored;
+          restoreMarks();
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);`);
+        expect(await errors()).toEqual([]);
+      });
+
+      it('gives a button to each marker whose center lies under no other button, and reaches every marker by a button that names it', async () => {
+        interface Look {
+          marks: number;
+          covered: number;
+          size: number;
+          // the distance between the centers of the two nearest buttons, in the larger of x and y
+          apart: number;
+          // of each marker, the distance of its center from the center of the button found there, or -1 where no button is found
+          reached: number[];
+          // the number of pairs of a button and a marker whose center lies under it, and the number of lines of the tooltips
+          pairs: number;
+          tips: string[];
+        }
+        const seen = await run<Look[]>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          const look = () => {
+            ui.chart.scrollIntoView({ block: 'center' });
+            const marks = [...document.querySelectorAll('#chart .mark')];
+            const buttons = marks.filter((m) => !m.classList.contains('covered'));
+            const center = (m) => {
+              const r = m.getBoundingClientRect();
+              return [r.x + r.width / 2, r.y + r.height / 2];
+            };
+            const size = buttons[0].getBoundingClientRect().width;
+            const distance = (a, b) => Math.max(Math.abs(center(a)[0] - center(b)[0]), Math.abs(center(a)[1] - center(b)[1]));
+            const apart = Math.min(Infinity, ...buttons.flatMap((a, i) => buttons.slice(i + 1).map((b) => distance(a, b))));
+            const reached = marks.map((m) => {
+              const hit = document.elementFromPoint(...center(m))?.closest('#chart .mark');
+              return hit && buttons.includes(hit) ? distance(hit, m) : -1;
+            });
+            const pairs = buttons.reduce((n, b) => n + marks.filter((m) => distance(b, m) < size / 2).length, 0);
+            return { marks: marks.length, covered: marks.length - buttons.length, size, apart, reached, pairs, tips: buttons.map((b) => b.dataset.tip) };
+          };
+          const out = [look()];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-y'), 'stability');
+          await set(control('chart-x'), 'jacobi');
+          control('tripling').click();
+          await settle();
+          out.push(look());
+          control('tripling').click();
+          await settle();
+          scrollTo(0, 0);
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('chart-x'), axes[0]);
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
-        expect(seen.after).toBe(seen.before.length);
-        expect(seen.tips).toHaveLength(2);
-        expect(seen.before).toContain(seen.tips[0]);
-        expect(seen.tips[1]).toBe(krein);
-        expect(seen.label).toBe(seen.tips.join('\n'));
-        // the marker is the diamond of the bifurcation with the cross of the collision drawn over it
-        expect(seen.reached).toBe(true);
-        expect(seen.turned).toBe(true);
-        expect(seen.cross.match(/linear-gradient/g)).toHaveLength(2);
+        expect(seen.some((look) => look.covered > 0)).toBe(true);
+        for (const look of seen) {
+          expect(look.size).toBe(phone ? 42 : 18);
+          expect(look.apart).toBeGreaterThanOrEqual(look.size / 2);
+          for (const d of look.reached) {
+            expect(d).toBeGreaterThanOrEqual(0);
+            expect(d).toBeLessThan(look.size / 2);
+          }
+          expect(lines(look.tips)).toHaveLength(look.pairs);
+          expect(look.pairs).toBeGreaterThanOrEqual(look.marks);
+        }
       });
 
       it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {

@@ -100,6 +100,7 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 - Write each explanation as the tooltip of an info icon, i.e. a circled "i", beside the label. Open the tooltip by a hover over the icon, by the focus of the keyboard, and by a tap. Never open it from the label or the control.
 - The tooltip of a mark of a chart, such as the marker of a bifurcation, may be opened from the mark itself.
 - Open the settings of the display, such as the units and the coloring, from a button that shows only a cog icon.
+- Place the cog at the top right of the page, at the right end of its header. Open the settings below the cog, aligned to its right edge.
 - Take both icons from the runtime, as `tycho.icon('info')` and `tycho.icon('settings')`.
 - Show a magnification factor as its number with the lens icon, `tycho.icon('magnifier')`, beside it, as in "🔍 ×8".
 - Keep a control that does not apply in its place, and disable it, so that the other parts stay in place (hard invariant 7).

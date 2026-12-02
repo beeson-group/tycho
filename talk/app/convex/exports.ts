@@ -63,7 +63,7 @@ export const listForProject = query({
       .query('exportJobs')
       .withIndex('by_project', (q) => q.eq('projectId', args.projectId))
       .collect();
-    return jobs.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map((j) => ({ ...j, id: j._id }));
+    return jobs.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime).slice(0, 20).map((j) => ({ ...j, id: j._id }));
   },
 });
 

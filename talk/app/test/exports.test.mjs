@@ -258,6 +258,10 @@ test('export downloads are looked up by project and job, older than the latest 2
   const a = await make('Project A');
   const b = await make('Project B');
   const hash = cookieHash(alice.cookie);
+  const clock = Date.now;
+  const tick = clock();
+  Date.now = () => tick;
+  t.after(() => (Date.now = clock));
   const oldest = await srv.store.enqueueExport(hash, a.id, 'single', 'dark');
   await srv.store.updateExportJob(oldest.id, { status: 'done', progress: 100, fileName: 'talk "one".html' });
   const artifact = srv.exportsQueue.artifactPath(oldest.id, 'talk "one".html');
@@ -267,6 +271,7 @@ test('export downloads are looked up by project and job, older than the latest 2
     const job = await srv.store.enqueueExport(hash, a.id, 'pdf', 'dark');
     await srv.store.updateExportJob(job.id, { status: 'failed', progress: 0, error: 'filler' });
   }
+  Date.now = clock;
   const listed = await (await send(`${srv.url}/api/projects/${a.id}/exports`, { headers: { Cookie: alice.cookie } })).json();
   assert.equal(listed.jobs.length, 20);
   assert.ok(!listed.jobs.some((j) => j.id === oldest.id));

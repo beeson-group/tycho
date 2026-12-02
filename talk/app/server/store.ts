@@ -667,6 +667,7 @@ export class FileStore implements AppStore {
     if (!this.roleOf(user, projectId)) throw new Error('access denied');
     return this.state.exportJobs
       .filter((j) => j.projectId === projectId)
+      .reverse()
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 20)
       .map((j) => ({ ...j }));

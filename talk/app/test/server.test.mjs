@@ -13,6 +13,7 @@ import { startAppServer } from '../server/http.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import { revokeInvite } from '../convex/admin.ts';
 import { authenticateOAuth } from '../convex/auth.ts';
+import { listForProject } from '../convex/exports.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -961,6 +962,18 @@ test('the Convex store refuses a used-up invite with its own message', async () 
   const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
   await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });
   await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
+});
+
+test('the Convex store lists the newest exports first when several share a millisecond', async () => {
+  const jobs = Array.from({ length: 22 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: 'projects1', createdAt: 5 }));
+  const db = fakeDb({
+    users: [{ _id: 'users1', login: 'ryne', role: 'admin', status: 'active' }],
+    sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+    projects: [{ _id: 'projects1', ownerId: 'users1', archived: false }],
+    exportJobs: jobs,
+  });
+  const listed = await listForProject._handler({ db }, { tokenHash: 'hash', projectId: 'projects1' });
+  assert.deepEqual(listed.map((j) => j.id), jobs.map((j) => j._id).reverse().slice(0, 20));
 });
 
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {

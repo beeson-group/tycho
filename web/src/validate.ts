@@ -633,7 +633,10 @@ function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): v
   }
 }
 
-/** Checks a scene, and its data and a state when given. Returns the warnings. */
+/**
+ * Checks a scene, and also its data and a state when they are given, and returns the warnings as a list of strings. It throws a
+ * TychoError for the first broken rule. The function does not require a DOM.
+ */
 export function validate(scene: Scene, data?: DataStore, state?: State): string[] {
   const warnings: string[] = [];
   checkVersion(scene);

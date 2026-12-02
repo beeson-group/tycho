@@ -1,5 +1,11 @@
 import type { ColormapName } from '../scene.js';
 
+/**
+ * A colormap, given by its name or as a list of at least two `#rrggbb` colors, as a scene gives it (the scene types `ColormapName` and
+ * `Colormap`). The colors of a list lie at equal steps, from the first at 0 to the last at 1. The maps `blues` and `reds` are the
+ * lighter part of the `Blues` and `Reds` of matplotlib, from a mid blue or a mid red up to the lightest tint and without the near-black
+ * end of the full maps, so that their low end still shows on black.
+ */
 export type ColormapId = ColormapName | readonly string[];
 
 const STOPS: Record<ColormapName, number[][]> = {
@@ -81,8 +87,9 @@ function stopsOf(id: ColormapId): number[][] {
 }
 
 /**
- * The color of the colormap `id` at the position `t`, clamped to [0, 1], as RGB components in [0, 1] written into `out`. The stops
- * of a colormap lie at equal steps, and each component is interpolated linearly between them.
+ * The color of the colormap `id` at the position `t`, clamped to [0, 1], as its red, green, and blue components in [0, 1]. The color
+ * is written into `out` when it is given. The stops of a colormap lie at equal steps, and each component is interpolated linearly
+ * between them. A legend or a plot outside the viewer drawn with this function thus matches the colors of the viewer.
  */
 export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0]): number[] {
   const stops = stopsOf(id);

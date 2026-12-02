@@ -220,6 +220,7 @@ export async function startAppServer(
 
   const anyRole = () => true;
   const exportsQueue = new ExportQueue(config, store, pool, log);
+  await exportsQueue.reconcile().catch((e: unknown) => log(`exports: could not mark unfinished exports as failed: ${e instanceof Error ? e.message : String(e)}`));
 
   const admitted = new Map<string, Set<Promise<unknown>>>();
 
@@ -774,13 +775,15 @@ export async function startAppServer(
             return;
           }
           const mode = body.mode === 'light' ? 'light' : 'dark';
-          const job = await store.enqueueExport(auth.tokenHash, project.id, format, mode);
-          exportsQueue.enqueue({
-            job,
+          const job = await exportsQueue.admit(() => store.enqueueExport(auth.tokenHash, project.id, format, mode), {
             projectSlug: project.slug,
             themeVersion: project.themeVersion,
             still: body.still === true,
           });
+          if (!job) {
+            writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
+            return;
+          }
           writeJson(res, 202, { job });
           return;
         }
@@ -789,8 +792,7 @@ export async function startAppServer(
       const exportDownload = /^exports\/([^/]+)\/download$/.exec(sub);
       if (exportDownload && method === 'GET') {
         const jobId = decodeURIComponent(exportDownload[1]);
-        const jobs = await store.listExportJobs(auth.tokenHash, project.id);
-        const job = jobs.find((j) => j.id === jobId);
+        const job = await store.getExportJob(auth.tokenHash, project.id, jobId);
         if (!job || job.status !== 'done' || !job.fileName) {
           writeJson(res, 404, { error: 'export artifact not ready' });
           return;
@@ -816,7 +818,13 @@ export async function startAppServer(
           'Content-Disposition': `attachment; filename="${safeName}"`,
           'Cache-Control': 'no-store',
         });
-        createReadStream(filePath).pipe(res);
+        const stream = createReadStream(filePath);
+        stream.on('error', (e) => {
+          log(`export ${job.id}: download failed: ${e.message}`);
+          res.destroy(e);
+        });
+        res.on('close', () => stream.destroy());
+        stream.pipe(res);
         return;
       }
     }

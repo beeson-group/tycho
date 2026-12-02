@@ -28,6 +28,7 @@ export type ServerConfig = {
   warmChromeTabs: number;
   warmChromeIdleMs: number;
   uploadMaxBytes: number;
+  exportMaxBytes: number;
   projectWarnBytes: number;
   historyMaxBytes: number;
   commentThreadsMax: number;
@@ -104,6 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     warmChromeTabs: overrides.warmChromeTabs ?? Math.max(1, positiveInt(env.SLIDES_WARM_CHROME_TABS, 1)),
     warmChromeIdleMs: overrides.warmChromeIdleMs ?? positiveInt(env.SLIDES_WARM_CHROME_IDLE_MS, 5 * 60 * 1000),
     uploadMaxBytes: overrides.uploadMaxBytes ?? positiveInt(env.SLIDES_UPLOAD_MAX_BYTES, 64 * 1024 * 1024),
+    exportMaxBytes: overrides.exportMaxBytes ?? positiveInt(env.SLIDES_EXPORT_MAX_BYTES, 2 * 1024 * 1024 * 1024),
     projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.SLIDES_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
     historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.SLIDES_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
     commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.SLIDES_COMMENT_THREADS_MAX, 2000),

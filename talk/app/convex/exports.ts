@@ -66,3 +66,34 @@ export const listForProject = query({
     return jobs.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map((j) => ({ ...j, id: j._id }));
   },
 });
+
+export const getForProject = query({
+  args: { tokenHash: v.string(), projectId: v.id('projects'), jobId: v.string() },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!role) throw new Error('access denied');
+    const jobId = ctx.db.normalizeId('exportJobs', args.jobId);
+    const job = jobId ? await ctx.db.get(jobId) : null;
+    return job && job.projectId === args.projectId ? { ...job, id: job._id } : null;
+  },
+});
+
+export const failStale = mutation({
+  args: { secret: v.string(), error: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    let count = 0;
+    for (const status of ['queued', 'running'] as const) {
+      const jobs = await ctx.db
+        .query('exportJobs')
+        .withIndex('by_status', (q) => q.eq('status', status))
+        .collect();
+      for (const job of jobs) {
+        await ctx.db.patch(job._id, { status: 'failed', progress: 0, error: args.error, updatedAt: Date.now() });
+        count++;
+      }
+    }
+    return { count };
+  },
+});

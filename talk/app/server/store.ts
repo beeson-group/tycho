@@ -161,6 +161,8 @@ export interface AppStore {
   enqueueExport(tokenHash: string, projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light'): Promise<ExportJobRecord>;
   updateExportJob(jobId: string, patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string }): Promise<void>;
   listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]>;
+  getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null>;
+  failStaleExports(error: string): Promise<number>;
 }
 
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -669,6 +671,21 @@ export class FileStore implements AppStore {
       .slice(0, 20)
       .map((j) => ({ ...j }));
   }
+
+  async getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null> {
+    const user = this.activeUser(tokenHash);
+    if (!this.roleOf(user, projectId)) throw new Error('access denied');
+    const job = this.state.exportJobs.find((j) => j.id === jobId && j.projectId === projectId);
+    return job ? { ...job } : null;
+  }
+
+  async failStaleExports(error: string): Promise<number> {
+    const stale = this.state.exportJobs.filter((j) => j.status === 'queued' || j.status === 'running');
+    const now = Date.now();
+    for (const job of stale) Object.assign(job, { status: 'failed', progress: 0, error, updatedAt: now });
+    if (stale.length) this.save();
+    return stale.length;
+  }
 }
 
 export class ConvexStore implements AppStore {
@@ -844,6 +861,15 @@ export class ConvexStore implements AppStore {
 
   async listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]> {
     return cleanAll<ExportJobRecord>(await this.q('exports:listForProject', { tokenHash, projectId }));
+  }
+
+  getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null> {
+    return this.q('exports:getForProject', { tokenHash, projectId, jobId });
+  }
+
+  async failStaleExports(error: string): Promise<number> {
+    const { count } = await this.m<{ count: number }>('exports:failStale', { secret: this.secret, error });
+    return count;
   }
 }
 

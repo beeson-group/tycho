@@ -88,13 +88,14 @@ def build_scene() -> ty.Scene:
     window = scene.trajectory_set("window", frame=rotating)
     window.add(WINDOW, channels=still)
 
-    # each name is written on the side of its point that is away from the axes, the bodies, and the other points
+    # each name is written beside its point, clear of the axes, the bodies, and the other points. the names of L4 and L5 are
+    # written toward the x axis, since the header and the tick numbers cover the upper and the lower edge of a wide panel
     places = [
         ((-7, -7), "end", "bottom"),
         ((7, -7), "start", "bottom"),
         ((0, -9), "center", "bottom"),
-        ((0, -9), "center", "bottom"),
         ((0, 9), "center", "top"),
+        ((0, -9), "center", "bottom"),
     ]
     names = [
         ty.label(["L", ty.sub(str(k + 1))], ty.at_point(*points[k]), offset=offset, align=align, baseline=baseline, size=13, color=POINTS)

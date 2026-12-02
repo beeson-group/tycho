@@ -25,8 +25,8 @@ base64, the TyCHO runtime, and one module of ``catalog.js`` followed by ``page.j
 Top-level declarations are checked for shared names at column zero.
 Destructuring declarations are outside this check.
 
-Bifurcations: the bifurcations of every branch are read from its entry in the meta of the input, where ``pack.py`` stores them.
-The build DOES NOT integrate. The place ``at`` of a bifurcation is a fractional index among all members of the branch in the
+Bifurcations: the bifurcations and collisions of every branch are read from its entry in the meta of the input, where ``pack.py``
+stores them. The build DOES NOT integrate. The place ``at`` of a bifurcation is a fractional index among all members of the branch in the
 input, and among the kept members in the thinned catalog. ``on_kept`` describes how one is turned into the other, and which
 bifurcations are left out because the members between them are not kept.
 

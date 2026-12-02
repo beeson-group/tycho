@@ -37,10 +37,11 @@ A southern branch is also computed from its partner when its JPL members match t
 Its JPL members are then the northern orbits, as in JPL's answer for the southern L1 halo family of Saturn-Titan.
 The added members and end reasons of a mirrored branch are those of its partner.
 
-Bifurcations: the bifurcations of every branch, and the families born at each, are computed from all its members with
-``bifurcations.py``, whose docstring describes how. They are written into the entry of the branch in the meta, as ``bifurcations``.
+Bifurcations: the bifurcations and collisions of every branch, and the families born at each bifurcation, are computed from all its
+members with ``bifurcations.py``, whose docstring describes how.
+They are written into the entry of the branch in the meta, as ``bifurcations``.
 The place ``at`` of a bifurcation is a fractional index among all members of the branch.
-The script runs the integrations in a pool of processes. For the whole catalog, they take about 9 minutes on a laptop with 18 cores.
+The script runs the integrations in a pool of processes. For the whole catalog, they take about 25 minutes on a laptop with 18 cores.
 
 Layout: every stored branch has a key ``<system>/<family>[/L<n>][/<branch>]``. Its members are stored in the order of continuation
 in the arrays ``<key>/state`` (float64, n by 6, in the nondimensional rotating frame), ``<key>/period``, ``<key>/jacobi``, and
@@ -444,7 +445,7 @@ def find_bifurcations(branches: dict[str, dict], systems: dict[str, dict], map: 
             if "mirror_of" in branch:
                 mirrors[key] = branch["mirror_of"]
         of_system = bifurcations.find(members, system["mass_ratio"], mirrors, map)
-        print(f"{system['id']:32} {sum(len(b) for b in of_system.values()):6d} bifurcations", flush=True)
+        print(f"{system['id']:32} {sum(len(b) for b in of_system.values()):6d} bifurcations and collisions", flush=True)
         found.update(of_system)
     return found
 

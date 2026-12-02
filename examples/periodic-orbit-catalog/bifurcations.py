@@ -20,8 +20,8 @@ the two blocks (see ``indices``).
 
 Crossings: a bifurcation is found where one of the two indices crosses one of the critical values of ``CRITICAL`` along a branch. The
 product of the differences of both indices from the critical value changes its sign there, and it is followed in place of the two
-indices. Along a near-Keplerian family, an index stays on 1 within the error of the integration, and the sign of the product is
-noise. A member is therefore on a side of the critical value only when its product is farther from zero than ``NOISE`` times the
+indices. Along a near-Keplerian family, an index can stay on 1 within the error of the integration, and the sign of the product is
+then noise. A member is therefore on a side of the critical value only when its product is farther from zero than ``NOISE`` times the
 scatter of the product along the branch (see ``scatter``). The error of such an index also drifts slowly along the family, which the
 scatter does not show. A member is therefore on a side only when its index nearer to the critical value is also farther than
 ``DEPTH`` from it. An index that reaches the critical value and turns back, as where a family passes through the family it is born
@@ -41,7 +41,7 @@ and turn from two real indices into a complex pair or back. The square of half t
 positive for two real indices and negative for a complex pair, and it is followed in place of the two indices, as the product is
 followed at a crossing. Along a near-Keplerian family, the errors of the integration make the two indices a complex pair with a tiny
 imaginary part. A member is therefore on a side only when half the difference is larger than ``COLLISION`` in size. The indices of a
-planar member are real, so its in-plane and out-of-plane indices cross without a collision. At a collision, both indices are equal
+planar member are real, so its in-plane and out-of-plane indices pass each other without a collision. At a collision, both indices are equal
 to half their sum, which is interpolated linearly to the place of the collision. Where half the sum is inside (-1, 1), two elliptic
 pairs collide, and the collision is a Krein collision, of the type ``krein``. Otherwise two hyperbolic pairs collide, and the
 collision is of the type ``hyperbolic``. Collisions are placed, and runs of collisions of one type are kept as their first, as

@@ -259,14 +259,24 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
 
 /**
  * The input and the value that make the member `by` places beside the current one current, in the first layer with an input and
- * the first of its sets, or null when the plot does not have such a layer. The member stays inside its set.
+ * the first of its sets, or null when the plot does not have such a layer. The member stays inside its set. Among the members of one
+ * value, the input shows the first (section 2.5), hence the places are counted over the first member of each value.
  */
 export function steppedValue(data: PlotData, by: number): { input: string; value: number } | null {
   for (const l of data.layers) {
     if (l.input === null) continue;
     for (const s of l.sets) {
       if (s.current === null || s.values === null || s.values.length === 0) continue;
-      return { input: l.input, value: s.values[Math.min(Math.max(s.current + by, 0), s.values.length - 1)]! };
+      const seen = new Set<number>();
+      const shown: number[] = [];
+      let at = 0;
+      for (let k = 0; k < s.values.length; k++) {
+        if (seen.has(s.values[k]!)) continue;
+        seen.add(s.values[k]!);
+        if (k <= s.current) at = shown.length;
+        shown.push(k);
+      }
+      return { input: l.input, value: s.values[shown[Math.min(Math.max(at + by, 0), shown.length - 1)]!]! };
     }
   }
   return null;

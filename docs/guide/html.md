@@ -83,11 +83,12 @@ With the colorbar focused, the arrow keys move the input by one stop, PageUp and
 
 A parameter panel plots one parameter of the members of trajectory sets against another, with one point for each member.
 The marker, a dot in a ring on a crosshair, shows the current member, i.e. the member that a shared parameter input shows.
-A click or a drag near a member makes it the current member, as a slider over this input does.
+A click or a drag near a member sets the input to the value of this member, as a slider over this input does.
+Among several members with one value, the input shows the first, hence the marker is drawn on the first of them.
 With a mouse, the values of the member under the pointer are written beside it.
 A drag that starts away from the members, or a drag with the middle button, moves the view, and the wheel, a pinch, or a drag with the right button zooms it.
 Over the numbers of an axis, the wheel zooms this axis alone.
-With the plot focused, the arrow keys go to the next and to the previous member, `+` and `-` zoom, and `0` resets the view.
+With the plot focused, the arrow keys go to the next and to the previous member with another value, `+` and `-` zoom, and `0` resets the view.
 The menus `x` and `y` in the header of the panel pick the parameter of an axis, when the scene gives the axis by a choice.
 A panel that is too small for the numbers of the ticks and the titles of the axes plots the members without them.
 

@@ -196,6 +196,29 @@ describe('steppedValue', () => {
     expect(steppedValue(d, -5)).toEqual({ input: 'e', value: 0.125 });
     expect(steppedValue({ ...d, layers: [d.layers[1]!] }, 1)).toBeNull();
   });
+  it('steps over a member whose value an earlier member has, which the input cannot show', () => {
+    const c = loadCorpus('parameter-panel');
+    const declared = c.scene.panels.chart!;
+    if (!isParameterPanel(declared)) throw new Error('chart is not a parameter panel');
+    const d = plotData(
+      { scene: c.scene, state: c.scene.initial, panel: c.scene.initial.panels.chart! },
+      declared,
+      new SetCache(c.scene, c.data),
+      PALETTES.dark,
+    );
+    const over = (values: number[], current: number): PlotData => {
+      const layer = d.layers[0]!;
+      return { ...d, layers: [{ ...layer, sets: [{ ...layer.sets[0]!, values: Float64Array.from(values), current }] }] };
+    };
+    expect(steppedValue(over([1, 1, 2, 2, 3], 0), 1)?.value).toBe(2);
+    expect(steppedValue(over([1, 1, 2, 2, 3], 2), 1)?.value).toBe(3);
+    expect(steppedValue(over([1, 1, 2, 2, 3], 4), -1)?.value).toBe(2);
+    expect(steppedValue(over([1, 1, 2, 2, 3], 2), -1)?.value).toBe(1);
+    // the last two members repeat the values of the first two, hence the third member is the last that the input shows
+    expect(steppedValue(over([1, 2, 3, 2, 1], 2), 1)?.value).toBe(3);
+    expect(steppedValue(over([1, 2, 3, 2, 1], 2), -1)?.value).toBe(2);
+    expect(steppedValue(over([6, 6, 6], 0), 1)?.value).toBe(6);
+  });
 });
 
 describe('validate', () => {

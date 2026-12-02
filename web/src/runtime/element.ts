@@ -2568,8 +2568,8 @@ export class TychoViewerElement extends Base {
       const f = Object.hasOwn(scene.frames, frame) ? scene.frames[frame] : undefined;
       const frameLabel = f?.label ?? frame;
       dom.title.textContent = declared.label ?? panel.panel;
-      // the frame chip already names a panel whose title repeats the label of its frame
-      dom.title.hidden = declaredCount < 2 || dom.title.textContent === frameLabel;
+      // the frame chip already names a panel whose title is empty or repeats the label of its frame
+      dom.title.hidden = declaredCount < 2 || dom.title.textContent === '' || dom.title.textContent === frameLabel;
       const vf = declared.frame;
       const framedBy = typeof vf === 'string' ? null : vf.input;
       if (choice !== null && dom.select !== null) {

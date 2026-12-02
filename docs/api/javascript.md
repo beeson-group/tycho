@@ -596,9 +596,9 @@ The maps `blues` and `reds` are the lighter part of matplotlib's `Blues` and `Re
 ## Icons
 
 The function `icon(name)` returns one of the viewer's icons as a new `<svg>` element, with which a page around the viewer shows the same icons as the viewer.
-The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'plus'`, `'download'`, `'info'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
-The icons `info`, a circled "i", and `settings`, a cog, are not shown in the viewer.
-They are meant for a page, e.g. for an icon that opens an explanation and for a button that opens the settings of the display.
+The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
+The icons `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
+They are meant for a page, e.g. for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
 Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
 
 The `<svg>` does not have a size.

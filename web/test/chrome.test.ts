@@ -472,7 +472,11 @@ describe('the chrome under a DOM stand-in', () => {
       const pheader = one('pheader', panels[0]);
       expect(one('t', pheader).hidden).toBe(true);
       const frameHandle = one('handle', pheader);
-      expect(one('lbl', frameHandle).textContent).toBe('rotating-pulsating');
+      // the label is followed by a hidden sizer for each value, so that the handle is as wide as the widest label
+      const [shown, ...sizers] = byClass(frameHandle, 'lbl');
+      expect(shown!.textContent).toBe('rotating-pulsating');
+      expect(sizers.every((l) => l.getAttribute('aria-hidden') === 'true')).toBe(true);
+      expect(sizers).toHaveLength(5);
       const select = byTag(frameHandle, 'select')[0]!;
       expect([select.getAttribute('aria-label'), select.value, select.options.length]).toEqual(['frame', 'rotating-pulsating', 5]);
       expect(byClass(pheader, 'icon').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset view', 'Close panel']);
@@ -480,7 +484,7 @@ describe('the chrome under a DOM stand-in', () => {
       select.value = 'inertial-m1';
       select.dispatchEvent({ type: 'change' });
       expect(v.state.panels.pulsating.inputs.frame).toBe('inertial-m1');
-      expect(one('lbl', frameHandle).textContent).toBe('inertial-m1');
+      expect(shown!.textContent).toBe('inertial-m1');
       const preadout = one('stack', panels[0]);
       expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
       expect(one('u', preadout).textContent).toBe('rad');

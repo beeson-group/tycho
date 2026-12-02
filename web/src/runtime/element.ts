@@ -83,6 +83,9 @@ import {
   loopPosition,
   loopSeconds,
   nearestStop,
+  numberValues,
+  parameterValues,
+  partChars,
   positionIndex,
   positionProgress,
   readoutPieces,
@@ -90,6 +93,7 @@ import {
   sliderStops,
   barEnds,
   barValue,
+  widestText,
   type ColorbarLink,
   type FrameReport,
   type ReadoutTile,
@@ -242,6 +246,10 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
+/* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
+.slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
+.slot > * { grid-area: 1 / 1; }
+.handle .slot > :not(:first-child) { visibility: hidden; }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -419,6 +427,8 @@ export interface ReadoutDom {
   root: HTMLDivElement;
   list: HTMLElement | null;
   values: HTMLElement[];
+  /** The least width in ch of each value, which only grows, so that the tiles keep their places. */
+  widths: number[];
   line: HTMLDivElement;
 }
 
@@ -572,13 +582,19 @@ function setRange(range: HTMLInputElement, value: number): void {
 
 /**
  * A handle holds a grip and a label in a body that drags. With `withSelect`, a caret follows the body, i.e. a chevron under a native
- * select at opacity 0, which opens the platform's picker and never starts a drag.
+ * select at opacity 0, which opens the platform's picker and never starts a drag. The label takes the width of the widest of
+ * `labels`, so that a change of the label does not move the parts beside the handle (hard invariant 7, #131).
  */
-export function buildHandle(text: string, withSelect: boolean) {
+export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
   const root = el('div', 'handle');
   const body = el('span', 'body');
   const label = el('span', 'lbl', text);
-  body.append(icon('grip', 'grip'), label);
+  if (labels.length > 0) {
+    const slot = el('span', 'slot');
+    slot.append(label, ...labels.map((l) => el('span', 'lbl', l)));
+    for (const sizer of [...slot.children].slice(1)) sizer.setAttribute('aria-hidden', 'true');
+    body.append(icon('grip', 'grip'), slot);
+  } else body.append(icon('grip', 'grip'), label);
   root.appendChild(body);
   let select: HTMLSelectElement | null = null;
   if (withSelect) {
@@ -598,6 +614,7 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
   const line = el('div', 'line');
   let list: HTMLElement | null = null;
   const values: HTMLElement[] = [];
+  const widths: number[] = [];
   if (tiles !== null) {
     list = el('dl');
     for (const t of tiles) {
@@ -605,6 +622,7 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
       const dd = el('dd');
       const b = el('b');
       if (t.width !== null) b.style.minWidth = `${t.width}ch`;
+      widths.push(t.width ?? 0);
       dd.appendChild(b);
       if (t.unit !== '') dd.appendChild(el('span', 'u', t.unit));
       item.append(el('dt', undefined, t.label), dd);
@@ -615,7 +633,20 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
     line.hidden = true;
   }
   root.appendChild(line);
-  return { parts, tiles, root, list, values, line };
+  return { parts, tiles, root, list, values, widths, line };
+}
+
+/**
+ * Widens the value of each tile of a readout to the most characters `chars` gives for its part, so that the tiles keep their places
+ * while the values change (hard invariant 7, #131). A width only grows, e.g. over arrays that a page replaces at each frame of a drag.
+ */
+export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][number]) => number | null): void {
+  r.tiles?.forEach((t, i) => {
+    const n = chars(r.parts[t.part]!) ?? 0;
+    if (n <= r.widths[i]!) return;
+    r.widths[i] = n;
+    r.values[i]!.style.minWidth = `${n}ch`;
+  });
 }
 
 /** Writes a readout: its value parts into the tiles, or the whole text, or an error, as a line. */
@@ -1093,7 +1124,8 @@ export class TychoViewerElement extends Base {
       return;
     }
     if (scene === old) {
-      // the stops of a slider over a parameter and the colorbars are read from the arrays
+      // the stops of a slider over a parameter, the widths of the readouts, and the colorbars are read from the arrays
+      this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)]);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
       this.invalidate();
@@ -2294,6 +2326,10 @@ export class TychoViewerElement extends Base {
       range.step = '1';
       const out = el('output');
       let stops: number[] = [];
+      // the output takes the width of the widest value of the parameter in the arrays shown, or between them, which a drag on a colorbar
+      // sets. The width only grows (hard invariant 7, #131)
+      let widthFor: unknown = null;
+      let width = 7;
       range.addEventListener('input', () => {
         setRange(range, Number(range.value));
         const value = stops[Number(range.value)];
@@ -2306,6 +2342,14 @@ export class TychoViewerElement extends Base {
         showRange,
         sync: (scope) => {
           stops = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
+          if (widthFor !== this.geometry!.sets && v.parameter !== undefined) {
+            widthFor = this.geometry!.sets;
+            let [lo, hi] = [Infinity, -Infinity];
+            for (const x of parameterValues(scene, this.geometry!.sets, v.parameter)) [lo, hi] = [Math.min(lo, x), Math.max(hi, x)];
+            const values = lo <= hi ? [...parameterValues(scene, this.geometry!.sets, v.parameter), ...numberValues(lo, hi)] : [];
+            const n = widestText(values, (x) => formatNumber(x));
+            if (n > width) out.style.minWidth = `${(width = n)}ch`;
+          }
           range.disabled = stops.length === 0;
           range.max = String(Math.max(0, stops.length - 1));
           const value = current(scope) as number;
@@ -2320,7 +2364,12 @@ export class TychoViewerElement extends Base {
       range.min = String(v.min);
       range.max = String(v.max);
       range.step = v.step !== undefined ? String(v.step) : 'any';
+      const decimals = sliderDecimals(v.min, v.max, v.step);
       const out = el('output');
+      out.style.minWidth = `${Math.max(
+        7,
+        widestText(numberValues(v.min, v.max, v.step), (x) => formatNumber(x, undefined, decimals)),
+      )}ch`;
       range.addEventListener('input', () => {
         const num = Number(range.value);
         setRange(range, num);
@@ -2334,7 +2383,7 @@ export class TychoViewerElement extends Base {
         sync: (scope) => {
           const num = Number(current(scope));
           setRange(range, num);
-          out.textContent = formatNumber(num, undefined, sliderDecimals(v.min, v.max, v.step));
+          out.textContent = formatNumber(num, undefined, decimals);
         },
       };
     }
@@ -2385,6 +2434,14 @@ export class TychoViewerElement extends Base {
     this.statsEl.replaceChildren();
     this.captions = (scene.readouts ?? []).filter((r) => r.place === 'caption').map((r) => buildReadout(r.parts, 'wide'));
     this.statsEl.append(...this.captions.map((r) => r.root));
+    this.reserveReadouts(this.captions);
+  }
+
+  /** Reserves the widths of the tiles of `readouts` over the scene and the arrays shown. */
+  private reserveReadouts(readouts: ReadoutDom[]): void {
+    const scene = this.scene!;
+    const sets = this.geometry!.sets;
+    for (const r of readouts) reserveTiles(r, (p) => partChars(scene, sets, p));
   }
 
   private buildAddGroup(): void {
@@ -2623,6 +2680,7 @@ export class TychoViewerElement extends Base {
     host.dataset.id = pid;
     const body = el('div', 'pbody');
     const readouts = (scene.readouts ?? []).filter((r) => r.place === 'panel').map((r) => buildReadout(r.parts, 'stack'));
+    this.reserveReadouts(readouts);
     const preadout = el('div', 'preadout');
     preadout.append(...readouts.map((r) => r.root));
     const error = el('div', 'perror');
@@ -2651,7 +2709,7 @@ export class TychoViewerElement extends Base {
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = this.choice;
-    const handle = buildHandle('', choice !== null);
+    const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
     handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;

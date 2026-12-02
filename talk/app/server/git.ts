@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createSign, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,9 @@ import { personIdOf } from '../../src/edit/people.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectPool } from './pool.ts';
+import { forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
 import type { ScheduledBackup, UserRecord } from './store.ts';
+import { themeVersionOf } from './themes.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -42,6 +44,7 @@ export type GitPullResult = {
   conflictBranch?: string;
   conflictBranchPushed?: boolean;
   pushError?: string;
+  themeVersion?: string;
   message: string;
 };
 
@@ -507,6 +510,25 @@ export async function flushSession(session: ProjectSession | undefined): Promise
   session.history.flush();
 }
 
+function deckOnDisk(dir: string): Buffer | null {
+  const file = join(dir, 'index.html');
+  return lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file) : null;
+}
+
+async function stageDeckSnapshot(dir: string, bytes: Buffer): Promise<void> {
+  const tmp = join(dir, '.session', `git-deck.${randomBytes(6).toString('hex')}.tmp`);
+  mkdirSync(join(dir, '.session'), { recursive: true });
+  writeFileSync(tmp, bytes);
+  try {
+    const blob = (await runGit(dir, ['hash-object', '-w', '--path=index.html', '--', tmp])).stdout.trim();
+    const listed = (await runGit(dir, ['ls-files', '-s', '--', 'index.html'])).stdout;
+    const mode = listed.slice(0, listed.indexOf(' ')) || '100644';
+    await runGit(dir, ['update-index', '--add', '--cacheinfo', `${mode},${blob},index.html`]);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
 export async function gitCommit(
   dir: string,
   options: {
@@ -520,12 +542,15 @@ export async function gitCommit(
   },
 ): Promise<{ committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }> {
   await flushSession(options.session);
+  const session = options.session;
+  const deck = session ? Buffer.from(session.disk.bom ? `\ufeff${session.authority.text}` : session.authority.text, 'utf8') : deckOnDisk(dir);
   const entries = historyEntries(dir);
   const nextCursor = cursorOf(entries);
   const coAuthors = options.coAuthors ?? (options.members ? collectCoAuthors(dir, options.primaryUserId ?? null, options.members, entries) : []);
   ensureProjectGitignore(dir);
   if (!existsSync(join(dir, '.git'))) await runGit(dir, ['init', '-b', 'main']);
   await stageAllowed(dir);
+  if (deck) await stageDeckSnapshot(dir, deck);
   const staged = (await runGit(dir, ['diff', '--cached', '--name-only'])).stdout.trim();
   if (!staged) {
     const sha = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
@@ -579,14 +604,33 @@ async function freeConflictBranch(dir: string): Promise<string> {
 }
 
 async function saveConflict(dir: string, sha: string, env: Record<string, string>): Promise<{ conflictBranch: string; conflictBranchPushed: boolean; pushError?: string }> {
-  const conflictBranch = await freeConflictBranch(dir);
-  await runGit(dir, ['branch', conflictBranch, sha]);
+  const existing = (await runGit(dir, ['for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/slides-conflict-*'])).stdout.split('\n')[0].trim();
+  const conflictBranch = existing || (await freeConflictBranch(dir));
+  if (!existing) await runGit(dir, ['branch', conflictBranch, sha]);
   try {
     await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env);
     return { conflictBranch, conflictBranchPushed: true };
   } catch (e) {
     return { conflictBranch, conflictBranchPushed: false, pushError: (e as Error).message };
   }
+}
+
+async function remoteThemePin(dir: string, config: ServerConfig, sha: string): Promise<string | null> {
+  const text = await runGit(dir, ['show', `${sha}:project.json`]).then(
+    (r) => r.stdout,
+    () => null,
+  );
+  if (text === null) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text)?.themeVersion;
+  } catch {
+    throw new GitError('the remote branch was not taken, since its project.json cannot be read', 422);
+  }
+  if (raw === undefined) return null;
+  const version = themeVersionOf(config, raw);
+  if (!version) throw new GitError(`the remote branch was not taken, since it pins theme ${String(raw)}, which is not installed on this server`, 422);
+  return version;
 }
 
 export async function gitPullSafe(
@@ -629,6 +673,16 @@ export async function gitPullSafe(
     });
 
   if (!localSha) {
+    const created = untouchedCreatedFiles(dir);
+    if (created) {
+      const themeVersion = await remoteThemePin(dir, config, remoteSha);
+      await runGit(dir, ['checkout', '-q', '-f', '-B', safeBranch, remoteSha], env);
+      const tracked = new Set((await runGit(dir, ['ls-files', '-z'])).stdout.split('\0'));
+      for (const path of created) if (path !== 'project.json' && !tracked.has(path)) rmSync(join(dir, path), { force: true });
+      forgetCreatedTree(dir);
+      if (options.session) await options.session.disk.nudge();
+      return { status: 'fast-forward', branch: safeBranch, sha: remoteSha, ...(themeVersion ? { themeVersion } : {}), message: 'Imported the remote branch into the new project' };
+    }
     const status = await gitStatus(dir, safeBranch);
     if (!status.dirty) {
       await runGit(dir, ['checkout', '-q', '-B', safeBranch, remoteSha], env);
@@ -715,20 +769,22 @@ export async function gitCommitAndSync(
   }
 }
 
+export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (projectId: string) => Promise<ScheduledBackup | null> };
+
 export class GitAutoBackup {
   private readonly config: ServerConfig;
   private readonly pool: ProjectPool;
-  private readonly load: () => Promise<ScheduledBackup[]>;
+  private readonly schedules: BackupSchedules;
   private readonly log: (message: string) => void;
   private readonly lastRun = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<string[]> | null = null;
   private stopped = false;
 
-  constructor(config: ServerConfig, pool: ProjectPool, load: () => Promise<ScheduledBackup[]>, log: (message: string) => void = () => {}) {
+  constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, log: (message: string) => void = () => {}) {
     this.config = config;
     this.pool = pool;
-    this.load = load;
+    this.schedules = schedules;
     this.log = log;
   }
 
@@ -758,7 +814,7 @@ export class GitAutoBackup {
     const ran: string[] = [];
     let schedules: ScheduledBackup[];
     try {
-      schedules = await this.load();
+      schedules = await this.schedules.list();
     } catch (e) {
       this.log(`auto-backup could not read the schedules: ${redact((e as Error).message)}`);
       return ran;
@@ -770,7 +826,7 @@ export class GitAutoBackup {
       if (this.pool.isDeleting(projectId)) continue;
       try {
         const done = await withGitLock(projectId, async () => {
-          const fresh = (await this.load()).find((s) => s.projectId === projectId);
+          const fresh = await this.schedules.one(projectId);
           if (!fresh || fresh.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < fresh.minutes * 60_000) return false;
           if (this.pool.isDeleting(projectId)) return false;
           return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, (session) => this.backup(projectId, fresh, session, now), false);

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
@@ -197,6 +198,39 @@ export function initProjectFolder(
     writeFileSync(join(targetDir, 'tex.js'), 'window.beesonTex = { macros: {}, references: {} };\n', 'utf8');
   }
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
+  mkdirSync(join(targetDir, '.session'), { recursive: true });
+  writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(treeDigests(targetDir))}\n`, 'utf8');
+}
+
+const OUTSIDE_TREE = new Set(['.git', '.session', '.slides-sync', '.gitignore', '.DS_Store']);
+const createdTreeFile = (root: string): string => join(root, '.session', 'created.json');
+
+function treeDigests(root: string, rel = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
+    if (OUTSIDE_TREE.has(entry.name)) continue;
+    const path = rel ? `${rel}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) Object.assign(out, treeDigests(root, path));
+    else out[path] = entry.isFile() ? createHash('sha256').update(readFileSync(join(root, path))).digest('hex') : 'not a file';
+  }
+  return out;
+}
+
+export function untouchedCreatedFiles(root: string): string[] | null {
+  let created: Record<string, string>;
+  try {
+    created = JSON.parse(readFileSync(createdTreeFile(root), 'utf8'));
+  } catch {
+    return null;
+  }
+  const now = treeDigests(root);
+  const paths = Object.keys(created);
+  if (paths.length !== Object.keys(now).length || paths.some((p) => now[p] !== created[p])) return null;
+  return paths;
+}
+
+export function forgetCreatedTree(root: string): void {
+  rmSync(createdTreeFile(root), { force: true });
 }
 
 const SKIPPED_IN_COPY = new Set(['project.json', 'check', 'slides.pdf', 'slides.pptx']);

@@ -153,6 +153,7 @@ export interface AppStore {
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
   listScheduledBackups(): Promise<ScheduledBackup[]>;
+  scheduledBackup(projectId: string): Promise<ScheduledBackup | null>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
   rollbackProjectCreation(projectId: string): Promise<void>;
   shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }>;
@@ -474,18 +475,23 @@ export class FileStore implements AppStore {
     this.save();
   }
 
+  private scheduleOf(p: ProjectRecord): ScheduledBackup | null {
+    if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) return null;
+    const ids = [p.ownerId, ...this.state.memberships.filter((m) => m.projectId === p.id && m.status === 'accepted').map((m) => m.userId)];
+    const members = ids
+      .map((id) => this.state.users.find((u) => u.id === id))
+      .filter((u): u is UserRecord => !!u)
+      .map((u) => ({ userId: u.id, login: u.login, name: u.name }));
+    return { projectId: p.id, slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members };
+  }
+
   async listScheduledBackups(): Promise<ScheduledBackup[]> {
-    const out: ScheduledBackup[] = [];
-    for (const p of this.state.projects) {
-      if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) continue;
-      const ids = [p.ownerId, ...this.state.memberships.filter((m) => m.projectId === p.id && m.status === 'accepted').map((m) => m.userId)];
-      const members = ids
-        .map((id) => this.state.users.find((u) => u.id === id))
-        .filter((u): u is UserRecord => !!u)
-        .map((u) => ({ userId: u.id, login: u.login, name: u.name }));
-      out.push({ projectId: p.id, slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members });
-    }
-    return out;
+    return this.state.projects.map((p) => this.scheduleOf(p)).filter((s): s is ScheduledBackup => s !== null);
+  }
+
+  async scheduledBackup(projectId: string): Promise<ScheduledBackup | null> {
+    const p = this.state.projects.find((x) => x.id === projectId);
+    return p ? this.scheduleOf(p) : null;
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
@@ -817,6 +823,10 @@ export class ConvexStore implements AppStore {
 
   listScheduledBackups(): Promise<ScheduledBackup[]> {
     return this.q('projects:listScheduledBackups', { secret: this.secret });
+  }
+
+  scheduledBackup(projectId: string): Promise<ScheduledBackup | null> {
+    return this.q('projects:scheduledBackup', { secret: this.secret, projectId });
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {

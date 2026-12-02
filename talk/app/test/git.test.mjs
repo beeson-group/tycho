@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { chmodSync } from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -555,4 +556,163 @@ test('repeat edits by the same contributor across consecutive live commits keep 
   assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), true);
   const body = git(srv.pool.projectDir(project.id), 'log', '-1', '--format=%B');
   assert.match(body, /Co-authored-by: Bob <bob@users\.noreply\.github\.com>/);
+});
+
+test('a live edit made while git stages the deck is credited to the commit that holds it', { skip: process.platform === 'win32' && 'the git wrapper is a shell script' }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-staged-edit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  const [armed, reached, go] = ['armed', 'reached', 'go'].map((f) => join(root, f));
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nif [ "$1" = add ] && [ "$2" = -A ] && [ -e '${armed}' ]; then\n  rm -f '${armed}'\n  : > '${reached}'\n  while [ ! -e '${go}' ]; do sleep 0.05; done\n  rm -f '${go}'\nfi\nexec '${realGit}' "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => (process.env.PATH = path));
+
+  for (const live of [false, true]) {
+    const project = await newProject(srv, alice, `Staged Edit ${live}`);
+    const base = `/api/projects/${project.id}`;
+    const dir = srv.pool.projectDir(project.id);
+    await post(srv, alice.cookie, `${base}/shares`, { login: 'bob', role: 'editor' });
+    await post(srv, bob.cookie, `${base}/invite/respond`, { action: 'accept' });
+    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Start' })).json()).commit.committed, true);
+    const readDeck = async () => (await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: bob.cookie } })).json()).text;
+    const deck = live ? await readDeck() : null;
+    writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\x}{1}\n');
+
+    writeFileSync(armed, '');
+    const first = post(srv, alice.cookie, `${base}/git/commit`, { message: 'Preamble' });
+    while (!existsSync(reached)) await new Promise((r) => setTimeout(r, 20));
+    rmSync(reached);
+    const text = deck ?? (await readDeck());
+    const edited = text.replace('Start editing here.', 'Bob edits while git stages.');
+    assert.notEqual(edited, text);
+    await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: edited });
+    for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'));
+    writeFileSync(go, '');
+    const c1 = await (await first).json();
+    assert.equal(c1.commit.committed, true);
+    const staged = git(dir, 'show', 'HEAD:index.html').includes('Bob edits');
+    assert.equal(c1.coAuthors.some((c) => c.name === 'Bob'), staged, `live ${live}: staged ${staged}, co-authors ${JSON.stringify(c1.coAuthors)}`);
+
+    writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\x}{2}\n');
+    const c2 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Later' })).json();
+    assert.equal(c2.commit.committed, true);
+    assert.ok(git(dir, 'show', 'HEAD:index.html').includes('Bob edits'));
+    assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), !staged, `live ${live}: later co-authors ${JSON.stringify(c2.coAuthors)}`);
+  }
+});
+
+test('scheduled backups of an unchanged conflict reuse its branch and push it again when it is missing', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-conflict-reuse-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Conflict Reuse');
+  const base = `/api/projects/${project.id}`;
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 5 })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  writeFileSync(join(peer, 'index.html'), readFileSync(join(peer, 'index.html'), 'utf8').replace('Start editing here.', 'Peer text.'));
+  git(peer, 'commit', '-q', '-am', 'Peer edit');
+  git(peer, 'push', '-q', 'origin', 'main');
+  const cur = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
+  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur.text.replace('Start editing here.', 'Local text.') });
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local edit' })).json()).commit.committed, true);
+
+  const dir = srv.pool.projectDir(project.id);
+  const branches = (where) => execFileSync('git', [...where, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/slides-conflict-*'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  const now = Date.now();
+  assert.deepEqual(await srv.gitAutoBackup.tick(now), [project.id]);
+  const [saved] = branches(['--git-dir', bare]);
+  assert.ok(saved);
+  assert.deepEqual(branches(['-C', dir]), [saved]);
+
+  execFileSync('git', ['--git-dir', bare, 'branch', '-D', saved.split(' ')[0]]);
+  assert.deepEqual(await srv.gitAutoBackup.tick(now + 6 * 60_000), [project.id]);
+  assert.deepEqual(branches(['--git-dir', bare]), [saved]);
+  assert.deepEqual(branches(['-C', dir]), [saved]);
+});
+
+test('a backup tick reads the list of schedules once and then only the schedule of each due project', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-schedule-reads-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const ids = [];
+  for (const title of ['Idle One', 'Idle Two']) {
+    const project = await newProject(srv, alice, title);
+    assert.equal((await post(srv, alice.cookie, `/api/projects/${project.id}/git/link`, { repo: bare, branch: title.replace(' ', '-'), autoBackupMinutes: 5 })).status, 200);
+    ids.push(project.id);
+  }
+  const list = srv.store.listScheduledBackups;
+  const one = srv.store.scheduledBackup;
+  let lists = 0;
+  const ones = [];
+  srv.store.listScheduledBackups = (...args) => (lists++, list.apply(srv.store, args));
+  srv.store.scheduledBackup = (id) => (ones.push(id), one.call(srv.store, id));
+  await srv.gitAutoBackup.tick(Date.now());
+  assert.equal(lists, 1);
+  assert.deepEqual(ones.sort(), [...ids].sort());
+  assert.equal((await one.call(srv.store, ids[0])).minutes, 5);
+  assert.equal(await one.call(srv.store, 'missing'), null);
+});
+
+test('the first pull into a new project imports the remote talk and its theme pin, and an edited project keeps branch-on-conflict', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-import-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const talk = join(root, 'talk');
+  const dataDir = join(root, 'data');
+  mkdirSync(join(dataDir, 'themes', '0.8.0', 'theme'), { recursive: true });
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  mkdirSync(join(talk, 'figures'), { recursive: true });
+  writeFileSync(join(talk, 'index.html'), '<!doctype html>\n<html><body><div class="reveal"><div class="slides"><section><h2>Migrated talk</h2></section></div></div></body></html>\n');
+  writeFileSync(join(talk, 'project.json'), `${JSON.stringify({ kind: 'talk', themeVersion: '0.8.0', title: 'Migrated' }, null, 2)}\n`);
+  writeFileSync(join(talk, 'figures', 'orbit.txt'), 'orbit\n');
+  writeFileSync(join(talk, '.gitignore'), '.session/\n.slides-sync/\n.DS_Store\n');
+  execFileSync('git', ['init', '-q', '-b', 'main', talk]);
+  git(talk, 'add', '-A');
+  git(talk, 'commit', '-q', '-m', 'Migrate talk');
+  git(talk, 'push', '-q', bare, 'main');
+
+  const { srv } = await gitServer(t, dataDir);
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Imported');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).status, 200);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main' })).status, 200);
+  const pulled = await (await post(srv, alice.cookie, `${base}/git/pull`)).json();
+  assert.equal(pulled.pull.status, 'fast-forward', JSON.stringify(pulled));
+  assert.equal(pulled.status.dirty, false, JSON.stringify(pulled.status));
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), git(talk, 'rev-parse', 'HEAD'));
+  assert.equal(existsSync(join(dir, 'preamble.tex')), false);
+  const deck = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
+  assert.match(deck.text, /Migrated talk/);
+  const listed = await (await send(`${srv.url}/api/projects/${project.id}`, { headers: { Cookie: alice.cookie } })).json();
+  assert.equal(listed.project.themeVersion, '0.8.0');
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'for-each-ref', 'refs/heads/slides-conflict-*'], { encoding: 'utf8' }).trim(), '');
+
+  const edited = await newProject(srv, alice, 'Edited first');
+  const editedBase = `/api/projects/${edited.id}`;
+  const cur = await (await send(`${srv.url}${editedBase}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
+  await send(`${srv.url}${editedBase}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur.text.replace('Start editing here.', 'My own slide.') });
+  assert.equal((await post(srv, alice.cookie, `${editedBase}/git/link`, { repo: bare, branch: 'main' })).status, 200);
+  const kept = await (await post(srv, alice.cookie, `${editedBase}/git/pull`)).json();
+  assert.equal(kept.pull.status, 'conflict-branch');
+  assert.match(readFileSync(join(srv.pool.projectDir(edited.id), 'index.html'), 'utf8'), /My own slide\./);
 });

@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
-import { assertInternal, canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser } from './lib.ts';
+import type { DocumentByName } from 'convex/server';
+import { assertInternal, canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser, type DataModel, type DbReader } from './lib.ts';
 
 export const listDashboard = query({
   args: { tokenHash: v.string() },
@@ -157,26 +158,41 @@ export const setGitBinding = mutation({
   },
 });
 
+async function scheduleOf(db: DbReader, p: DocumentByName<DataModel, 'projects'>) {
+  if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) return null;
+  const memberships = await db
+    .query('memberships')
+    .withIndex('by_project', (q) => q.eq('projectId', p._id))
+    .collect();
+  const ids = [p.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)];
+  const members = [];
+  for (const id of ids) {
+    const u = await db.get(id);
+    if (u) members.push({ userId: String(u._id), login: u.login, name: u.name });
+  }
+  return { projectId: String(p._id), slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members };
+}
+
 export const listScheduledBackups = query({
   args: { secret: v.string() },
   handler: async (ctx, args) => {
     assertInternal(args.secret);
     const out = [];
     for (const p of await ctx.db.query('projects').collect()) {
-      if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) continue;
-      const memberships = await ctx.db
-        .query('memberships')
-        .withIndex('by_project', (q) => q.eq('projectId', p._id))
-        .collect();
-      const ids = [p.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)];
-      const members = [];
-      for (const id of ids) {
-        const u = await ctx.db.get(id);
-        if (u) members.push({ userId: String(u._id), login: u.login, name: u.name });
-      }
-      out.push({ projectId: String(p._id), slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members });
+      const schedule = await scheduleOf(ctx.db, p);
+      if (schedule) out.push(schedule);
     }
     return out;
+  },
+});
+
+export const scheduledBackup = query({
+  args: { secret: v.string(), projectId: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const id = ctx.db.normalizeId('projects', args.projectId);
+    const p = id ? await ctx.db.get(id) : null;
+    return p ? scheduleOf(ctx.db, p) : null;
   },
 });
 

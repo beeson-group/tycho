@@ -292,7 +292,7 @@ export async function startAppServer(
     }
   }
 
-  const gitAutoBackup = new GitAutoBackup(config, pool, () => store.listScheduledBackups(), log);
+  const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -954,6 +954,10 @@ export async function startAppServer(
             members,
             session,
           });
+          if (pull.themeVersion && pull.themeVersion !== current.themeVersion) {
+            await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
+            await pool.evict(project.id);
+          }
           writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });
         });
         return;

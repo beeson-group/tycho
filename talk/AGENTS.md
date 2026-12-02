@@ -59,8 +59,8 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 
 ## Before you hand work over
 
-- Run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes.
-- Look at the last page of each changed slide in `slides.pdf`. `npm run check` reports words that run off a slide, but not elements that overlap each other.
+- In a talk synced with the web app, run `slides check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
+- In a standalone local talk folder, run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes, and inspect the last page of each changed slide in `slides.pdf`, since `npm run check` does not fail on elements that overlap each other.
 - NEVER assume the failure was there before your change.
 
 ## Terms

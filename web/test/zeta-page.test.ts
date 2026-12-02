@@ -154,6 +154,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         const open = await tip();
         expect(open.hidden).toBe(false);
         expect(open.text).toContain('Borwein');
+        expect(open.text).toContain('absolute value of the imaginary part of s');
         expect(await run<string[]>(`return places()`)).toEqual(before);
         const box = await run<number[]>(`const r = document.querySelector('#tip').getBoundingClientRect(); return [r.left, r.right, innerWidth];`);
         expect(box[0]).toBeGreaterThanOrEqual(0);

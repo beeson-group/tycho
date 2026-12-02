@@ -32,6 +32,7 @@ import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { inputsStamp, leafSlides, WarmVerifier } from '../server/verify.ts';
+import { headingProblems } from '../../scripts/slide-problems.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(REPO_ROOT, 'app', 'cli', 'slides.mjs');
@@ -781,4 +782,38 @@ test('the verifier finds slides as the editor does, follows the slides of Reveal
   const unclosed = await changed();
   assert.deepEqual([unclosed.slidesChecked, unclosed.totalSlides], [[1, 2], 2]);
   assert.deepEqual((await changed()).slidesChecked, [1, 2]);
+});
+
+test('the verifier blames a moved heading that ties with a settled slide, and reports a slide whose later steps it did not check', async (t) => {
+  const at = (slideNo, top) => ({ name: `slide ${slideNo}`, slideNo, layout: 'content', allow: null, heading: { left: 100, top } });
+  const blamed = (slides, settled) => headingProblems(slides, settled).map((p) => p.slide.slideNo);
+  assert.deepEqual(blamed([at(1, 140), at(2, 100)]), [2]);
+  assert.deepEqual(blamed([at(1, 140), at(2, 100)], (s) => s.slideNo === 2), [1]);
+  assert.deepEqual(blamed([at(1, 140), at(2, 140), at(3, 100)], (s) => s.slideNo === 3), [1, 2]);
+
+  const deck = (slides) => blankDeckHtml('Verify').replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`);
+  const two = (style) => `<section><h2${style}>One</h2><p>A</p></section><section><h2>Two</h2><p>B</p></section>`;
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-steps-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
+  const session = { root: mkdtempSync(join(root, 'verify-steps-')), authority: { text: deck(two('')), version: 'v1' } };
+  writeFileSync(join(session.root, 'tex.js'), '');
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) }, () => {}, undefined, 2);
+  t.after(() => verifier.close());
+  const changed = () => verifier.check({ projectId: 'verify-steps', projectSlug: 'verify-steps', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
+
+  assert.deepEqual((await changed()).problems, []);
+  session.authority = { text: deck(two(' style="translate: 0 40px"')), version: 'v2' };
+  const moved = await changed();
+  assert.deepEqual(moved.slidesChecked, [1]);
+  assert.deepEqual([...new Set(moved.problems.map((p) => `${p.slide} ${p.kind}`))], ['1 heading']);
+  const allowed = '<section data-allow="heading"><h2 style="translate: 0 40px">Off</h2><p>A</p></section>';
+  session.authority = { text: deck(allowed), version: 'v3' };
+  await changed();
+  session.authority = { text: deck(`${allowed}<section><h2>Three</h2><p>C</p></section><section><h2>Four</h2><p>D</p></section>`), version: 'v4' };
+  const beside = await changed();
+  assert.deepEqual([beside.slidesChecked, beside.problems], [[2, 3], []]);
+
+  const fragments = [1, 2, 3, 4].map((n) => `<p class="fragment">Step ${n}</p>`).join('');
+  session.authority = { text: deck(`${two('')}<section><h2>Steps</h2>${fragments}</section>`), version: 'v5' };
+  const long = await changed();
+  assert.ok(long.problems.some((p) => p.slide === 3 && p.kind === 'steps'), JSON.stringify(long.problems));
 });

@@ -165,11 +165,12 @@ export function notesProblem(facts) {
   return { kind: 'notes', text: `the speaker notes have ${facts.words} words, over ${notesWords}: keep only what the speaker needs and the slide does not show, i.e. numbers, answers to likely questions, and lines to say` };
 }
 
-export function headingProblems(slides) {
+export function headingProblems(slides, settled) {
   const problems = [];
   const layouts = Map.groupBy(slides.filter((slide) => slide.heading), (slide) => slide.layout);
   for (const [layout, group] of layouts) {
-    const places = Map.groupBy(group, (slide) => `${Math.round(slide.heading.left)},${Math.round(slide.heading.top)}`);
+    const steady = settled ? group.filter(settled) : [];
+    const places = Map.groupBy(steady.length ? steady : group, (slide) => `${Math.round(slide.heading.left)},${Math.round(slide.heading.top)}`);
     const common = [...places.values()].reduce((most, same) => (same.length > most.length ? same : most))[0].heading;
     for (const slide of group) {
       const dx = slide.heading.left - common.left;

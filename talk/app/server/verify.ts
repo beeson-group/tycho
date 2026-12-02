@@ -191,12 +191,14 @@ export class WarmVerifier {
   private readonly cache = new Map<string, { projectId: string; result: VerifyResult; bytes: number }>();
   private cacheBytes = 0;
   private readonly closeWaitMs: number;
+  private readonly stepGuard: number;
 
-  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}, closeWaitMs = CLOSE_WAIT_MS) {
+  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}, closeWaitMs = CLOSE_WAIT_MS, stepGuard = STEP_GUARD) {
     this.config = config;
     this.pool = pool;
     this.log = log;
     this.closeWaitMs = closeWaitMs;
+    this.stepGuard = stepGuard;
   }
 
   evictProject(projectId: string): void {
@@ -428,13 +430,17 @@ export class WarmVerifier {
             await page.waitFor(stepSettled, 15_000);
             let last = (await page.evaluate('beesonStep()')) as Record<string, any>;
             let guard = 0;
-            while (guard++ < STEP_GUARD && (await page.evaluate('!!Reveal.availableFragments().next'))) {
+            while (guard++ < this.stepGuard && (await page.evaluate('!!Reveal.availableFragments().next'))) {
               await page.evaluate('Reveal.nextFragment()');
               await page.waitFor(stepSettled, 15_000);
               last = (await page.evaluate('beesonStep()')) as Record<string, any>;
               for (const p of stepProblems(last)) report(slideNo, found.allow, p);
             }
-            for (const p of outsideProblems(last)) report(slideNo, found.allow, p);
+            if (guard > this.stepGuard && (await page.evaluate('!!Reveal.availableFragments().next'))) {
+              report(slideNo, null, { kind: 'steps', text: `the check stopped after ${this.stepGuard} steps of this slide, hence its later steps were not checked: split the slide` });
+            } else {
+              for (const p of outsideProblems(last)) report(slideNo, found.allow, p);
+            }
             for (const p of overlapProblems(last)) report(slideNo, found.allow, p);
           }
           for (const err of (await page.evaluate(DECK_PROBLEMS)) as string[]) report(slideNo, null, { kind: 'runtime', text: `${mode}: ${err}` });
@@ -444,9 +450,10 @@ export class WarmVerifier {
       }
 
       for (let i = 0; i < hashes.length; i++) if (!facts.has(hashes[i]) && coords[i]) await measure(i + 1);
+      const settled = (slide: Facts & { slideNo: number }) => !requested.includes(slide.slideNo) && !allowedOf(slide.allow).names.includes('heading');
       for (const mode of MODES) {
         const baseline = hashes.map((hash, i) => ({ ...facts.get(hash)![mode], name: `slide ${i + 1}`, slideNo: i + 1 }));
-        for (const hp of headingProblems(baseline)) {
+        for (const hp of headingProblems(baseline, settled)) {
           const slideNo = (hp.slide as { slideNo: number }).slideNo;
           if (requested.includes(slideNo)) report(slideNo, hp.slide.allow, hp);
         }

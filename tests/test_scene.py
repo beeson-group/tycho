@@ -313,6 +313,31 @@ def test_a_2d_camera_takes_an_aspect_and_a_3d_camera_does_not():
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "aspect": "free"})
 
 
+def test_a_panel_leaves_the_camera_switch_out_and_a_shown_panel_starts_with_a_chosen_camera():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
+    scene, moving, _ = small()
+    layers = [ty.trajectories(moving)]
+    scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=layers, camera={"kind": "3d"})
+    scene.panel("flat", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=False)
+    scene.show("p", panel="v", camera="xz")
+    scene.show("q", panel="flat")
+    doc = scene.to_document()
+    jsonschema.Draft202012Validator(schema).validate(doc)
+    # the key is written only when it leaves the switch out
+    assert "camera_switch" not in doc["panels"]["v"]
+    assert doc["panels"]["flat"]["camera_switch"] is False
+    assert doc["initial"]["panels"] == {"p": {"panel": "v", "camera": "xz"}, "q": {"panel": "flat"}}
+    evaluate(doc, scene.to_container(), doc["initial"], 0)
+    with pytest.raises(ty.SceneError, match=r"camera-switch: the camera_switch of panel 'w' is 'off', not True or False"):
+        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch="off")  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ty.SceneError, match=r"state: the camera of shown panel 'r' is 'zx', not one of 3d, xy, xz, yz"):
+        scene.show("r", panel="v", camera="zx")
+    scene.show("r", panel="flat", camera="xy")
+    with pytest.raises(ty.SceneError, match=r"state: shown panel 'r' has the camera 'xy', but its declared panel 'flat' leaves the camera"):
+        scene.to_document()
+
+
 def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
     jsonschema = pytest.importorskip("jsonschema")
     scene, moving, _ = small()

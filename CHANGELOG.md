@@ -9,6 +9,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Added
 
 - A scene draws a network diagram, i.e. a feed-forward neural network as columns of neurons with a connection from each neuron to every neuron of the next column, with `scene.network_diagram(id, frame=, neurons=, pulses=, duration=, color=, size=)` (#161). At each time of `pulses`, a pulse lights the diagram from the first column to the last, e.g. each time a guidance network is queried along a flight. The method returns the layers for a panel. They are `trajectories` and `points` layers with keyframes of their opacity, hence the scene format stays at 0.6 and the runtime does not change.
+- On a desktop, the reader of the periodic orbit catalog page sets the widths of its two columns by a drag of the line between them, or by the arrow keys while the line has the focus (#169). The right column stays at least 360 px wide and the viewer at least 480 px wide.
 - `@beeson-group/tycho` exports the type `ColormapId`, the colormap that `colormap` and `colormapCss` take (#167).
 
 ### Changed

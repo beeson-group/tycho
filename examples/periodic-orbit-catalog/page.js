@@ -724,6 +724,29 @@ function buildFilters() {
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
 }
 
+function buildDivider() {
+  const divider = el('div', { id: 'divider', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the columns' });
+  const first = () => divider.parentElement;
+  const side = () => first().getBoundingClientRect().right - document.querySelector('#look').getBoundingClientRect().left;
+  const place = (width) => {
+    first().style.setProperty('--side', `${Math.round(width)}px`);
+    divider.setAttribute('aria-valuenow', String(Math.round((100 * (first().clientWidth - side())) / first().clientWidth)));
+  };
+  divider.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    divider.setPointerCapture(event.pointerId);
+    divider.focus();
+  });
+  divider.addEventListener('pointermove', (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX));
+  divider.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    place(side() + step);
+  });
+  return divider;
+}
+
 function buildClock() {
   ui.play = el('button', {
     type: 'button',
@@ -1649,6 +1672,7 @@ document.body.append(
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
     el('div', { id: 'stage' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
+    buildDivider(),
   ),
   buildTable(),
   buildAbout(),

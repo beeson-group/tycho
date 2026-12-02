@@ -750,8 +750,8 @@ export async function gitPullSafe(
       () => true,
       () => false,
     );
-  for (let attempt = 1; ; attempt++) {
-    if ((await gitStatus(dir, safeBranch)).dirty) await commitLocal('Save local edits before pull');
+  if ((await gitStatus(dir, safeBranch)).dirty) await commitLocal('Save local edits before pull');
+  for (let saves = 0, restored = false; ; ) {
     const headSha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
     if (headSha === remoteSha) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Already up to date' };
     if (await isAncestor(remoteSha, headSha)) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Local branch is ahead of remote' };
@@ -783,8 +783,18 @@ export async function gitPullSafe(
     try {
       await runGit(dir, ['merge', '-q', '--ff-only', '--no-autostash', target], env);
     } catch (e) {
-      if (!(await gitStatus(dir, safeBranch)).dirty) throw e;
-      if (attempt === 3) throw new GitError('the pull was stopped, since files were saved during it three times in a row, pull again', 409);
+      const { files } = await gitStatus(dir, safeBranch);
+      if (!files.length) throw e;
+      if ((await commitLocal('Save local edits before pull')).committed) {
+        if (++saves === 3) throw new GitError('the pull was stopped, since files were saved during it three times in a row, pull again', 409);
+      } else if (options.session && !restored && files.some((f) => f.path === 'index.html')) {
+        // index.html on disk has conflict markers or is not UTF-8, and HEAD:index.html is the deck of
+        // the session. this deck is written back to disk at the nudge after the merge
+        await runGit(dir, ['checkout', '-q', 'HEAD', '--', 'index.html']);
+        restored = true;
+      } else {
+        throw new GitError(`the pull was stopped, since ${files.slice(0, 5).map((f) => f.path).join(', ')} cannot be committed`, 409);
+      }
       continue;
     }
     if (options.session) await options.session.disk.nudge();

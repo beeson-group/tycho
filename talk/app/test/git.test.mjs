@@ -829,6 +829,65 @@ test('a live edit written during a fast-forward pull is committed and merged ins
   assert.ok(deck.includes('Remote group') && deck.includes('Injected slide'));
 });
 
+test('a pull takes a remote change to index.html while the file on disk holds conflict markers that the open session refuses', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-markers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const withMarkers = (text) => text.replace('<body', '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n<body');
+  const fixed = (text) => text.replace('</body>', '<!-- fixed -->\n</body>');
+
+  for (const [flow, expected] of [
+    ['commit', 'merged'],
+    ['sync', 'fast-forward'],
+    ['disk', 'merged'],
+  ]) {
+    const bare = join(root, `${flow}.git`);
+    const peer = join(root, `${flow}-peer`);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const project = await newProject(srv, alice, `Markers ${flow}`);
+    const base = `/api/projects/${project.id}`;
+    const dir = srv.pool.projectDir(project.id);
+    const pull = async () => {
+      const res = await post(srv, alice.cookie, `${base}/git/pull`);
+      const body = await res.json();
+      assert.equal(res.status, 200, `${flow}: ${JSON.stringify(body)}`);
+      return body.pull.status;
+    };
+    const push = (text, message) => {
+      writeFileSync(join(peer, 'index.html'), text);
+      git(peer, 'commit', '-q', '-am', message);
+      git(peer, 'push', '-q', 'origin', 'main');
+    };
+    const open = async () => assert.equal((await post(srv, alice.cookie, `/p/${project.id}/.session/hello`, { name: '' })).status, 200);
+    assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+    execFileSync('git', ['clone', '-q', bare, peer]);
+    const clean = readFileSync(join(peer, 'index.html'), 'utf8');
+    if (flow === 'disk') {
+      push(fixed(clean), 'Peer');
+      writeFileSync(join(dir, 'local.txt'), 'local\n');
+      assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local' })).json()).commit.committed, true);
+      await open();
+      writeFileSync(join(dir, 'index.html'), withMarkers(clean));
+    } else {
+      await open();
+      push(withMarkers(clean), 'Bad merge');
+      assert.equal(await pull(), 'fast-forward');
+      assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Keep my deck', sync: flow === 'sync' })).json()).commit.committed, true);
+      if (flow === 'sync') git(peer, 'pull', '-q', '--ff-only', 'origin', 'main');
+      push(fixed(clean), 'Fix merge');
+    }
+
+    assert.equal(await pull(), expected, flow);
+    assert.equal(await pull(), 'up-to-date', flow);
+    const deck = (await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
+    for (const text of [git(dir, 'show', 'HEAD:index.html'), readFileSync(join(dir, 'index.html'), 'utf8'), deck]) {
+      assert.ok(text.includes('<!-- fixed -->') && !text.includes('<<<<<<<'), flow);
+    }
+  }
+});
+
 test('scheduled backups of an unchanged conflict reuse its branch and push it again when it is missing', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-conflict-reuse-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

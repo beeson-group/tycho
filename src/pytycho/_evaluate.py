@@ -138,12 +138,17 @@ class FrameTree:
             p = s * p
         return p
 
-    def body_position(self, body: str, frame: str, ctx: Context, _stack: tuple[str, ...] = ()) -> np.ndarray:
+    def body_position(
+        self, body: str, frame: str, ctx: Context, _stack: tuple[str, ...] = (), offset: np.ndarray | None = None
+    ) -> np.ndarray:
         try:
             spec = self.bodies[body]
         except KeyError:
             raise EvaluationError(f"body: body {body!r} is not declared") from None
-        return self.transform(_point(spec.get("position"), ctx), spec["frame"], frame, ctx, _stack)
+        p = _point(spec.get("position"), ctx)
+        if offset is not None:
+            p = p + offset
+        return self.transform(p, spec["frame"], frame, ctx, _stack)
 
     def _edge(self, fid: str, ctx: Context, stack: tuple[str, ...]):
         frame = self._frame(fid)
@@ -520,6 +525,34 @@ def _fits_input(spec: Mapping[str, Any], value: Any) -> bool:
     return False
 
 
+def _check_body_radius(bid: str, body: Any, container: Container) -> None:
+    if not isinstance(body, Mapping):
+        return
+    radius = body.get("radius")
+    if radius is None:
+        for key in ("texture", "rings", "portrait"):
+            if key in body:
+                raise EvaluationError(f"body-radius: body {bid!r} has a {key} but not a radius")
+        return
+    if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not radius > 0:
+        raise EvaluationError(f"body-radius: body {bid!r} has radius {radius!r}, which is not a positive number")
+    rings = body.get("rings")
+    names = [body.get("texture")]
+    if rings is not None:
+        inner, outer = rings.get("inner"), rings.get("outer")
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (inner, outer)) or not 0 < inner < outer:
+            raise EvaluationError(
+                f"body-radius: the rings of body {bid!r} go from {inner!r} to {outer!r}, not from a positive inner radius out"
+            )
+        names.append(rings.get("texture"))
+    arrays = container.header["arrays"]
+    for name in names:
+        if name is not None and (name not in arrays or arrays[name].get("dtype") != "uint8"):
+            raise EvaluationError(
+                f"body-radius: body {bid!r} has texture {name!r}, which is not an array of uint8 bytes of the data container"
+            )
+
+
 class _Evaluator:
     def __init__(self, document: Mapping[str, Any], container: Container) -> None:
         if not isinstance(document, Mapping) or not all(k in document for k in ("frames", "trajectory_sets", "clock", "panels")):
@@ -527,6 +560,8 @@ class _Evaluator:
         self.doc = document
         self.container = container
         self.tree = FrameTree(document["frames"], document.get("bodies") or {})
+        for bid, body in self.tree.bodies.items():
+            _check_body_radius(bid, body, container)
         self.inputs = document.get("inputs") or {}
         for iid, spec in self.inputs.items():
             if (
@@ -1096,9 +1131,17 @@ class _Panel:
         if not isinstance(body, str) or body not in self.ev.tree.bodies:
             raise EvaluationError(f"body-layer: a body layer draws {body!r}, which is not a body")
         out: dict[str, Any] = {"kind": "body", "body": body}
+        true_size = layer.get("true_size", False)
+        if not isinstance(true_size, bool):
+            raise EvaluationError(f"true-size: a body layer has true_size {true_size!r}, which is not a boolean")
+        radius = self.ev.tree.bodies[body].get("radius")
+        if true_size and radius is None:
+            raise EvaluationError(f"true-size: a true_size layer draws body {body!r}, which does not have a radius")
         fraction = _fraction(layer) if "trail" in layer else None
         if self.reference is None:
             out["position"] = None
+            if true_size:
+                out["axes"] = None
             if fraction is not None:
                 out["trail"] = []
             return out
@@ -1107,6 +1150,14 @@ class _Panel:
         tree = self.ev.tree
         table = _by_revolution(lambda revolution: tree.body_position(body, self.frame, trajectory.context(revolution)))
         out["position"] = resolve_vertices([("blend", k, w, j)], table)[0]
+        if true_size:
+            at = np.array(out["position"])
+            ctx = trajectory.context(j)
+            axes = []
+            for e in np.eye(3):
+                tip = tree.body_position(body, self.frame, ctx, offset=radius * e)
+                axes.append([float(x) for x in (1.0 - w) * tip[k] + w * tip[k + 1] - at])
+            out["axes"] = axes
         if fraction is not None:
             out["trail"] = resolve_vertices(trail(u_samples, loop_reading, revolutions, fraction, trajectory.periodic), table)
         return out

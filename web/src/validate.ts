@@ -26,6 +26,7 @@ import {
   SUPPORTED_FEATURES,
   TOP_LEVEL_KEYS,
   isParameterPanel,
+  type Body,
   type ConstantScalar,
   type Layout,
   type MemberRef,
@@ -74,7 +75,9 @@ function unknownKeys(value: unknown, known: readonly string[], where: string, wa
 }
 
 const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'];
-const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image'];
+const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
+const RINGS_KEYS = ['inner', 'outer', 'texture'];
+const PORTRAIT_KEYS = ['longitude', 'latitude'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
 const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'reference', 'layers', 'opacity', 'margin'];
 const PARAMETER_PANEL_KEYS = ['kind', 'label', 'x', 'y', 'log', 'layers'];
@@ -107,7 +110,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   ],
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
-  body: ['kind', 'body', 'trail', 'size', 'visible', 'opacity'],
+  body: ['kind', 'body', 'trail', 'size', 'true_size', 'visible', 'opacity'],
   axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
@@ -160,6 +163,21 @@ function checkQuery(scene: Scene, q: SetQuery): void {
 }
 
 const unit = (x: unknown): boolean => typeof x === 'number' && x >= 0 && x <= 1;
+
+function checkBodyRadius(id: string, b: Body): void {
+  if (b.radius === undefined) {
+    for (const key of ['texture', 'rings', 'portrait'] as const) if (b[key] !== undefined) fail('body-radius', `body ${id} has a ${key} but not a radius`);
+    return;
+  }
+  if (!isPositive(b.radius)) fail('body-radius', `body ${id} has radius ${JSON.stringify(b.radius)}, which is not a positive number`);
+  const r = b.rings;
+  if (r !== undefined && !(isPositive(r.inner) && isPositive(r.outer) && r.inner < r.outer))
+    fail('body-radius', `the rings of body ${id} go from ${JSON.stringify(r.inner)} to ${JSON.stringify(r.outer)}, not from a positive inner radius out`);
+  for (const key of ['longitude', 'latitude'] as const) {
+    const v = b.portrait?.[key];
+    if (v !== undefined && !Number.isFinite(v)) fail('body-radius', `the portrait of body ${id} has ${key} ${JSON.stringify(v)}, which is not a number`);
+  }
+}
 
 function checkTrail(id: string, trail: Trail): void {
   if (!(trail.fraction > 0 && trail.fraction <= 1)) fail('panel', `panel ${id}: a trail fraction is ${trail.fraction}, not in (0, 1]`);
@@ -631,6 +649,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   for (const [id, f] of Object.entries(scene.frames)) unknownKeys(f, FRAME_KEYS, `frame ${id}`, warnings);
   for (const [id, b] of Object.entries(scene.bodies ?? {})) {
     unknownKeys(b, BODY_KEYS, `body ${id}`, warnings);
+    unknownKeys(b!.rings, RINGS_KEYS, `the rings of body ${id}`, warnings);
+    unknownKeys(b!.portrait, PORTRAIT_KEYS, `the portrait of body ${id}`, warnings);
     if (b!.color !== undefined && !COLOR.test(b!.color)) fail('body', `body ${id} has color ${JSON.stringify(b!.color)}, not #rrggbb`);
   }
   for (const [id, s] of Object.entries(scene.trajectory_sets)) unknownKeys(s, SET_KEYS, `trajectory set ${id}`, warnings);
@@ -668,6 +688,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   for (const [id, b] of Object.entries(scene.bodies ?? {})) {
     if (!isFrame(b!.frame)) fail('body', `body ${id} is in frame ${b!.frame}, which is not declared`);
     b!.position.forEach((s) => checkScalar(s, `the position of body ${id}`, true));
+    checkBodyRadius(id, b!);
   }
   if (Object.keys(scene.trajectory_sets).length === 0) fail('trajectory-set', 'the scene does not have a trajectory set');
   for (const [id, s] of Object.entries(scene.trajectory_sets)) {
@@ -828,6 +849,10 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} draws ${layer.body}, which is not a body`);
         if (layer.trail !== undefined) checkTrail(id, layer.trail);
         if (layer.size !== undefined && !(layer.size > 0)) fail('panel', `panel ${id}: a body layer's size is ${layer.size}, not positive`);
+        if (layer.true_size !== undefined && typeof layer.true_size !== 'boolean')
+          fail('true-size', `panel ${id}: a body layer has true_size ${JSON.stringify(layer.true_size)}, which is not a boolean`);
+        if (layer.true_size === true && scene.bodies![layer.body]!.radius === undefined)
+          fail('true-size', `panel ${id}: a true_size layer draws body ${layer.body}, which does not have a radius`);
         checkKeyframed(layer.opacity, `panel ${id}: a body layer's opacity`, isOpacity);
       } else if (layer.kind === 'axes') {
         if (layer.span !== undefined && layer.span !== 'full' && layer.span !== 'positive' && layer.span !== 'box')
@@ -902,6 +927,9 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   let sets: SetCache | undefined;
   if (data !== undefined) {
     for (const [id, b] of Object.entries(scene.bodies ?? {})) {
+      for (const texture of [b!.texture, b!.rings?.texture])
+        if (texture !== undefined && (!data.has(texture) || data.array(texture).dtype !== 'uint8'))
+          fail('body-radius', `body ${id} has texture ${JSON.stringify(texture)}, which is not an array of uint8 bytes of the data container`);
       if (b!.image === undefined) continue;
       if (!data.has(b!.image)) fail('body', `body ${id} has image ${JSON.stringify(b!.image)}, which the data container does not hold`);
       if (data.array(b!.image).dtype !== 'uint8') fail('body', `body ${id} has image ${b!.image}, which is not an array of uint8 bytes`);

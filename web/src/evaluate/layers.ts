@@ -278,6 +278,9 @@ function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
 
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
+  const radius = layer.true_size === true ? env.frames.bodyRadius(layer.body) : undefined;
+  if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer draws body ${layer.body}, which does not have a radius`);
+  if (radius !== undefined) result.axes = null;
   if (reference === null) {
     if (layer.trail !== undefined) result.trail = [];
     return result;
@@ -286,7 +289,15 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   const revolutions = clockRevolutions(env.clock);
   const { tc, loopReading, at } = referencePoint(env, reference);
   const f = (ctx: Context): Vec3 => env.frames.bodyPosition(layer.body, env.display, ctx);
-  result.position = vertexPosition(at, set, trajectory, f);
+  const p = vertexPosition(at, set, trajectory, f);
+  result.position = p;
+  if (radius !== undefined) {
+    const axis = (j: number): Vec3 => {
+      const q = vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(layer.body, env.display, ctx, j, radius));
+      return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    };
+    result.axes = [axis(0), axis(1), axis(2)];
+  }
   if (layer.trail !== undefined) {
     result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) => vertexPosition(v, set, trajectory, f));
   }

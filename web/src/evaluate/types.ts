@@ -55,6 +55,8 @@ export interface BodyLayerResult {
   position: Vec3 | null;
   /** Present only when the layer has a `trail`. */
   trail?: Vec3[];
+  /** Present only when the layer has `true_size`: the images of the points at the radius along the three axes of the frame of the body, minus `position`. Null as `position` is. */
+  axes?: [Vec3, Vec3, Vec3] | null;
 }
 
 export interface MarkLayerResult {

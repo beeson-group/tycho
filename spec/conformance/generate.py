@@ -3222,6 +3222,218 @@ def parameter_panel():
     print(f"parameter-panel: {len(cases)} cases, {len(rejections)} rejections")
 
 
+def _png(rgba):
+    import struct
+    import zlib
+
+    h, w = len(rgba), len(rgba[0])
+    raw = b"".join(b"\x00" + bytes(c for px in row for c in px) for row in rgba)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def true_size():
+    pts = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
+    a = np.array([0.0, 0.5, 1.0, 1.5, 2.5])
+    d, k, tilt, r, r2 = 0.5, 2.0, 0.25, 0.1, 0.05
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("loop/offsets", np.array([0, 5]), dtype="uint32")
+    w.add_array("loop/positions", pts, dtype="float32")
+    w.add_array("loop/a", a, dtype="float32")
+    w.add_array("b1/texture", np.frombuffer(_png([[(40, 90, 200, 255), (200, 160, 90, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("b1/rings", np.frombuffer(_png([[(220, 210, 180, 200), (220, 210, 180, 60)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("loop/not-bytes", np.zeros(4), dtype="float32")
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.radius"],
+        "generator": w.generator,
+        "frames": {
+            "rot": {"label": "rotating"},
+            "inertial": {"parent": "rot", "rotation": {"axis": "z", "angle": {"channel": "a"}}},
+            "scaled": {
+                "parent": "rot",
+                "origin": [{"attr": "d"}, 0.0, 0.0],
+                "rotation": {"axis": "x", "angle": tilt},
+                "scale": {"attr": "k"},
+            },
+            "turned": {"parent": "rot", "origin": [{"attr": "d"}, 0.0, 0.0], "rotation": {"axis": "z", "angle": np.pi}},
+        },
+        "bodies": {
+            "b1": {
+                "frame": "turned",
+                "position": [0.0, 0.0, 0.0],
+                "radius": r,
+                "texture": "b1/texture",
+                "rings": {"inner": 1.5 * r, "outer": 2.5 * r, "texture": "b1/rings"},
+                "portrait": {"longitude": 0.5, "latitude": 0.2},
+            },
+            "b2": {"frame": "rot", "position": [-0.3, 0.0, 0.0], "radius": r2},
+            "b3": {"frame": "rot", "position": [0.0, 0.4, 0.0]},
+        },
+        "trajectory_sets": {
+            "loop": {
+                "frame": "rot",
+                "trajectories": 1,
+                "offsets": "loop/offsets",
+                "positions": "loop/positions",
+                "channels": {"a": {"array": "loop/a", "interp": "linear"}},
+                "attrs": {"d": d, "k": k},
+                "periodic": True,
+            }
+        },
+        "inputs": {"frame": {"kind": "choice", "values": ["rot", "inertial", "scaled"], "default": "rot", "scope": "per_panel"}},
+        "clock": {"mode": "fraction", "channels": ["@index", "a"], "frame_count": 8},
+        "panels": {
+            "v": {
+                "frame": {"input": "frame"},
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "loop"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "b1", "true_size": True},
+                    {"kind": "body", "body": "b2", "true_size": True, "trail": {"fraction": 0.5}},
+                    {"kind": "body", "body": "b1"},
+                    {"kind": "body", "body": "b3", "true_size": False},
+                ],
+            }
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "@index"},
+            "panels": {"p1": {"panel": "v"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def state(frame, channel="@index"):
+        return {
+            "inputs": {},
+            "clock": {"channel": channel},
+            "panels": {"p1": {"panel": "v", "inputs": {"frame": frame}}},
+            "layout": {"kind": "panel", "id": "p1"},
+        }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    b1, b3 = np.array([d, 0.0, 0.0]), np.array([0.0, 0.4, 0.0])
+    turned = np.diag([-1.0, -1.0, 1.0])
+    maps = {
+        "rot": [(np.eye(3), np.zeros(3))] * 2,
+        "inertial": [(rz(a[i]), np.zeros(3)) for i in (0, 1)],
+        "scaled": [(k * rx(tilt), -k * rx(tilt) @ b1)] * 2,
+    }
+    cases = []
+    for frame in ("rot", "inertial", "scaled"):
+        (M0, c0), (M1, c1) = maps[frame]
+        M = 0.5 * M0 + 0.5 * M1
+
+        def to(p, M0=M0, c0=c0, M1=M1, c1=c1):
+            return 0.5 * (M0 @ p + c0) + 0.5 * (M1 @ p + c1)
+
+        at1 = to(b1)
+        cases.append(
+            {
+                "name": f"true size, {frame}, the axes of a body in a frame turned by pi",
+                "source": "analytic",
+                "state": state(frame),
+                "frame_index": 1,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "p1": {
+                            "frame": frame,
+                            "layers": [
+                                {"kind": "body", "body": "b1", "position": V(at1), "axes": [V(r * M @ turned[:, j]) for j in range(3)]},
+                                None,
+                                {"kind": "body", "body": "b1", "position": V(at1)},
+                                {"kind": "body", "body": "b3", "position": V(to(b3))},
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    data = w.to_bytes()
+    for frame in ("rot", "inertial", "scaled"):
+        for channel in ("@index", "a"):
+            for i in range(-1, 9):
+                s = state(frame, channel)
+                cases.append(
+                    {
+                        "name": f"{frame}, {channel}, frame {i}",
+                        "source": "reference",
+                        "state": s,
+                        "frame_index": i,
+                        "tolerance": TOL,
+                        "expected": evaluate(doc, data, s, i),
+                    }
+                )
+
+    def body(patch):
+        return {"bodies": {"b1": patch}}
+
+    rejections = [
+        {"name": "body-radius: a radius that is not positive", "rule": "body-radius", "scene": body({"radius": 0})},
+        {
+            "name": "body-radius: a texture on a body without a radius",
+            "rule": "body-radius",
+            "scene": {"bodies": {"b3": {"texture": "b1/texture"}}},
+        },
+        {
+            "name": "body-radius: a portrait on a body without a radius",
+            "rule": "body-radius",
+            "scene": {"bodies": {"b3": {"portrait": {"longitude": 1.0}}}},
+        },
+        {
+            "name": "body-radius: rings whose inner radius is not smaller than the outer radius",
+            "rule": "body-radius",
+            "scene": body({"rings": {"inner": 0.3, "outer": 0.3}}),
+        },
+        {
+            "name": "body-radius: rings whose inner radius is not positive",
+            "rule": "body-radius",
+            "scene": body({"rings": {"inner": 0}}),
+        },
+        {
+            "name": "body-radius: a texture that the data container does not hold",
+            "rule": "body-radius",
+            "scene": body({"texture": "b1/missing"}),
+        },
+        {
+            "name": "body-radius: a texture that is not an array of uint8 bytes",
+            "rule": "body-radius",
+            "scene": body({"texture": "loop/not-bytes"}),
+        },
+        {
+            "name": "body-radius: a texture of the rings that is not an array of uint8 bytes",
+            "rule": "body-radius",
+            "scene": body({"rings": {"texture": "loop/not-bytes"}}),
+        },
+        {
+            "name": "true-size: a true_size layer whose body does not have a radius",
+            "rule": "true-size",
+            "scene": {"panels": {"v": {"layers": [{"kind": "body", "body": "b3", "true_size": True}]}}},
+        },
+        {
+            "name": "true-size: a true_size that is not a boolean",
+            "rule": "true-size",
+            "scene": {"panels": {"v": {"layers": [{"kind": "body", "body": "b1", "true_size": 1}]}}},
+        },
+    ]
+    write("true-size", doc, w, cases)
+    (HERE / "true-size" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"true-size: {len(rejections)} rejections")
+
+
 if __name__ == "__main__":
     rotating_loop()
     epoch_clock()
@@ -3239,3 +3451,4 @@ if __name__ == "__main__":
     containers()
     complex_domains()
     parameter_panel()
+    true_size()

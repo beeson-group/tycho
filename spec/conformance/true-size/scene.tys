@@ -1,0 +1,187 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "bodies.radius"
+ ],
+ "generator": "pytycho 0.3.1, spec/conformance/generate.py",
+ "frames": {
+  "rot": {
+   "label": "rotating"
+  },
+  "inertial": {
+   "parent": "rot",
+   "rotation": {
+    "axis": "z",
+    "angle": {
+     "channel": "a"
+    }
+   }
+  },
+  "scaled": {
+   "parent": "rot",
+   "origin": [
+    {
+     "attr": "d"
+    },
+    0.0,
+    0.0
+   ],
+   "rotation": {
+    "axis": "x",
+    "angle": 0.25
+   },
+   "scale": {
+    "attr": "k"
+   }
+  },
+  "turned": {
+   "parent": "rot",
+   "origin": [
+    {
+     "attr": "d"
+    },
+    0.0,
+    0.0
+   ],
+   "rotation": {
+    "axis": "z",
+    "angle": 3.141592653589793
+   }
+  }
+ },
+ "bodies": {
+  "b1": {
+   "frame": "turned",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "radius": 0.1,
+   "texture": "b1/texture",
+   "rings": {
+    "inner": 0.15000000000000002,
+    "outer": 0.25,
+    "texture": "b1/rings"
+   },
+   "portrait": {
+    "longitude": 0.5,
+    "latitude": 0.2
+   }
+  },
+  "b2": {
+   "frame": "rot",
+   "position": [
+    -0.3,
+    0.0,
+    0.0
+   ],
+   "radius": 0.05
+  },
+  "b3": {
+   "frame": "rot",
+   "position": [
+    0.0,
+    0.4,
+    0.0
+   ]
+  }
+ },
+ "trajectory_sets": {
+  "loop": {
+   "frame": "rot",
+   "trajectories": 1,
+   "offsets": "loop/offsets",
+   "positions": "loop/positions",
+   "channels": {
+    "a": {
+     "array": "loop/a",
+     "interp": "linear"
+    }
+   },
+   "attrs": {
+    "d": 0.5,
+    "k": 2.0
+   },
+   "periodic": true
+  }
+ },
+ "inputs": {
+  "frame": {
+   "kind": "choice",
+   "values": [
+    "rot",
+    "inertial",
+    "scaled"
+   ],
+   "default": "rot",
+   "scope": "per_panel"
+  }
+ },
+ "clock": {
+  "mode": "fraction",
+  "channels": [
+   "@index",
+   "a"
+  ],
+  "frame_count": 8
+ },
+ "panels": {
+  "v": {
+   "frame": {
+    "input": "frame"
+   },
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "loop"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "b1",
+     "true_size": true
+    },
+    {
+     "kind": "body",
+     "body": "b2",
+     "true_size": true,
+     "trail": {
+      "fraction": 0.5
+     }
+    },
+    {
+     "kind": "body",
+     "body": "b1"
+    },
+    {
+     "kind": "body",
+     "body": "b3",
+     "true_size": false
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "@index"
+  },
+  "panels": {
+   "p1": {
+    "panel": "v"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

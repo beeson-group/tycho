@@ -286,7 +286,9 @@ export class Preview {
     more.setAttribute('aria-haspopup', 'menu');
     const restore = () => this.version && void this.actions.restore(this.version, this.text);
     const name = () => this.version && this.actions.name(this.version);
-    actions.append(label, this.button('Restore this version', restore), this.button('Tag this version', name, 'name'), more);
+    const edits = [this.button('Restore this version', restore), this.button('Tag this version', name, 'name')];
+    if (this.client.readOnly) for (const b of edits) Object.assign(b, { disabled: true, title: 'View only' });
+    actions.append(label, ...edits, more);
     return { info, date, who, slides: make('div', 'slides'), shown: '', notes: make('span', 'notes'), failed: make('span', 'removed'), actions };
   }
 
@@ -295,7 +297,7 @@ export class Preview {
     if (this.menu) return this.menu.close();
     if (!v) return;
     const items: MenuItem[] = [];
-    if (this.el.classList.contains('two')) items.push({ label: 'Tag this version', run: () => this.actions.name(v) });
+    if (this.el.classList.contains('two') && !this.client.readOnly) items.push({ label: 'Tag this version', run: () => this.actions.name(v) });
     items.push({ label: 'Download This Version', run: () => void this.download('version', v.id) });
     const m = this.client.shell.menu(items, {
       anchor: button.getBoundingClientRect(),

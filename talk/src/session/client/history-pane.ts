@@ -142,6 +142,7 @@ function install(client: Client, { toast, stopFollowing, presenceOf }: HistoryHo
     nameCurrent.type = 'button';
     nameCurrent.dataset.id = 'name-current';
     nameCurrent.addEventListener('click', () => void name('current', ''));
+    if (client.readOnly) Object.assign(nameCurrent, { disabled: true, title: 'View only' });
     asideHead = make('h3', 'aside-head', 'Set aside');
     asideList = make('div', 'rows aside-list');
     el.append(head, label, list, asideHead, asideList);

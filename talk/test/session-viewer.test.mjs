@@ -150,3 +150,17 @@ test('a person whose role changes between editor and viewer during a session is 
   assert.equal(await page.evaluate(`${C}.readOnly`), false);
   clean(page, [/status of 403/]);
 });
+
+test('a viewer finds Restore this version and Tag this version off as view only in Version History', { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, await project(t, { userId: 'gh-viewer-1', name: 'Jannik', role: 'viewer' }), { name: 'Jannik' });
+  await page.evaluate(`${APP}.commands.run('file.history').then(() => true)`);
+  await page.waitFor(`!!document.querySelector('.beeson-session-history:not([hidden]) .row.version')`, 60_000);
+  await click(page, '.beeson-session-history .row.version');
+  await page.waitFor(`!!document.querySelector('.beeson-session-preview .bar .actions')?.isConnected`);
+  const buttons = (scope) => page.evaluate(`[...document.querySelectorAll('${scope} button')].filter((b) => /^(Restore|Tag) this version$/.test(b.textContent)).map((b) => [b.textContent, b.disabled, b.title])`);
+  assert.deepEqual(await buttons('.beeson-session-history'), [['Tag this version', true, 'View only']]);
+  assert.deepEqual(await buttons('.beeson-session-preview .bar'), [['Restore this version', true, 'View only'], ['Tag this version', true, 'View only']]);
+  clean(page);
+});

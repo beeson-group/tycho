@@ -631,22 +631,23 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await radius()).toBeCloseTo(RADIUS(25), 12);
   });
 
-  for (const [name, width, height, area, behind] of [
-    ['portrait', 375, 667, 321, false],
-    ['landscape', 667, 375, 120, true],
+  // in portrait, the page gives the panels the height that they have on the Broucke page. On a phone on its side, the panels take the
+  // whole height of the viewer
+  for (const [name, width, height, area] of [
+    ['portrait', 375, 667, 321],
+    ['landscape', 667, 375, 375],
   ] as const) {
     it(`plots the members in the strip of the layout of the Broucke example on a phone in ${name}`, async () => {
-      await open({ width, height, mobile: true, dir: 'col' }, 40, 'strip', `,radius,${area}`);
+      await open({ width, height, mobile: true, dir: 'col' }, 40, 'strip', `,radius,${name === 'portrait' ? area : ''}`);
       const box = await chrome.evaluate<{ area: number; strip: number; header: number; wide: boolean }>(`({
         area: q('.panels').offsetHeight, strip: plot().getBoundingClientRect().height, header: q('.panel[data-id="p1"] .pheader').offsetHeight,
         wide: document.documentElement.scrollWidth > innerWidth,
       })`);
       expect(box).toEqual({ area, strip: expect.any(Number), header: expect.any(Number), wide: false });
-      // the strip has one third of the panels, less its part of the gap between them. the plot is behind the header where the header
-      // leaves less than 24 pixels of the strip
+      // the strip has one third of the panels, less its part of the gap between them, and the header leaves room for the plot below it
       expect(box.strip).toBeGreaterThan(0.31 * area);
       expect(box.strip).toBeLessThan(0.33 * area);
-      expect(box.strip - box.header - 16 < 24).toBe(behind);
+      expect(box.strip - box.header - 16).toBeGreaterThan(24);
       expect(await label()).toContain('Period, T [TU] against Radius, r [DU]. Current member: Radius, r 0.2 DU');
       const at = await member(0);
       expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
@@ -655,7 +656,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       // the slider moves the marker of the plot, and a tap on a member below the header makes it current
       await chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
       expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-      if (behind) return;
       const tapped = await member(12);
       expect(tapped.y).toBeGreaterThan((await chrome.evaluate<number>(`plot().getBoundingClientRect().top`)) + box.header);
       await touch('touchStart', [tapped]);

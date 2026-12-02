@@ -21,14 +21,12 @@ The five frames of Broucke's figures form one frame tree, in which every frame b
 - The last two frames are inertial frames centered on the primary and on the secondary.
 
 The page opens with all five frames on screen, on the periapsis branch of family 11 at an eccentricity of 0.25.
-Below the frames, a parameter panel plots the closure error of the members of the branch against their eccentricity.
 The eccentricity here belongs to the orbit of the primary and the secondary, and it differs from member to member.
 The page has the following controls.
 
 - Tabs pick the family and the branch.
 - The frame handle in the header of each panel picks the frame of the panel.
-- The slider, the colorbar, or a click in the parameter panel picks the member by its eccentricity.
-- The menus of the parameter panel pick the parameter of each of its axes, among the eccentricity, the period, and the closure error.
+- The slider or the colorbar picks the member by its eccentricity.
 - The clock runs on the true anomaly, the elapsed time, or the sample index, and the clock tabs switch between them.
 
 Each frame has a separate colormap (a color scale) over the eccentricity, as in Broucke's figures, and its axes carry tick numbers and titles in DU, the distance unit.

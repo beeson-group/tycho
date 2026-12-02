@@ -93,18 +93,10 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     layers = out["panels"]["inertial"]["layers"]
     assert len(layers[0]["members"]) == len(layers[1]["members"]) == 3
     assert layers[4]["members"][0]["head"] is not None
-    assert sorted(doc["panels"]) == sorted([*build.PANELS, "members"])
-    chart = out["panels"]["members"]
-    assert chart["x"] == {"parameter": "eccentricity", "log": False}
-    assert chart["y"] == {"parameter": "closure_error", "log": True}
-    (plotted,) = chart["layers"][0]["sets"]
-    assert plotted["set"] == "family-11-periapsis"
-    assert plotted["x"] == container.array("family-11-periapsis/parameters/eccentricity").tolist()
-    assert plotted["current"] == out["panels"]["inertial"]["layers"][4]["members"][0]["index"]
-    assert doc["requires"] == ["panels.parameters"]
+    assert sorted(doc["panels"]) == sorted(build.PANELS)
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
-    assert all(panel["camera_switch"] is False for panel in doc["panels"].values() if panel.get("kind") != "parameters")
-    assert "camera_switch" not in doc["panels"]["members"]
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
+    assert "requires" not in doc
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape
     assert float(rho.min()) > 0.0

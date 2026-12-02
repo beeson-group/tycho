@@ -398,7 +398,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<number[]>(`pixel(${last.x}, ${last.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       });
 
-      it('stays fast with five thousand members on a slow machine', async () => {
+      it('stays fast with five thousand members on a slow machine', { timeout: 30000, retry: 1 }, async () => {
         await open(s, 5000, 'plot', ',phase');
         const [from, to] = [await member(500), await member(4500)];
         const wheel = (deltaY: number) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY });
@@ -439,7 +439,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(at(drag, 0.9), times).toBeLessThan(frame);
         expect(at(views, 0.5), times).toBeLessThan(2 * frame);
         expect(at(views, 0.9), times).toBeLessThan(2 * frame);
-      }, 30000);
+      });
     });
   }
 

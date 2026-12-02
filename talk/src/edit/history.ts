@@ -460,6 +460,10 @@ export class History {
     return v;
   }
 
+  flush(): void {
+    if (this.open) this.close();
+  }
+
   stopSync(): void {
     if (this.stopped) return;
     this.close();

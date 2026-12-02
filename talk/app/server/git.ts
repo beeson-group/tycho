@@ -174,7 +174,7 @@ async function collaboratorPermission(config: ServerConfig, repo: string, login:
   if (res.status === 403 || res.status === 404) return 'none';
   if (!res.ok) throw new GitError(`GitHub could not check access to ${repo} (${res.status})`, 502);
   const data = (await res.json()) as { permission?: string; role_name?: string };
-  return data.role_name ?? data.permission ?? 'none';
+  return String(data.permission || data.role_name || 'none').toLowerCase();
 }
 
 export const githubHooks: { permission: RepoPermission } = { permission: collaboratorPermission };
@@ -251,6 +251,7 @@ const reserved = (path: string): boolean => {
 export async function unsafeEntries(dir: string, ref: string): Promise<string[]> {
   const out = (await runGit(dir, ['ls-tree', '-r', '-z', '--full-tree', ref])).stdout;
   const bad: string[] = [];
+  let hasDeck = false;
   for (const entry of out.split('\0')) {
     if (!entry) continue;
     const tab = entry.indexOf('\t');
@@ -259,7 +260,9 @@ export async function unsafeEntries(dir: string, ref: string): Promise<string[]>
     if (mode === '120000') bad.push(`${path} (a link)`);
     else if (mode === '160000') bad.push(`${path} (a submodule)`);
     else if (reserved(path)) bad.push(`${path} (reserved for the server)`);
+    else if (path === 'index.html' && (mode === '100644' || mode === '100755')) hasDeck = true;
   }
+  if (!hasDeck && !bad.some((e) => e.startsWith('index.html '))) bad.push('index.html (missing regular file)');
   return bad;
 }
 
@@ -439,8 +442,7 @@ function lastVersionWithin(entries: Entry[], count: number): string | null {
   return null;
 }
 
-export function changedPeople(dir: string): string[] {
-  const entries = historyEntries(dir);
+export function changedPeople(dir: string, entries = historyEntries(dir)): string[] {
   const cursor = readCursor(dir);
   const people = new Set<string>();
   if (cursor && entries.length >= cursor.lines && lastVersionWithin(entries, cursor.lines) === cursor.version) {
@@ -463,19 +465,18 @@ export function changedPeople(dir: string): string[] {
   return [...people];
 }
 
-export function recordCommitCursor(dir: string): void {
-  const cursor = cursorOf(historyEntries(dir));
+export function recordCommitCursor(dir: string, cursor = cursorOf(historyEntries(dir))): void {
   mkdirSync(join(dir, '.session'), { recursive: true });
   const tmp = `${metaPath(dir)}.${randomBytes(6).toString('hex')}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(cursor)}\n`);
   renameSync(tmp, metaPath(dir));
 }
 
-export function collectCoAuthors(dir: string, primaryUserId: string | null, members: Member[]): CoAuthor[] {
+export function collectCoAuthors(dir: string, primaryUserId: string | null, members: Member[], entries = historyEntries(dir)): CoAuthor[] {
   const byPerson = new Map(members.map((m) => [personIdOf(m.userId), m]));
   const primary = primaryUserId ? personIdOf(primaryUserId) : null;
   const found = new Map<string, CoAuthor>();
-  for (const pid of changedPeople(dir)) {
+  for (const pid of changedPeople(dir, entries)) {
     if (pid === primary || pid === 'file') continue;
     const member = byPerson.get(pid);
     if (member && !found.has(member.userId)) found.set(member.userId, { name: member.name || member.login, email: userGitEmail(member) });
@@ -501,14 +502,27 @@ async function stageAllowed(dir: string): Promise<void> {
 }
 
 export async function flushSession(session: ProjectSession | undefined): Promise<void> {
-  if (session && !(await session.disk.flush())) throw new GitError('the deck could not be written to disk, so git was left as it was', 503);
+  if (!session) return;
+  if (!(await session.disk.flush())) throw new GitError('the deck could not be written to disk, so git was left as it was', 503);
+  session.history.flush();
 }
 
 export async function gitCommit(
   dir: string,
-  options: { message: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
-): Promise<{ committed: boolean; sha: string | null; message: string }> {
+  options: {
+    message: string;
+    authorName: string;
+    authorEmail: string;
+    coAuthors?: CoAuthor[];
+    primaryUserId?: string | null;
+    members?: Member[];
+    session?: ProjectSession;
+  },
+): Promise<{ committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }> {
   await flushSession(options.session);
+  const entries = historyEntries(dir);
+  const nextCursor = cursorOf(entries);
+  const coAuthors = options.coAuthors ?? (options.members ? collectCoAuthors(dir, options.primaryUserId ?? null, options.members, entries) : []);
   ensureProjectGitignore(dir);
   if (!existsSync(join(dir, '.git'))) await runGit(dir, ['init', '-b', 'main']);
   await stageAllowed(dir);
@@ -518,15 +532,15 @@ export async function gitCommit(
       (r) => r.stdout.trim(),
       () => null,
     );
-    return { committed: false, sha, message: 'Nothing to commit' };
+    return { committed: false, sha, message: 'Nothing to commit', coAuthors: [] };
   }
   const subject = options.message.trim() || `Update slides (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`;
-  const trailers = (options.coAuthors ?? []).map((c) => `Co-authored-by: ${c.name} <${c.email}>`);
+  const trailers = coAuthors.map((c) => `Co-authored-by: ${c.name} <${c.email}>`);
   const fullMessage = trailers.length ? `${subject}\n\n${trailers.join('\n')}` : subject;
   await runGit(dir, ['commit', '-q', '-m', fullMessage], identity(options.authorName, options.authorEmail));
-  recordCommitCursor(dir);
+  recordCommitCursor(dir, nextCursor);
   const sha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
-  return { committed: true, sha, message: subject };
+  return { committed: true, sha, message: subject, coAuthors };
 }
 
 export async function gitPush(dir: string, config: ServerConfig, repo: string, branch: string): Promise<{ branch: string; sha: string }> {
@@ -578,7 +592,16 @@ async function saveConflict(dir: string, sha: string, env: Record<string, string
 export async function gitPullSafe(
   dir: string,
   config: ServerConfig,
-  options: { repo: string; branch: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
+  options: {
+    repo: string;
+    branch: string;
+    authorName: string;
+    authorEmail: string;
+    coAuthors?: CoAuthor[];
+    primaryUserId?: string | null;
+    members?: Member[];
+    session?: ProjectSession;
+  },
 ): Promise<GitPullResult> {
   const safeBranch = await validateBranchName(options.branch);
   if (!existsSync(join(dir, '.git'))) return { status: 'no-remote', branch: safeBranch, message: 'Git repository is not initialized' };
@@ -595,7 +618,15 @@ export async function gitPullSafe(
     () => '',
   );
   const commitLocal = (message: string) =>
-    gitCommit(dir, { message, authorName: options.authorName, authorEmail: options.authorEmail, coAuthors: options.coAuthors, session: options.session });
+    gitCommit(dir, {
+      message,
+      authorName: options.authorName,
+      authorEmail: options.authorEmail,
+      coAuthors: options.coAuthors,
+      primaryUserId: options.primaryUserId,
+      members: options.members,
+      session: options.session,
+    });
 
   if (!localSha) {
     const status = await gitStatus(dir, safeBranch);
@@ -661,8 +692,18 @@ export async function gitPullSafe(
 export async function gitCommitAndSync(
   dir: string,
   config: ServerConfig,
-  options: { repo: string; branch: string; message: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
-): Promise<{ commit: { committed: boolean; sha: string | null; message: string }; pull: GitPullResult; pushed: boolean; pushError?: string }> {
+  options: {
+    repo: string;
+    branch: string;
+    message: string;
+    authorName: string;
+    authorEmail: string;
+    coAuthors?: CoAuthor[];
+    primaryUserId?: string | null;
+    members?: Member[];
+    session?: ProjectSession;
+  },
+): Promise<{ commit: { committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }; pull: GitPullResult; pushed: boolean; pushError?: string }> {
   const commit = await gitCommit(dir, options);
   const pull = await gitPullSafe(dir, config, options);
   if (pull.status === 'conflict-branch' || pull.status === 'no-remote') return { commit, pull, pushed: false };
@@ -728,9 +769,12 @@ export class GitAutoBackup {
       if (schedule.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < schedule.minutes * 60_000) continue;
       if (this.pool.isDeleting(projectId)) continue;
       try {
-        const done = await withGitLock(projectId, () =>
-          this.pool.lease(projectId, schedule.slug, schedule.themeVersion, (session) => this.backup(projectId, schedule, session, now), false),
-        );
+        const done = await withGitLock(projectId, async () => {
+          const fresh = (await this.load()).find((s) => s.projectId === projectId);
+          if (!fresh || fresh.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < fresh.minutes * 60_000) return false;
+          if (this.pool.isDeleting(projectId)) return false;
+          return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, (session) => this.backup(projectId, fresh, session, now), false);
+        });
         if (done) ran.push(projectId);
       } catch (e) {
         this.log(`auto-backup failed for ${projectId}: ${redact((e as Error).message)}`);
@@ -747,6 +791,20 @@ export class GitAutoBackup {
     if (!status.remote || (!status.dirty && status.ahead === 0)) return false;
     this.lastRun.set(projectId, now);
     if (!status.dirty) {
+      const pull = await gitPullSafe(dir, this.config, {
+        repo: schedule.repo,
+        branch: schedule.branch,
+        authorName: BOT_NAME,
+        authorEmail: BOT_EMAIL,
+        primaryUserId: null,
+        members: schedule.members,
+        session,
+      });
+      if (pull.status === 'conflict-branch') {
+        this.log(`auto-backup of ${projectId} hit a conflict and saved local commits on ${pull.conflictBranch}`);
+        return true;
+      }
+      if (pull.status === 'no-remote') return false;
       await gitPush(dir, this.config, schedule.repo, schedule.branch);
       return true;
     }
@@ -756,7 +814,8 @@ export class GitAutoBackup {
       message: `Auto-backup slides (${new Date(now).toISOString().slice(0, 16).replace('T', ' ')})`,
       authorName: BOT_NAME,
       authorEmail: BOT_EMAIL,
-      coAuthors: collectCoAuthors(dir, null, schedule.members),
+      primaryUserId: null,
+      members: schedule.members,
       session,
     });
     if (result.pushError) this.log(`auto-backup of ${projectId} was committed but not pushed: ${result.pushError}`);

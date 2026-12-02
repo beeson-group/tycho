@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -423,4 +424,135 @@ test('auto-backup schedules survive a restart and push commits that are ahead', 
   assert.deepEqual(await srv.gitAutoBackup.tick(Date.now()), [project.id]);
   assert.equal(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), local.commit.sha);
   assert.deepEqual(await srv.gitAutoBackup.tick(Date.now() + 10 * 60_000), []);
+});
+
+test('pulls refuse remote trees without a regular index.html file', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-nodeck-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Deck Required');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+  const first = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Start', sync: true })).json();
+  assert.equal(first.pushed, true);
+
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  git(peer, 'rm', '-q', 'index.html');
+  mkdirSync(join(peer, 'index.html'));
+  writeFileSync(join(peer, 'index.html', 'nested.html'), '<p>not a deck</p>\n');
+  git(peer, 'add', 'index.html/nested.html');
+  git(peer, 'commit', '-q', '-m', 'Replace index.html with directory');
+  git(peer, 'push', '-q', 'origin', 'main');
+
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const deck = readFileSync(join(dir, 'index.html'), 'utf8');
+  const pullRes = await post(srv, alice.cookie, `${base}/git/pull`);
+  assert.equal(pullRes.status, 422);
+  assert.match((await pullRes.json()).error, /index\.html/);
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), deck);
+});
+
+test('repository link accepts GitHub custom roles when permission grants write access', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-customrole-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+  const api = createServer((req, res) => {
+    const url = req.url ?? '';
+    res.setHeader('Content-Type', 'application/json');
+    if (url.endsWith('/app/installations/99/access_tokens')) {
+      res.end(JSON.stringify({ token: 'ghs_test_token', expires_at: new Date(Date.now() + 600_000).toISOString() }));
+      return;
+    }
+    if (url.endsWith('/collaborators/bob/permission')) {
+      res.end(JSON.stringify({ permission: 'write', role_name: 'Lab Maintainer' }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((r) => api.listen(0, '127.0.0.1', r));
+  t.after(() => api.close());
+  const { port } = api.address();
+  const { srv } = await gitServer(t, join(root, 'data'), {
+    githubApiBase: `http://127.0.0.1:${port}`,
+    githubAppId: '999',
+    githubAppInstallationId: '99',
+    githubAppPrivateKey: pem,
+  });
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const project = await newProject(srv, bob, 'Custom Role');
+  const linked = await post(srv, bob.cookie, `/api/projects/${project.id}/git/link`, { repo: 'beeson-group/custom-role-test' });
+  assert.equal(linked.status, 200);
+});
+
+test('auto-backup reloads the schedule inside the lock and pulls clean remote commits before pushing ahead', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-recheck-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Ahead And Behind');
+  const base = `/api/projects/${project.id}`;
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 5 })).status, 200);
+  const initial = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json();
+  assert.equal(initial.pushed, true);
+
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  writeFileSync(join(peer, 'notes.txt'), 'Remote note\n');
+  git(peer, 'add', 'notes.txt');
+  git(peer, 'commit', '-q', '-m', 'Remote note');
+  git(peer, 'push', '-q', 'origin', 'main');
+
+  const cur = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
+  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur.text.replace('Start editing here.', 'Local ahead commit') });
+  const localOnly = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local commit' })).json();
+  assert.equal(localOnly.commit.committed, true);
+
+  const ran = await srv.gitAutoBackup.tick(Date.now());
+  assert.deepEqual(ran, [project.id]);
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal(readFileSync(join(dir, 'notes.txt'), 'utf8'), 'Remote note\n');
+  const remoteHead = execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), remoteHead);
+
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 0 })).status, 200);
+  const cur2 = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
+  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur2.text.replace('Local ahead commit', 'Disabled backup edit') });
+  await post(srv, alice.cookie, `${base}/git/commit`, { message: 'After disable' });
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now() + 20 * 60_000), []);
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), remoteHead);
+});
+
+test('repeat edits by the same contributor across consecutive live commits keep co-author trailers', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-repeat-author-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const project = await newProject(srv, alice, 'Repeat Author');
+  const base = `/api/projects/${project.id}`;
+  await post(srv, alice.cookie, `${base}/shares`, { login: 'bob', role: 'editor' });
+  await post(srv, bob.cookie, `${base}/invite/respond`, { action: 'accept' });
+
+  const firstDeck = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: bob.cookie } })).json();
+  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: firstDeck.text.replace('Start editing here.', 'Bob first live edit.') });
+  const c1 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'First commit' })).json();
+  assert.equal(c1.commit.committed, true);
+  assert.equal(c1.coAuthors.some((c) => c.name === 'Bob'), true);
+
+  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: firstDeck.text.replace('Start editing here.', 'Bob second live edit.') });
+  const c2 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Second commit' })).json();
+  assert.equal(c2.commit.committed, true);
+  assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), true);
+  const body = git(srv.pool.projectDir(project.id), 'log', '-1', '--format=%B');
+  assert.match(body, /Co-authored-by: Bob <bob@users\.noreply\.github\.com>/);
 });

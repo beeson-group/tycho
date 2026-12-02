@@ -40,7 +40,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, collectCoAuthors, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -922,17 +922,16 @@ export async function startAppServer(
         const members = await membersOf();
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
-          const coAuthors = collectCoAuthors(dir, auth.user.id, members);
           const authorName = auth.user.name || auth.user.login;
           const authorEmail = userGitEmail(auth.user);
           if (sync) {
             if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, coAuthors, session });
-            writeJson(res, 200, { ...result, coAuthors, status: await gitStatus(dir, branch) });
+            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session });
+            writeJson(res, 200, { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) });
             return;
           }
-          const commit = await gitCommit(dir, { message, authorName, authorEmail, coAuthors, session });
-          writeJson(res, 200, { commit, coAuthors, status: await gitStatus(dir, branch) });
+          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session });
+          writeJson(res, 200, { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) });
         });
         return;
       }
@@ -951,7 +950,8 @@ export async function startAppServer(
             branch,
             authorName: auth.user.name || auth.user.login,
             authorEmail: userGitEmail(auth.user),
-            coAuthors: collectCoAuthors(dir, auth.user.id, members),
+            primaryUserId: auth.user.id,
+            members,
             session,
           });
           writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });

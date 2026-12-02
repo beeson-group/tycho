@@ -1,9 +1,9 @@
 /**
  * The icons of the viewer's controls, as inline SVG built with createElementNS from path strings, so that
  * the browser neither parses markup nor fetches a file. The icons house, chevron-down, grip-vertical, x,
- * rotate-ccw, undo and redo (here turnLeft and turnRight), plus, download, info, search (here magnifier), and settings are taken from
- * Lucide, on its 24 px grid with a 2 px stroke (the dots of grip-vertical and the circles of info, search, and settings are written as
- * paths). The icons play and pause are drawn here on a 16 px grid and filled. The icons info, magnifier, and settings are not shown in
+ * rotate-ccw, undo and redo (here turnLeft and turnRight), undo-2 (here undo), plus, download, info, search (here magnifier), and settings
+ * are taken from Lucide, on its 24 px grid with a 2 px stroke (the dots of grip-vertical and the circles of info, search, and settings are written as
+ * paths). The icons play and pause are drawn here on a 16 px grid and filled. The icons undo, info, magnifier, and settings are not shown in
  * the viewer. They are meant for the pages around it, where every icon is built with the function `icon` of index.ts.
  */
 
@@ -52,6 +52,7 @@ export const GLYPHS = {
   rotateCcw: { grid: 24, fill: false, d: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5'] },
   turnLeft: { grid: 24, fill: false, d: ['M3 7v6h6', 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13'] },
   turnRight: { grid: 24, fill: false, d: ['M21 7v6h-6', 'M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7'] },
+  undo: { grid: 24, fill: false, d: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'] },
   plus: { grid: 24, fill: false, d: ['M5 12h14', 'M12 5v14'] },
   download: { grid: 24, fill: false, d: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'] },
   info: { grid: 24, fill: false, d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'] },

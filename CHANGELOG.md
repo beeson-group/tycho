@@ -22,6 +22,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A page around the viewer gets the icons of the viewer from the runtime with `icon(name)`, i.e. `tycho.icon(name)` in the IIFE bundle (#115). The new icons `info`, a circled "i", and `settings`, a cog, are meant for such a page. The page sets the width and the height of an icon in its stylesheet, and the icon is drawn in the text color.
 - The custom property `--tycho-accent-2` of the host replaces the violet of what the pointer or the keyboard touches in the viewer, e.g. a dragged panel handle and its drop marker. A page thus sets this color without `!important`, and with one value for each theme, since the viewer reads the property again when the `theme` attribute changes.
 - The new icon `magnifier`, a lens, is shown by a page beside a magnification factor, e.g. `tycho.icon('magnifier')` beside the caption ×8 of a picture magnified eight times.
+- The viewer fires the event `tycho-fps` when the text of its frame rate changes, with the draws of the last second, the late draws, and the refresh interval of the display, or with `null` once a second has passed without a draw (#133). The event is fired under `minimal` and `kiosk` as well, hence a page that hides the Playback group can show the rate in a strip beside the viewer.
+- The new icon `undo`, an arrow bent back, is shown by a page on a button that undoes a change, e.g. `tycho.icon('undo')`.
 
 ### Changed
 
@@ -33,6 +35,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The two end numbers of a colorbar are written on the left of its bar, which is thus the part of the colorbar nearest the right edge of the panel (#122). The title of the colorbar ends over the right edge of the bar, and the marker of a highlight is drawn between the numbers and the bar.
 - The grid of a 3d camera is a plane without an edge, with the cells it had before (#126). The plane runs to the horizon and fades out with the distance from the camera, and it covers the view of an orthographic camera. The grid ended 2.5 times the size of the data from the center of the data, and this edge was in view at a low elevation or after a zoom out. Under a 2d camera, a grid without numbers fills the visible rectangle after a pan or a zoom, with square cells unless the aspect is free.
 - The frame handle of a panel shows its six dots always, in the dim color of the dots of a panel handle (#128). The dots were shown only while the pointer was over the frame handle or while the frame handle had the focus, and an empty space was left before the label of the frame at any other time.
+- The frame rate of the Playback group counts every draw of the viewer, during playback and outside it, e.g. during a drag of a camera, of a slider, or on a colorbar (#133). It counted only the draws of playback, and it showed dashes during a drag. Late draws are counted only during playback, since outside it draws are made on demand. The rate shows dashes one second after the last draw.
 
 ### Removed
 

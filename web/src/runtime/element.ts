@@ -26,7 +26,9 @@
  * Methods for a page that computes what it shows: `loadArrays(scene, arrays)` shows a scene from typed arrays in memory, in place of
  * the scene shown, and `updateArrays(arrays)` replaces arrays of that scene. Both keep the WebGL context, the panels, and the state.
  * The event `tycho-input` fires with `detail: { id, value, panel }` when a control of the viewer changes the value of an input, and
- * `setInput(id, value, panel)` sets the value of an input without this event.
+ * `setInput(id, value, panel)` sets the value of an input without this event. Every draw of the viewer feeds the frame rate of the
+ * Playback group, and the event `tycho-fps` fires with `detail: { drawn, late, refresh }` when the text of the rate changes, and with
+ * `detail: null` one second after the last draw, also under `minimal` and `kiosk`.
  *
  * The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
  * The custom property `--tycho-sketch` of the host is the color in which a board paints sketches and pulls.
@@ -854,6 +856,11 @@ export class TychoViewerElement extends Base {
   private playProgress: number | null = null;
   private speed = 1;
   private readonly meter = new FrameMeter();
+  /** The text of the frame rate last shown, which the event `tycho-fps` follows also when the Playback group is hidden or absent. */
+  private rateText = fpsText(null);
+  /** The time of the last draw that fed the meter, and the timer that shows dashes one second after it, or 0 when it is not set. */
+  private lastDraw = 0;
+  private rateTimer = 0;
   /** The panel area's size in CSS pixels, kept by the resize observer so that a draw never forces a layout. */
   private panelAreaSize = { w: 0, h: 0 };
   private saveTimer = 0;
@@ -1542,24 +1549,40 @@ export class TychoViewerElement extends Base {
     }
     if (this.dirty) {
       this.dirty = false;
-      this.draw();
-      if (store.playing) this.countDraw(now);
+      if (this.draw()) this.countDraw(now);
     }
     if (store.playing) this.schedule();
   }
 
-  /** Feeds the frame rate shown in the Playback group with a draw presented at `now`. */
+  /**
+   * Feeds the frame rate with a draw presented at `now`, during playback or on demand. One timer shows dashes one second after the
+   * last draw, and it is set again only when it fires while draws still come, rather than at every draw.
+   */
   private countDraw(now: number): void {
     this.meter.note(now);
-    this.showRate(this.meter.report(now));
+    this.lastDraw = now;
+    this.showRate(this.meter.report(now, this.store!.playing));
+    if (this.rateTimer === 0) this.rateTimer = window.setTimeout(this.expireRate, 1000);
   }
 
+  private readonly expireRate = (): void => {
+    const wait = this.lastDraw + 1000 - performance.now();
+    this.rateTimer = wait > 0 ? window.setTimeout(this.expireRate, wait) : 0;
+    if (wait <= 0) this.showRate(null);
+  };
+
+  /** Shows the frame rate in the Playback group, and fires the event `tycho-fps` when its text changes. */
   private showRate(report: FrameReport | null): void {
+    const text = fpsText(report);
     const t = this.playback;
-    if (t === null) return;
-    setText(t.fps, fpsText(report));
-    const title = fpsTitle(report);
-    if (t.fps.title !== title) t.fps.title = title;
+    if (t !== null) {
+      setText(t.fps, text);
+      const title = fpsTitle(report);
+      if (t.fps.title !== title) t.fps.title = title;
+    }
+    if (text === this.rateText) return;
+    this.rateText = text;
+    this.dispatchEvent(new CustomEvent('tycho-fps', { detail: report, bubbles: true, composed: true }));
   }
 
   /** Reads the panel area's size once per resize, so that the draw loop never forces a layout. */
@@ -1567,19 +1590,22 @@ export class TychoViewerElement extends Base {
     this.panelAreaSize = { w: this.panelArea.clientWidth, h: this.panelArea.clientHeight };
   }
 
-  /** Draws the panel area and its overlays at the pixel ratio of the screen, at most 2, or at `ratio` when it is given. */
-  private draw(ratio = Math.min(window.devicePixelRatio || 1, 2)): void {
+  /**
+   * Draws the panel area and its overlays at the pixel ratio of the screen, at most 2, or at `ratio` when it is given, and returns
+   * whether it drew. It does not draw without a renderer, a WebGL context, or an area.
+   */
+  private draw(ratio = Math.min(window.devicePixelRatio || 1, 2)): boolean {
     const renderer = this.renderer;
     const store = this.store!;
     const scene = this.scene!;
-    if (renderer === null) return;
+    if (renderer === null) return false;
     const st = store.state;
     const { w, h } = this.panelAreaSize;
-    if (w < 1 || h < 1) return;
+    if (w < 1 || h < 1) return false;
     // a viewer makes its context when it first draws, and again after the pool released it, or after the browser took it once there is room
     const retake = renderer.connected && !renderer.live && this.twin === null && !this.retook && viewerContexts.room(renderer);
     if (retake) this.retook = true;
-    if ((!renderer.connected || retake) && !this.connect()) return;
+    if ((!renderer.connected || retake) && !this.connect()) return false;
     const q = store.playing && this.playProgress !== null ? this.playProgress : (this.heldProgress ?? store.frame / scene.clock.frame_count);
     const errors = renderer.renderAt(st, q, w, h, ratio);
     this.paint(q, w, h, ratio);
@@ -1615,6 +1641,7 @@ export class TychoViewerElement extends Base {
       if (this.stepsCap.prev.disabled !== first) this.stepsCap.prev.disabled = first;
       if (this.stepsCap.next.disabled !== last) this.stepsCap.next.disabled = last;
     }
+    return true;
   }
 
   /** Whether a split of the layout moves with the timeline, so that the panels' elements follow it at every frame. */

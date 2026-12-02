@@ -457,7 +457,11 @@ export class ExportQueue {
       this.log(`export ${job.id} failed: ${message}`);
       await this.fail(job.id, message);
     } finally {
-      staged?.cleanup();
+      try {
+        staged?.cleanup();
+      } catch (e) {
+        this.log(`export staging cleanup failed for ${job.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
 }

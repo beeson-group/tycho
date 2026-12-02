@@ -472,7 +472,7 @@ test('a mixed PATCH changes nothing, and access lost while a body is read refuse
   await shareAccepted(base, owner.cookie, project.id, 'jannik', editor.cookie, 'editor');
 
   const mixed = await jsonReq(base, `/api/projects/${project.id}`, { method: 'PATCH', cookie: editor.cookie, body: { title: 'Changed', githubRepo: 'evil/repo' } });
-  assert.equal(mixed.status, 403);
+  assert.equal(mixed.status, 400);
   const after = (await jsonReq(base, `/api/projects/${project.id}`, { cookie: owner.cookie })).data.project;
   assert.equal(after.title, 'Kept');
   assert.equal(after.githubRepo, undefined);

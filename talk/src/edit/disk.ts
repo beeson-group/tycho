@@ -401,13 +401,15 @@ export class Disk {
     while (this.busy) await this.busy;
   }
 
-  async flush(): Promise<void> {
-    if (this.stopped) return;
+  async flush(): Promise<boolean> {
+    const target = this.authority.n;
+    if (this.stopped) return this.writtenN >= target;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
     await this.exclusive(() => this.write());
+    return this.writtenN >= target;
   }
 
   async nudge(): Promise<void> {

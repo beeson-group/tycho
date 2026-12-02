@@ -86,8 +86,6 @@ export const createProject = mutation({
     title: v.string(),
     kind: v.union(v.literal('talk'), v.literal('poster')),
     themeVersion: v.string(),
-    githubRepo: v.optional(v.string()),
-    githubBranch: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
@@ -99,8 +97,6 @@ export const createProject = mutation({
       ownerId: user._id,
       themeVersion: args.themeVersion,
       showLinkEnabled: false,
-      githubRepo: args.githubRepo,
-      githubBranch: args.githubBranch,
       sizeBytes: 0,
       archived: false,
       createdAt: now,
@@ -117,9 +113,6 @@ export const updateProject = mutation({
     projectId: v.id('projects'),
     title: v.optional(v.string()),
     themeVersion: v.optional(v.string()),
-    githubRepo: v.optional(v.string()),
-    githubBranch: v.optional(v.string()),
-    autoBackupMinutes: v.optional(v.number()),
     sizeBytes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -129,13 +122,6 @@ export const updateProject = mutation({
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (args.title !== undefined) patch.title = args.title.trim() || 'Untitled Talk';
     if (args.themeVersion !== undefined) patch.themeVersion = args.themeVersion;
-    if (args.githubRepo !== undefined || args.githubBranch !== undefined || args.autoBackupMinutes !== undefined) {
-      if (!canManageProject(role)) throw new Error('owner permission required');
-    }
-    if (args.autoBackupMinutes !== undefined && !(Number.isFinite(args.autoBackupMinutes) && args.autoBackupMinutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
-    if (args.githubRepo !== undefined) patch.githubRepo = args.githubRepo || undefined;
-    if (args.githubBranch !== undefined) patch.githubBranch = args.githubBranch || undefined;
-    if (args.autoBackupMinutes !== undefined) patch.autoBackupMinutes = args.autoBackupMinutes;
     if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;
     await ctx.db.patch(args.projectId, patch);
     const updated = await ctx.db.get(args.projectId);
@@ -151,6 +137,46 @@ export const deleteProject = mutation({
     if (!canManageProject(role)) throw new Error('owner permission required');
     await ctx.db.patch(args.projectId, { archived: true, showLinkEnabled: false, updatedAt: Date.now() });
     return { ok: true };
+  },
+});
+
+export const setGitBinding = mutation({
+  args: { secret: v.string(), projectId: v.id('projects'), repo: v.string(), branch: v.string(), minutes: v.number() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.archived) throw new Error('project not found');
+    if (!(Number.isFinite(args.minutes) && args.minutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
+    await ctx.db.patch(args.projectId, {
+      githubRepo: args.repo || undefined,
+      githubBranch: args.branch || undefined,
+      autoBackupMinutes: args.repo ? Math.floor(args.minutes) : 0,
+      updatedAt: Date.now(),
+    });
+    return { ok: true };
+  },
+});
+
+export const listScheduledBackups = query({
+  args: { secret: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const out = [];
+    for (const p of await ctx.db.query('projects').collect()) {
+      if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) continue;
+      const memberships = await ctx.db
+        .query('memberships')
+        .withIndex('by_project', (q) => q.eq('projectId', p._id))
+        .collect();
+      const ids = [p.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)];
+      const members = [];
+      for (const id of ids) {
+        const u = await ctx.db.get(id);
+        if (u) members.push({ userId: String(u._id), login: u.login, name: u.name });
+      }
+      out.push({ projectId: String(p._id), slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members });
+    }
+    return out;
   },
 });
 

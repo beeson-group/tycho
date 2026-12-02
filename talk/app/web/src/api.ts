@@ -79,10 +79,8 @@ export type GitStatusInfo = {
 };
 
 export type GitCommitEntry = {
-  sha: string;
-  shortSha: string;
-  author: string;
-  email: string;
+  hash: string;
+  authorName: string;
   date: string;
   subject: string;
 };
@@ -92,6 +90,8 @@ export type GitPullResult = {
   branch: string;
   sha?: string;
   conflictBranch?: string;
+  conflictBranchPushed?: boolean;
+  pushError?: string;
   message: string;
 };
 
@@ -178,7 +178,7 @@ export const api = {
     request<{ project: Project; currentThemeVersion: string; upgradeAvailable: boolean; sizeWarning: boolean; projectWarnBytes: number }>(
       `/api/projects/${encodeURIComponent(id)}`,
     ),
-  updateProject: (id: string, body: { title?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number }) =>
+  updateProject: (id: string, body: { title?: string }) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   duplicateProject: (id: string, title?: string) =>
@@ -242,7 +242,7 @@ export const api = {
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
-    request<{ status: GitStatusInfo; githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
+    request<{ status: GitStatusInfo; fetchError: string | null; githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
     ),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
@@ -252,8 +252,13 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  gitUnlink: (projectId: string) =>
+    request<{ githubRepo: null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(`/api/projects/${encodeURIComponent(projectId)}/git/unlink`, {
+      method: 'POST',
+      body: '{}',
+    }),
   gitCommit: (projectId: string, body: { message?: string; sync?: boolean }) =>
-    request<{ commit: { committed: boolean; sha: string | null; message: string }; pull?: GitPullResult; pushed?: boolean; status: GitStatusInfo }>(
+    request<{ commit: { committed: boolean; sha: string | null; message: string }; pull?: GitPullResult; pushed?: boolean; pushError?: string; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/commit`,
       { method: 'POST', body: JSON.stringify(body) },
     ),

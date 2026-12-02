@@ -40,7 +40,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { collectCoAuthors, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, lastCommitTimestampMs, linkGitRepo, userGitEmail, validateRepoInput } from './git.ts';
+import { authorizeRepoLink, collectCoAuthors, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -292,7 +292,7 @@ export async function startAppServer(
     }
   }
 
-  const gitAutoBackup = new GitAutoBackup(config, pool, log);
+  const gitAutoBackup = new GitAutoBackup(config, pool, () => store.listScheduledBackups(), log);
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -493,22 +493,22 @@ export async function startAppServer(
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
+          if (['githubRepo', 'githubBranch', 'autoBackupMinutes'].some((key) => key in body)) {
+            writeJson(res, 400, { error: 'the repository of a project is changed in its Git pane' });
+            return;
+          }
           if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
             writeJson(res, 403, { error: 'editor permission required' });
             return;
           }
           const updated = await store.updateProject(auth.tokenHash, project.id, {
             ...(typeof body.title === 'string' ? { title: body.title } : {}),
-            ...(typeof body.githubRepo === 'string' ? { githubRepo: body.githubRepo } : {}),
-            ...(typeof body.githubBranch === 'string' ? { githubBranch: body.githubBranch } : {}),
-            ...(typeof body.autoBackupMinutes === 'number' ? { autoBackupMinutes: body.autoBackupMinutes } : {}),
           });
           writeJson(res, 200, { project: { ...updated, role } });
           return;
         }
         if (method === 'DELETE') {
           await store.deleteProject(auth.tokenHash, project.id);
-          gitAutoBackup.configure(project.id, null);
           await pool.remove(project.id);
           writeJson(res, 200, { ok: true });
           return;
@@ -835,25 +835,42 @@ export async function startAppServer(
         return;
       }
 
+      const withGit = (allowed: (role: ProjectAccess['role']) => boolean, work: (again: ProjectAccess, session: ProjectSession | undefined) => Promise<void>, denied?: [number, string]) =>
+        withGitLock(project.id, () => withProject(res, auth.tokenHash, access, allowed, false, work, denied));
+      const membersOf = async () =>
+        (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
+      const canManage = (r: ProjectAccess['role']) => r === 'admin' || r === 'owner';
+
       if (sub === 'git/status' && method === 'GET') {
-        if (pool.isLoaded(project.id)) await pool.get(project.id, project.slug, project.themeVersion).disk.flush();
-        if (url.searchParams.get('fetch') === '1' && project.githubRepo) {
-          await gitFetch(dir, config, project.githubRepo, project.githubBranch || 'main').catch((e: unknown) => log(`git fetch ${project.id}: ${e instanceof Error ? e.message : String(e)}`));
-        }
-        const status = await gitStatus(dir, project.githubBranch || 'main');
-        writeJson(res, 200, {
-          status,
-          githubRepo: project.githubRepo ?? null,
-          githubBranch: project.githubBranch || status.branch || 'main',
-          autoBackupMinutes: project.autoBackupMinutes ?? 0,
-          githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
+        await withGit(anyRole, async ({ project: current }, session) => {
+          await flushSession(session);
+          const branch = current.githubBranch || 'main';
+          let fetchError: string | null = null;
+          if (url.searchParams.get('fetch') === '1' && current.githubRepo) {
+            try {
+              await gitFetch(dir, config, current.githubRepo, branch);
+            } catch (e) {
+              fetchError = redact(e instanceof Error ? e.message : String(e));
+            }
+          }
+          const status = await gitStatus(dir, branch);
+          writeJson(res, 200, {
+            status,
+            fetchError,
+            githubRepo: current.githubRepo ?? null,
+            githubBranch: branch,
+            autoBackupMinutes: current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0,
+            githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
+          });
         });
         return;
       }
 
       if (sub === 'git/diff' && method === 'GET') {
-        if (pool.isLoaded(project.id)) await pool.get(project.id, project.slug, project.themeVersion).disk.flush();
-        writeJson(res, 200, await gitDiff(dir));
+        await withGit(anyRole, async (_again, session) => {
+          await flushSession(session);
+          writeJson(res, 200, await gitDiff(dir));
+        });
         return;
       }
 
@@ -863,41 +880,34 @@ export async function startAppServer(
         return;
       }
 
-      if (sub === 'git/link' && method === 'POST') {
-        if (role !== 'admin' && role !== 'owner') {
-          writeJson(res, 403, { error: 'owner permission required to link GitHub repository' });
+      if ((sub === 'git/link' || sub === 'git/unlink') && method === 'POST') {
+        if (!canManage(role)) {
+          writeJson(res, 403, { error: 'owner permission required to link a repository' });
           return;
         }
-        const body = await readJsonBody(req);
+        const body = sub === 'git/link' ? await readJsonBody(req) : {};
         const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
         const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
-        const autoBackupMinutes =
-          typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0
-            ? Math.floor(body.autoBackupMinutes)
-            : (project.autoBackupMinutes ?? 0);
-        if (repo) {
-          let local = false;
-          try {
-            local = validateRepoInput(repo, config.allowLocalGitRemotes).isLocal;
-          } catch {}
-          if (local && auth.user.role !== 'admin') {
-            writeJson(res, 403, { error: 'admin permission required to link a local repository' });
-            return;
-          }
-          const linked = await linkGitRepo(dir, config, repo, branch);
-          await store.updateProject(auth.tokenHash, project.id, {
-            githubRepo: linked.repo,
-            githubBranch: linked.branch,
-            autoBackupMinutes,
-          });
-          gitAutoBackup.configure(project.id, autoBackupMinutes > 0 ? { repo: linked.repo, branch: linked.branch, minutes: autoBackupMinutes } : null);
-          const status = await gitStatus(dir, linked.branch);
-          writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status });
-          return;
-        }
-        await store.updateProject(auth.tokenHash, project.id, { githubRepo: '', githubBranch: branch, autoBackupMinutes: 0 });
-        gitAutoBackup.configure(project.id, null);
-        writeJson(res, 200, { githubRepo: null, githubBranch: branch, autoBackupMinutes: 0, status: await gitStatus(dir, branch) });
+        const minutes = typeof body.autoBackupMinutes === 'number' && Number.isFinite(body.autoBackupMinutes) && body.autoBackupMinutes >= 0 ? Math.floor(body.autoBackupMinutes) : null;
+        await withGit(
+          canManage,
+          async ({ project: current }) => {
+            if (!repo) {
+              await unlinkGitRepo(dir);
+              await store.setGitBinding(current.id, { repo: null, branch: 'main', minutes: 0 });
+              writeJson(res, 200, { githubRepo: null, githubBranch: 'main', autoBackupMinutes: 0, status: await gitStatus(dir, 'main') });
+              return;
+            }
+            const parsed = validateRepoInput(repo, config.allowLocalGitRemotes);
+            if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
+            if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
+            const linked = await linkGitRepo(dir, config, parsed.normalized, branch);
+            const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
+            await store.setGitBinding(current.id, { repo: linked.repo, branch: linked.branch, minutes: autoBackupMinutes });
+            writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status: await gitStatus(dir, linked.branch) });
+          },
+          [403, 'owner permission required to link a repository'],
+        );
         return;
       }
 
@@ -909,33 +919,21 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message : '';
         const sync = body.sync === true;
-        const sinceMs = await lastCommitTimestampMs(dir);
-        const members = await store.listMembers(auth.tokenHash, project.id);
-        const coAuthors = collectCoAuthors(dir, sinceMs, auth.user, members);
-        const authorName = auth.user.name || auth.user.login;
-        const authorEmail = userGitEmail(auth.user);
-        const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
-        if (session) await session.disk.flush();
-        if (sync) {
-          if (!project.githubRepo) {
-            writeJson(res, 400, { error: 'link a GitHub repository before syncing' });
+        const members = await membersOf();
+        await withGit(canEdit, async ({ project: current }, session) => {
+          const branch = current.githubBranch || 'main';
+          const coAuthors = collectCoAuthors(dir, auth.user.id, members);
+          const authorName = auth.user.name || auth.user.login;
+          const authorEmail = userGitEmail(auth.user);
+          if (sync) {
+            if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
+            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, coAuthors, session });
+            writeJson(res, 200, { ...result, coAuthors, status: await gitStatus(dir, branch) });
             return;
           }
-          const branch = project.githubBranch || 'main';
-          const result = await gitCommitAndSync(dir, config, {
-            repo: project.githubRepo,
-            branch,
-            message,
-            authorName,
-            authorEmail,
-            coAuthors,
-            session,
-          });
-          writeJson(res, 200, { ...result, coAuthors, status: await gitStatus(dir, branch) });
-          return;
-        }
-        const commit = await gitCommit(dir, { message, authorName, authorEmail, coAuthors });
-        writeJson(res, 200, { commit, coAuthors, status: await gitStatus(dir, project.githubBranch || 'main') });
+          const commit = await gitCommit(dir, { message, authorName, authorEmail, coAuthors, session });
+          writeJson(res, 200, { commit, coAuthors, status: await gitStatus(dir, branch) });
+        });
         return;
       }
 
@@ -944,25 +942,20 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        if (!project.githubRepo) {
-          writeJson(res, 400, { error: 'link a GitHub repository before pulling' });
-          return;
-        }
-        const branch = project.githubBranch || 'main';
-        const sinceMs = await lastCommitTimestampMs(dir);
-        const members = await store.listMembers(auth.tokenHash, project.id);
-        const coAuthors = collectCoAuthors(dir, sinceMs, auth.user, members);
-        const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
-        if (session) await session.disk.flush();
-        const pull = await gitPullSafe(dir, config, {
-          repo: project.githubRepo,
-          branch,
-          authorName: auth.user.name || auth.user.login,
-          authorEmail: userGitEmail(auth.user),
-          coAuthors,
-          session,
+        const members = await membersOf();
+        await withGit(canEdit, async ({ project: current }, session) => {
+          if (!current.githubRepo) throw new GitError('link a GitHub repository before pulling', 400);
+          const branch = current.githubBranch || 'main';
+          const pull = await gitPullSafe(dir, config, {
+            repo: current.githubRepo,
+            branch,
+            authorName: auth.user.name || auth.user.login,
+            authorEmail: userGitEmail(auth.user),
+            coAuthors: collectCoAuthors(dir, auth.user.id, members),
+            session,
+          });
+          writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });
         });
-        writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });
         return;
       }
 
@@ -971,13 +964,12 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        if (!project.githubRepo) {
-          writeJson(res, 400, { error: 'link a GitHub repository before pushing' });
-          return;
-        }
-        const branch = project.githubBranch || 'main';
-        const pushed = await gitPush(dir, config, project.githubRepo, branch);
-        writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+        await withGit(canEdit, async ({ project: current }) => {
+          if (!current.githubRepo) throw new GitError('link a GitHub repository before pushing', 400);
+          const branch = current.githubBranch || 'main';
+          const pushed = await gitPush(dir, config, current.githubRepo, branch);
+          writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+        });
         return;
       }
     }
@@ -1224,7 +1216,7 @@ export async function startAppServer(
         await handleApi(req, res, url);
       } catch (e) {
         const message = (e as Error).message || 'request failed';
-        writeJson(res, e instanceof ProjectPathError ? e.status : statusFromError(message), { error: message });
+        writeJson(res, e instanceof ProjectPathError || e instanceof GitError ? e.status : statusFromError(message), { error: message });
       }
       return;
     }

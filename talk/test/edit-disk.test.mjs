@@ -368,7 +368,7 @@ test('an outside write back to an earlier text keeps the newer edits of the sess
   assert.ok(authority.text.includes('Very Second slide'), 'the session lost its newer edit');
 });
 
-test('a file with the conflict markers of git is not taken nor written over, the host is told, and the file is taken once the markers are gone', { timeout: 60_000 }, async (t) => {
+test('a file with the conflict markers of git is not taken nor written over, the host is told, a flush reports the edit unwritten, and the file is taken once the markers are gone', { timeout: 60_000 }, async (t) => {
   const errors = [];
   const { file, authority, disk, lines } = setup(t, DECK, { quiet: 5, latest: 20, poll: 20, onWriteError: (e) => errors.push(e) });
   disk.start();
@@ -379,6 +379,7 @@ test('a file with the conflict markers of git is not taken nor written over, the
   writeFileSync(file, conflicted);
   await until(() => errors.some((e) => e?.message.includes('conflict markers')), 'the host to be told of the markers');
   insert(authority, 'First slide', 'Typed ');
+  assert.equal(await disk.flush(), false, 'a flush reported an unwritten edit as written');
   await sleep(300);
   assert.equal(readFileSync(file, 'utf8'), conflicted, 'the file with the markers was written over');
   assert.ok(!authority.text.includes('<<<<<<<'), 'the markers reached the session');
@@ -386,6 +387,7 @@ test('a file with the conflict markers of git is not taken nor written over, the
   writeFileSync(file, good.replace('<h2>One</h2>', '<h2>Uno</h2>'));
   await until(() => authority.text.includes('<h2>Uno</h2>') && errors.at(-1) === null, 'the resolved file to be taken');
   await until(() => readFileSync(file, 'utf8') === authority.text, 'the session text to be written');
+  assert.equal(await disk.flush(), true, 'a flush reported a written edit as unwritten');
   assert.ok(authority.text.includes('Typed First slide') && authority.text.includes('Very Second slide'), 'an edit of the session was lost');
 });
 

@@ -1,24 +1,27 @@
 import { execFile } from 'node:child_process';
 import { createSign, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectPool } from './pool.ts';
-import type { UserRecord } from './store.ts';
+import type { ScheduledBackup, UserRecord } from './store.ts';
 
 const execFileAsync = promisify(execFile);
 
 const GIT_IGNORE_LINES = ['.session/', '.slides-sync/', '.DS_Store'];
+const RESERVED = ['.session', '.slides-sync'];
 const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const BRANCH_RE = /^[A-Za-z0-9._/-]{1,120}$/;
+const WRITE_ROLES = new Set(['admin', 'maintain', 'write']);
+const ENV_KEYS = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'LANG', 'LC_ALL'];
+const BOT_NAME = 'Slides Auto-Backup';
+const BOT_EMAIL = 'slides-bot@users.noreply.github.com';
+const API_VERSION = '2022-11-28';
 
-export type GitFileStatus = {
-  path: string;
-  status: string;
-};
+export type GitFileStatus = { path: string; status: string };
 
 export type GitStatusInfo = {
   initialized: boolean;
@@ -30,27 +33,89 @@ export type GitStatusInfo = {
   files: GitFileStatus[];
 };
 
-export type GitCommitEntry = {
-  sha: string;
-  shortSha: string;
-  author: string;
-  email: string;
-  date: string;
-  subject: string;
-};
+export type GitCommitEntry = { hash: string; authorName: string; date: string; subject: string };
 
 export type GitPullResult = {
   status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict-branch' | 'no-remote';
   branch: string;
   sha?: string;
   conflictBranch?: string;
+  conflictBranchPushed?: boolean;
+  pushError?: string;
   message: string;
 };
 
-export type CoAuthor = {
-  name: string;
-  email: string;
-};
+export type CoAuthor = { name: string; email: string };
+
+export type Member = { userId: string; login: string; name: string };
+
+export class GitError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 500) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function redact(text: string): string {
+  return text
+    .replace(/x-access-token:[^@\s'"]+/gi, 'x-access-token:***')
+    .replace(/\bgh[opsur]_[A-Za-z0-9_]{10,}/g, '***')
+    .replace(/(authorization:\s*(?:basic|bearer|token)\s+)[A-Za-z0-9+/=._-]+/gi, '$1***');
+}
+
+export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of ENV_KEYS) if (process.env[key] !== undefined) env[key] = process.env[key];
+  return {
+    ...env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: BOT_NAME,
+    GIT_AUTHOR_EMAIL: BOT_EMAIL,
+    GIT_COMMITTER_NAME: BOT_NAME,
+    GIT_COMMITTER_EMAIL: BOT_EMAIL,
+    ...extra,
+  };
+}
+
+const identity = (name: string, email: string): Record<string, string> => ({
+  GIT_AUTHOR_NAME: name,
+  GIT_AUTHOR_EMAIL: email,
+  GIT_COMMITTER_NAME: name,
+  GIT_COMMITTER_EMAIL: email,
+});
+
+async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+  try {
+    return await execFileAsync('git', args, { cwd, env: gitEnv(extra), maxBuffer: 16 * 1024 * 1024 });
+  } catch (e) {
+    const err = e as Error & { code?: number | string; stderr?: string };
+    const detail = err.stderr?.trim() || err.message;
+    const wrapped = new GitError(redact(`git ${args[0]} failed: ${detail}`));
+    Object.assign(wrapped, { code: err.code });
+    throw wrapped;
+  }
+}
+
+const exitCode = (e: unknown): number | string | undefined => (e as { code?: number | string }).code;
+
+const locks = new Map<string, Promise<void>>();
+
+export async function withGitLock<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+  const before = locks.get(projectId) ?? Promise.resolve();
+  const run = before.then(work);
+  const settled = run.then(
+    () => {},
+    () => {},
+  );
+  locks.set(projectId, settled);
+  try {
+    return await run;
+  } finally {
+    if (locks.get(projectId) === settled) locks.delete(projectId);
+  }
+}
 
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
@@ -67,61 +132,96 @@ export function createAppJwt(appId: string, privateKeyPem: string, nowSec = Math
   return `${header}.${payload}.${base64Url(sig)}`;
 }
 
+const apiHeaders = (authorization: string): Record<string, string> => ({
+  Authorization: authorization,
+  Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': API_VERSION,
+  'User-Agent': 'beeson-slides-server',
+});
+
 export async function mintInstallationToken(config: ServerConfig, repoSlug: string): Promise<string | null> {
   if (!config.githubAppId || !config.githubAppPrivateKey || !REPO_SLUG.test(repoSlug)) return null;
   const cached = tokenCache.get(repoSlug);
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
-  const jwt = createAppJwt(config.githubAppId, config.githubAppPrivateKey);
-  const headers = {
-    Authorization: `Bearer ${jwt}`,
-    Accept: 'application/vnd.github+json',
-    'User-Agent': 'beeson-slides-server',
-  };
+  const headers = apiHeaders(`Bearer ${createAppJwt(config.githubAppId, config.githubAppPrivateKey)}`);
   let installationId = config.githubAppInstallationId;
   if (!installationId) {
     const instRes = await fetch(`${config.githubApiBase}/repos/${repoSlug}/installation`, { headers });
-    if (!instRes.ok) throw new Error(`GitHub App is not installed on ${repoSlug} (${instRes.status})`);
+    if (!instRes.ok) throw new GitError(`the GitHub App is not installed on ${repoSlug} (${instRes.status})`, 400);
     const inst = (await instRes.json()) as { id?: number };
-    if (!inst.id) throw new Error(`GitHub App installation id missing for ${repoSlug}`);
+    if (!inst.id) throw new GitError(`GitHub did not name the installation of the app on ${repoSlug}`, 502);
     installationId = String(inst.id);
   }
   const tokRes = await fetch(`${config.githubApiBase}/app/installations/${installationId}/access_tokens`, {
     method: 'POST',
-    headers,
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ repositories: [repoSlug.split('/')[1]] }),
   });
-  if (!tokRes.ok) throw new Error(`could not mint GitHub App token (${tokRes.status})`);
+  if (!tokRes.ok) throw new GitError(`GitHub did not give the app a token (${tokRes.status})`, 502);
   const data = (await tokRes.json()) as { token?: string; expires_at?: string };
-  if (!data.token) throw new Error('GitHub App token response missing token');
+  if (!data.token) throw new GitError('GitHub gave the app no token', 502);
   const expiresAt = data.expires_at ? Date.parse(data.expires_at) : Date.now() + 30 * 60_000;
   tokenCache.set(repoSlug, { token: data.token, expiresAt });
   return data.token;
 }
 
-export function validateRepoInput(repo: string, allowLocal: boolean): { normalized: string; isLocal: boolean } {
-  const trimmed = repo.trim();
-  if (!trimmed || trimmed.startsWith('-')) throw new Error('invalid repository identifier');
-  if (REPO_SLUG.test(trimmed) && !trimmed.includes('..')) return { normalized: trimmed, isLocal: false };
-  if (allowLocal && isAbsolute(trimmed)) return { normalized: trimmed, isLocal: true };
-  throw new Error('repository must be owner/name');
+export type RepoPermission = (config: ServerConfig, repo: string, login: string) => Promise<string>;
+
+async function collaboratorPermission(config: ServerConfig, repo: string, login: string): Promise<string> {
+  const token = await mintInstallationToken(config, repo);
+  if (!token) throw new GitError('the GitHub App is not set up, so access to the repository cannot be checked', 400);
+  const res = await fetch(`${config.githubApiBase}/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`, { headers: apiHeaders(`Bearer ${token}`) });
+  if (res.status === 403 || res.status === 404) return 'none';
+  if (!res.ok) throw new GitError(`GitHub could not check access to ${repo} (${res.status})`, 502);
+  const data = (await res.json()) as { permission?: string; role_name?: string };
+  return data.role_name ?? data.permission ?? 'none';
 }
 
-export function validateBranchName(branch: string): string {
+export const githubHooks: { permission: RepoPermission } = { permission: collaboratorPermission };
+
+export async function authorizeRepoLink(config: ServerConfig, repo: string, user: { login: string; role: string }): Promise<void> {
+  if (user.role === 'admin') return;
+  const owner = repo.split('/')[0].toLowerCase();
+  const orgs = config.githubAllowedOrgs.length ? config.githubAllowedOrgs : config.githubOrg ? [config.githubOrg] : [];
+  const allowed = new Set([...orgs, user.login].map((o) => o.toLowerCase()));
+  if (!allowed.has(owner)) throw new GitError(`repositories of ${owner} cannot be linked on this server`, 403);
+  const level = await githubHooks.permission(config, repo, user.login);
+  if (!WRITE_ROLES.has(level)) throw new GitError(`you need write access to ${repo} to link it`, 403);
+}
+
+export function validateRepoInput(repo: string, allowLocal: boolean): { normalized: string; isLocal: boolean } {
+  const trimmed = repo.trim();
+  if (!trimmed || trimmed.startsWith('-')) throw new GitError('invalid repository identifier', 400);
+  if (REPO_SLUG.test(trimmed) && !trimmed.includes('..')) return { normalized: trimmed, isLocal: false };
+  if (allowLocal && isAbsolute(trimmed)) return { normalized: trimmed, isLocal: true };
+  throw new GitError('repository must be owner/name', 400);
+}
+
+export async function validateBranchName(branch: string): Promise<string> {
   const b = branch.trim() || 'main';
-  if (!BRANCH_RE.test(b) || b.includes('..') || b.startsWith('-') || b.startsWith('/') || b.endsWith('/') || b.endsWith('.lock')) {
-    throw new Error('invalid branch name');
-  }
+  if (b === 'HEAD' || b.startsWith('-') || b.includes('@{') || b.length > 200) throw new GitError('invalid branch name', 400);
+  const checked = await runGit(tmpdir(), ['check-ref-format', '--branch', b]).then(
+    (r) => r.stdout.trim(),
+    () => null,
+  );
+  if (checked !== b) throw new GitError('invalid branch name', 400);
   return b;
 }
 
-function remoteUrlFor(config: ServerConfig, repo: string): { url: string; isLocal: boolean } {
+function remoteUrlFor(config: ServerConfig, repo: string): string {
   const parsed = validateRepoInput(repo, config.allowLocalGitRemotes);
-  return { url: parsed.isLocal ? parsed.normalized : `${config.githubHost}/${parsed.normalized}.git`, isLocal: parsed.isLocal };
+  return parsed.isLocal ? parsed.normalized : `${config.githubHost}/${parsed.normalized}.git`;
 }
 
-async function gitEnv(config: ServerConfig, repo: string | undefined, extra: Record<string, string> = {}): Promise<NodeJS.ProcessEnv> {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra };
-  if (repo && REPO_SLUG.test(repo)) {
+async function transportEnv(dir: string, config: ServerConfig, repo: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const expected = remoteUrlFor(config, repo);
+  const actual = await runGit(dir, ['remote', 'get-url', 'origin']).then(
+    (r) => r.stdout.trim(),
+    () => null,
+  );
+  if (actual !== expected) throw new GitError('the remote of this project does not match its link, link the repository again', 409);
+  const env: Record<string, string> = { ...extra };
+  if (REPO_SLUG.test(repo)) {
     const token = await mintInstallationToken(config, repo);
     if (token) {
       const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
@@ -131,10 +231,6 @@ async function gitEnv(config: ServerConfig, repo: string | undefined, extra: Rec
     }
   }
   return env;
-}
-
-async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }): Promise<{ stdout: string; stderr: string }> {
-  return execFileAsync('git', args, { cwd, env, maxBuffer: 16 * 1024 * 1024 });
 }
 
 export function ensureProjectGitignore(dir: string): void {
@@ -147,15 +243,46 @@ export function ensureProjectGitignore(dir: string): void {
   writeFileSync(file, `${prefix}${missing.join('\n')}\n`, 'utf8');
 }
 
-export async function linkGitRepo(dir: string, config: ServerConfig, repo: string, branch = 'main'): Promise<{ repo: string; branch: string }> {
-  const { url } = remoteUrlFor(config, repo);
-  const safeBranch = validateBranchName(branch);
-  ensureProjectGitignore(dir);
-  if (!existsSync(join(dir, '.git'))) {
-    await runGit(dir, ['init', '-b', safeBranch]);
+const reserved = (path: string): boolean => {
+  const lower = path.toLowerCase();
+  return RESERVED.some((r) => lower === r || lower.startsWith(`${r}/`));
+};
+
+export async function unsafeEntries(dir: string, ref: string): Promise<string[]> {
+  const out = (await runGit(dir, ['ls-tree', '-r', '-z', '--full-tree', ref])).stdout;
+  const bad: string[] = [];
+  for (const entry of out.split('\0')) {
+    if (!entry) continue;
+    const tab = entry.indexOf('\t');
+    const mode = entry.slice(0, entry.indexOf(' '));
+    const path = entry.slice(tab + 1);
+    if (mode === '120000') bad.push(`${path} (a link)`);
+    else if (mode === '160000') bad.push(`${path} (a submodule)`);
+    else if (reserved(path)) bad.push(`${path} (reserved for the server)`);
   }
-  const remotes = await runGit(dir, ['remote']).then((r) => r.stdout.split(/\r?\n/).filter(Boolean)).catch(() => [] as string[]);
+  return bad;
+}
+
+async function assertSafeTree(dir: string, ref: string): Promise<void> {
+  const bad = await unsafeEntries(dir, ref);
+  if (bad.length) {
+    const shown = bad.slice(0, 5).join(', ');
+    throw new GitError(`the remote branch was not taken, since it holds ${shown}${bad.length > 5 ? `, and ${bad.length - 5} more` : ''}`, 422);
+  }
+}
+
+export async function linkGitRepo(dir: string, config: ServerConfig, repo: string, branch = 'main'): Promise<{ repo: string; branch: string }> {
+  const url = remoteUrlFor(config, repo);
+  const safeBranch = await validateBranchName(branch);
+  ensureProjectGitignore(dir);
+  if (!existsSync(join(dir, '.git'))) await runGit(dir, ['init', '-b', safeBranch]);
+  const remotes = await runGit(dir, ['remote']).then(
+    (r) => r.stdout.split(/\r?\n/).filter(Boolean),
+    () => [] as string[],
+  );
   if (remotes.includes('origin')) {
+    const before = await runGit(dir, ['remote', 'get-url', 'origin']).then((r) => r.stdout.trim());
+    if (before !== url) await dropRemoteRefs(dir);
     await runGit(dir, ['remote', 'set-url', 'origin', url]);
   } else {
     await runGit(dir, ['remote', 'add', 'origin', url]);
@@ -163,42 +290,75 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
   return { repo: repo.trim(), branch: safeBranch };
 }
 
-export async function gitStatus(dir: string, branchHint = 'main'): Promise<GitStatusInfo> {
+async function dropRemoteRefs(dir: string): Promise<void> {
+  const refs = await runGit(dir, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin']).then(
+    (r) => r.stdout.split(/\r?\n/).filter(Boolean),
+    () => [] as string[],
+  );
+  for (const ref of refs) await runGit(dir, ['update-ref', '-d', ref]).catch(() => {});
+}
+
+export async function unlinkGitRepo(dir: string): Promise<void> {
+  if (!existsSync(join(dir, '.git'))) return;
+  await runGit(dir, ['remote', 'remove', 'origin']).catch(() => {});
+  await dropRemoteRefs(dir);
+}
+
+export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<GitStatusInfo> {
   if (!existsSync(join(dir, '.git'))) {
-    return { initialized: false, branch: branchHint, remote: null, dirty: false, ahead: 0, behind: 0, files: [] };
+    return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, files: [] };
   }
-  const branch = await runGit(dir, ['symbolic-ref', '--short', 'HEAD'])
-    .then((r) => r.stdout.trim() || branchHint)
-    .catch(() => branchHint);
-  const remote = await runGit(dir, ['remote', 'get-url', 'origin'])
-    .then((r) => r.stdout.trim() || null)
-    .catch(() => null);
+  const branch = await runGit(dir, ['symbolic-ref', '--short', 'HEAD']).then(
+    (r) => r.stdout.trim() || linkedBranch,
+    () => linkedBranch,
+  );
+  const remote = await runGit(dir, ['remote', 'get-url', 'origin']).then(
+    (r) => r.stdout.trim() || null,
+    () => null,
+  );
   const porcelain = await runGit(dir, ['status', '--porcelain', '-uall']).then((r) => r.stdout);
   const files: GitFileStatus[] = porcelain
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => ({ status: line.slice(0, 2).trim() || 'M', path: line.slice(3).trim() }));
-  let ahead = 0;
-  let behind = 0;
-  const counts = await runGit(dir, ['rev-list', '--left-right', '--count', `HEAD...origin/${branch}`])
-    .then((r) => r.stdout.trim())
-    .catch(() => '');
-  if (counts) {
-    const [a, b] = counts.split(/\s+/).map(Number);
-    if (Number.isFinite(a)) ahead = a;
-    if (Number.isFinite(b)) behind = b;
-  }
+  const { ahead, behind } = await aheadBehind(dir, linkedBranch);
   return { initialized: true, branch, remote, dirty: files.length > 0, ahead, behind, files };
+}
+
+async function aheadBehind(dir: string, linkedBranch: string): Promise<{ ahead: number; behind: number }> {
+  const head = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+    (r) => r.stdout.trim(),
+    () => '',
+  );
+  if (!head) return { ahead: 0, behind: 0 };
+  const tracking = `refs/remotes/origin/${linkedBranch}`;
+  const known = await runGit(dir, ['rev-parse', '--verify', '-q', tracking]).then(
+    () => true,
+    () => false,
+  );
+  if (!known) {
+    const count = await runGit(dir, ['rev-list', '--count', 'HEAD']).then((r) => Number(r.stdout.trim()));
+    return { ahead: Number.isFinite(count) ? count : 0, behind: 0 };
+  }
+  const counts = await runGit(dir, ['rev-list', '--left-right', '--count', `HEAD...${tracking}`]).then((r) => r.stdout.trim());
+  const [a, b] = counts.split(/\s+/).map(Number);
+  return { ahead: Number.isFinite(a) ? a : 0, behind: Number.isFinite(b) ? b : 0 };
 }
 
 export async function gitDiff(dir: string): Promise<{ diff: string; truncated: boolean }> {
   if (!existsSync(join(dir, '.git'))) return { diff: '', truncated: false };
-  const tracked = await runGit(dir, ['diff', 'HEAD']).then((r) => r.stdout).catch(() =>
-    runGit(dir, ['diff']).then((r) => r.stdout).catch(() => ''),
+  const tracked = await runGit(dir, ['diff', 'HEAD']).then(
+    (r) => r.stdout,
+    () =>
+      runGit(dir, ['diff']).then(
+        (r) => r.stdout,
+        () => '',
+      ),
   );
-  const untracked = await runGit(dir, ['ls-files', '--others', '--exclude-standard'])
-    .then((r) => r.stdout.split(/\r?\n/).filter(Boolean))
-    .catch(() => [] as string[]);
+  const untracked = await runGit(dir, ['ls-files', '--others', '--exclude-standard']).then(
+    (r) => r.stdout.split(/\r?\n/).filter(Boolean),
+    () => [] as string[],
+  );
   const extra = untracked.length ? `\nUntracked files:\n${untracked.map((f) => `+ ${f}`).join('\n')}\n` : '';
   const combined = `${tracked}${extra}`.trim();
   const MAX = 256 * 1024;
@@ -209,117 +369,210 @@ export async function gitDiff(dir: string): Promise<{ diff: string; truncated: b
 export async function gitLog(dir: string, limit = 30): Promise<GitCommitEntry[]> {
   if (!existsSync(join(dir, '.git'))) return [];
   const cap = Math.max(1, Math.min(100, Math.floor(limit)));
-  const fmt = '%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e';
-  const out = await runGit(dir, ['log', `-n`, String(cap), `--pretty=format:${fmt}`])
-    .then((r) => r.stdout)
-    .catch(() => '');
+  const out = await runGit(dir, ['log', '-n', String(cap), '--pretty=format:%H%x1f%an%x1f%aI%x1f%s%x1e']).then(
+    (r) => r.stdout,
+    () => '',
+  );
   return out
     .split('\x1e')
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map((entry) => {
-      const [sha, shortSha, author, email, date, subject] = entry.split('\x1f');
-      return { sha, shortSha, author, email, date, subject };
+      const [hash, authorName, date, subject] = entry.split('\x1f');
+      return { hash, authorName, date, subject };
     });
 }
 
-export function userGitEmail(user: { login: string; email?: string }): string {
-  return user.email && user.email.includes('@') ? user.email : `${user.login}@users.noreply.github.com`;
+export function userGitEmail(user: { login: string }): string {
+  return `${user.login}@users.noreply.github.com`;
 }
 
-export async function lastCommitTimestampMs(dir: string): Promise<number> {
-  if (!existsSync(join(dir, '.git'))) return 0;
-  const raw = await runGit(dir, ['log', '-1', '--format=%ct']).then((r) => r.stdout.trim()).catch(() => '');
-  const sec = Number(raw);
-  return Number.isFinite(sec) && sec > 0 ? sec * 1000 : 0;
-}
+type Cursor = { lines: number; version: string | null; open: string[] };
 
-export function collectCoAuthors(
-  dir: string,
-  sinceMs: number,
-  primaryUser: Pick<UserRecord, 'id' | 'login' | 'name' | 'email'>,
-  members: { userId: string; login: string; name: string; email?: string }[],
-): CoAuthor[] {
-  const historyPath = join(dir, '.session', 'history.jsonl');
-  if (!existsSync(historyPath)) return [];
-  const byPerson = new Map<string, { name: string; email: string; userId: string }>();
-  for (const m of members) {
-    byPerson.set(personIdOf(m.userId), { name: m.name, email: userGitEmail(m), userId: m.userId });
+const metaPath = (dir: string) => join(dir, '.session', 'git-meta.json');
+
+function readCursor(dir: string): Cursor | null {
+  try {
+    const raw = JSON.parse(readFileSync(metaPath(dir), 'utf8'));
+    if (typeof raw?.lines !== 'number' || !Array.isArray(raw.open)) return null;
+    return { lines: raw.lines, version: typeof raw.version === 'string' ? raw.version : null, open: raw.open.filter((a: unknown) => typeof a === 'string') };
+  } catch {
+    return null;
   }
-  const primaryPerson = personIdOf(primaryUser.id);
-  const candidates: string[] = [];
-  let open: string[] = [];
-  let openAfterCommit = sinceMs === 0;
-  const lines = readFileSync(historyPath, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    let entry: { kind?: string; time?: number; authors?: unknown; author?: unknown };
+}
+
+type Entry = { kind: 'version'; id: string | null; authors: string[] } | { kind: 'open'; author: string } | { kind: 'other' };
+
+function historyEntries(dir: string): Entry[] {
+  const file = join(dir, '.session', 'history.jsonl');
+  if (!existsSync(file)) return [];
+  const text = readFileSync(file, 'utf8');
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines.map((line) => {
     try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (entry.kind === 'version') {
+      const e = JSON.parse(line);
+      if (e.kind === 'version') return { kind: 'version', id: typeof e.id === 'string' ? e.id : null, authors: Array.isArray(e.authors) ? e.authors.filter((a: unknown) => typeof a === 'string') : [] };
+      if (e.kind === 'open' && typeof e.author === 'string') return { kind: 'open', author: e.author };
+    } catch {}
+    return { kind: 'other' };
+  });
+}
+
+function cursorOf(entries: Entry[]): Cursor {
+  let version: string | null = null;
+  let open: string[] = [];
+  for (const e of entries) {
+    if (e.kind === 'version') {
+      version = e.id;
       open = [];
-      if (typeof entry.time !== 'number') continue;
-      openAfterCommit = sinceMs === 0 || entry.time >= sinceMs;
-      if (entry.time >= sinceMs && Array.isArray(entry.authors)) for (const a of entry.authors) if (typeof a === 'string') candidates.push(a);
-    } else if (entry.kind === 'open' && typeof entry.author === 'string') {
-      open.push(entry.author);
-    }
+    } else if (e.kind === 'open') open.push(e.author);
   }
-  if (openAfterCommit) candidates.push(...open);
+  return { lines: entries.length, version, open };
+}
+
+function lastVersionWithin(entries: Entry[], count: number): string | null {
+  for (let i = Math.min(count, entries.length) - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.kind === 'version') return e.id;
+  }
+  return null;
+}
+
+export function changedPeople(dir: string): string[] {
+  const entries = historyEntries(dir);
+  const cursor = readCursor(dir);
+  const people = new Set<string>();
+  if (cursor && entries.length >= cursor.lines && lastVersionWithin(entries, cursor.lines) === cursor.version) {
+    const before = new Set(cursor.open);
+    let first = true;
+    for (const e of entries.slice(cursor.lines)) {
+      if (e.kind === 'open') people.add(e.author);
+      else if (e.kind === 'version') {
+        for (const a of e.authors) if (!first || !before.has(a)) people.add(a);
+        first = false;
+      }
+    }
+    return [...people];
+  }
+  const at = cursor?.version ? entries.findIndex((e) => e.kind === 'version' && e.id === cursor.version) : -1;
+  for (const e of entries.slice(at + 1)) {
+    if (e.kind === 'open') people.add(e.author);
+    else if (e.kind === 'version') for (const a of e.authors) people.add(a);
+  }
+  return [...people];
+}
+
+export function recordCommitCursor(dir: string): void {
+  const cursor = cursorOf(historyEntries(dir));
+  mkdirSync(join(dir, '.session'), { recursive: true });
+  const tmp = `${metaPath(dir)}.${randomBytes(6).toString('hex')}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(cursor)}\n`);
+  renameSync(tmp, metaPath(dir));
+}
+
+export function collectCoAuthors(dir: string, primaryUserId: string | null, members: Member[]): CoAuthor[] {
+  const byPerson = new Map(members.map((m) => [personIdOf(m.userId), m]));
+  const primary = primaryUserId ? personIdOf(primaryUserId) : null;
   const found = new Map<string, CoAuthor>();
-  for (const pid of candidates) {
-    if (pid === primaryPerson || pid === 'file') continue;
+  for (const pid of changedPeople(dir)) {
+    if (pid === primary || pid === 'file') continue;
     const member = byPerson.get(pid);
-    if (member && !found.has(member.userId)) found.set(member.userId, { name: member.name, email: member.email });
+    if (member && !found.has(member.userId)) found.set(member.userId, { name: member.name || member.login, email: userGitEmail(member) });
   }
   return [...found.values()];
 }
 
+async function stageAllowed(dir: string): Promise<void> {
+  await runGit(dir, ['add', '-A']);
+  await runGit(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...RESERVED]);
+  const index = (await runGit(dir, ['ls-files', '-s', '-z'])).stdout;
+  const bad: string[] = [];
+  for (const entry of index.split('\0')) {
+    if (!entry) continue;
+    const mode = entry.slice(0, entry.indexOf(' '));
+    const path = entry.slice(entry.indexOf('\t') + 1);
+    if (mode === '120000' || mode === '160000' || reserved(path)) bad.push(path);
+  }
+  if (bad.length) {
+    await runGit(dir, ['reset', '-q']).catch(() => {});
+    throw new GitError(`nothing was committed, since these files cannot be tracked: ${bad.slice(0, 5).join(', ')}`, 422);
+  }
+}
+
+export async function flushSession(session: ProjectSession | undefined): Promise<void> {
+  if (session && !(await session.disk.flush())) throw new GitError('the deck could not be written to disk, so git was left as it was', 503);
+}
+
 export async function gitCommit(
   dir: string,
-  options: { message: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[] },
+  options: { message: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
 ): Promise<{ committed: boolean; sha: string | null; message: string }> {
+  await flushSession(options.session);
   ensureProjectGitignore(dir);
   if (!existsSync(join(dir, '.git'))) await runGit(dir, ['init', '-b', 'main']);
-  await runGit(dir, ['add', '-A']);
-  await runGit(dir, ['reset', '-q', '--', '.session', '.slides-sync']).catch(() => {});
-  const staged = await runGit(dir, ['diff', '--cached', '--name-only']).then((r) => r.stdout.trim());
+  await stageAllowed(dir);
+  const staged = (await runGit(dir, ['diff', '--cached', '--name-only'])).stdout.trim();
   if (!staged) {
-    const sha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim()).catch(() => null);
+    const sha = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+      (r) => r.stdout.trim(),
+      () => null,
+    );
     return { committed: false, sha, message: 'Nothing to commit' };
   }
   const subject = options.message.trim() || `Update slides (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`;
   const trailers = (options.coAuthors ?? []).map((c) => `Co-authored-by: ${c.name} <${c.email}>`);
   const fullMessage = trailers.length ? `${subject}\n\n${trailers.join('\n')}` : subject;
-  const env = {
-    ...process.env,
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_AUTHOR_NAME: options.authorName,
-    GIT_AUTHOR_EMAIL: options.authorEmail,
-    GIT_COMMITTER_NAME: options.authorName,
-    GIT_COMMITTER_EMAIL: options.authorEmail,
-  };
-  await runGit(dir, ['commit', '-m', fullMessage], env);
-  const sha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim());
+  await runGit(dir, ['commit', '-q', '-m', fullMessage], identity(options.authorName, options.authorEmail));
+  recordCommitCursor(dir);
+  const sha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
   return { committed: true, sha, message: subject };
 }
 
 export async function gitPush(dir: string, config: ServerConfig, repo: string, branch: string): Promise<{ branch: string; sha: string }> {
-  const safeBranch = validateBranchName(branch);
-  const env = await gitEnv(config, repo);
-  await runGit(dir, ['push', '-u', 'origin', `HEAD:refs/heads/${safeBranch}`], env);
-  const sha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim());
+  const safeBranch = await validateBranchName(branch);
+  const env = await transportEnv(dir, config, repo);
+  await runGit(dir, ['push', 'origin', `HEAD:refs/heads/${safeBranch}`], env);
+  await runGit(dir, ['update-ref', `refs/remotes/origin/${safeBranch}`, 'HEAD']);
+  const sha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
   return { branch: safeBranch, sha };
 }
 
-export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<void> {
-  if (!existsSync(join(dir, '.git'))) return;
-  const safeBranch = validateBranchName(branch);
-  const env = await gitEnv(config, repo);
-  await runGit(dir, ['fetch', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
+export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<boolean> {
+  if (!existsSync(join(dir, '.git'))) return false;
+  const safeBranch = await validateBranchName(branch);
+  const env = await transportEnv(dir, config, repo);
+  try {
+    await runGit(dir, ['fetch', '--no-tags', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
+    return true;
+  } catch (e) {
+    if (/couldn't find remote ref/i.test((e as Error).message)) return false;
+    throw e;
+  }
+}
+
+async function freeConflictBranch(dir: string): Promise<string> {
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const name = `slides-conflict-${stamp}-${randomBytes(6).toString('hex')}`;
+    const taken = await runGit(dir, ['show-ref', '--verify', '-q', `refs/heads/${name}`]).then(
+      () => true,
+      () => false,
+    );
+    if (!taken) return name;
+  }
+  throw new GitError('no free name for a conflict branch was found', 500);
+}
+
+async function saveConflict(dir: string, sha: string, env: Record<string, string>): Promise<{ conflictBranch: string; conflictBranchPushed: boolean; pushError?: string }> {
+  const conflictBranch = await freeConflictBranch(dir);
+  await runGit(dir, ['branch', conflictBranch, sha]);
+  try {
+    await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env);
+    return { conflictBranch, conflictBranchPushed: true };
+  } catch (e) {
+    return { conflictBranch, conflictBranchPushed: false, pushError: (e as Error).message };
+  }
 }
 
 export async function gitPullSafe(
@@ -327,112 +580,81 @@ export async function gitPullSafe(
   config: ServerConfig,
   options: { repo: string; branch: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
 ): Promise<GitPullResult> {
-  const safeBranch = validateBranchName(options.branch);
-  if (!existsSync(join(dir, '.git'))) {
-    return { status: 'no-remote', branch: safeBranch, message: 'Git repository is not initialized' };
+  const safeBranch = await validateBranchName(options.branch);
+  if (!existsSync(join(dir, '.git'))) return { status: 'no-remote', branch: safeBranch, message: 'Git repository is not initialized' };
+  await flushSession(options.session);
+  const env = await transportEnv(dir, config, options.repo, identity(options.authorName, options.authorEmail));
+  if (!(await gitFetch(dir, config, options.repo, safeBranch))) {
+    return { status: 'up-to-date', branch: safeBranch, message: `Remote branch ${safeBranch} does not exist yet` };
   }
-  const env = await gitEnv(config, options.repo, {
-    GIT_AUTHOR_NAME: options.authorName,
-    GIT_AUTHOR_EMAIL: options.authorEmail,
-    GIT_COMMITTER_NAME: options.authorName,
-    GIT_COMMITTER_EMAIL: options.authorEmail,
-  });
-
-  try {
-    await runGit(dir, ['fetch', 'origin', safeBranch], env);
-  } catch (e) {
-    const msg = (e as Error).message || '';
-    if (/couldn't find remote ref/i.test(msg)) {
-      return { status: 'up-to-date', branch: safeBranch, message: `Remote branch ${safeBranch} does not exist yet` };
-    }
-    throw e;
-  }
-
-  const remoteSha = await runGit(dir, ['rev-parse', 'FETCH_HEAD']).then((r) => r.stdout.trim());
-  const localSha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim()).catch(() => '');
-  const status = await gitStatus(dir, safeBranch);
+  const tracking = `refs/remotes/origin/${safeBranch}`;
+  const remoteSha = (await runGit(dir, ['rev-parse', tracking])).stdout.trim();
+  await assertSafeTree(dir, remoteSha);
+  const localSha = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+    (r) => r.stdout.trim(),
+    () => '',
+  );
+  const commitLocal = (message: string) =>
+    gitCommit(dir, { message, authorName: options.authorName, authorEmail: options.authorEmail, coAuthors: options.coAuthors, session: options.session });
 
   if (!localSha) {
+    const status = await gitStatus(dir, safeBranch);
     if (!status.dirty) {
-      await runGit(dir, ['checkout', '-B', safeBranch, 'FETCH_HEAD'], env);
+      await runGit(dir, ['checkout', '-q', '-B', safeBranch, remoteSha], env);
+      if (options.session) await options.session.disk.nudge();
       return { status: 'fast-forward', branch: safeBranch, sha: remoteSha, message: 'Checked out remote branch' };
     }
-    const committed = await gitCommit(dir, {
-      message: 'Save local slides before syncing remote',
-      authorName: options.authorName,
-      authorEmail: options.authorEmail,
-      coAuthors: options.coAuthors,
-    });
-    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-    const conflictBranch = `slides-conflict-${stamp}-${randomBytes(2).toString('hex')}`;
-    await runGit(dir, ['branch', conflictBranch, committed.sha!], env);
-    await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env).catch(() => {});
+    const committed = await commitLocal('Save local slides before syncing remote');
+    const saved = await saveConflict(dir, committed.sha!, env);
     return {
       status: 'conflict-branch',
       branch: safeBranch,
-      conflictBranch,
       sha: committed.sha ?? undefined,
-      message: `Remote history differed from uninitialized local files. Preserved local state on branch ${conflictBranch} without adding conflict markers.`,
+      ...saved,
+      message: `The remote history differs from the local files, which were saved on branch ${saved.conflictBranch}.`,
     };
   }
 
-  if (status.dirty) {
-    await gitCommit(dir, {
-      message: 'Save local edits before pull',
-      authorName: options.authorName,
-      authorEmail: options.authorEmail,
-      coAuthors: options.coAuthors,
-    });
-  }
-  const headSha = await runGit(dir, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim());
-  if (headSha === remoteSha) {
-    return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Already up to date' };
-  }
+  if ((await gitStatus(dir, safeBranch)).dirty) await commitLocal('Save local edits before pull');
+  const headSha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
+  if (headSha === remoteSha) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Already up to date' };
 
-  const remoteIsAncestor = await runGit(dir, ['merge-base', '--is-ancestor', remoteSha, headSha]).then(() => true, () => false);
-  if (remoteIsAncestor) {
-    return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Local branch is ahead of remote' };
-  }
+  const isAncestor = (a: string, b: string) =>
+    runGit(dir, ['merge-base', '--is-ancestor', a, b]).then(
+      () => true,
+      () => false,
+    );
+  if (await isAncestor(remoteSha, headSha)) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Local branch is ahead of remote' };
 
-  const localIsAncestor = await runGit(dir, ['merge-base', '--is-ancestor', headSha, remoteSha]).then(() => true, () => false);
-  if (localIsAncestor) {
-    await runGit(dir, ['merge', '--ff-only', remoteSha], env);
+  if (await isAncestor(headSha, remoteSha)) {
+    await runGit(dir, ['merge', '-q', '--ff-only', remoteSha], env);
     if (options.session) await options.session.disk.nudge();
     return { status: 'fast-forward', branch: safeBranch, sha: remoteSha, message: 'Fast-forwarded to remote' };
   }
 
-  let mergeTreeOk = false;
-  let mergedTree = '';
+  let mergedTree: string | null = null;
   try {
     const res = await runGit(dir, ['merge-tree', '--write-tree', headSha, remoteSha], env);
     mergedTree = res.stdout.split(/\r?\n/)[0].trim();
-    mergeTreeOk = /^[0-9a-f]{40}$/i.test(mergedTree);
-  } catch {
-    mergeTreeOk = false;
+  } catch (e) {
+    if (exitCode(e) !== 1) throw e;
   }
 
-  if (mergeTreeOk) {
-    const commitRes = await runGit(
-      dir,
-      ['commit-tree', mergedTree, '-p', headSha, '-p', remoteSha, '-m', `Merge origin/${safeBranch} into ${safeBranch}`],
-      env,
-    );
-    const mergeSha = commitRes.stdout.trim();
-    await runGit(dir, ['reset', '--hard', mergeSha], env);
+  if (mergedTree) {
+    await assertSafeTree(dir, mergedTree);
+    const mergeSha = (await runGit(dir, ['commit-tree', mergedTree, '-p', headSha, '-p', remoteSha, '-m', `Merge origin/${safeBranch} into ${safeBranch}`], env)).stdout.trim();
+    await runGit(dir, ['reset', '-q', '--hard', mergeSha], env);
     if (options.session) await options.session.disk.nudge();
     return { status: 'merged', branch: safeBranch, sha: mergeSha, message: `Merged remote ${safeBranch} cleanly` };
   }
 
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const conflictBranch = `slides-conflict-${stamp}-${randomBytes(2).toString('hex')}`;
-  await runGit(dir, ['branch', conflictBranch, headSha], env);
-  await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env).catch(() => {});
+  const saved = await saveConflict(dir, headSha, env);
   return {
     status: 'conflict-branch',
     branch: safeBranch,
-    conflictBranch,
     sha: headSha,
-    message: `Pull conflicted with remote ${safeBranch}. Saved local state to ${conflictBranch} without modifying live index.html.`,
+    ...saved,
+    message: `The pull conflicted with remote ${safeBranch}. The local state was saved on ${saved.conflictBranch}, and index.html was left as it was.`,
   };
 }
 
@@ -440,96 +662,104 @@ export async function gitCommitAndSync(
   dir: string,
   config: ServerConfig,
   options: { repo: string; branch: string; message: string; authorName: string; authorEmail: string; coAuthors?: CoAuthor[]; session?: ProjectSession },
-): Promise<{ commit: { committed: boolean; sha: string | null; message: string }; pull: GitPullResult; pushed: boolean }> {
-  const commit = await gitCommit(dir, {
-    message: options.message,
-    authorName: options.authorName,
-    authorEmail: options.authorEmail,
-    coAuthors: options.coAuthors,
-  });
+): Promise<{ commit: { committed: boolean; sha: string | null; message: string }; pull: GitPullResult; pushed: boolean; pushError?: string }> {
+  const commit = await gitCommit(dir, options);
   const pull = await gitPullSafe(dir, config, options);
-  let pushed = false;
-  if (pull.status !== 'conflict-branch' && pull.status !== 'no-remote') {
+  if (pull.status === 'conflict-branch' || pull.status === 'no-remote') return { commit, pull, pushed: false };
+  try {
     await gitPush(dir, config, options.repo, options.branch);
-    pushed = true;
+    return { commit, pull, pushed: true };
+  } catch (e) {
+    return { commit, pull, pushed: false, pushError: (e as Error).message };
   }
-  return { commit, pull, pushed };
 }
-
-type BackupSchedule = {
-  repo: string;
-  branch: string;
-  minutes: number;
-};
 
 export class GitAutoBackup {
   private readonly config: ServerConfig;
   private readonly pool: ProjectPool;
+  private readonly load: () => Promise<ScheduledBackup[]>;
   private readonly log: (message: string) => void;
-  private readonly schedules = new Map<string, BackupSchedule>();
-  private timer: ReturnType<typeof setInterval> | null = null;
   private readonly lastRun = new Map<string, number>();
-  private busy = false;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running: Promise<string[]> | null = null;
+  private stopped = false;
 
-  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}) {
+  constructor(config: ServerConfig, pool: ProjectPool, load: () => Promise<ScheduledBackup[]>, log: (message: string) => void = () => {}) {
     this.config = config;
     this.pool = pool;
+    this.load = load;
     this.log = log;
-  }
-
-  configure(projectId: string, schedule: BackupSchedule | null): void {
-    if (!schedule || !schedule.repo || schedule.minutes <= 0) {
-      this.schedules.delete(projectId);
-      return;
-    }
-    this.schedules.set(projectId, schedule);
   }
 
   start(intervalMs = 60_000): void {
     if (this.timer || intervalMs <= 0) return;
-    this.timer = setInterval(() => {
-      void this.tick();
-    }, intervalMs);
+    this.timer = setInterval(() => void this.tick(), intervalMs);
     this.timer.unref();
   }
 
-  stop(): void {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.running?.catch(() => {});
   }
 
-  async tick(now = Date.now()): Promise<string[]> {
-    if (this.busy) return [];
-    this.busy = true;
+  tick(now = Date.now()): Promise<string[]> {
+    if (this.stopped) return Promise.resolve([]);
+    if (this.running) return this.running;
+    this.running = this.runDue(now).finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async runDue(now: number): Promise<string[]> {
     const ran: string[] = [];
+    let schedules: ScheduledBackup[];
     try {
-      for (const [projectId, schedule] of this.schedules.entries()) {
-        const prev = this.lastRun.get(projectId) ?? 0;
-        if (now - prev < schedule.minutes * 60_000) continue;
-        const dir = this.pool.projectDir(projectId);
-        if (!existsSync(join(dir, '.git'))) continue;
-        if (this.pool.isLoaded(projectId)) await this.pool.flushIfLoaded(projectId);
-        const status = await gitStatus(dir, schedule.branch).catch(() => null);
-        if (!status || !status.dirty || !status.remote) continue;
-        this.lastRun.set(projectId, now);
-        try {
-          await gitCommitAndSync(dir, this.config, {
-            repo: schedule.repo,
-            branch: schedule.branch,
-            message: `Auto-backup slides (${new Date(now).toISOString().slice(0, 16).replace('T', ' ')})`,
-            authorName: 'Slides Auto-Backup',
-            authorEmail: 'slides-bot@users.noreply.github.com',
-          });
-          ran.push(projectId);
-        } catch (e) {
-          this.log(`auto-backup failed for ${projectId}: ${(e as Error).message}`);
-        }
+      schedules = await this.load();
+    } catch (e) {
+      this.log(`auto-backup could not read the schedules: ${redact((e as Error).message)}`);
+      return ran;
+    }
+    for (const schedule of schedules) {
+      const { projectId } = schedule;
+      if (this.stopped) break;
+      if (schedule.minutes <= 0 || now - (this.lastRun.get(projectId) ?? 0) < schedule.minutes * 60_000) continue;
+      if (this.pool.isDeleting(projectId)) continue;
+      try {
+        const done = await withGitLock(projectId, () =>
+          this.pool.lease(projectId, schedule.slug, schedule.themeVersion, (session) => this.backup(projectId, schedule, session, now), false),
+        );
+        if (done) ran.push(projectId);
+      } catch (e) {
+        this.log(`auto-backup failed for ${projectId}: ${redact((e as Error).message)}`);
       }
-    } finally {
-      this.busy = false;
     }
     return ran;
+  }
+
+  private async backup(projectId: string, schedule: ScheduledBackup, session: ProjectSession | undefined, now: number): Promise<boolean> {
+    const dir = this.pool.projectDir(projectId);
+    if (!existsSync(join(dir, '.git'))) return false;
+    await flushSession(session);
+    const status = await gitStatus(dir, schedule.branch);
+    if (!status.remote || (!status.dirty && status.ahead === 0)) return false;
+    this.lastRun.set(projectId, now);
+    if (!status.dirty) {
+      await gitPush(dir, this.config, schedule.repo, schedule.branch);
+      return true;
+    }
+    const result = await gitCommitAndSync(dir, this.config, {
+      repo: schedule.repo,
+      branch: schedule.branch,
+      message: `Auto-backup slides (${new Date(now).toISOString().slice(0, 16).replace('T', ' ')})`,
+      authorName: BOT_NAME,
+      authorEmail: BOT_EMAIL,
+      coAuthors: collectCoAuthors(dir, null, schedule.members),
+      session,
+    });
+    if (result.pushError) this.log(`auto-backup of ${projectId} was committed but not pushed: ${result.pushError}`);
+    return true;
   }
 }

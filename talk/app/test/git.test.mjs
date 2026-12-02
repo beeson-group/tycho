@@ -1,20 +1,33 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
-import { collectCoAuthors, createAppJwt } from '../server/git.ts';
+import { collectCoAuthors, createAppJwt, gitEnv, githubHooks, recordCommitCursor } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
+
+const send = (url, init = {}) =>
+  fetch(url, init.method && init.method !== 'GET' ? { ...init, headers: { Origin: new URL(url).origin, 'X-Slides-App': '1', ...init.headers } } : init);
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: PEER_ENV }).trim();
+
+const PEER_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 'Remote Peer',
+  GIT_AUTHOR_EMAIL: 'peer@example.com',
+  GIT_COMMITTER_NAME: 'Remote Peer',
+  GIT_COMMITTER_EMAIL: 'peer@example.com',
+};
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 async function login(base, loginName, name, isOrgMember = false) {
-  const res = await fetch(`${base}/api/auth/dev-login`, {
+  const res = await send(`${base}/api/auth/dev-login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ login: loginName, name, isOrgMember }),
@@ -72,7 +85,7 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   const bob = await login(srv.url, 'bob', 'Bob', true);
   const carol = await login(srv.url, 'carol', 'Carol', true);
 
-  const created = await fetch(`${srv.url}/api/projects`, {
+  const created = await send(`${srv.url}/api/projects`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: 'Git Sync Talk', template: 'blank' }),
@@ -81,63 +94,63 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   const { project } = await created.json();
 
   for (const [who, role] of [[bob, 'editor'], [carol, 'viewer']]) {
-    await fetch(`${srv.url}/api/projects/${project.id}/shares`, {
+    await send(`${srv.url}/api/projects/${project.id}/shares`, {
       method: 'POST',
       headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ login: who.user.login, role }),
     });
-    await fetch(`${srv.url}/api/projects/${project.id}/invite/respond`, {
+    await send(`${srv.url}/api/projects/${project.id}/invite/respond`, {
       method: 'POST',
       headers: { Cookie: who.cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'accept' }),
     });
   }
 
-  const editorLink = await fetch(`${srv.url}/api/projects/${project.id}/git/link`, {
+  const editorLink = await send(`${srv.url}/api/projects/${project.id}/git/link`, {
     method: 'POST',
     headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ repo: bareRemote, branch: 'main' }),
   });
   assert.equal(editorLink.status, 403);
 
-  const bobCreated = await fetch(`${srv.url}/api/projects`, {
+  const bobCreated = await send(`${srv.url}/api/projects`, {
     method: 'POST',
     headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: 'Bob Talk', template: 'blank' }),
   });
   assert.equal(bobCreated.status, 201);
   const bobProject = (await bobCreated.json()).project;
-  const ownerLocalLink = await fetch(`${srv.url}/api/projects/${bobProject.id}/git/link`, {
+  const ownerLocalLink = await send(`${srv.url}/api/projects/${bobProject.id}/git/link`, {
     method: 'POST',
     headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ repo: bareRemote, branch: 'main' }),
   });
   assert.equal(ownerLocalLink.status, 403);
 
-  const viewerCommit = await fetch(`${srv.url}/api/projects/${project.id}/git/commit`, {
+  const viewerCommit = await send(`${srv.url}/api/projects/${project.id}/git/commit`, {
     method: 'POST',
     headers: { Cookie: carol.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: 'Should fail' }),
   });
   assert.equal(viewerCommit.status, 403);
 
-  const linkRes = await fetch(`${srv.url}/api/projects/${project.id}/git/link`, {
+  const linkRes = await send(`${srv.url}/api/projects/${project.id}/git/link`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ repo: bareRemote, branch: 'main', autoBackupMinutes: 5 }),
   });
   assert.equal(linkRes.status, 200);
 
-  const orig = await (await fetch(`${srv.url}/api/projects/${project.id}/files/index.html`, { headers: { Cookie: bob.cookie } })).json();
+  const orig = await (await send(`${srv.url}/api/projects/${project.id}/files/index.html`, { headers: { Cookie: bob.cookie } })).json();
   const bobEdit = orig.text.replace('Start editing here.', 'Bob edited slide one.');
-  const putBob = await fetch(`${srv.url}/api/projects/${project.id}/files/index.html`, {
+  const putBob = await send(`${srv.url}/api/projects/${project.id}/files/index.html`, {
     method: 'PUT',
     headers: { Cookie: bob.cookie },
     body: bobEdit,
   });
   assert.equal(putBob.status, 200);
 
-  const syncRes = await fetch(`${srv.url}/api/projects/${project.id}/git/commit`, {
+  const syncRes = await send(`${srv.url}/api/projects/${project.id}/git/commit`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: 'Initial slide sync', sync: true }),
@@ -166,12 +179,12 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   execFileSync('git', ['-C', peerDir, 'commit', '-m', 'Add macro remotely'], { env: gitEnv });
   execFileSync('git', ['-C', peerDir, 'push', 'origin', 'main'], { env: gitEnv });
 
-  const stale = await (await fetch(`${srv.url}/api/projects/${project.id}/git/status`, { headers: { Cookie: alice.cookie } })).json();
+  const stale = await (await send(`${srv.url}/api/projects/${project.id}/git/status`, { headers: { Cookie: alice.cookie } })).json();
   assert.equal(stale.status.behind, 0);
-  const fetched = await (await fetch(`${srv.url}/api/projects/${project.id}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } })).json();
+  const fetched = await (await send(`${srv.url}/api/projects/${project.id}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } })).json();
   assert.equal(fetched.status.behind, 1);
 
-  const cleanPull = await fetch(`${srv.url}/api/projects/${project.id}/git/pull`, {
+  const cleanPull = await send(`${srv.url}/api/projects/${project.id}/git/pull`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: '{}',
@@ -189,13 +202,13 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   execFileSync('git', ['-C', peerDir, 'push', 'origin', 'main'], { env: gitEnv });
 
   const localDeck = bobEdit.replace('Bob edited slide one.', 'Local conflicting headline.');
-  await fetch(`${srv.url}/api/projects/${project.id}/files/index.html`, {
+  await send(`${srv.url}/api/projects/${project.id}/files/index.html`, {
     method: 'PUT',
     headers: { Cookie: alice.cookie },
     body: localDeck,
   });
 
-  const conflictPull = await fetch(`${srv.url}/api/projects/${project.id}/git/pull`, {
+  const conflictPull = await send(`${srv.url}/api/projects/${project.id}/git/pull`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
     body: '{}',
@@ -203,7 +216,8 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   assert.equal(conflictPull.status, 200);
   const conflictData = await conflictPull.json();
   assert.equal(conflictData.pull.status, 'conflict-branch');
-  assert.match(conflictData.pull.conflictBranch, /^slides-conflict-\d{14}-[0-9a-f]{4}$/);
+  assert.equal(conflictData.pull.conflictBranchPushed, true);
+  assert.match(conflictData.pull.conflictBranch, /^slides-conflict-\d{14}-[0-9a-f]{12}$/);
 
   const liveHtml = readFileSync(join(srv.pool.projectDir(project.id), 'index.html'), 'utf8');
   assert.doesNotMatch(liveHtml, /^<{7}/m);
@@ -214,12 +228,12 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   const remoteBranches = execFileSync('git', ['--git-dir', bareRemote, 'branch', '--list'], { encoding: 'utf8' });
   assert.match(remoteBranches, new RegExp(conflictData.pull.conflictBranch));
 
-  const logRes = await fetch(`${srv.url}/api/projects/${project.id}/git/log`, { headers: { Cookie: carol.cookie } });
+  const logRes = await send(`${srv.url}/api/projects/${project.id}/git/log`, { headers: { Cookie: carol.cookie } });
   assert.equal(logRes.status, 200);
   const { commits } = await logRes.json();
   assert.ok(commits.length >= 2);
 
-  await fetch(`${srv.url}/api/projects/${project.id}/files/references.bib`, {
+  await send(`${srv.url}/api/projects/${project.id}/files/references.bib`, {
     method: 'PUT',
     headers: { Cookie: alice.cookie },
     body: '@article{test2026, author={Test}, title={Auto}, year={2026}}\n',
@@ -228,24 +242,185 @@ test('GitHub sync pane supports co-author attribution, safe pull, branch-on-conf
   assert.deepEqual(ran, [project.id]);
 });
 
-test('collectCoAuthors credits open authors only when their open version began after the last commit', () => {
+test('co-authors are counted from the last commit on, across compaction of the history and auto-backups', () => {
   const dir = mkdtempSync(join(tmpdir(), 'slides-coauthors-test-'));
   try {
     mkdirSync(join(dir, '.session'));
-    const members = ['bob', 'carol', 'dave'].map((login) => ({ userId: `u-${login}`, login, name: login }));
+    const members = ['alice', 'bob', 'carol', 'dave'].map((login) => ({ userId: `u-${login}`, login, name: login }));
     const pid = (login) => personIdOf(`u-${login}`);
-    const primary = { id: 'u-alice', login: 'alice', name: 'alice' };
-    const names = (lines, since) => {
-      writeFileSync(join(dir, '.session', 'history.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
-      return collectCoAuthors(dir, since, primary, members).map((c) => c.name).sort();
-    };
-    assert.deepEqual(names([{ kind: 'version', time: 1000, authors: [pid('bob')] }, { kind: 'open', author: pid('carol') }], 2000), []);
-    assert.deepEqual(
-      names([{ kind: 'version', time: 1000, authors: [pid('bob')] }, { kind: 'open', author: pid('bob') }, { kind: 'version', time: 3000, authors: [pid('carol')] }, { kind: 'open', author: pid('dave') }], 2000),
-      ['carol', 'dave'],
-    );
-    assert.deepEqual(names([{ kind: 'open', author: pid('dave') }], 0), ['dave']);
+    const write = (lines) => writeFileSync(join(dir, '.session', 'history.jsonl'), lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    const names = (primary) => collectCoAuthors(dir, primary, members).map((c) => c.name).sort();
+
+    const first = [{ kind: 'version', id: 'v1', time: 1, authors: [pid('alice'), pid('bob')] }, { kind: 'open', author: pid('carol') }];
+    write(first);
+    assert.deepEqual(names('u-alice'), ['bob', 'carol']);
+    assert.deepEqual(names(null), ['alice', 'bob', 'carol']);
+    recordCommitCursor(dir);
+    assert.deepEqual(names('u-alice'), []);
+
+    const second = [...first, { kind: 'version', id: 'v2', time: 2, authors: [pid('carol'), pid('dave')] }];
+    write(second);
+    assert.deepEqual(names('u-alice'), ['dave']);
+    recordCommitCursor(dir);
+
+    write([{ kind: 'version', id: 'v2', time: 2, authors: [pid('carol'), pid('dave')] }, { kind: 'version', id: 'v3', time: 3, authors: [pid('bob')] }]);
+    assert.deepEqual(names(null), ['bob']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the environment of git holds no secret of the server', () => {
+  const before = process.env.SLIDES_GITHUB_APP_PRIVATE_KEY;
+  process.env.SLIDES_GITHUB_APP_PRIVATE_KEY = 'secret-key';
+  try {
+    const env = gitEnv();
+    assert.equal(env.SLIDES_GITHUB_APP_PRIVATE_KEY, undefined);
+    assert.equal(Object.keys(env).some((k) => k.startsWith('SLIDES_')), false);
+    assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+  } finally {
+    if (before === undefined) delete process.env.SLIDES_GITHUB_APP_PRIVATE_KEY;
+    else process.env.SLIDES_GITHUB_APP_PRIVATE_KEY = before;
+  }
+});
+
+async function gitServer(t, dataDir, extra = {}) {
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], allowLocalGitRemotes: true, githubOrg: 'beeson-group', ...extra });
+  const srv = await startAppServer(config, { log: () => {} });
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await srv.close();
+  };
+  t.after(close);
+  return { srv, close };
+}
+
+const post = (srv, cookie, path, body = {}) =>
+  send(`${srv.url}${path}`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function newProject(srv, who, title) {
+  const res = await post(srv, who.cookie, '/api/projects', { title, template: 'blank' });
+  assert.equal(res.status, 201);
+  return (await res.json()).project;
+}
+
+test('links to GitHub are checked against the account, and only the git routes change them', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-link-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const granted = new Map();
+  const permission = githubHooks.permission;
+  githubHooks.permission = async (_config, repo, loginName) => granted.get(`${repo}:${loginName}`) ?? 'none';
+  t.after(() => {
+    githubHooks.permission = permission;
+  });
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const project = await newProject(srv, bob, 'Bob Talk');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+
+  assert.equal((await post(srv, bob.cookie, `${base}/git/link`, { repo: 'beeson-group/talk' })).status, 403);
+  granted.set('beeson-group/talk:bob', 'read');
+  assert.equal((await post(srv, bob.cookie, `${base}/git/link`, { repo: 'beeson-group/talk' })).status, 403);
+  granted.set('elsewhere/talk:bob', 'admin');
+  assert.equal((await post(srv, bob.cookie, `${base}/git/link`, { repo: 'elsewhere/talk' })).status, 403);
+  granted.set('beeson-group/talk:bob', 'write');
+  for (const branch of ['topic//name', 'HEAD', '-x', 'a..b', 'x@{1}']) {
+    assert.equal((await post(srv, bob.cookie, `${base}/git/link`, { repo: 'beeson-group/talk', branch })).status, 400, branch);
+  }
+  const linked = await post(srv, bob.cookie, `${base}/git/link`, { repo: 'beeson-group/talk', branch: 'slides', autoBackupMinutes: 5 });
+  assert.equal(linked.status, 200);
+  assert.equal(git(dir, 'remote', 'get-url', 'origin'), 'https://github.com/beeson-group/talk.git');
+
+  const patched = await send(`${srv.url}${base}`, {
+    method: 'PATCH',
+    headers: { Cookie: bob.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Renamed', githubRepo: 'elsewhere/evil', githubBranch: 'x', autoBackupMinutes: 1 }),
+  });
+  assert.equal(patched.status, 400);
+  assert.equal((await (await send(`${srv.url}${base}`, { headers: { Cookie: bob.cookie } })).json()).project.title, 'Bob Talk');
+  const status = await (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: bob.cookie } })).json();
+  assert.deepEqual([status.githubRepo, status.githubBranch, status.autoBackupMinutes], ['beeson-group/talk', 'slides', 5]);
+
+  const unlinked = await post(srv, bob.cookie, `${base}/git/unlink`);
+  assert.equal(unlinked.status, 200);
+  assert.equal(git(dir, 'remote'), '');
+  const after = await (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: bob.cookie } })).json();
+  assert.deepEqual([after.githubRepo, after.autoBackupMinutes], [null, 0]);
+  assert.deepEqual(await srv.store.listScheduledBackups(), []);
+});
+
+test('pulls refuse links, submodules, and reserved folders, and fetch failures are reported', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-pull-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Safe Talk');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+  const synced = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Start', sync: true })).json();
+  assert.equal(synced.pushed, true);
+
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  symlinkSync('/etc/hosts', join(peer, 'hosts'));
+  git(peer, 'add', 'hosts');
+  git(peer, 'commit', '-q', '-m', 'Add a link');
+  git(peer, 'push', '-q', 'origin', 'main');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const deck = readFileSync(join(dir, 'index.html'), 'utf8');
+  const linkPull = await post(srv, alice.cookie, `${base}/git/pull`);
+  assert.equal(linkPull.status, 422);
+  assert.match((await linkPull.json()).error, /hosts \(a link\)/);
+
+  git(peer, 'rm', '-q', 'hosts');
+  mkdirSync(join(peer, '.session'));
+  writeFileSync(join(peer, '.session', 'foo'), 'planted\n');
+  git(peer, 'add', '-f', '.session/foo');
+  git(peer, 'commit', '-q', '-m', 'Plant a session file');
+  git(peer, 'push', '-q', 'origin', 'main');
+  const sessionPull = await post(srv, alice.cookie, `${base}/git/pull`);
+  assert.equal(sessionPull.status, 422);
+  assert.match((await sessionPull.json()).error, /\.session\/foo/);
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), deck);
+  assert.equal(existsSync(join(dir, 'hosts')), false);
+  assert.equal(existsSync(join(dir, '.session', 'foo')), false);
+
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: join(root, 'missing.git') })).status, 200);
+  const failed = await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } });
+  assert.equal(failed.status, 200);
+  assert.match((await failed.json()).fetchError, /git fetch failed/);
+});
+
+test('auto-backup schedules survive a restart and push commits that are ahead', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-backup-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const dataDir = join(root, 'data');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  const first = await gitServer(t, dataDir);
+  const alice = await login(first.srv.url, 'alice', 'Alice');
+  const project = await newProject(first.srv, alice, 'Backup Talk');
+  const base = `/api/projects/${project.id}`;
+  assert.equal((await post(first.srv, alice.cookie, `${base}/git/link`, { repo: bare, autoBackupMinutes: 5 })).status, 200);
+  const local = await (await post(first.srv, alice.cookie, `${base}/git/commit`, { message: 'Local only' })).json();
+  assert.equal(local.commit.committed, true);
+  assert.equal(local.status.dirty, false);
+  assert.ok(local.status.ahead > 0);
+  await first.close();
+
+  const { srv } = await gitServer(t, dataDir);
+  assert.deepEqual(
+    (await srv.store.listScheduledBackups()).map((s) => [s.projectId, s.repo, s.minutes]),
+    [[project.id, bare, 5]],
+  );
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now()), [project.id]);
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), local.commit.sha);
+  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now() + 10 * 60_000), []);
 });

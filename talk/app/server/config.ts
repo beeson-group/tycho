@@ -16,6 +16,7 @@ export type ServerConfig = {
   githubClientId: string;
   githubClientSecret: string;
   githubOrg: string;
+  githubAllowedOrgs: string[];
   githubAppId: string;
   githubAppPrivateKey: string;
   githubAppInstallationId: string;
@@ -106,6 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     githubClientId: overrides.githubClientId ?? env.SLIDES_GITHUB_CLIENT_ID ?? '',
     githubClientSecret: overrides.githubClientSecret ?? env.SLIDES_GITHUB_CLIENT_SECRET ?? '',
     githubOrg: overrides.githubOrg ?? env.SLIDES_GITHUB_ORG ?? '',
+    githubAllowedOrgs: (overrides.githubAllowedOrgs ?? (env.SLIDES_GITHUB_ALLOWED_ORGS ?? '').split(',')).map((s) => s.trim()).filter(Boolean),
     githubAppId: overrides.githubAppId ?? env.SLIDES_GITHUB_APP_ID ?? '',
     githubAppPrivateKey,
     githubAppInstallationId: overrides.githubAppInstallationId ?? env.SLIDES_GITHUB_APP_INSTALLATION_ID ?? '',

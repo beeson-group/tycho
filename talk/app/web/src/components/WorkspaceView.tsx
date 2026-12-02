@@ -82,7 +82,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [gitDiffText, setGitDiffText] = useState('');
   const [gitShowDiff, setGitShowDiff] = useState(false);
   const [gitCommits, setGitCommits] = useState<GitCommitEntry[]>([]);
-  const [gitConflictBranch, setGitConflictBranch] = useState<string | null>(null);
+  const [gitConflict, setGitConflict] = useState<{ branch: string; pushed: boolean } | null>(null);
+  const [gitFetchError, setGitFetchError] = useState<string | null>(null);
   const [gitBusy, setGitBusy] = useState(false);
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
@@ -384,6 +385,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     try {
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch), api.gitLog(projectId)]);
       setGitInfo(st.status);
+      setGitFetchError(st.fetchError);
       setGitRepoInput(st.githubRepo ?? '');
       setGitBranchInput(st.githubBranch || 'main');
       setGitAutoMinutes(st.autoBackupMinutes ?? 0);
@@ -404,7 +406,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     if (!canManage) return;
     setGitBusy(true);
     try {
-      await api.gitLink(projectId, { repo: gitRepoInput.trim(), branch: gitBranchInput.trim() || 'main', autoBackupMinutes: gitAutoMinutes });
+      if (gitRepoInput.trim()) await api.gitLink(projectId, { repo: gitRepoInput.trim(), branch: gitBranchInput.trim() || 'main', autoBackupMinutes: gitAutoMinutes });
+      else await api.gitUnlink(projectId);
       await loadMeta();
       await loadGit();
       setStatusNote(gitRepoInput.trim() ? `Linked ${gitRepoInput.trim()}` : 'Unlinked GitHub repository');
@@ -422,9 +425,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       const res = await api.gitCommit(projectId, { message: gitMessage.trim() || undefined, sync });
       setGitMessage('');
       setGitInfo(res.status);
-      if (res.pull?.conflictBranch) setGitConflictBranch(res.pull.conflictBranch);
-      else setGitConflictBranch(null);
-      setStatusNote(res.pull?.conflictBranch ? `Saved conflict branch ${res.pull.conflictBranch}` : sync ? 'Committed and synced' : res.commit.message);
+      setGitConflict(res.pull?.conflictBranch ? { branch: res.pull.conflictBranch, pushed: !!res.pull.conflictBranchPushed } : null);
+      if (res.pushError) setError(`Committed, but not pushed: ${res.pushError}`);
+      setStatusNote(res.pull?.conflictBranch ? `Saved conflict branch ${res.pull.conflictBranch}` : sync && res.pushed ? 'Committed and synced' : res.commit.message);
       await loadGit();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Git commit failed');
@@ -439,8 +442,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     try {
       const res = await api.gitPull(projectId);
       setGitInfo(res.status);
-      if (res.pull.conflictBranch) setGitConflictBranch(res.pull.conflictBranch);
-      else setGitConflictBranch(null);
+      setGitConflict(res.pull.conflictBranch ? { branch: res.pull.conflictBranch, pushed: !!res.pull.conflictBranchPushed } : null);
       setStatusNote(res.pull.message);
       await loadGit();
     } catch (err) {
@@ -708,14 +710,25 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             <div className="drawer-body">
               <div className="row" style={{ flexWrap: 'wrap' }}>
                 <span className="chip">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
-                {gitInfo?.dirty ? <span className="chip warn">{gitInfo.files.length} changed</span> : <span className="chip accent">Clean</span>}
+                {gitFetchError ? (
+                  <span className="chip warn" title={gitFetchError}>
+                    Fetch failed
+                  </span>
+                ) : gitInfo?.dirty ? (
+                  <span className="chip warn">{gitInfo.files.length} changed</span>
+                ) : (
+                  <span className="chip accent">Clean</span>
+                )}
                 {gitInfo && gitInfo.ahead > 0 && <span className="chip">↑{gitInfo.ahead}</span>}
                 {gitInfo && gitInfo.behind > 0 && <span className="chip">↓{gitInfo.behind}</span>}
               </div>
 
-              {gitConflictBranch && (
+              {gitFetchError && <div className="error-line">Could not fetch from GitHub: {gitFetchError}</div>}
+
+              {gitConflict && (
                 <div className="error-line">
-                  Remote pull conflicted. Local slides were preserved on branch <code className="mono">{gitConflictBranch}</code> with no conflict markers written into index.html.
+                  Remote pull conflicted. Local slides were preserved on branch <code className="mono">{gitConflict.branch}</code> with no conflict markers written into index.html.
+                  {gitConflict.pushed ? ' The branch was pushed to GitHub.' : ' The branch exists on this server only, since it could not be pushed.'}
                 </div>
               )}
 
@@ -794,15 +807,15 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                   </span>
                 ) : (
                   gitCommits.map((c) => (
-                    <div className="stack" key={c.sha} style={{ gap: 2, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
+                    <div className="stack" key={c.hash} style={{ gap: 2, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
                       <div className="row" style={{ justifyContent: 'space-between' }}>
                         <strong style={{ fontSize: 12 }}>{c.subject}</strong>
                         <span className="mono muted" style={{ fontSize: 11 }}>
-                          {c.shortSha}
+                          {c.hash.slice(0, 7)}
                         </span>
                       </div>
                       <span className="muted" style={{ fontSize: 11 }}>
-                        {c.author} · {new Date(c.date).toLocaleString()}
+                        {c.authorName} · {new Date(c.date).toLocaleString()}
                       </span>
                     </div>
                   ))

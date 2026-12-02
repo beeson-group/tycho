@@ -120,6 +120,18 @@ export type OAuthAuthInput = {
   sessionExpiresAt: number;
 };
 
+export type GitBinding = { repo: string | null; branch: string; minutes: number };
+
+export type ScheduledBackup = {
+  projectId: string;
+  slug: string;
+  themeVersion: string;
+  repo: string;
+  branch: string;
+  minutes: number;
+  members: { userId: string; login: string; name: string }[];
+};
+
 export interface AppStore {
   authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }>;
   whoami(tokenHash: string): Promise<UserRecord | null>;
@@ -133,12 +145,14 @@ export interface AppStore {
   getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null>;
   getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null>;
   getByShowToken(showToken: string): Promise<ShownProject | null>;
-  createProject(tokenHash: string, input: { slug: string; title: string; kind: ProjectKind; themeVersion: string; githubRepo?: string; githubBranch?: string }): Promise<ProjectRecord>;
+  createProject(tokenHash: string, input: { slug: string; title: string; kind: ProjectKind; themeVersion: string }): Promise<ProjectRecord>;
   updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
   ): Promise<ProjectRecord>;
+  setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
+  listScheduledBackups(): Promise<ScheduledBackup[]>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
   rollbackProjectCreation(projectId: string): Promise<void>;
   shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }>;
@@ -403,7 +417,7 @@ export class FileStore implements AppStore {
 
   async createProject(
     tokenHash: string,
-    input: { slug: string; title: string; kind: ProjectKind; themeVersion: string; githubRepo?: string; githubBranch?: string },
+    input: { slug: string; title: string; kind: ProjectKind; themeVersion: string },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const now = Date.now();
@@ -415,8 +429,6 @@ export class FileStore implements AppStore {
       ownerId: user.id,
       themeVersion: input.themeVersion,
       showLinkEnabled: false,
-      githubRepo: input.githubRepo,
-      githubBranch: input.githubBranch,
       sizeBytes: 0,
       archived: false,
       createdAt: now,
@@ -430,23 +442,16 @@ export class FileStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
     if (role !== 'admin' && role !== 'owner' && role !== 'editor') throw new Error('editor permission required');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
-    if (patch.githubRepo !== undefined || patch.githubBranch !== undefined || patch.autoBackupMinutes !== undefined) {
-      if (role !== 'admin' && role !== 'owner') throw new Error('owner permission required');
-    }
-    if (patch.autoBackupMinutes !== undefined && !(Number.isFinite(patch.autoBackupMinutes) && patch.autoBackupMinutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
     const before = { ...project };
     if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
-    if (patch.githubRepo !== undefined) project.githubRepo = patch.githubRepo || undefined;
-    if (patch.githubBranch !== undefined) project.githubBranch = patch.githubBranch || undefined;
-    if (patch.autoBackupMinutes !== undefined) project.autoBackupMinutes = patch.autoBackupMinutes;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();
     try {
@@ -456,6 +461,31 @@ export class FileStore implements AppStore {
       throw e;
     }
     return { ...project };
+  }
+
+  async setGitBinding(projectId: string, binding: GitBinding): Promise<void> {
+    const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
+    if (!project) throw new Error('project not found');
+    if (!(Number.isFinite(binding.minutes) && binding.minutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
+    project.githubRepo = binding.repo || undefined;
+    project.githubBranch = binding.branch || undefined;
+    project.autoBackupMinutes = binding.repo ? Math.floor(binding.minutes) : 0;
+    project.updatedAt = Date.now();
+    this.save();
+  }
+
+  async listScheduledBackups(): Promise<ScheduledBackup[]> {
+    const out: ScheduledBackup[] = [];
+    for (const p of this.state.projects) {
+      if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) continue;
+      const ids = [p.ownerId, ...this.state.memberships.filter((m) => m.projectId === p.id && m.status === 'accepted').map((m) => m.userId)];
+      const members = ids
+        .map((id) => this.state.users.find((u) => u.id === id))
+        .filter((u): u is UserRecord => !!u)
+        .map((u) => ({ userId: u.id, login: u.login, name: u.name }));
+      out.push({ projectId: p.id, slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members });
+    }
+    return out;
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
@@ -768,7 +798,7 @@ export class ConvexStore implements AppStore {
 
   async createProject(
     tokenHash: string,
-    input: { slug: string; title: string; kind: ProjectKind; themeVersion: string; githubRepo?: string; githubBranch?: string },
+    input: { slug: string; title: string; kind: ProjectKind; themeVersion: string },
   ): Promise<ProjectRecord> {
     return clean<ProjectRecord>(await this.m('projects:createProject', { tokenHash, ...input }));
   }
@@ -776,9 +806,17 @@ export class ConvexStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
   ): Promise<ProjectRecord> {
     return clean<ProjectRecord>(await this.m('projects:updateProject', { tokenHash, projectId, ...patch }));
+  }
+
+  async setGitBinding(projectId: string, binding: GitBinding): Promise<void> {
+    await this.m('projects:setGitBinding', { secret: this.secret, projectId, repo: binding.repo ?? '', branch: binding.branch, minutes: binding.minutes });
+  }
+
+  listScheduledBackups(): Promise<ScheduledBackup[]> {
+    return this.q('projects:listScheduledBackups', { secret: this.secret });
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {

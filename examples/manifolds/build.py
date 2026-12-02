@@ -73,7 +73,15 @@ def cleared(arc: np.ndarray, orbit: np.ndarray) -> slice:
     return slice(int(far[0]), int(far[-1]) + 1) if far.size else slice(0, 0)
 
 
-def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page: bool, slide: str | None = None) -> None:
+def build(
+    input_path: Path,
+    out_dir: Path,
+    arcs_per_leg: int | None,
+    write_page: bool,
+    slide: str | None = None,
+    preview: bool = False,
+    runtime: str | None = None,
+) -> Path:
     source = read_input(input_path)
     cases = source.meta["cases"]
     if slide is not None:
@@ -84,7 +92,7 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
     start, grown = -manifold_time, longest_period + manifold_time
     clock_range = (start, start + (grown - start) * LOOP_SECONDS / GROWTH_SECONDS)
     title = "Invariant manifolds of Earth-Moon periodic orbits in the circular restricted three-body problem"
-    scene = ty.Scene(title=title, theme=None if slide is None else SLIDE_THEMES[slide])
+    scene = ty.Scene(title=None if preview else title, theme=None if slide is None else SLIDE_THEMES[slide])
     rotating, earth, moon = declare_frames(scene, slide)
 
     t0 = time.time()
@@ -153,7 +161,7 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
     legs_of = {leg: ty.by_tags(case=case, kind="manifold", stability=leg[0], side=leg[1]) for leg in LEGS}
     scene.clock("epoch", channels=["time"], labels=["time"], range=list(clock_range), frame_count=FRAME_COUNT, seconds=LOOP_SECONDS)
     layers = []
-    highlight = None if slide is not None else {"input": departure, "width": 2.5, "opacity": 1.0}
+    highlight = None if slide is not None or preview else {"input": departure, "width": 2.5, "opacity": 1.0}
     for leg, query in legs_of.items():
         layers.append(
             ty.trajectories(
@@ -190,6 +198,11 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
         scene.layout(ty.split("col", 0.5, "inertial", "rotating"))
         scene.playback()
         scene.readout("panel", frame)
+    elif preview:
+        scene.layout(ty.split("row", 0.5, "rotating", "inertial"))
+        scene.tabs(case, label="orbit")
+        scene.tabs(frame, label="frame")
+        scene.playback()
     else:
         scene.layout(ty.split("row", 0.5, "rotating", "inertial"))
         scene.tabs(case, label="orbit")
@@ -211,13 +224,15 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
             " TU",
         )
 
-    name = "manifolds" if slide is None else f"manifolds-slide-{slide}"
+    name = "manifolds-preview" if preview else "manifolds" if slide is None else f"manifolds-slide-{slide}"
     out_dir.mkdir(parents=True, exist_ok=True)
     scene.write(out_dir / f"{name}.tys", out_dir / f"{name}.tyd")
     print(f"wrote {out_dir / f'{name}.tyd'} ({(out_dir / f'{name}.tyd').stat().st_size / 1e6:.1f} MB) in {time.time() - t0:.1f} s")
+    page = out_dir / f"{name}.html"
     if write_page:
-        sizes = scene.write_html(out_dir / f"{name}.html")
-        print(f"wrote {out_dir / f'{name}.html'} ({sizes['page'] / 1e6:.1f} MB)")
+        sizes = scene.write_html(page, title=title, autoplay=preview, minimal="slide" if preview else False, runtime=runtime)
+        print(f"wrote {page} ({sizes['page'] / 1e6:.1f} MB)")
+    return page
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -229,8 +244,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--arcs", type=int, default=None, help="keep the first N arcs of every leg for a quick run")
     parser.add_argument("--no-page", action="store_true", help="write the two files without the HTML page")
     parser.add_argument("--slide", choices=("dark", "light"), default=None, help="write the slide variant for the video in this mode")
+    parser.add_argument("--preview", action="store_true", help="write the variant for the preview on a website, manifolds-preview.html")
     args = parser.parse_args(argv)
-    build(args.input, args.out, args.arcs, not args.no_page, args.slide)
+    build(args.input, args.out, args.arcs, not args.no_page, args.slide, args.preview)
 
 
 if __name__ == "__main__":

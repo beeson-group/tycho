@@ -51,7 +51,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `data` | A URL of `data.tyd`, or a CSS selector of such a block |
 | `theme` | `dark` or `light`, a built-in palette in place of the theme of the scene |
 | `autoplay` | Plays once the scene is loaded and the element is visible |
-| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state |
+| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. A kiosk viewer, and one with `minimal="slide"`, take any height, and any other viewer is at least 240 px high |
 | `minimal` | Hides the Add panel group, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel group, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video button, and cancels an export started from it. `exportVideo` still works |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |

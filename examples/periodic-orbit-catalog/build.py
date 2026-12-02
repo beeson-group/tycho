@@ -174,7 +174,7 @@ def module(catalog_js: str, page_js: str) -> str:
     return f"{catalog}\n;\n{page}"
 
 
-def page_html(data: bytes, css: str, script: str, runtime: str) -> str:
+def page_html(data: bytes, css: str, script: str, runtime: str, preview: bool = False) -> str:
     for name, text, tag in (("page.css", css, "</style"), ("the module", script, "</script"), ("the runtime", runtime, "</script")):
         if tag in text.lower():
             raise SystemExit(f"{name} holds {tag}, which would end its element of the page")
@@ -184,7 +184,7 @@ def page_html(data: bytes, css: str, script: str, runtime: str) -> str:
             f"the base64 of the catalog is {len(encoded):,} characters, over the {MAX_STRING:,} that Chrome holds in one string"
         )
     return (
-        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f'<!doctype html>\n<html lang="en"{" data-preview" if preview else ""}>\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{TITLE}</title>\n<style>\n{css}\n</style>\n</head>\n<body>\n"
         f'<script type="application/octet-stream" id="catalog-data" data-encoding="base64">{encoded}</script>\n'
@@ -198,15 +198,17 @@ def _read(name: str, fallback: str) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else fallback
 
 
-def build(input_path: Path, out_dir: Path, members: int = MEMBERS, rule: str = "arc", runtime: str | None = None) -> Path:
+def build(
+    input_path: Path, out_dir: Path, members: int = MEMBERS, rule: str = "arc", runtime: str | None = None, preview: bool = False
+) -> Path:
     source = read_input(input_path)
     writer = page_container(source, members, rule)
     data = writer.to_bytes()
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"{NAME}.tyd").write_bytes(data)
     script = module(_read("catalog.js", ""), _read("page.js", PLACEHOLDER))
-    html = page_html(data, _read("page.css", ""), script, runtime_js() if runtime is None else runtime)
-    page = out_dir / f"{NAME}.html"
+    html = page_html(data, _read("page.css", ""), script, runtime_js() if runtime is None else runtime, preview)
+    page = out_dir / f"{NAME}-preview.html" if preview else out_dir / f"{NAME}.html"
     page.write_text(html, encoding="utf-8")
     branches = writer.meta["catalog"]["branches"]
     count = sum(b["count"] for b in branches if not b["mirror_of"])
@@ -214,12 +216,12 @@ def build(input_path: Path, out_dir: Path, members: int = MEMBERS, rule: str = "
     return page
 
 
-def build_sample(out_dir: Path, runtime: str | None = None) -> Path:
+def build_sample(out_dir: Path, runtime: str | None = None, preview: bool = False) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as scratch:
         packed = Path(scratch) / "sample-input.tyd"
         load_pack().pack(HERE / "sample", None, packed)
-        return build(packed, out_dir, runtime=runtime)
+        return build(packed, out_dir, runtime=runtime, preview=preview)
 
 
 def literal(name: str, file: str = "page.js"):
@@ -349,13 +351,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--compare", metavar="KEY", help="print the members of the branch KEY that each rule keeps, and write nothing")
     parser.add_argument("--sample", type=Path, metavar="OUT", help="build a small page from the answers in sample/ into OUT")
     parser.add_argument("--slide", action="store_true", help=f"write the variant for a slide of a talk, {NAME}-slide.html, alone")
+    parser.add_argument("--preview", action="store_true", help=f"write the variant for the preview on a website, {NAME}-preview.html")
     args = parser.parse_args(argv)
     if args.members < 2:
         parser.error("--members must be at least 2")
     if args.sample:
-        build_sample(args.sample)
+        build_sample(args.sample, preview=args.preview)
     elif args.slide:
         build_slide(args.input, args.out, args.members, args.rule)
+    elif args.preview:
+        build(args.input, args.out, args.members, args.rule, preview=True)
     elif args.compare:
         print(json.dumps(compare(read_input(args.input), args.compare, args.members)))
     else:

@@ -20,7 +20,7 @@ pytycho and `@beeson-group/tycho` are released together from one tag, and both p
 
 Run the steps below from the repository root of a checkout of the tag, with the runtime built, the three inputs of step 2 in `examples/broucke/`, `examples/manifolds/`, and `examples/periodic-orbit-catalog/`, and Google Chrome and ffmpeg installed.
 
-1. Build the example pages and the slide variants of s-to-z and of the catalog.
+1. Build the example pages, the slide variants of s-to-z and of the catalog, and the preview variant of each page, i.e. the page that claudiovestini.com shows in an iframe.
    ```sh
    uv run python examples/broucke/build.py
    uv run python examples/manifolds/build.py
@@ -28,6 +28,10 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    uv run python examples/s-to-z/build.py --slide
    uv run python examples/periodic-orbit-catalog/build.py
    uv run python examples/periodic-orbit-catalog/build.py --slide
+   uv run python examples/broucke/build.py --preview
+   uv run python examples/manifolds/build.py --preview
+   uv run python examples/s-to-z/build.py --preview
+   uv run python examples/periodic-orbit-catalog/build.py --preview
    ```
 2. Take the poster of each page, i.e. the still shown above the link to the page in the gallery of the docs, at 1920 by 1080 in the middle of the loop.
    ```sh
@@ -41,14 +45,15 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    ffmpeg -v error -y -i recording.mov -vf "setpts=PTS/1.5,fps=15,scale=960:-2:flags=lanczos,palettegen=max_colors=256:stats_mode=full" broucke-palette.png
    ffmpeg -v error -y -i recording.mov -i broucke-palette.png -lavfi "setpts=PTS/1.5,fps=15,scale=960:-2:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" -loop 0 broucke.gif
    ```
-4. Upload the pages, the slide variants, the posters, the inputs, and the GIF to the release.
+4. Upload the pages, the slide and preview variants, the posters, the inputs, and the GIF to the release.
    ```sh
    gh release upload vX.Y.Z \
-     examples/broucke/broucke.html examples/broucke/broucke.png examples/broucke/broucke-input.tyd \
-     examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-input.tyd \
-     examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png examples/s-to-z/s-to-z-slide.html \
+     examples/broucke/broucke.html examples/broucke/broucke.png examples/broucke/broucke-preview.html examples/broucke/broucke-input.tyd \
+     examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-preview.html \
+     examples/manifolds/manifolds-input.tyd \
+     examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png examples/s-to-z/s-to-z-slide.html examples/s-to-z/s-to-z-preview.html \
      examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png \
-     examples/periodic-orbit-catalog/periodic-orbit-catalog-slide.html \
+     examples/periodic-orbit-catalog/periodic-orbit-catalog-slide.html examples/periodic-orbit-catalog/periodic-orbit-catalog-preview.html \
      examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd \
      --clobber --repo beeson-group/tycho
    gh release upload vX.Y.Z broucke.gif --repo beeson-group/tycho

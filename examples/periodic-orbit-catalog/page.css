@@ -996,3 +996,22 @@ tbody td button {
     font-size: 14px;
   }
 }
+
+:root[data-preview] :is(#title, #filters, #clock, #table, #about, #divider) {
+  display: none;
+}
+
+:root[data-preview] #first {
+  min-height: 0;
+}
+
+@media (max-width: 1000px) {
+  :root[data-preview] :is(#menus, #member, #chart) {
+    display: none;
+  }
+
+  :root[data-preview] #stage {
+    height: 100dvh;
+    min-height: 0;
+  }
+}

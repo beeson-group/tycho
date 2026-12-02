@@ -101,10 +101,13 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
+const KIOSK_PARTS = ['panels', 'picker', 'gradients'] as const;
+
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
   font-family: inherit; font-size: 13px; font-style: normal; font-weight: 400; line-height: 1.4; letter-spacing: normal;
   text-align: left; text-transform: none; overflow: hidden; min-height: 240px; }
+:host([kiosk]), :host([minimal~='slide']) { min-height: 0; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .out { visibility: hidden; }
@@ -113,7 +116,11 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk-gradients .cbar-t, .root.kiosk-gradients .cbar-n { display: none; }
+.root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }
+.root.kiosk-picker > .picker { position: relative; right: auto; bottom: auto; grid-area: 1 / 2 / -1 / 3; align-self: center; margin: 10px 10px 10px 0; }
+.root.kiosk-picker > .picker[hidden] { display: flex !important; visibility: hidden; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
@@ -376,6 +383,8 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
   .picker { right: 8px; bottom: 8px; max-height: calc(100% - 16px); }
   .picker:not(.collapsed) { left: 8px; right: 8px; width: auto; max-width: none; }
   .picker-body { align-items: center; }
+  .root.kiosk-picker { grid-template-columns: minmax(0, 1fr); }
+  .root.kiosk-picker > .picker { position: absolute; grid-area: auto; align-self: auto; margin: 0; }
 }
 `;
 
@@ -738,6 +747,7 @@ export class TychoViewerElement extends Base {
   }
   private twin: 'kiosk' | 'picture' | null = null;
   private minimal = false;
+  private keepPicker = false;
   private keepPanels = false;
   private slideMode = false;
   private loading = false;
@@ -854,6 +864,8 @@ export class TychoViewerElement extends Base {
     const minTokens = this.minimal ? (this.getAttribute('minimal') ?? '').split(/\s+/) : [];
     this.keepPanels = minTokens.includes('panels');
     this.slideMode = minTokens.includes('slide');
+    const kept = this.hasAttribute('kiosk') ? (this.getAttribute('kiosk') ?? '').split(/\s+/) : [];
+    this.keepPicker = kept.includes('picker');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
     style.textContent = STYLE;
@@ -862,6 +874,7 @@ export class TychoViewerElement extends Base {
       'div',
       `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}`,
     );
+    for (const part of KIOSK_PARTS) if (kept.includes(part)) this.root.classList.add(`kiosk-${part}`);
     this.header = el('header');
     this.titleEl = el('h1');
     this.varsEl = el('div', 'vars');
@@ -2447,7 +2460,7 @@ export class TychoViewerElement extends Base {
         const picker = new PoleZeroPicker(c as Points2dControl, mobile, (updates) => {
           this.byControl(() => this.store!.update((s) => updates.reduce((acc, [id, val]) => withInput(scene, acc, id, val), s)));
         });
-        this.panelArea.appendChild(picker.el);
+        (this.keepPicker ? this.root : this.panelArea).appendChild(picker.el);
         this.pickers.push(picker);
         continue;
       }

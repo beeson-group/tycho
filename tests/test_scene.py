@@ -632,6 +632,18 @@ def test_build_html_and_build_embed_write_the_same_element(tmp_path):
     assert '<tycho-viewer minimal="slide">' in page
 
 
+def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(tmp_path):
+    scene = rotating_loop()
+    document, data = scene.to_document(), scene.to_container()
+    assert "<tycho-viewer autoplay>" in ty.build_html(document, data, runtime="", autoplay=True)
+    assert '<tycho-viewer kiosk="panels picker">' in ty.build_html(document, data, runtime="", kiosk="panels picker")
+    assert ty.build_embed(document, data, kiosk="panels picker") in ty.build_html(document, data, runtime="", kiosk="panels picker")
+    assert "<tycho-viewer>" in ty.build_html(document, data, runtime="", kiosk="", autoplay=False)
+    out = tmp_path / "preview.html"
+    scene.write_html(out, kiosk="gradients", autoplay=True, runtime="")
+    assert '<tycho-viewer kiosk="gradients" autoplay>' in out.read_text(encoding="utf-8")
+
+
 def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
     scene = rotating_loop()
     document, data = scene.to_document(), scene.to_container()

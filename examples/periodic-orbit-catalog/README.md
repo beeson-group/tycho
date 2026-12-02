@@ -138,6 +138,10 @@ The folder `sample` holds a few of JPL's answers of the Earth-Moon system, trimm
 
 With `--slide`, the script writes only `periodic-orbit-catalog-slide.html`, a page for a slide of a talk. Its `<tycho-viewer minimal="slide">` is written in its HTML, so that a host page can set `autoplay` and `noexport` on it. The page does not hold the catalog, the side panel, or `page.js`. The viewer shows the branch `SLIDE` in the colors of the dark page, in the rotating frame. Its camera looks from where the camera of the page looks at first, and it frames the family in a panel of 16:9. The `SLIDE_MEMBERS` members that the page previews are drawn faint. They are taken from the members that the page built with the same `--members` and `--rule` keeps. The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock. The script integrates these members with the integrator of `bifurcations.py` and samples them as the page does. It reads the colors, the clock, the tolerances, and the numbers of samples from `page.js` and `catalog.js`.
 
+### Preview
+
+With `--preview`, the script writes `periodic-orbit-catalog-preview.html`, the page that claudiovestini.com shows in a 16:9 iframe. It is the page with `data-preview` on its `<html>` element. The page then hides its title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns, and its viewer plays on load as a kiosk viewer that keeps its panel headers. Below 1000 px, only the viewer is shown. With `--sample OUT`, the preview is written from the answers in `sample/`.
+
 ## Packing the input
 
 Packs JPL's Three-Body Periodic Orbit Catalog, and the members that continue it, into one TyCHO data container.

@@ -2062,10 +2062,10 @@ export interface Scene {
    */
   clock: Clock;
   /**
-   * The panels that a page may show are declared here by id. (rule `panel`)
+   * The panels that a page may show are declared here by id. (rules `panel` and `parameter-panel`)
    */
   panels: {
-    [k: string]: Panel | undefined;
+    [k: string]: Panel | ParameterPanel | undefined;
   };
   /**
    * The controls are the widgets on the page that set an input or drive the clock. (rule `control`)
@@ -2378,6 +2378,62 @@ export interface Keyframed {
    * The value is given by these keyframes. (rule `keyframes`)
    */
   keyframes: Keyframes;
+}
+/**
+ * A parameter panel plots one parameter against another for the members of trajectory sets, one point per member. (rule `parameter-panel`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "parameterPanel".
+ */
+export interface ParameterPanel {
+  /**
+   * The kind is "parameters".
+   */
+  kind: 'parameters';
+  /**
+   * The name shown in the header of the panel is plain text, and the id of the panel by default.
+   */
+  label?: string;
+  /**
+   * The parameter of the horizontal axis is given by its name or by an input of kind choice whose values are names of parameters.
+   */
+  x: Name | InputRef;
+  /**
+   * The parameter of the vertical axis is given by its name or by an input of kind choice whose values are names of parameters.
+   */
+  y: Name | InputRef;
+  /**
+   * The axis of each parameter named here is logarithmic, and the list is empty by default.
+   */
+  log?: Name[];
+  /**
+   * The layers are drawn in the order of this list.
+   */
+  layers: ParameterLayer[];
+}
+/**
+ * A layer of a parameter panel plots every member of the trajectory sets that its set query matches. (rule `parameter-panel`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "parameterLayer".
+ */
+export interface ParameterLayer {
+  /**
+   * Every member of every trajectory set that this query matches is plotted.
+   */
+  sets: SetQuery;
+  /**
+   * The member that the shared input of kind parameter with this id shows is marked, and a pick of a member sets this input.
+   */
+  input?: Id;
+  /**
+   * The points take this fixed color or a colormap over a parameter, and the color of the theme's lines by default.
+   */
+  color?: ColorSpec;
+  /**
+   * With true, the default, the members of each set are joined by a line in the order of their indices.
+   */
+  line?: boolean;
 }
 /**
  * One named preset for a points_2d control.

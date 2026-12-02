@@ -3,7 +3,7 @@
  * spec/scene.schema.json, and the types therefore cannot drift apart from the schema. The aliases below
  * only name parts that the generator, web/scripts/gen-types.mjs, leaves anonymous.
  */
-import type { Input, Layer, Points2DValue, State, TrajectorySet } from './scene.gen.js';
+import type { Input, Layer, Panel, ParameterPanel, Points2DValue, Scene as SchemaScene, State, TrajectorySet } from './scene.gen.js';
 
 export type * from './scene.gen.js';
 
@@ -26,6 +26,18 @@ export type Points2dInput = Extract<Input, { kind: 'points_2d' }>;
 export type Points2dValue = Points2DValue;
 export type ShownPanel = NonNullable<State['panels'][string]>;
 export type InputValue = number | string | boolean | Points2DValue;
+export type DeclaredPanel = Panel | ParameterPanel;
+
+/**
+ * A scene. Each of its declared panels is typed as a panel with a camera, which is the kind that nearly every reader of a declared
+ * panel handles. A declared panel may also be a parameter panel (rule `parameter-panel`), and `isParameterPanel` tells the two apart.
+ */
+export type Scene = Omit<SchemaScene, 'panels'> & { panels: { [k: string]: Panel | undefined } };
+
+/** Whether a declared panel is a parameter panel (rule `parameter-panel`), i.e. whether it has a `kind`. */
+export function isParameterPanel(panel: DeclaredPanel): panel is ParameterPanel {
+  return 'kind' in panel;
+}
 
 /** The scene format version this reader implements. */
 export const SCENE_MAJOR = 0;
@@ -48,6 +60,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'layers.morph',
   'layers.surface',
   'controls.action',
+  'panels.parameters',
 ]);
 
 export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([

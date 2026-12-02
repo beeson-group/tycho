@@ -322,6 +322,7 @@ The key `panels` declares the panels that a page may show, and a page may show s
 The `reference` of a declared panel names the reference trajectory, the one trajectory that the panel follows, by a set query and a member reference, `{"index": k}` or an input of kind `parameter`, that resolve to one trajectory.
 The bodies, the readouts, and the `trajectories` layers that read from the reference trajectory take their context from it (rules `sample-context`, `body-layer`, and `read-from`, and section 2.9).
 Rules `set-query`, `members`, and `clock-channel-carried` always apply to the reference trajectory, because a reader resolves the reference trajectory of every shown panel whether or not a layer uses it.
+A parameter panel (rule `parameter-panel`) is a declared panel of another kind, without a display frame, a camera, or a reference trajectory.
 
 The `reveal` of a `trajectories` layer selects the part of each trajectory that is evaluated as the animation advances.
 
@@ -386,7 +387,7 @@ The rules for declared panels and layers follow.
   The `scale` is constant per set, and a reader rejects a channel there.
   A writer lists the feature `layers.arrows` in `requires` (section 4) for a scene with an arrow layer.
 
-- `inset-box`. The `panel` of an `inset_box` layer names a declared panel other than the declared panel that holds the layer, with a `2d` camera, and a reader rejects any other target.
+- `inset-box`. The `panel` of an `inset_box` layer names a declared panel other than the declared panel that holds the layer, with a `2d` camera, and a reader rejects any other target, a parameter panel (rule `parameter-panel`) included.
   The target panel is the first shown panel in layout order (section 2.8) whose declared panel is the target.
   When the layout does not show the target, the layer does not have a target panel.
   The target frame is the display frame of the target panel, read with the target panel's values of the inputs (rule `input-scope`).
@@ -433,6 +434,29 @@ The rules for declared panels and layers follow.
   The `height_scale` is positive and 1 by default, and `grow` is a number or a keyframed value (rule `keyframes`) in `[0, 1]`, 1 by default.
   A reader rejects a `"grid"` source whose array is missing, is not of dtype float32 or float64, or is smaller than 2 by 2, a domain with `x0 >= x1` or `y0 >= y1`, a `resolution` below 2, `poles` or `zeros` outside the counts above, a `"rational_z"` source without a `period`, a `period` that is not positive, a `clamp` without a positive `max` and a positive `softness`, and a `height_scale` that is not positive.
   A writer lists the feature `layers.surface` in `requires` (section 4) for a scene with a `surface` layer.
+
+- `parameter-panel`. A declared panel with `"kind": "parameters"` is a parameter panel, which plots one parameter against another for the members of trajectory sets, one point per member.
+  A declared panel without `kind` is held to rule `panel`, and a reader rejects any other `kind` under rule `version`.
+  The `x` and the `y` of a parameter panel each give the parameter of an axis, as the name of a parameter or as `{"input": id}`, which refers to an input of kind `choice` whose values are names of parameters.
+  The name `@index` is accepted for an axis.
+  Its `log` lists the parameters whose axis is logarithmic, and it is empty by default.
+  Each of its `layers` carries a set query `sets`, and the layer plots every member of every trajectory set that the query matches, the sets in the order of `trajectory_sets`.
+  A layer may carry `input`, the id of a shared input of kind `parameter`.
+  The current member of the layer in a matched set is then the member that this input resolves to in the set (section 2.5).
+  A reader that lets the person at the page pick a member of the layer writes the value that the input's parameter has at this member into the input.
+  Every matched set carries the parameters of both axes and the parameter of the layer's input, and the values of a parameter whose axis is logarithmic are positive on every member of every matched set.
+  A writer rejects a scene that breaks one of these two conditions for a value that the inputs can take, and a reader rejects it in the state that it reads.
+  A reader also rejects a parameter panel that lacks `x`, `y`, or `layers`, an axis that refers to an input of another kind than `choice`, a layer that lacks `sets`, and a layer whose `input` is not a shared input of kind `parameter`.
+  The `color` of a layer is a `#rrggbb` color or a colormap over a parameter that every matched set carries.
+  Its `line`, true by default, joins the members of each set in the order of their indices.
+  A writer lists the feature `panels.parameters` in `requires` (section 4) for a scene with a parameter panel.
+
+  In the example below, the panel plots the period against the eccentricity for the members of the set `family`, and it marks the member that the input `e` shows.
+
+  ```json
+  {"kind": "parameters", "x": "eccentricity", "y": "period", "log": ["period"],
+    "layers": [{"sets": {"set": "family"}, "input": "e"}]}
+  ```
 
 The other keys of a declared panel and of its layers, such as a color, a width, an opacity, an `axes` or a `grid` layer, and every key of a camera but its `keyframes`, are for drawing only.
 They are not read in the evaluation of section 3, hence they are not covered by any case of the conformance corpus.
@@ -494,7 +518,7 @@ Each part is a string, shown as it is, or one of the following.
 
 In a shown panel, the parameter, the attribute, and the channel are those of the reference trajectory, at its fraction along.
 The channel is blended between the two samples of rule `segment` in the context of the revolution of the reference trajectory (rule `revolutions`), unless its `interp` is `hold` (rule `timeline-parts`), and the fraction along is clamped to `[0, 1]` as in rule `body-layer`.
-In the caption they are those of the first shown panel in layout order, and so is the value of a per-panel `{"input"}` part.
+In the caption they are those of the first shown panel in layout order that does not show a parameter panel (rule `parameter-panel`), and so is the value of a per-panel `{"input"}` part.
 A writer rejects a part that refers to a parameter, an attribute, or a channel that the set of the reference trajectory does not carry, for every value the inputs can take.
 Readouts do not have a template language, i.e. a readout is the list of its parts, without a format string.
 
@@ -664,6 +688,19 @@ The `head` and `trail` keys are present only when the layer carries a head or a 
 When the set query of the reference trajectory does not match any set, a body layer's `position` is `null` and its `trail` is empty, and a `trajectories` layer that reads from the reference trajectory gives an empty `line` and a `null` head for every member (rule `read-from`).
 A layer omitted by rule `visible` does not appear in the list.
 
+For a shown panel that shows a parameter panel (rule `parameter-panel`), the evaluator returns the parameter and the scale of each axis, and one entry per layer.
+
+```json
+{"panels": {"p3": {"kind": "parameters",
+  "x": {"parameter": "eccentricity", "log": false}, "y": {"parameter": "period", "log": true}, "layers": [
+  {"sets": [{"set": "family", "x": [0.1, 0.2, 0.3], "y": [6.1, 6.4, 6.9], "current": 1}]}
+]}}}
+```
+
+The `sets` of a layer hold one entry per trajectory set that the layer's set query matches, in the order of `trajectory_sets`, and they are empty when the query does not match any set.
+The `x` and the `y` of an entry hold the values of the parameters of the two axes for the members of the set, in the order of their indices.
+Its `current` is the index of the current member of the layer in the set, or `null` when the layer does not carry an `input`.
+
 ## 4. Features
 
 A feature is a named part of the format that is listed in `requires` (rule `version`) by a scene that uses it, so that a reader that does not implement the part rejects the scene instead of drawing it wrongly.
@@ -684,6 +721,7 @@ The features of version 0.6 are the following.
 - `layers.morph` is the `morph` layer (rule `morph`).
 - `layers.surface` is the `surface` layer (rule `surface`).
 - `controls.action` is the `action` control (rule `action-control`).
+- `panels.parameters` is the parameter panel (rule `parameter-panel`).
 
 Several keys are not features, since a reader that ignores one of them still draws every trajectory, only at another scale, from another side, at another pace, or at another opacity.
 They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin and the opacity of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.

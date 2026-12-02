@@ -263,11 +263,16 @@ export function arrowLayer(env: LayerEnv, layer: ArrowLayer, set: SetData | null
  * Checks that the panel of an inset_box layer is declared, is not the declared panel `host` that holds the layer, and has a 2d camera
  * (rule `inset-box`).
  */
-export function checkInsetBoxPanel(scene: { panels: Record<string, { camera?: { kind: string } } | undefined> }, host: string, layer: InsetBoxLayer): void {
+export function checkInsetBoxPanel(
+  scene: { panels: Record<string, { kind?: string; camera?: { kind: string } } | undefined> },
+  host: string,
+  layer: InsetBoxLayer,
+): void {
   const panel = layer.panel as unknown;
   if (typeof panel !== 'string' || !Object.hasOwn(scene.panels, panel))
     fail('inset-box', `an inset_box layer names ${JSON.stringify(panel)}, which is not a declared panel`);
   if (panel === host) fail('inset-box', `an inset_box layer of panel ${host} names its own panel`);
+  if (scene.panels[panel]!.kind !== undefined) fail('inset-box', `an inset_box layer names panel ${panel}, which is a parameter panel`);
   if ((scene.panels[panel]!.camera?.kind ?? '2d') !== '2d') fail('inset-box', `an inset_box layer names panel ${panel}, whose camera is not a 2d camera`);
 }
 

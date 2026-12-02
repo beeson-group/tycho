@@ -136,6 +136,27 @@ export interface PanelResult {
   camera?: CameraResult | null;
 }
 
+/** The parameter and the scale of an axis of a parameter panel (rule `parameter-panel`). */
+export interface ParameterAxis {
+  parameter: string;
+  log: boolean;
+}
+
+/** One trajectory set that is plotted in a layer of a parameter panel, with the values of the two axes per member and the current member of the layer, if any. */
+export interface ParameterSetResult {
+  set: string;
+  x: number[];
+  y: number[];
+  current: number | null;
+}
+
+export interface ParameterPanelResult {
+  kind: 'parameters';
+  x: ParameterAxis;
+  y: ParameterAxis;
+  layers: { sets: ParameterSetResult[] }[];
+}
+
 export interface EvaluateResult {
-  panels: Record<string, PanelResult>;
+  panels: Record<string, PanelResult | ParameterPanelResult>;
 }

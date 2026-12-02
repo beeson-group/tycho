@@ -1,5 +1,6 @@
 /** Inputs and references, rules `input-scope` to `members`. */
 import { fail } from '../errors.js';
+import { isParameterPanel } from '../scene.js';
 import type { Layer, Layout, MemberRef, ShownPanel, Scene, Panel, SetQuery, State, StringValue, InputRef, Input, InputValue } from '../scene.js';
 import type { SetData } from './sets.js';
 
@@ -155,7 +156,9 @@ export function insetBoxTarget(scope: PanelScope, panelId: string): { shown: str
   const { scene, state } = scope;
   const shown = layoutIds(state.layout).find((pid) => state.panels[pid]?.panel === panelId);
   if (shown === undefined) return null;
-  return { shown, frame: displayFrame({ scene, state, panel: state.panels[shown]! }, scene.panels[panelId]!) };
+  const declared = scene.panels[panelId]!;
+  if (isParameterPanel(declared)) fail('inset-box', `an inset_box layer names panel ${panelId}, which is a parameter panel`);
+  return { shown, frame: displayFrame({ scene, state, panel: state.panels[shown]! }, declared) };
 }
 
 /** The display frame of a declared panel where it is shown (section 2.7). */

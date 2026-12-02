@@ -1,0 +1,167 @@
+[
+ {
+  "name": "parameter-panel: a matched set lacks the parameter of an axis",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "layers": [
+      {
+       "sets": {
+        "set": "lone"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a matched set lacks the parameter of the input of a layer",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "y": "period",
+     "layers": [
+      {
+       "sets": {
+        "set": "lone"
+       },
+       "input": "e"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a parameter with a logarithmic axis has a value that is not positive",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "x": "energy",
+     "log": [
+      "energy"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a parameter with a logarithmic axis is not positive for the axis that a state chooses",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "axes": {
+     "log": [
+      "energy"
+     ]
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "axes": {
+     "panel": "axes",
+     "inputs": {
+      "yaxis": "energy"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "axes"
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the input of a layer is not of kind parameter",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "layers": [
+      {
+       "sets": {
+        "tags": {
+         "family": {
+          "input": "family"
+         }
+        }
+       },
+       "input": "family"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: the input of a layer is not shared",
+  "rule": "parameter-panel",
+  "scene": {
+   "inputs": {
+    "e": {
+     "scope": "per_panel"
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: an axis refers to an input that is not of kind choice",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "x": {
+      "input": "e"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a parameter panel lacks an axis",
+  "rule": "parameter-panel",
+  "scene": {
+   "panels": {
+    "chart": {
+     "y": null
+    }
+   }
+  }
+ },
+ {
+  "name": "version: a declared panel of an unknown kind",
+  "rule": "version",
+  "scene": {
+   "panels": {
+    "chart": {
+     "kind": "plot"
+    }
+   }
+  }
+ },
+ {
+  "name": "inset-box: an inset box layer names a parameter panel",
+  "rule": "inset-box",
+  "scene": {
+   "panels": {
+    "orbits": {
+     "layers": [
+      {
+       "kind": "inset_box",
+       "panel": "chart"
+      }
+     ]
+    }
+   }
+  }
+ }
+]

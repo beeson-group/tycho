@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
 import { GeometryCache } from '../src/runtime/geometry';
+import { PanelAreaRenderer } from '../src/runtime/renderer';
 import { GLYPHS, icon } from '../src/runtime/icons';
 import {
   colorbarLink,
@@ -978,7 +979,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('resumes from where it paused, however long the element was away', async () => {
       const { v } = await live();
       v.play();
-      v.playProgress = 0.25;
+      v.reached = 0.25 * steps(v);
       v.intersecting = false;
       v.syncShown();
       expect(v.playing).toBe(true);
@@ -991,7 +992,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('resumes from a frame sought while away, rather than from the progress before it', async () => {
       const { v } = await live();
       v.play();
-      v.playProgress = 0.25;
+      v.reached = 0.25 * steps(v);
       v.intersecting = false;
       v.syncShown();
       v.seekFrame(5);
@@ -1199,6 +1200,68 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.dispatchEvent.mock.calls.at(-1)[0].detail).toEqual({ id: 'c', index: 2, at: L / 2 });
       now.mockRestore();
     });
+    // a new anchor of playback is taken when the speed changes, when the viewer comes back into the viewport, and when it is put back on the page
+    const anchoredAgain: [string, (v: any) => void][] = [
+      [
+        'the speed changes',
+        (v) => {
+          const speed = byTag(v.footer as unknown as FakeElement, 'select').find((s) => s.getAttribute('aria-label') === 'Playback speed')!;
+          speed.value = '2';
+          speed.dispatchEvent({ type: 'change' });
+        },
+      ],
+      [
+        'the viewer leaves the viewport and comes back',
+        (v) => {
+          v.intersecting = false;
+          v.syncShown();
+          v.intersecting = true;
+          v.syncShown();
+        },
+      ],
+      [
+        'the viewer is taken out of the page and put back',
+        (v) => {
+          const renderer = { ...v.renderer, dispose() {} };
+          v.renderer = renderer;
+          v.disconnectedCallback();
+          vi.stubGlobal(
+            'ResizeObserver',
+            class {
+              observe() {}
+              unobserve() {}
+              disconnect() {}
+            },
+          );
+          // start() makes a renderer, whose texture of a disc is drawn on a 2d canvas, and binds the panels to it
+          const make = doc.createElement.bind(doc);
+          vi.spyOn(doc, 'createElement').mockImplementation((tag: string) =>
+            Object.assign(make(tag), { getContext: () => new Proxy({}, { get: () => () => undefined }) }),
+          );
+          vi.spyOn(PanelAreaRenderer.prototype, 'bind').mockImplementation(() => undefined);
+          v.isConnected = true;
+          v.connectedCallback();
+          v.renderer = renderer;
+        },
+      ],
+    ];
+    for (const [what, anchorAgain] of anchoredAgain)
+      it(`pauses at the stage of a playTo in the loop under way when ${what} after the clock wrapped`, async () => {
+        const { v, L } = await staged();
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+        v.seek(0.9 * L);
+        v.playTo('b');
+        v.tick(1000 + 150 * L);
+        expect(v.time).toBeCloseTo(0.05 * L, 6);
+        now.mockReturnValue(1000 + 150 * L);
+        anchorAgain(v);
+        expect(v.playing).toBe(true);
+        v.tick(1000 + 150 * L + 300 * L);
+        expect(v.playing).toBe(false);
+        expect(v.time).toBeCloseTo(L / 4, 6);
+        expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'b', index: 1, at: L / 4 }]);
+        now.mockRestore();
+      });
     it('seeks backward numeric action targets directly under "end": "stop"', async () => {
       const { v, L } = await staged('stop');
       v.runAction(0.75 * L, 0.25 * L);

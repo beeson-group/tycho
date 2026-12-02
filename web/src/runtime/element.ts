@@ -852,8 +852,11 @@ export class TychoViewerElement extends Base {
   private readonly onVisibility = () => this.syncShown();
   private dirty = true;
   private anchor = { index: 0, time: 0 };
-  /** The progress that playback last reached, between two frame indices, or null while paused. */
-  private playProgress: number | null = null;
+  /**
+   * The loop position that playback last reached, unwrapped from the anchor, or null while paused. A new anchor taken there stays in the
+   * loop from which the stop of playTo is counted.
+   */
+  private reached: number | null = null;
   private speed = 1;
   private readonly meter = new FrameMeter();
   /** The text of the frame rate last shown, which the event `tycho-fps` follows also when the Playback group is hidden or absent. */
@@ -1156,13 +1159,15 @@ export class TychoViewerElement extends Base {
     store.set(repair(scene, scene.clock.channels.includes(kept.clock.channel) ? kept : { ...kept, clock: scene.initial.clock }));
     if (!rebuilt) return;
     for (const p of this.pickers) p.collapseIfCut();
-    if (store.playing) {
-      // the Playback group was built for a paused clock. playback keeps its anchor, from which the stop of playTo is counted
-      const { anchor, playProgress } = this;
-      this.onChange('playing');
-      this.anchor = anchor;
-      this.playProgress = playProgress;
-    }
+    if (store.playing) this.showPlaying();
+  }
+
+  /** Shows a playing clock on a Playback group built for a paused one. Playback keeps its anchor, from which the stop of playTo is counted. */
+  private showPlaying(): void {
+    const { anchor, reached } = this;
+    this.onChange('playing');
+    this.anchor = anchor;
+    this.reached = reached;
   }
 
   // lifecycle
@@ -1224,7 +1229,7 @@ export class TychoViewerElement extends Base {
     for (const pid of [...this.panelDom.keys()]) this.removePanelDom(pid);
     this.onChange('state');
     for (const p of this.pickers) p.collapseIfCut();
-    if (this.store.playing) this.onChange('playing');
+    if (this.store.playing) this.showPlaying();
     this.syncShown();
   }
 
@@ -1464,15 +1469,15 @@ export class TychoViewerElement extends Base {
         t.play.classList.toggle('on', store.playing);
       }
       this.meter.reset();
+      const clock = this.scene!.clock;
       if (store.playing) {
         // playback resumes from the time that was held, between two frame indices, and from the start once a clock that
         // ends with a stop holds the end of its loop, as a video plays again (rule `steps`)
-        const clock = this.scene!.clock;
         const ended = clock.end === 'stop' && this.heldProgress !== null && this.heldProgress >= 1 - 2e-9;
         this.anchor = { index: ended ? 0 : this.heldProgress === null ? store.frame : this.heldProgress * clock.frame_count, time: performance.now() };
         this.heldProgress = null;
-      } else if (this.playProgress !== null) this.heldProgress = this.playProgress;
-      this.playProgress = null;
+      } else if (this.reached !== null) this.heldProgress = positionProgress(this.reached, clock.frame_count);
+      this.reached = null;
       if (!store.playing) this.stopAt = null;
       if (t !== null) this.showRate(null);
     }
@@ -1514,7 +1519,7 @@ export class TychoViewerElement extends Base {
 
   /** The loop position that playback last reached, between two frame indices, so that a new anchor does not move the picture back to a frame index. */
   private playPosition(): number {
-    return this.playProgress === null ? this.store!.frame : this.playProgress * this.scene!.clock.frame_count;
+    return this.reached ?? this.store!.frame;
   }
 
   /**
@@ -1537,13 +1542,13 @@ export class TychoViewerElement extends Base {
         x = target;
         const reached = stop !== null && stop.x <= end && stop.index >= 0 ? stop.index : null;
         store.setFrame(positionIndex(x, clock.frame_count));
-        this.playProgress = positionProgress(x, clock.frame_count);
+        this.reached = x;
         this.stopAt = null;
         this.pause();
         if (reached !== null) this.reachStep(reached);
       } else {
         store.setFrame(positionIndex(x, clock.frame_count));
-        this.playProgress = positionProgress(x, clock.frame_count);
+        this.reached = x;
       }
       this.dirty = true;
     }
@@ -1609,7 +1614,10 @@ export class TychoViewerElement extends Base {
     const retake = renderer.connected && !renderer.live && this.twin === null && !this.retook && viewerContexts.room(renderer);
     if (retake) this.retook = true;
     if ((!renderer.connected || retake) && !this.connect()) return false;
-    const q = store.playing && this.playProgress !== null ? this.playProgress : (this.heldProgress ?? store.frame / scene.clock.frame_count);
+    const q =
+      store.playing && this.reached !== null
+        ? positionProgress(this.reached, scene.clock.frame_count)
+        : (this.heldProgress ?? store.frame / scene.clock.frame_count);
     const errors = renderer.renderAt(st, q, w, h, ratio);
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
@@ -1730,7 +1738,8 @@ export class TychoViewerElement extends Base {
   /** The time of the timeline shown, in seconds, or 0 before a scene loads. */
   get time(): number {
     if (this.scene === null || this.store === null) return 0;
-    const q = this.store.playing && this.playProgress !== null ? this.playProgress : (this.heldProgress ?? this.store.frame / this.scene.clock.frame_count);
+    const frameCount = this.scene.clock.frame_count;
+    const q = this.store.playing && this.reached !== null ? positionProgress(this.reached, frameCount) : (this.heldProgress ?? this.store.frame / frameCount);
     return q * timelineSeconds(this.scene.clock);
   }
 
@@ -1759,7 +1768,7 @@ export class TychoViewerElement extends Base {
     this.stopAt = null;
     this.pause();
     this.heldProgress = q;
-    this.playProgress = null;
+    this.reached = null;
     store.setFrame(Math.min(scene.clock.frame_count - 1, Math.floor(q * scene.clock.frame_count)));
     this.invalidate();
   }
@@ -1785,7 +1794,7 @@ export class TychoViewerElement extends Base {
     }
     const target = (at > now ? 0 : 1) * frameCount + Math.min((at / L) * frameCount, frameCount * (1 - 1e-9));
     // the target is counted from the loop of the time shown, hence playback takes a new anchor there, in [0, frameCount)
-    if (store.playing) this.anchor = { index: this.playPosition(), time: performance.now() };
+    if (store.playing) this.anchor = { index: positionProgress(this.playPosition(), frameCount) * frameCount, time: performance.now() };
     else this.heldProgress ??= store.frame / frameCount;
     store.setPlaying(true);
     this.stopAt = { x: target, index };
@@ -1846,7 +1855,7 @@ export class TychoViewerElement extends Base {
   private seekFrame(frame: number): void {
     const store = this.store!;
     store.setFrame(frame);
-    this.playProgress = null;
+    this.reached = null;
     this.heldProgress = null;
     this.stopAt = null;
     if (store.playing) this.anchor = { index: store.frame, time: performance.now() };

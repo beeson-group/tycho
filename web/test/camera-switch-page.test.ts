@@ -107,7 +107,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         if (${!keep}) v.reset();
         window.cam = (pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .cam');
         window.choose = (pid, name) => { const s = cam(pid).querySelector('select'); s.value = name; s.dispatchEvent(new Event('change', { bubbles: true })); };
-        window.flight = (pid) => v.renderer.panels.get(pid).flight !== null;
+        window.moving = (pid) => v.renderer.panels.get(pid).transition !== null;
         window.board = (pid) => [v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .pbody').classList.contains('board'), (v.sketches[pid] ?? []).length];
         window.sketches = [];
         document.addEventListener('tycho-sketch', (e) => sketches.push({ change: e.detail.change, live: e.detail.live, points: e.detail.sketch === null ? null : Array.from(e.detail.sketch.controlPoints) }));
@@ -121,7 +121,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   /** Chooses a camera of a panel as a pick in its select does, and waits until the transition is over. */
   async function choose(pid: string, name: string): Promise<void> {
     await call(`choose('${pid}', '${name}')`);
-    await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (flight('${pid}')); })()`);
+    await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (moving('${pid}')); })()`);
     await frames();
   }
   /** What a panel shows, with its rectangle from the top left corner of the page, or null under a 3d camera. */
@@ -226,7 +226,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // a select takes a typed character as the start of the name of an option
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '3', code: 'Digit3', text: '3', windowsVirtualKeyCode: 51 });
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '3', code: 'Digit3', windowsVirtualKeyCode: 51 });
-    await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (flight('p1')); })()`);
+    await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (moving('p1')); })()`);
     expect((await state()).panels.p1).toMatchObject({ camera: '3d' });
     expect((await header()).label).toBe('3d');
     // the viewer leaves the arrows to the select, which do not step the frame while the select has the focus
@@ -242,14 +242,14 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await call(`[v.renderer.transitions, matchMedia('(prefers-reduced-motion: reduce)').matches]`)).toEqual([true, false]);
     await call(`choose('p1', '3d')`);
     await frames(1);
-    expect(await call(`[flight('p1'), flight('p2')]`)).toEqual([true, false]);
+    expect(await call(`[moving('p1'), moving('p2')]`)).toEqual([true, false]);
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 500))`);
     await frames();
-    expect(await call(`flight('p1')`)).toBe(false);
+    expect(await call(`moving('p1')`)).toBe(false);
     await open('page.html', { reduced: true });
     await call(`choose('p1', '3d')`);
     await frames(1);
-    expect(await call(`flight('p1')`)).toBe(false);
+    expect(await call(`moving('p1')`)).toBe(false);
     expect(await view()).toBeNull();
   }, 60000);
 

@@ -1683,13 +1683,14 @@ export class TrajectoryDraw implements Draw {
    * Sets the pixels per unit of the display frame across and up the screen, which a dash is measured in. Under a free aspect the two
    * differ, and the arclengths are computed again, and the passes built again, when their ratio changes. The arclengths of a free aspect
    * are kept in arrays of this layer alone. They are written again into the same arrays, so that three uploads them into the same buffers.
+   * Returns whether the passes were removed, which update builds again.
    */
-  setPixels(across: number, up: number): void {
+  setPixels(across: number, up: number): boolean {
     const s = this.src;
-    if (this.uniforms.uPixels === undefined || s.dist === null) return;
+    if (this.uniforms.uPixels === undefined || s.dist === null) return false;
     this.uniforms.uPixels.value = across;
     const ratio = up / Math.max(across, 1e-12);
-    if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return;
+    if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return false;
     this.dashRatio = ratio;
     if (s.distPairs === null) {
       s.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
@@ -1704,6 +1705,7 @@ export class TrajectoryDraw implements Draw {
     }
     this.passes.clear();
     this.filled = false;
+    return true;
   }
 
   /** The color of a vertex of trajectory `t`, which is the layer's color or a blend of the colors of two samples. */
@@ -3020,11 +3022,12 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
     const canvas = this.canvas;
-    // The browser may take the context, e.g. for a newer one beyond its limit. The shared geometries, and the draws of a scene that is no
-    // longer drawn, are disposed of while the context is lost. Disposed of later, on the context that the browser gave back, three would
-    // delete their buffers of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
+    // The browser may take the context, e.g. for a newer one beyond its limit. Every draw and the shared geometries are disposed of while
+    // the context is lost, and the next frame builds the draws again. Disposed of later, on the context that the browser gave back, three
+    // would delete their buffers and textures of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
     canvas.addEventListener('webglcontextlost', () => {
       if (this.canvas !== canvas || this.gl === null) return;
+      this.retireDraws();
       this.dropRetired();
       this.ctx.shared.dispose();
       this.onContext();
@@ -3077,6 +3080,17 @@ export class PanelAreaRenderer implements ContextHolder {
    * panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted to what it draws.
    */
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
+    this.retireDraws();
+    for (const p of this.panels.values()) {
+      p.keepView = keepView;
+      if (!keepView) this.refit(p.id);
+    }
+    this.retired.push(this.ctx.shared);
+    this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
+  }
+
+  /** Moves the draws of every panel to `retired`, for the next frame to build them again. */
+  private retireDraws(): void {
     for (const p of this.panels.values()) {
       for (const d of p.draws.values()) {
         d.group.removeFromParent();
@@ -3084,11 +3098,7 @@ export class PanelAreaRenderer implements ContextHolder {
       }
       p.draws.clear();
       p.underlayDirty = true;
-      p.keepView = keepView;
-      if (!keepView) this.refit(p.id);
     }
-    this.retired.push(this.ctx.shared);
-    this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
     this.lastState = null;
   }
 
@@ -3195,7 +3205,22 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.element === null) return;
     // the controls take the axis they turn about from the camera's up when they are made, and three makes a camera with up +y
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
-    const c = new OrbitControls(p.camera, p.element);
+    const c = new OrbitControls(p.camera);
+    // three keeps the position of a finger alone, and pairs a finger with any other pressed pointer, whose position it then lacks. a
+    // pointer that is a finger while the first pressed one is not, or the reverse, as a finger during a pull of a pen, is kept from them
+    const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
+    const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
+    const kept = new Set<number>();
+    let touch = false;
+    own._onPointerDown = (e) => {
+      if (own._pointers.length === 0) touch = e.pointerType === 'touch';
+      else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
+      kept.delete(e.pointerId);
+      down(e);
+    };
+    own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
+    own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+    c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
     c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
@@ -3609,7 +3634,10 @@ export class PanelAreaRenderer implements ContextHolder {
       cam.zoom = 1;
       cam.position.copy(center).addScaledVector(normal, dist);
     } else {
-      const dist = (radius / Math.sin((cam.fov * Math.PI) / 360)) * 1.08;
+      // the narrower half angle of view, which is the horizontal one in a panel taller than wide
+      const vertical = (cam.fov * Math.PI) / 360;
+      const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
+      const dist = (radius / Math.sin(half)) * 1.08;
       cam.near = dist / 1000;
       cam.far = dist * 1000 + center.length();
       cam.position.copy(center).addScaledVector(normal, dist);
@@ -3722,7 +3750,12 @@ export class PanelAreaRenderer implements ContextHolder {
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
       const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
       const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);
-      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.setPixels(across, up);
+      for (const lp of p.plan?.layers ?? []) {
+        const d = p.draws.get(lp.index);
+        if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
+        // the passes of a new aspect are filled in this frame, since a paused viewer is not drawn again
+        if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
+      }
       // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
     }

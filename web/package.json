@@ -43,10 +43,7 @@
   ],
   "sideEffects": true,
   "scripts": {
-    "build": "npm run build:iife && npm run build:esm && npm run build:py",
-    "build:iife": "esbuild src/index.ts --bundle --format=iife --global-name=tycho --minify --target=es2022 --outfile=dist/tycho.js --banner:js=\"$(node scripts/notices.mjs)\"",
-    "build:esm": "esbuild src/index.ts --bundle --format=esm --minify --target=es2022 --outfile=dist/tycho.esm.js --banner:js=\"$(node scripts/notices.mjs)\"",
-    "build:py": "node -e \"require('fs').mkdirSync('../src/pytycho/_static',{recursive:true});require('fs').copyFileSync('dist/tycho.js','../src/pytycho/_static/tycho.js')\"",
+    "build": "node scripts/build.mjs",
     "build:dev": "esbuild src/index.ts --bundle --format=iife --global-name=tycho --sourcemap=inline --target=es2022 --outfile=dist/tycho.dev.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "test": "vitest run",

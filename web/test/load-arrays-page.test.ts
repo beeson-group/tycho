@@ -388,13 +388,58 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, error: 0 });
   }, 120000);
 
+  it('replaces the arrays of shown layers after the browser took the WebGL context and gave it back, without a WebGL error', async () => {
+    const result = await chrome.evaluate<{ same: boolean; errors: number[]; picture: boolean }>(`(async () => {
+      const v = await second();
+      const g = context(v);
+      v.style.display = 'none';
+      await settle();
+      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
+      const lose = g.getExtension('WEBGL_lose_context');
+      const lost = event('webglcontextlost');
+      lose.loseContext();
+      await lost;
+      await settle();
+      const restored = event('webglcontextrestored');
+      lose.restoreContext();
+      await restored;
+      v.style.display = '';
+      await settle();
+      const same = context(v) === g && !g.isContextLost();
+      const errors = [g.getError()];
+      await v.updateArrays(whole());
+      await settle();
+      errors.push(g.getError());
+      // v must draw the same picture as a viewer w that drew the same arrays without a loss of its context
+      const w = await second();
+      await w.updateArrays(whole());
+      await settle();
+      const picture = (u) => {
+        cancelAnimationFrame(u.raf);
+        u.raf = 0;
+        u.schedule = () => {};
+        u.renderer.coarseDrags = false;
+        const h = context(u);
+        for (let k = 0; k < 2; k++) u.renderer.renderAt(u.store.state, 0.6, 600, 540, 1);
+        const pixels = new Uint8Array(4 * h.drawingBufferWidth * h.drawingBufferHeight);
+        h.readPixels(0, 0, h.drawingBufferWidth, h.drawingBufferHeight, h.RGBA, h.UNSIGNED_BYTE, pixels);
+        return pixels.join();
+      };
+      const result = { same, errors, picture: picture(v) === picture(w) };
+      v.remove();
+      w.remove();
+      return result;
+    })()`);
+    expect(result).toEqual({ same: true, errors: [0, 0], picture: true });
+  }, 120000);
+
   it('draws a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
     const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
       const v = await second((s) => {
         s.panels.main.camera = { kind: '2d', aspect: 'free' };
         for (const layer of s.panels.main.layers) layer.dash = [12, 8];
       });
-      // the viewer is drawn by hand from here on, twice per width, since the passes of a new aspect are filled at the second draw
+      // the viewer is drawn by hand from here on, once per width
       cancelAnimationFrame(v.raf);
       v.raf = 0;
       v.schedule = () => {};
@@ -403,11 +448,14 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       r.coarseDrags = false;
       const g = context(v);
       const picture = (w) => {
-        for (let k = 0; k < 2; k++) r.renderAt(v.store.state, 0.6, w, 540, 1);
+        r.renderAt(v.store.state, 0.6, w, 540, 1);
         const pixels = new Uint8Array(4 * g.drawingBufferWidth * g.drawingBufferHeight);
         g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pixels);
         return pixels.join();
       };
+      // in SwiftShader, the first picture after the draws of the viewer at its own size differs by one level of a color in the first panel
+      picture(600);
+      picture(800);
       // the arclengths of a dash are computed for the aspect of the panel, hence they change with its width
       const narrow = picture(600);
       const wide = picture(800);
@@ -425,6 +473,27 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       return result;
     })()`);
     expect(result).toEqual({ same: true, differ: true, grew: [0, 0], error: 0 });
+  }, 120000);
+
+  it('draws a dashed trajectory under a free aspect in a paused viewer after it is shown and after the width of its panel changes', async () => {
+    const result = await chrome.evaluate<{ shown: number[]; resized: number[] }>(`(async () => {
+      const v = await second((s) => {
+        s.panels.main.camera = { kind: '2d', aspect: 'free' };
+        for (const layer of s.panels.main.layers) layer.dash = [12, 8];
+      });
+      // the number of shown passes of each trajectory layer at the last draw. a paused viewer is not drawn again until something changes
+      const shown = () =>
+        [...v.renderer.panels.values()].flatMap((p) =>
+          [...p.draws.values()].filter((d) => d.passes !== undefined).map((d) => [...d.passes.values()].filter((q) => q.holder.visible && q.holder.parent !== null).length),
+        );
+      const result = { shown: shown() };
+      v.style.width = '600px';
+      await settle();
+      result.resized = shown();
+      v.remove();
+      return result;
+    })()`);
+    expect(result).toEqual({ shown: [1, 1, 1, 1], resized: [1, 1, 1, 1] });
   }, 120000);
 
   it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {

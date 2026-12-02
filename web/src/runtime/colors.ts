@@ -22,6 +22,8 @@ export interface Theme {
   sceneBackground?: string;
   /** The color in which a board paints sketches and pulls, by default the accent color of the controls. */
   sketch?: string;
+  /** The color of what the pointer or the keyboard touches in the controls, by default violet. */
+  accent2?: string;
 }
 
 /**
@@ -87,7 +89,8 @@ export function cssColorHex(value: string): string | null {
 /**
  * The theme that a viewer draws with. `base` is the scene's theme, a `name` of a palette replaces it, and a color read from one of
  * the custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` takes precedence over both. The color of the
- * custom property `--tycho-sketch` is the one of sketches and pulls.
+ * custom property `--tycho-sketch` is the one of sketches and pulls, and the one of `--tycho-accent-2` is the one of what the
+ * pointer or the keyboard touches in the controls.
  */
 export function hostTheme(base: Theme, name: string | null, read: (property: string) => string): Theme {
   const palette = name === 'dark' || name === 'light';
@@ -101,6 +104,8 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   if (font) out.font = font;
   const sketch = cssColorHex(read('--tycho-sketch'));
   if (sketch !== null) out.sketch = sketch;
+  const accent2 = cssColorHex(read('--tycho-accent-2'));
+  if (accent2 !== null) out.accent2 = accent2;
   out.sceneForeground = base.foreground;
   out.sceneBackground = base.background;
   // a gutter in the scene's background follows the background of a palette
@@ -113,8 +118,8 @@ export const ACCENT = { accent: '#f0a050', hover: '#ffb366', press: '#d98a3a', v
 
 /**
  * The colors of the controls as CSS custom properties. The neutrals are
- * the theme's foreground mixed toward its background, and the orange and violet accents are
- * fixed. Every value is a color, hence the result can be put into a style sheet as it is.
+ * the theme's foreground mixed toward its background, the orange accent is fixed, and the violet
+ * one is replaced by the theme's `accent2`. Every value is a color, hence the result can be put into a style sheet as it is.
  */
 export function controlsTokens(theme: Theme): Record<string, string> {
   const bg = mixHex(theme.background, theme.background, 0);
@@ -135,9 +140,9 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--accent-hover': ACCENT.hover,
     '--accent-press': ACCENT.press,
     '--accent-tint': mixHex(ACCENT.accent, surface, 0.84),
-    '--accent-2': ACCENT.violet,
-    '--accent-2-text': ACCENT.violetText,
-    '--accent-2-tint': 'rgba(192, 80, 240, 0.16)',
+    '--accent-2': theme.accent2 ?? ACCENT.violet,
+    '--accent-2-text': theme.accent2 ?? ACCENT.violetText,
+    '--accent-2-tint': `${theme.accent2 ?? ACCENT.violet}29`,
     '--error': ACCENT.error,
     '--highlight': dark ? '#ffffff' : '#000000',
   };

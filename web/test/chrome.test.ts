@@ -192,7 +192,7 @@ describe('chrome tokens', () => {
       '--accent-tint': '#302316',
       '--accent-2': '#c050f0',
       '--accent-2-text': '#d98cff',
-      '--accent-2-tint': 'rgba(192, 80, 240, 0.16)',
+      '--accent-2-tint': '#c050f029',
       '--track': '#5c5c5c',
       '--error': '#ff7a7a',
       '--highlight': '#ffffff',
@@ -203,7 +203,7 @@ describe('chrome tokens', () => {
     expect(t['--highlight']).toBe('#000000');
     expect(t['--surface']).toBe('#f2f2f2');
     const bad = controlsTokens({ background: 'red;}x{', foreground: '#000000', grid: '#cccccc' });
-    for (const v of Object.values(bad)) expect(v).toMatch(/^(#[0-9a-f]{6}(cc)?|rgba\([0-9., ]+\))$/);
+    for (const v of Object.values(bad)) expect(v).toMatch(/^#[0-9a-f]{6}([0-9a-f]{2})?$/);
   });
 });
 
@@ -809,6 +809,13 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(hostTheme(scene, null, (p) => (p === '--tycho-sketch' ? '#123456' : ''))).toMatchObject({ ...scene, sketch: '#123456' });
       expect(hostTheme(scene, 'dark', () => '')).not.toHaveProperty('sketch');
     });
+    it('takes the color of what the pointer or the keyboard touches from the custom property --tycho-accent-2 of the host', () => {
+      const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };
+      const theme = hostTheme(scene, 'dark', (p) => (p === '--tycho-accent-2' ? ' #D6D3D1 ' : ''));
+      expect(theme).toMatchObject({ ...PALETTES.dark, accent2: '#d6d3d1' });
+      expect(controlsTokens(theme)).toMatchObject({ '--accent-2': '#d6d3d1', '--accent-2-text': '#d6d3d1', '--accent-2-tint': '#d6d3d129' });
+      expect(hostTheme(scene, 'dark', () => '')).not.toHaveProperty('accent2');
+    });
     it('reads a form of a color it cannot parse only through a canvas, and ignores what is not a color', () => {
       expect(cssColorHex('#AbCdEf')).toBe('#abcdef');
       expect(cssColorHex('')).toBeNull();
@@ -843,6 +850,17 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.attributeChangedCallback();
       expect(host.style['--bg']).toBe('#123456');
       expect(host.style['--fg']).toBe('#141413');
+    });
+    it('reads --tycho-accent-2 of the host again when the attribute changes', async () => {
+      const { v, host } = await live({ theme: 'dark' });
+      const touch = (p: string) => (p === '--tycho-accent-2' ? (host.getAttribute('theme') === 'light' ? '#57534e' : '#d6d3d1') : '');
+      g.getComputedStyle = () => ({ getPropertyValue: touch });
+      host.setAttribute('theme', 'light');
+      v.attributeChangedCallback();
+      expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#57534e', '#57534e', '#57534e29']);
+      host.setAttribute('theme', 'dark');
+      v.attributeChangedCallback();
+      expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d1', '#d6d3d129']);
     });
     it('observes the attribute and does not need a scene to be set', () => {
       expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport']);

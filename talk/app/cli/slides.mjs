@@ -256,29 +256,38 @@ function locked(root, work) {
   return serialized(root, async () => {
     contained(root, '.slides-sync/sync.lock', true);
     const file = join(root, '.slides-sync', 'sync.lock');
+    const token = `${process.pid}:${randomBytes(6).toString('hex')}`;
     const deadline = Date.now() + LOCK_WAIT_MS;
     for (;;) {
       try {
-        writeFileSync(file, String(process.pid), { flag: 'wx' });
+        writeFileSync(file, token, { flag: 'wx' });
         break;
       } catch (e) {
         if (e.code !== 'EEXIST') throw e;
+        let cur = '';
         let pid = 0;
+        let staleEmpty = false;
         try {
-          pid = Number(readFileSync(file, 'utf8'));
+          cur = readFileSync(file, 'utf8');
+          pid = Number(cur.split(':')[0]);
+          if (!cur) staleEmpty = Date.now() - lstatSync(file).mtimeMs > 1000;
         } catch {}
-        if (!alive(pid)) {
-          rmSync(file, { force: true });
+        if ((cur && !alive(pid)) || staleEmpty) {
+          try {
+            if (readFileSync(file, 'utf8') === cur) rmSync(file, { force: true });
+          } catch {}
           continue;
         }
-        if (Date.now() > deadline) throw new Error(`another sync of ${root} is running (process ${pid})`);
+        if (Date.now() > deadline) throw new Error(`another sync of ${root} is running (process ${pid || cur})`);
         await delay(100);
       }
     }
     try {
       return await work();
     } finally {
-      rmSync(file, { force: true });
+      try {
+        if (readFileSync(file, 'utf8') === token) rmSync(file, { force: true });
+      } catch {}
     }
   });
 }
@@ -342,16 +351,21 @@ async function syncLocked(root, origin, token, agent) {
     }
   };
   const keepConflict = (rel, bytes) => {
-    const kept = `.slides-sync/conflicts/${stamp()}/${rel}`;
+    const baseStamp = stamp();
+    let kept = `.slides-sync/conflicts/${baseStamp}/${rel}`;
+    for (let n = 2; contained(root, kept).exists; n++) kept = `.slides-sync/conflicts/${baseStamp}-${n}/${rel}`;
     writeContained(root, kept, bytes);
     result.conflicts.push({ path: rel, kept });
   };
-  const record = (rel, sha, there) => {
+  const record = (rel, sha, there, localInfo) => {
     if (sha === null) {
       delete files[rel];
     } else {
-      const { abs, exists } = contained(root, rel);
-      const info = exists ? lstatSync(abs) : null;
+      let info = localInfo;
+      if (info === undefined) {
+        const { abs, exists } = contained(root, rel);
+        info = exists ? lstatSync(abs) : null;
+      }
       files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
     }
     save();
@@ -391,8 +405,11 @@ async function syncLocked(root, origin, token, agent) {
       record(rel, bytes === null ? null : sha256(bytes), there);
     };
     const upload = async () => {
-      const bytes = readContained(root, rel);
+      const { abs, exists } = contained(root, rel);
+      const beforeInfo = exists ? lstatSync(abs) : null;
+      const bytes = exists ? readContained(root, rel) : null;
       if (!bytes) return;
+      const sentHash = sha256(bytes);
       try {
         await request(origin, token, `${project}/files/${encodePath(rel)}`, {
           method: 'PUT',
@@ -400,14 +417,21 @@ async function syncLocked(root, origin, token, agent) {
           headers: { 'x-slides-expected-sha256': remoteSha ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
         });
         result.uploaded.push(rel);
-        record(rel, sha256(bytes), null);
+        const afterBytes = readContained(root, rel);
+        const unchanged = afterBytes !== null && afterBytes.equals(bytes);
+        const { abs: nowAbs, exists: nowExists } = unchanged ? contained(root, rel) : { abs: null, exists: false };
+        record(rel, sentHash, null, unchanged ? (nowExists ? lstatSync(nowAbs) : beforeInfo) : null);
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 409)) throw e;
         keepConflict(rel, bytes);
         const fresh = await download(rel);
-        if (fresh) writeContained(root, rel, fresh);
-        else removeContained(root, rel);
-        record(rel, fresh ? sha256(fresh) : null, null);
+        place(rel, fresh, sentHash);
+        if (fresh === null) result.removed.push(rel);
+        else result.downloaded.push(rel);
+        const afterBytes = readContained(root, rel);
+        const freshHash = fresh ? sha256(fresh) : null;
+        const matchesFresh = (fresh === null && afterBytes === null) || (fresh !== null && afterBytes !== null && afterBytes.equals(fresh));
+        record(rel, freshHash, null, matchesFresh ? undefined : null);
       }
     };
     const same = (a, b) => (!a && !b) || (!!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs);
@@ -609,6 +633,9 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
   const dash = await apiJson(origin, token, '/api/projects');
   const project = (dash.projects || []).find((p) => p.id === projectRef || p.slug === projectRef);
   if (!project) throw new Error(`project not found: ${projectRef}`);
+  if (!targetDir && (typeof project.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(project.slug) || project.slug === '.' || project.slug === '..')) {
+    throw new Error(`refusing unsafe project slug ${JSON.stringify(project.slug)}`);
+  }
   const root = resolve(targetDir || project.slug);
   if (existsSync(root)) {
     if (lstatSync(root).isSymbolicLink()) throw new Error(`refusing the symlink ${root}`);

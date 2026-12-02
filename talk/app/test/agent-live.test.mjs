@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,7 @@ import {
   normalizeOrigin,
   openProjectCommand,
   parseHookPayload,
+  readSyncState,
   safeRel,
   syncProjectCommand,
   writeHarnessHooks,
@@ -26,7 +28,7 @@ import { zipOf } from '../../src/edit/zip.ts';
 import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } from '../../src/media-bust.ts';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { leafSlides, WarmVerifier } from '../server/verify.ts';
+import { inputsStamp, leafSlides, WarmVerifier } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(REPO_ROOT, 'app', 'cli', 'slides.mjs');
@@ -396,6 +398,8 @@ test('a live head change of a title is applied, and of a stylesheet asks for a r
   assert.equal(await page.evaluate('document.title'), 'A new title');
   const styled = renamed.replace('<title>A new title</title>', '<title>A new title</title>\n<link rel="stylesheet" href="extra.css">');
   assert.equal((await applyOn(page, styled)).reload, true);
+  const scripted = renamed.replace('</head>', '<script src="figures/cr3bp.js"></script>\n</head>');
+  assert.equal((await applyOn(page, scripted)).reload, true);
 });
 
 test('a TikZ figure keeps its parts when it is mounted again', async (t) => {
@@ -433,4 +437,119 @@ test('a live show applies the first edit made before its first poll', async (t) 
   await page.send('Network.setBlockedURLs', { urls: [] });
   await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('The first live edit')`);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-live-pill').classList.contains('pending')`), false);
+});
+
+test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {
+  const { srv, alice, project } = lab;
+  const authHeader = { Cookie: alice.cookie, Origin: srv.url, 'x-slides-app': '1' };
+  const put0 = await fetch(`${srv.url}/api/projects/${project.id}/files/figures/race.js`, { method: 'PUT', headers: authHeader, body: 'const v = 0;\n' });
+  assert.equal(put0.status, 200);
+  const sha0 = createHash('sha256').update('const v = 0;\n').digest('hex');
+  const [r1, r2] = await Promise.all([
+    fetch(`${srv.url}/api/projects/${project.id}/files/figures/race.js`, { method: 'PUT', headers: { ...authHeader, 'x-slides-expected-sha256': sha0 }, body: 'const v = 1;\n' }),
+    fetch(`${srv.url}/api/projects/${project.id}/files/figures/race.js`, { method: 'PUT', headers: { ...authHeader, 'x-slides-expected-sha256': sha0 }, body: 'const v = 2;\n' }),
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
+
+  const work = join(root, 'cli-race');
+  const baseBody = Buffer.from('base\n');
+  const v1Body = Buffer.from('local-v1\n');
+  const v2Body = Buffer.from('local-v2-during-upload\n');
+  const remoteBody = Buffer.from('remote-conflict\n');
+  let mode = 'upload-200';
+  let serverBody = baseBody;
+  const fake = createServer((req, res) => {
+    const url = req.url ?? '';
+    if (url.endsWith('/files')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ files: [{ path: 'preamble.tex', size: serverBody.length, mtimeMs: 1 }] }));
+      return;
+    }
+    if (url.includes('/files/preamble.tex') && req.method === 'GET') {
+      res.end(serverBody);
+      return;
+    }
+    if (url.includes('/files/preamble.tex') && req.method === 'PUT') {
+      req.resume();
+      req.on('end', () => {
+        writeFileSync(join(work, 'preamble.tex'), v2Body);
+        if (mode === 'upload-200') {
+          serverBody = v1Body;
+          res.statusCode = 200;
+          res.end('{"ok":true}');
+        } else {
+          serverBody = remoteBody;
+          res.statusCode = 409;
+          res.end('{}');
+        }
+      });
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((done) => fake.listen(0, '127.0.0.1', done));
+  t.after(() => fake.close());
+
+  const origin = `http://127.0.0.1:${fake.address().port}`;
+  const credFile = join(root, 'race-creds.json');
+  writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
+  const raceEnv = { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' };
+  mkdirSync(join(work, '.slides-sync'), { recursive: true });
+  writeFileSync(join(work, 'preamble.tex'), v1Body);
+  writeFileSync(
+    join(work, '.slides-sync', 'state.json'),
+    JSON.stringify({
+      serverUrl: origin,
+      projectId: 'p1',
+      files: { 'preamble.tex': { sha: createHash('sha256').update(baseBody).digest('hex'), remote: { size: baseBody.length, mtimeMs: 1 }, local: { size: baseBody.length, mtimeMs: 1 } } },
+    }),
+  );
+
+  const firstSync = await syncProjectCommand(work, raceEnv);
+  assert.deepEqual(firstSync.uploaded, ['preamble.tex']);
+  assert.equal(readSyncState(work).files['preamble.tex'].local, null);
+
+  mode = 'upload-409';
+  serverBody = baseBody;
+  writeFileSync(
+    join(work, '.slides-sync', 'state.json'),
+    JSON.stringify({
+      serverUrl: origin,
+      projectId: 'p1',
+      files: { 'preamble.tex': { sha: createHash('sha256').update(baseBody).digest('hex'), remote: { size: baseBody.length, mtimeMs: 1 }, local: { size: 0, mtimeMs: 0 } } },
+    }),
+  );
+  writeFileSync(join(work, 'preamble.tex'), v1Body);
+  const secondSync = await syncProjectCommand(work, raceEnv);
+  assert.equal(secondSync.conflicts.length, 2);
+  const savedContents = secondSync.conflicts.map((c) => readFileSync(join(work, c.kept), 'utf8')).sort();
+  assert.deepEqual(savedContents, [v1Body.toString('utf8'), v2Body.toString('utf8')].sort());
+});
+
+test('open refuses an unsafe project slug when no folder is named', async (t) => {
+  const fake = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ projects: [{ id: 'p-bad', slug: '../escape', title: 'Bad' }] }));
+  });
+  await new Promise((done) => fake.listen(0, '127.0.0.1', done));
+  t.after(() => fake.close());
+  const origin = `http://127.0.0.1:${fake.address().port}`;
+  const credFile = join(root, 'slug-creds.json');
+  writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
+  await assert.rejects(openProjectCommand('p-bad', null, { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' }, { server: origin }), /unsafe project slug/);
+});
+
+test('verifier tracks parent vertical stack attributes, stops at .slides, and includes root tex.js in inputsStamp', () => {
+  const a = '<div class="slides"><section class="stack" style="color: red"><section><h2>One</h2></section></section></div><section><h2>Outside</h2></section>';
+  const b = '<div class="slides"><section class="stack" style="color: blue"><section><h2>One</h2></section></section></div><section><h2>Outside</h2></section>';
+  assert.equal(leafSlides(a).length, 1);
+  assert.notEqual(leafSlides(a)[0], leafSlides(b)[0]);
+
+  const stampDir = mkdtempSync(join(root, 'stamp-'));
+  writeFileSync(join(stampDir, 'tex.js'), 'window.A = 1;\n');
+  const s1 = inputsStamp(stampDir, null);
+  writeFileSync(join(stampDir, 'tex.js'), 'window.A = 12345;\n');
+  const s2 = inputsStamp(stampDir, null);
+  assert.notEqual(s1, s2);
 });

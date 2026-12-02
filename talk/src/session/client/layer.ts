@@ -165,7 +165,7 @@ export function install(client: Client): void {
     frame = 0;
     const slide = app.current();
     const now = Date.now();
-    const list = [...client.resolved()].sort((a, b) => (a.client < b.client ? -1 : 1));
+    const list = [...client.resolved()].filter((r) => !(r.agent && r.away)).sort((a, b) => (a.client < b.client ? -1 : 1));
     const on = (el: Element): boolean => !!slide && slide.contains(el) && !el.closest('aside.notes');
     const byEl = new Map<Element, Resolved[]>();
     for (const r of list) for (const el of r.selected) if (on(el)) byEl.set(el, [...(byEl.get(el) ?? []), r]);

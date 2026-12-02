@@ -68,24 +68,37 @@ function sectionsOf(html: string, levels: 1 | 2): string[] {
   const slidesStart = html.search(/<div\b[^>]*class=["'][^"']*\bslides\b[^"']*["'][^>]*>/i);
   if (slidesStart < 0) return [];
   const body = html.slice(slidesStart);
-  const tops: { start: number; end: number; children: { start: number; end: number }[] }[] = [];
-  const tag = /<!--[\s\S]*?-->|<(script|style|textarea)\b[\s\S]*?<\/\1\s*>|<\/?section\b[^>]*>/gi;
-  const open: number[] = [];
+  const tops: { openTag: string; start: number; end: number; children: { start: number; end: number }[] }[] = [];
+  const tag = /<!--[\s\S]*?-->|<(script|style|textarea)\b[\s\S]*?<\/\1\s*>|<\/?(section|div)\b[^>]*>/gi;
+  const open: { start: number; tag: string }[] = [];
   const children: { start: number; end: number }[] = [];
+  let divDepth = 0;
   let m: RegExpExecArray | null;
   while ((m = tag.exec(body)) !== null) {
-    if (!/^<\/?section/i.test(m[0])) continue;
-    if (!m[0].startsWith('</')) {
-      open.push(m.index);
+    if (/^<div\b/i.test(m[0])) {
+      if (!/\/>$/.test(m[0])) divDepth++;
       continue;
     }
-    const start = open.pop();
-    if (start === undefined) continue;
+    if (/^<\/div\b/i.test(m[0])) {
+      if (--divDepth <= 0) break;
+      continue;
+    }
+    if (!/^<\/?section/i.test(m[0])) continue;
+    if (!m[0].startsWith('</')) {
+      open.push({ start: m.index, tag: m[0] });
+      continue;
+    }
+    const popped = open.pop();
+    if (!popped) continue;
     const end = m.index + m[0].length;
-    if (open.length === 0) tops.push({ start, end, children: children.splice(0) });
-    else if (open.length === 1) children.push({ start, end });
+    if (open.length === 0) tops.push({ openTag: popped.tag, start: popped.start, end, children: children.splice(0) });
+    else if (open.length === 1) children.push({ start: popped.start, end });
   }
-  return tops.flatMap((top) => (levels === 2 && top.children.length ? top.children : [top]).map((r) => body.slice(r.start, r.end)));
+  return tops.flatMap((top) =>
+    levels === 2 && top.children.length
+      ? top.children.map((r) => `${top.openTag}${body.slice(r.start, r.end)}`)
+      : [body.slice(top.start, top.end)],
+  );
 }
 
 export function diffChangedSlides(checked: Set<string> | undefined, slides: string[]): number[] {
@@ -95,7 +108,7 @@ export function diffChangedSlides(checked: Set<string> | undefined, slides: stri
 
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 
-function inputsStamp(root: string, tex: string | null): string {
+export function inputsStamp(root: string, tex: string | null): string {
   const hash = createHash('sha256').update(tex ?? '');
   const walk = (dir: string, rel: string) => {
     let entries;
@@ -117,6 +130,12 @@ function inputsStamp(root: string, tex: string | null): string {
     }
   };
   for (const dir of ['figures', 'media', 'styles']) walk(join(root, dir), dir);
+  for (const file of ['tex.js', 'preamble.tex', 'references.bib']) {
+    try {
+      const info = statSync(join(root, file));
+      if (info.isFile()) hash.update(`${file}\0${info.size}\0${info.mtimeMs}\n`);
+    } catch {}
+  }
   return hash.digest('base64url').slice(0, 22);
 }
 

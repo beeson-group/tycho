@@ -1633,7 +1633,12 @@ def axes(
 
 
 def grid(labels: bool | None = None, visible: Any = None, *, opacity: Any = None) -> dict[str, Any]:
-    """A grid layer. ``labels`` numbers its lines, by default under a 2d camera."""
+    """A grid layer. ``labels`` numbers its lines, by default under a 2d camera.
+
+    Under a 2d camera, the grid fills the visible rectangle, with square cells unless the aspect is free.
+    Under a 3d camera, the grid is a plane without an edge, drawn under the data.
+    The plane runs to the horizon and fades out with the distance from the camera, and it covers the view of an orthographic camera.
+    """
     layer: dict[str, Any] = {"kind": "grid"}
     for key, value in (("labels", labels), ("visible", visible), ("opacity", opacity)):
         if value is not None:

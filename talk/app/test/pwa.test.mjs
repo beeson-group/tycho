@@ -574,6 +574,24 @@ test('keep both of a word in one of two paragraphs on a line duplicates only the
   assert.ok(balanced(out), out);
 });
 
+test('keep both is refused where it would copy an untouched block of the edited element, and kept where it copies inline markup', () => {
+  const nested = '<section>\n<ul>\n  <li>Point original\n    <ul>\n      <li>Untouched sub-point</li>\n    </ul>\n  </li>\n</ul>\n</section>';
+  const column = '<section>\n<div class="col">original <p>Untouched</p></div>\n</section>';
+  for (const base of [nested, column]) {
+    const mine = base.replace('original', 'origami');
+    const theirs = base.replace('original', 'origins');
+    const groups = conflictGroups(fakeClient, base, mine, theirs);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].both, null, base);
+    assert.equal(resolvePerConflict(base, mine, theirs, groups, ['both']).split('Untouched').length, 2);
+  }
+
+  const bold = '<section>\n<p>original and <strong>Untouched</strong> bold</p>\n</section>';
+  const groups = conflictGroups(fakeClient, bold, bold.replace('original', 'origami'), bold.replace('original', 'origins'));
+  assert.equal(groups.length, 1);
+  assert.equal(bold.slice(groups[0].both.start, groups[0].both.end), '<p>original and <strong>Untouched</strong> bold</p>');
+});
+
 test('install hook reads a replaced inbox, keeps rebased picks, and returns null when setAside fails', async (t) => {
   const saved = snapshots.setAside;
   t.after(() => (snapshots.setAside = saved));

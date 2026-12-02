@@ -185,24 +185,32 @@ const WORDY = /[\p{L}\p{N}]/u;
 const inTag = (base: string, at: number): boolean => base.lastIndexOf('<', at - 1) > base.lastIndexOf('>', at - 1);
 const splitsWord = (base: string, at: number): boolean => at > 0 && at < base.length && WORDY.test(base[at - 1]) && WORDY.test(base[at]);
 
-function enclosing(base: string, start: number, end: number): [number, number] | null {
+function* elements(text: string, offset = 0): Generator<{ name: string; from: number; to: number }> {
   const open: { name: string; at: number }[] = [];
-  for (const m of base.matchAll(TAG)) {
+  for (const m of text.matchAll(TAG)) {
     const name = m[2].toLowerCase();
     if (VOID.has(name) || m[3]) continue;
     if (!m[1]) {
-      open.push({ name, at: m.index });
+      open.push({ name, at: offset + m.index });
       continue;
     }
     const i = open.map((o) => o.name).lastIndexOf(name);
     if (i < 0) continue;
     const from = open[i].at;
     open.length = i;
-    const to = m.index + m[0].length;
-    if (from <= start && to >= end && (from < start || to > end)) return [from, to];
+    yield { name, from, to: offset + m.index + m[0].length };
   }
+}
+
+function enclosing(base: string, start: number, end: number): [number, number] | null {
+  for (const { from, to } of elements(base)) if (from <= start && to >= end && (from < start || to > end)) return [from, to];
   return null;
 }
+
+const BLOCK = new Set(['p', 'li', 'ul', 'ol', 'div', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figure', 'figcaption', 'blockquote', 'aside', 'pre', 'dl', 'dt', 'dd']);
+
+const untouchedBlock = (base: string, all: Patch[], start: number, end: number): boolean =>
+  [...elements(base.slice(start, end), start)].some(({ name, from, to }) => BLOCK.has(name) && (from > start || to < end) && !all.some((p) => touches(p, from, to)));
 
 function bothRegion(base: string, ours: Patch[], theirs: Patch[], start: number, end: number): Region | null {
   const all = [...ours, ...theirs];
@@ -213,6 +221,7 @@ function bothRegion(base: string, ours: Patch[], theirs: Patch[], start: number,
     const edges = [start, end].every((at) => !inTag(base, at) && !splitsWord(base, at));
     if (edges && wholeElements(mineText) && wholeElements(theirsText)) {
       if (/<\/?section\b|\bid\s*=/i.test(mineText) || /<\/?section\b|\bid\s*=/i.test(theirsText)) return null;
+      if (untouchedBlock(base, all, start, end)) return null;
       return { start, end, mineText, theirsText };
     }
     const outer = enclosing(base, start, end);

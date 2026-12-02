@@ -43,10 +43,10 @@ A project saved for offline use is kept in the browser, in a cache of the signed
 
 ## Migrating existing talks
 
-Prepare a content-only project folder outside `SLIDES_DATA_DIR/projects` from an existing talk repository while preserving its git history and keeping customized files outside the template. Unmodified template files matching blob hashes of the template are stripped, while customized files under `theme/` or `brand/` trigger a shadowed-file warning so you can move them into `styles/`, `figures/`, or `media/` and update `index.html`. The source repository is not modified, and you can pass `--commit` once satisfied. While a symbolic link is left in the migrated folder, nothing is committed and the command exits with an error, since links are refused by the web app. Replace each reported link with the file it points to, then commit.
+Prepare a content-only project folder outside `SLIDES_DATA_DIR/projects` from an existing talk repository while preserving its git history and keeping customized files outside the template. Unmodified template files matching blob hashes of the template are stripped, while customized files under `theme/` or `brand/` trigger a shadowed-file warning so you can move them into `styles/`, `figures/`, or `media/` and update `index.html`. The source repository is not modified, and you can pass `--commit` once satisfied. While a symbolic link or a submodule is left in the migrated folder, nothing is committed and the command exits with an error, since both are refused by the web app at a pull. Replace each reported link with the file it points to, and each submodule with its files, then commit.
 
 ```sh
-node app/ops/migrate-talks.mjs --source /path/to/talk --dest /path/to/migrated-talk --theme-version 0.9.0-beta.2 --commit
+node --experimental-strip-types app/ops/migrate-talks.mjs --source /path/to/talk --dest /path/to/migrated-talk --theme-version 0.9.0-beta.2 --commit
 ```
 
 Push the migrated branch to GitHub, create a project in the web app, link the repository in the Git drawer, and pull. Pull before you edit the new project, since its files are replaced with the remote branch only while they are unchanged since the project was created. Otherwise, the files are saved on a conflict branch, and the remote branch is not taken.

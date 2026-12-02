@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unsafeEntries } from '../server/git.ts';
 
 export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'styles', '.github', '.agents', '.claude'];
 export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md', 'REFERENCE.md', 'GLOSSARY.md'];
@@ -134,7 +135,7 @@ function isGitWorkTree(dir, env) {
   }
 }
 
-export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
+export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
   const src = realOrResolved(sourceDir);
   const dst = realOrResolved(destDir);
   if (!existsSync(join(src, 'index.html'))) throw new Error(`index.html not found in ${src}`);
@@ -201,19 +202,19 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
   ensureIgnore(dst);
 
   let commitSha = null;
-  let links = [];
+  let refused = [];
   if (fromGit) {
     const git = gitOf(dst, gitEnv);
     git('add', '-A');
-    links = git('ls-files', '-s', '-z').split('\0').filter((entry) => entry.startsWith('120000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1));
-    if (commit && !links.length && git('status', '--porcelain')) {
+    refused = await unsafeEntries(dst, git('write-tree'));
+    if (commit && !refused.length && git('status', '--porcelain')) {
       git('commit', '--quiet', '-m', `Migrate talk to content-only project pinned to theme ${themeVersion}`);
       commitSha = git('rev-parse', 'HEAD');
     } else {
       git('reset', '--quiet');
     }
   }
-  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, links, commitSha };
+  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, refused, commitSha };
 }
 
 function parseFlags(argv) {
@@ -244,7 +245,7 @@ if (invokedDirectly()) {
     process.exit(1);
   }
   try {
-    const result = migrateTalkFolder({
+    const result = await migrateTalkFolder({
       sourceDir: String(flags.source),
       destDir: String(flags.dest),
       themeVersion: String(flags['theme-version'] || '0.9.0-beta.2'),
@@ -255,10 +256,10 @@ if (invokedDirectly()) {
     for (const rel of result.shadowed) {
       console.error(`warning: ${rel} is shadowed by the pinned theme overlay of the server; move it to styles/, figures/, or media/ and update index.html`);
     }
-    for (const rel of result.links) {
-      console.error(`error: ${rel} is a symbolic link, which the web app refuses to pull. Nothing was committed: replace the link with the file it points to, then commit.`);
+    if (result.refused.length) {
+      console.error(`error: nothing was committed, since a branch that holds ${result.refused.join(', ')} cannot be pulled into the web app. Replace each link with the file it points to, and each submodule with its files, then commit.`);
+      process.exitCode = 1;
     }
-    if (result.links.length) process.exitCode = 1;
     console.log(JSON.stringify(result, null, 2));
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));

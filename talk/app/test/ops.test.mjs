@@ -274,7 +274,7 @@ function legacyTalk(src) {
   writeFileSync(join(src, 'media', 'plot.png'), 'pngbytes');
 }
 
-test('migrateTalkFolder removes only template files, keeps custom ones, pins the theme, and commits in a fresh clone', (t) => {
+test('migrateTalkFolder removes only template files, keeps custom ones, pins the theme, and commits in a fresh clone', async (t) => {
   const root = scratch(t, 'migrate');
   const src = join(root, 'legacy-talk');
   const dst = join(root, 'migrated-talk');
@@ -284,7 +284,7 @@ test('migrateTalkFolder removes only template files, keeps custom ones, pins the
   git(src, 'commit', '--quiet', '-m', 'Initial legacy talk');
   git(src, 'remote', 'add', 'origin', 'https://github.com/example/legacy-talk.git');
 
-  const result = migrateTalkFolder({ sourceDir: src, destDir: dst, themeVersion: '0.9.0-beta.2', commit: true, env: gitEnv });
+  const result = await migrateTalkFolder({ sourceDir: src, destDir: dst, themeVersion: '0.9.0-beta.2', commit: true, env: gitEnv });
   assert.equal(result.title, 'Normal Forms Talk');
   assert.ok(result.commitSha);
   for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs', 'Edit.command']) assert.ok(result.removed.includes(rel), rel);
@@ -301,27 +301,27 @@ test('migrateTalkFolder removes only template files, keeps custom ones, pins the
   assert.equal(existsSync(join(src, 'theme', 'beeson.js')), true);
 });
 
-test('migrateTalkFolder refuses the same folder, a folder inside the source, a non-empty destination, and a dirty source', (t) => {
+test('migrateTalkFolder refuses the same folder, a folder inside the source, a non-empty destination, and a dirty source', async (t) => {
   const root = scratch(t, 'migrate-refuse');
   const src = join(root, 'talk');
   legacyTalk(src);
-  assert.throws(() => migrateTalkFolder({ sourceDir: src, destDir: src }), /separate folder/);
-  assert.throws(() => migrateTalkFolder({ sourceDir: src, destDir: join(src, 'migrated') }), /separate folder/);
+  await assert.rejects(migrateTalkFolder({ sourceDir: src, destDir: src }), /separate folder/);
+  await assert.rejects(migrateTalkFolder({ sourceDir: src, destDir: join(src, 'migrated') }), /separate folder/);
   const full = join(root, 'full');
   mkdirSync(full);
   writeFileSync(join(full, 'notes.txt'), 'keep me');
-  assert.throws(() => migrateTalkFolder({ sourceDir: src, destDir: full }), /not empty/);
+  await assert.rejects(migrateTalkFolder({ sourceDir: src, destDir: full }), /not empty/);
   assert.equal(readFileSync(join(full, 'notes.txt'), 'utf8'), 'keep me');
 
   execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
   git(src, 'add', '-A');
   git(src, 'commit', '--quiet', '-m', 'talk');
   writeFileSync(join(src, 'index.html'), '<!doctype html><title>edited</title>\n');
-  assert.throws(() => migrateTalkFolder({ sourceDir: src, destDir: join(root, 'out'), env: gitEnv }), /uncommitted changes/);
+  await assert.rejects(migrateTalkFolder({ sourceDir: src, destDir: join(root, 'out'), env: gitEnv }), /uncommitted changes/);
   assert.equal(existsSync(join(root, 'out')), false);
 });
 
-test('migrating a linked worktree makes an independent repository and leaves the source index and HEAD alone', (t) => {
+test('migrating a linked worktree makes an independent repository and leaves the source index and HEAD alone', async (t) => {
   const root = scratch(t, 'migrate-worktree');
   const main = join(root, 'main');
   const linked = join(root, 'linked');
@@ -336,7 +336,7 @@ test('migrating a linked worktree makes an independent repository and leaves the
   git(linked, 'commit', '--quiet', '-m', 'extra figure');
   const before = { main: git(main, 'rev-parse', 'HEAD'), linked: git(linked, 'rev-parse', 'HEAD'), index: readFileSync(join(main, '.git', 'worktrees', 'linked', 'index')) };
 
-  const result = migrateTalkFolder({ sourceDir: linked, destDir: dst, commit: true, env: gitEnv });
+  const result = await migrateTalkFolder({ sourceDir: linked, destDir: dst, commit: true, env: gitEnv });
   assert.ok(result.commitSha);
   assert.equal(git(dst, 'branch', '--show-current'), 'talk-v2');
   assert.equal(existsSync(join(dst, 'figures', 'extra.tex')), true);
@@ -377,7 +377,7 @@ function skillLink(dir) {
 
 const trackedLinks = (dir) => git(dir, 'ls-files', '-s').split('\n').filter((entry) => entry.startsWith('120000 '));
 
-test('migrateTalkFolder removes the .claude/skills link of the template', (t) => {
+test('migrateTalkFolder removes the .claude/skills link of the template', async (t) => {
   const root = scratch(t, 'migrate-link');
   const template = join(root, 'template');
   const src = join(root, 'talk');
@@ -389,7 +389,7 @@ test('migrateTalkFolder removes the .claude/skills link of the template', (t) =>
   git(src, 'add', '-A');
   git(src, 'commit', '--quiet', '-m', 'talk');
 
-  const result = migrateTalkFolder({ sourceDir: src, destDir: dst, commit: true, templateRoot: template, env: gitEnv });
+  const result = await migrateTalkFolder({ sourceDir: src, destDir: dst, commit: true, templateRoot: template, env: gitEnv });
   assert.ok(result.removed.includes('.claude/skills'), JSON.stringify(result.kept));
   assert.ok(result.commitSha);
   assert.equal(existsSync(join(dst, '.claude')), false);
@@ -410,12 +410,37 @@ test('a symbolic link of the talk fails the migration, which commits nothing', (
   const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
   assert.equal(run.status, 1, run.stderr);
   const parsed = JSON.parse(run.stdout);
-  assert.deepEqual(parsed.links, ['figures/orbit.png']);
+  assert.deepEqual(parsed.refused, ['figures/orbit.png (a link)']);
   assert.equal(parsed.commitSha, null);
-  assert.match(run.stderr, /error: figures\/orbit\.png is a symbolic link/);
+  assert.match(run.stderr, /error: nothing was committed, since a branch that holds figures\/orbit\.png \(a link\)/);
   assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
   assert.equal(existsSync(join(dst, '.claude')), false);
   assert.notEqual(git(dst, 'status', '--porcelain'), '');
+});
+
+test('a submodule of the talk fails the migration with the rule of the pull, and nothing is committed', (t) => {
+  const root = scratch(t, 'migrate-submodule');
+  const shared = join(root, 'shared');
+  const src = join(root, 'talk');
+  const dst = join(root, 'migrated');
+  mkdirSync(shared);
+  writeFileSync(join(shared, 'orbit.png'), 'pngbytes');
+  execFileSync('git', ['init', '--quiet', '-b', 'main', shared]);
+  git(shared, 'add', '-A');
+  git(shared, 'commit', '--quiet', '-m', 'shared figures');
+  legacyTalk(src);
+  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
+  git(src, '-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', shared, 'shared');
+  git(src, 'add', '-A');
+  git(src, 'commit', '--quiet', '-m', 'talk');
+
+  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stderr);
+  const parsed = JSON.parse(run.stdout);
+  assert.deepEqual(parsed.refused, ['shared (a submodule)']);
+  assert.equal(parsed.commitSha, null);
+  assert.match(run.stderr, /holds shared \(a submodule\)/);
+  assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
 });
 
 test('the mirrors carry the Convex snapshot past the size cap of media, and fail when the database cannot be snapshot', (t) => {

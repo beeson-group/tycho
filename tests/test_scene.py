@@ -1356,6 +1356,14 @@ def test_a_shipped_map_is_stored_once_with_its_portrait(name):
     assert document["bodies"]["b1"].get("portrait") == ty.scene._PORTRAITS.get(name)
 
 
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
+def test_mars_is_shipped_at_8192_by_4096_and_every_other_globe_at_2048_by_1024(name):
+    data = (Path(ty.scene.__file__).parent / "_maps" / f"{name}.webp").read_bytes()
+    assert data[12:16] == b"VP8 "
+    size = tuple(int.from_bytes(data[at : at + 2], "little") & 0x3FFF for at in (26, 28))
+    assert size == ((8192, 4096) if name == "mars" else (2048, 1024))
+
+
 def test_the_rings_of_saturn_scale_with_its_radius():
     scene = true_size(radius=2.0, texture="saturn", rings="saturn")
     rings = scene.to_document()["bodies"]["b1"]["rings"]

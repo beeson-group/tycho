@@ -22,6 +22,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A page around the viewer gets the icons of the viewer from the runtime with `icon(name)`, i.e. `tycho.icon(name)` in the IIFE bundle (#115). The new icons `info`, a circled "i", and `settings`, a cog, are meant for such a page. The page sets the width and the height of an icon in its stylesheet, and the icon is drawn in the text color.
 - The custom property `--tycho-accent-2` of the host replaces the violet of what the pointer or the keyboard touches in the viewer, e.g. a dragged panel handle and its drop marker. A page thus sets this color without `!important`, and with one value for each theme, since the viewer reads the property again when the `theme` attribute changes.
 - The new icon `magnifier`, a lens, is shown by a page beside a magnification factor, e.g. `tycho.icon('magnifier')` beside the caption ×8 of a picture magnified eight times.
+- The new icon `undo`, an arrow bent back, is shown by a page on a button that undoes a change, e.g. `tycho.icon('undo')`.
 
 ### Changed
 

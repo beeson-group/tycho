@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
-import { buildChip, buildReadout, dropText, fillReadout, oncePerFrame, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
+import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
 import { GeometryCache } from '../src/runtime/geometry';
 import { GLYPHS, icon } from '../src/runtime/icons';
 import {
@@ -382,13 +382,13 @@ describe('the chrome under a DOM stand-in', () => {
     for (const g of Object.values(GLYPHS)) for (const d of g.d) expect(d).toMatch(/^[Mm][-0-9.,\sMmLlHhVvCcSsQqTtAaZz]+$/);
   });
 
-  it('builds a chip, a readout as tiles or a line, and names a drop', () => {
-    const chip = buildChip('rotating', false);
-    const root = chip.root as unknown as FakeElement;
+  it('builds a handle, a readout as tiles or a line, and names a drop', () => {
+    const handle = buildHandle('rotating', false);
+    const root = handle.root as unknown as FakeElement;
     expect(root.textContent).toBe('rotating');
     expect(byClass(root, 'grip')).toHaveLength(1);
-    expect([chip.select, byClass(root, 'caret').length]).toEqual([null, 0]);
-    const framed = buildChip('x', true);
+    expect([handle.select, byClass(root, 'caret').length]).toEqual([null, 0]);
+    const framed = buildHandle('x', true);
     expect(framed.select).not.toBeNull();
     expect(byClass(framed.root as unknown as FakeElement, 'caret')).toHaveLength(1);
 
@@ -462,25 +462,25 @@ describe('the chrome under a DOM stand-in', () => {
       const add = one('add');
       expect(add.getAttribute('aria-label')).toBe('Add panel');
       expect(byClass(add, 'k')[0]!.textContent).toBe('Add panel');
-      const chips = byClass(add, 'chip');
-      expect(chips.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main']);
-      expect(chips.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret').length === 0)).toBe(true);
+      const handles = byClass(add, 'handle');
+      expect(handles.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main']);
+      expect(handles.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret').length === 0)).toBe(true);
 
-      // a panel header holds the frame chip with its value list over the caret, reset view, and close, and it does not show a title when the scene declares one panel
+      // a panel header holds the frame handle with its value list over the caret, reset view, and close, and it does not show a title when the scene declares one panel
       const panels = byClass(root, 'panel');
       expect(panels.map((p) => p.dataset.id)).toEqual(['pulsating', 'inertial']);
       const pheader = one('pheader', panels[0]);
       expect(one('t', pheader).hidden).toBe(true);
-      const hchip = one('chip', pheader);
-      expect(one('lbl', hchip).textContent).toBe('rotating-pulsating');
-      const select = byTag(hchip, 'select')[0]!;
+      const frameHandle = one('handle', pheader);
+      expect(one('lbl', frameHandle).textContent).toBe('rotating-pulsating');
+      const select = byTag(frameHandle, 'select')[0]!;
       expect([select.getAttribute('aria-label'), select.value, select.options.length]).toEqual(['frame', 'rotating-pulsating', 5]);
       expect(byClass(pheader, 'icon').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset view', 'Close panel']);
       expect(byClass(pheader, 'seg')).toHaveLength(0);
       select.value = 'inertial-m1';
       select.dispatchEvent({ type: 'change' });
       expect(v.state.panels.pulsating.inputs.frame).toBe('inertial-m1');
-      expect(one('lbl', hchip).textContent).toBe('inertial-m1');
+      expect(one('lbl', frameHandle).textContent).toBe('inertial-m1');
       const preadout = one('stack', panels[0]);
       expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
       expect(one('u', preadout).textContent).toBe('rad');
@@ -560,10 +560,10 @@ describe('the chrome under a DOM stand-in', () => {
       key('Escape');
       expect([disclose.getAttribute('aria-expanded'), bar.hidden]).toEqual(['false', true]);
 
-      // a single chip cannot wrap, hence it stays in place of the Add panel menu button
+      // a single panel handle cannot wrap, hence it stays in place of the Add panel menu button
       v.fitAddGroup();
       const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
-      expect([one('chips', add).hidden, fallback.hidden]).toEqual([false, true]);
+      expect([one('handles', add).hidden, fallback.hidden]).toEqual([false, true]);
       // the Add panel menu button lists the declared panels, and an item adds its panel where there is most room
       fallback.click();
       expect(fallback.getAttribute('aria-expanded')).toBe('true');
@@ -744,17 +744,17 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     return { v, host };
   }
 
-  it('stands one Add panel menu button in for the chips of the declared panels when they would wrap on a narrow bar', async () => {
+  it('stands one Add panel menu button in for the panel handles of the declared panels when they would wrap on a narrow bar', async () => {
     const { scene } = dressedBroucke();
     const { v } = await live({}, JSON.stringify({ ...scene, panels: { ...scene.panels, sketch: { ...scene.panels.main!, label: 'sketch' } } }));
     const add = byClass(v.shadowRoot as FakeElement, 'add')[0]!;
-    const chips = byClass(add, 'chip');
-    expect(chips.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main', 'sketch']);
-    chips[1]!.offsetTop = 30;
-    chips[0]!.offsetHeight = 24;
+    const handles = byClass(add, 'handle');
+    expect(handles.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main', 'sketch']);
+    handles[1]!.offsetTop = 30;
+    handles[0]!.offsetHeight = 24;
     v.fitAddGroup();
     const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
-    expect([byClass(add, 'chips')[0]!.hidden, fallback.hidden, fallback.textContent]).toEqual([true, false, 'Add panel']);
+    expect([byClass(add, 'handles')[0]!.hidden, fallback.hidden, fallback.textContent]).toEqual([true, false, 'Add panel']);
     fallback.click();
     const items = byTag(byClass(v.shadowRoot as FakeElement, 'menu')[0]!, 'button');
     expect(items.map((b) => b.textContent)).toEqual(['main', 'sketch']);

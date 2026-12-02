@@ -44,18 +44,18 @@ The state of the page, i.e. what the person at the page has changed, is stored p
 
 ## Using the page
 
-The top bar of the page holds the title, the controls of the shared inputs, and a row of Add panel chips, i.e. small labeled buttons that each add a panel.
-The chips stand for the declared panels of the scene, each shown by its label or its id.
+The top bar of the page holds the title, the controls of the shared inputs, and the Add panel group, a row of panel handles, i.e. small labeled buttons with six dots that each add a panel.
+The panel handles stand for the declared panels of the scene, each shown by its label or its id.
 Adding a declared panel that is already shown makes a copy of it with a new id.
 
-- A click on a chip, or Enter or Space on a focused chip, adds the panel where there is most room, by splitting the largest panel.
-- A drag of a chip onto a panel, with a mouse or a finger, splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
+- A click on a panel handle, or Enter or Space on a focused panel handle, adds the panel where there is most room, by splitting the largest panel.
+- A drag of a panel handle onto a panel, with a mouse or a finger, splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
 
-When the chips would not fit on one line, one Add panel button takes their place.
+When the panel handles would not fit on one line, one Add panel button takes their place.
 A page holds at most eight panels.
 
 Each panel has a header along its top.
-The chip in the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
+The frame handle at the left of the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
 A chevron of the page points right while its list or menu is closed, and down while it is open.
 The header also holds the controls of the other per-panel inputs, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
 

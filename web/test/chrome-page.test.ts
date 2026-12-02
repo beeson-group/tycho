@@ -1,5 +1,5 @@
-// Tests in a headless Google Chrome that a chip of the Add panel group adds a panel by a click and by Enter or Space, and that a drag of
-// the chip with a mouse or a finger splits or replaces the panel it is dropped on. They also test that each dropdown shows a chevron that
+// Tests in a headless Google Chrome that a panel handle of the Add panel group adds a panel by a click and by Enter or Space, and that a drag of
+// the panel handle with a mouse or a finger splits or replaces the panel it is dropped on. They also test that each dropdown shows a chevron that
 // points right while closed and down while open. The page shows the corpus scene broucke-mini with two declared panels, "main" and
 // "side". The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -83,10 +83,10 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   }
 
   const shown = () => chrome.evaluate<Shown>('JSON.parse(JSON.stringify(v.state))');
-  /** The center of the body of the chip labeled `label`, and the rectangle of the shown panel `id`, on the page. */
-  const chip = (label: string) =>
+  /** The center of the body of the panel handle labeled `label`, and the rectangle of the shown panel `id`, on the page. */
+  const handle = (label: string) =>
     chrome.evaluate<[number, number]>(`(() => {
-      const c = [...v.shadowRoot.querySelectorAll('.add .chip')].find((c) => c.textContent === ${JSON.stringify(label)});
+      const c = [...v.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === ${JSON.stringify(label)});
       const r = c.querySelector('.body').getBoundingClientRect();
       return [r.left + r.width / 2, r.top + r.height / 2];
     })()`);
@@ -106,19 +106,19 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const added = (before: Shown, after: Shown) => Object.keys(after.panels).filter((id) => !(id in before.panels));
 
-  it('show each chip of the Add panel group with a grip and a label, and without a caret or a menu', async () => {
+  it('show each panel handle of the Add panel group with a grip and a label, and without a caret or a menu', async () => {
     await open();
-    const chips = await chrome.evaluate<string[][]>(
-      `[...v.shadowRoot.querySelectorAll('.add .chip')].map((c) => [...c.children].map((e) => e.className + ':' + [...e.children].map((x) => x.getAttribute('class')).join(',')))`,
+    const handles = await chrome.evaluate<string[][]>(
+      `[...v.shadowRoot.querySelectorAll('.add .handle')].map((c) => [...c.children].map((e) => e.className + ':' + [...e.children].map((x) => x.getAttribute('class')).join(',')))`,
     );
-    expect(chips).toEqual([['body:i i-grip grip,lbl'], ['body:i i-grip grip,lbl']]);
+    expect(handles).toEqual([['body:i i-grip grip,lbl'], ['body:i i-grip grip,lbl']]);
     expect(await chrome.evaluate(`v.shadowRoot.querySelectorAll('.add [aria-haspopup]:not([hidden])').length`)).toBe(0);
   }, 30000);
 
-  it('add the panel of a chip where there is most room at a click', async () => {
+  it('add the panel of a panel handle where there is most room at a click', async () => {
     await open();
     const before = await shown();
-    const at = await chip('side');
+    const at = await handle('side');
     await mouse('mousePressed', at);
     await mouse('mouseReleased', at);
     await frames();
@@ -127,11 +127,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   }, 30000);
 
   it.each(['Enter', ' '])(
-    'add the panel of a chip where there is most room at the key %j on the focused chip',
+    'add the panel of a panel handle where there is most room at the key %j on the focused panel handle',
     async (key) => {
       await open();
       const before = await shown();
-      await chrome.evaluate(`[...v.shadowRoot.querySelectorAll('.add .chip')].find((c) => c.textContent === 'side').querySelector('.body').focus()`);
+      await chrome.evaluate(`[...v.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === 'side').querySelector('.body').focus()`);
       const code = key === 'Enter' ? { code: 'Enter', windowsVirtualKeyCode: 13 } : { code: 'Space', windowsVirtualKeyCode: 32 };
       await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key === 'Enter' ? '\r' : ' ', ...code });
       await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, ...code });
@@ -142,12 +142,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     30000,
   );
 
-  it('split the panel that a chip is dragged onto with a mouse, beside the edge it is dropped near', async () => {
+  it('split the panel that a panel handle is dragged onto with a mouse, beside the edge it is dropped near', async () => {
     await open();
     const before = await shown();
     const r = await panel('a');
     const to: [number, number] = [r.left + r.width * 0.92, r.top + r.height / 2];
-    const steps = path(await chip('side'), to);
+    const steps = path(await handle('side'), to);
     await mouse('mousePressed', steps[0]!);
     for (const p of steps.slice(1)) await mouse('mouseMoved', p);
     await frames(1);
@@ -166,12 +166,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     });
   }, 30000);
 
-  it('replace the panel that a chip is dragged onto with a finger, when dropped on its center', async () => {
+  it('replace the panel that a panel handle is dragged onto with a finger, when dropped on its center', async () => {
     await open(true);
     const before = await shown();
     const r = await panel('b');
     const to: [number, number] = [r.left + r.width / 2, r.top + r.height / 2];
-    const steps = path(await chip('side'), to);
+    const steps = path(await handle('side'), to);
     await touch('touchStart', [steps[0]!]);
     for (const p of steps.slice(1)) await touch('touchMove', [p]);
     await touch('touchEnd', []);
@@ -210,7 +210,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // headless Chrome does not open the picker of a select, hence the test reads that Chrome kept the rules of an open select
     const rules = await chrome.evaluate<string[]>(`[...v.shadowRoot.adoptedStyleSheets, ...v.shadowRoot.styleSheets]
       .flatMap((sheet) => [...sheet.cssRules]).map((r) => r.selectorText ?? '').filter((t) => t.includes(':open'))`);
-    expect(rules).toEqual(['.sel:has(select:open) > .chev', '.chip .caret:has(select:open)', '.chip .caret:has(select:open) svg']);
+    expect(rules).toEqual(['.sel:has(select:open) > .chev', '.handle .caret:has(select:open)', '.handle .caret:has(select:open) svg']);
   }, 30000);
 
   it('keep the text of a compact select in a panel header clear of its chevron', async () => {

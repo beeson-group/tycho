@@ -355,7 +355,7 @@ function sceneOf(arrays) {
       head: { size: 7, edge: palette.ink, edge_width: 1 },
     },
     { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, reveal: 'trail', trail: { fraction: 0.06 }, color: palette.ink, width: 2 },
-    { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.7, width: 1 },
+    { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.3, width: 1 },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
     ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),

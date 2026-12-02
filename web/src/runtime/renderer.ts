@@ -145,6 +145,8 @@ const OUTLINE_MIN_SIZE = 8;
 /** Along a trail, the width and the opacity at the tail, as fractions of those at the head, when the layer does not set a taper. */
 const TAPER_WIDTH = 0.25;
 const TAPER_OPACITY = 0.35;
+/** The zoomSpeed of OrbitControls at which a drag of dy CSS px zooms by 2 ** (dy / 100), where three zooms by 0.95 ** (zoomSpeed * dy / 100). */
+const DRAG_ZOOM_SPEED = Math.log(2) / -Math.log(0.95);
 
 const HIDDEN = 'vec4(2.0, 2.0, 2.0, 1.0)';
 
@@ -3072,11 +3074,20 @@ export class PanelAreaRenderer implements ContextHolder {
     const c = new OrbitControls(p.camera, p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
+    c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
+    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone
+    const controls = c as unknown as { _handleMouseMoveDolly(e: PointerEvent): void };
+    const dolly = controls._handleMouseMoveDolly.bind(c);
+    controls._handleMouseMoveDolly = (e) => {
+      c.zoomSpeed = DRAG_ZOOM_SPEED;
+      dolly(e);
+      c.zoomSpeed = 1;
+    };
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;
       // the controls follow every pointer from its press on, hence two fingers pan and zoom also when one finger does not
-      c.mouseButtons = { LEFT: p.board ? null : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      c.mouseButtons.LEFT = p.board ? null : THREE.MOUSE.PAN;
       c.touches = { ONE: p.board ? null : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
     // new controls aim the camera at the origin, and a camera that is kept, as across setScene, looks at its target again

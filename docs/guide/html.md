@@ -64,8 +64,11 @@ The header also holds the controls of the other per-panel inputs, a house icon t
 - A double click on a panel resets its view.
 
 A drag across a panel with a 3d camera turns the view about the camera's up axis, as a turntable does, and a drag up or down tilts the view toward this axis.
-Shift with a drag, or a drag with the right button, pans the view, and the wheel or a pinch zooms it.
+Shift with a drag, or a drag with the middle button, pans the view, and the wheel or a pinch zooms it.
 While the pointer is over such a panel, its keys are listed at its foot, except under `minimal` and `kiosk` and on a device whose pointer does not hover, such as a phone.
+A drag across a panel with a 2d camera pans the view, as a drag with the middle button does.
+A drag with the right button zooms the view of any panel, in by a factor of 2 for each 100 CSS px up and out by as much down.
+During this drag, the point under the press is kept in place under a 2d camera, and the point that the view is turned about is kept in place under a 3d camera, as with the wheel.
 
 A colorbar shows a colormap against its values at the top right of a panel.
 Its two end numbers are written with as many significant digits as show their difference, and at least three.

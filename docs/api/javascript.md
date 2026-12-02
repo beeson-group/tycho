@@ -224,7 +224,7 @@ With these eight values, a page converts between a point of the display frame an
 The TypeScript types of the board are exported as `BoardMode`, `Sketch`, `SketchOptions`, `SketchJoin`, `SketchDetail`, `PullDetail`, and `PanelView`.
 
 On a board, the left mouse button and one finger draw.
-The wheel, the middle and the right mouse button, and two fingers still move the camera, and a double click does not fit the camera again.
+The wheel, the middle and the right mouse button, and two fingers still move the camera, as described under [Using the page](../guide/html.md#using-the-page), and a double click does not fit the camera again.
 A second finger that is pressed during a stroke or a pull cancels it, and the two fingers then pan and zoom the camera.
 The removal of the viewer from the page cancels the stroke or the pull as well.
 Its last event is then sent from a viewer that is not in the document, hence only a listener on the viewer itself gets it.

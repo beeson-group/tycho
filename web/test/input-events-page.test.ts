@@ -153,6 +153,25 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await showsNear(1);
   });
 
+  it('leaves the input as it is under a drag with the right button, which zooms the panel and does not open the context menu', async () => {
+    await open();
+    await chrome.evaluate(`window.menus = []; window.addEventListener('contextmenu', (e) => menus.push(e.defaultPrevented))`);
+    const width = (): Promise<number> => chrome.evaluate<number>(`(() => { const p = viewer.panelView('p1'); return p.x1 - p.x0; })()`);
+    const before = await width();
+    const { x, y } = await along(0.5);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', buttons: 2, clickCount: 1 });
+    for (let i = 1; i <= 5; i++) {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: y - 20 * i, button: 'right', buttons: 2 });
+      await frames(1);
+    }
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y: y - 100, button: 'right', buttons: 0, clickCount: 1 });
+    await frames();
+    expect(await told()).toEqual([]);
+    expect((await shown()).now).toBe(0.2);
+    expect(await chrome.evaluate('menus')).toEqual([true]);
+    expect(before / (await width())).toBeCloseTo(2, 2);
+  });
+
   it('tells the page each member that a key of the bar reaches', async () => {
     await open();
     await mouse('mousePressed', 0.5);

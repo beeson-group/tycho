@@ -391,6 +391,8 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       v.shadowRoot.querySelector('[aria-label="Reset scene"]').click();
       v.pause();
       await document.fonts.ready;
+      // the colorbars of a new state, e.g. the one of Reset scene, are built at its next draw (barsFor in element.ts)
+      for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
     })()`);
   }
 

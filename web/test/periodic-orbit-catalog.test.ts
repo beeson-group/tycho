@@ -319,7 +319,7 @@ describe('the catalog', () => {
     expect(branch.mu).toBe(fixture.systems[0]!.mass_ratio);
     expect([0, 1, 2].map((i) => branch.member(i).source)).toEqual(['JPL', 'JPL', 'DyLAN']);
     expect(branch.member(1)).toMatchObject({ index: 1, state: rows[1]!.slice(0, 6), period: rows[1]![7], stability: rows[1]![8] });
-    expect(branch.value('x', 2)).toBe(rows[2]![0]);
+    ['x', 'y', 'z', 'vx', 'vy', 'vz'].forEach((component, j) => expect(branch.value(component, 2), component).toBe(rows[2]![j]));
     expect(branch.value('member', 2)).toBe(2);
     expect(branch.extent('period')).toEqual([Math.min(...rows.map((r) => r[7]!)), Math.max(...rows.map((r) => r[7]!))]);
     expect(() => catalog().branch('earth-moon/halo/L9')).toThrow(/does not have a branch/);

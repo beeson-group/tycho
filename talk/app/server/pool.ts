@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
-import { deleteProjectFolder } from './files.ts';
+import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme } from './themes.ts';
 
 type Entry = {
@@ -16,6 +17,7 @@ export class ProjectPool {
   private readonly active = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
+  private readonly leases = new Map<string, number>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
 
@@ -32,7 +34,23 @@ export class ProjectPool {
   }
 
   projectDir(projectId: string): string {
-    return join(this.config.dataDir, 'projects', projectId);
+    return projectFolder(join(this.config.dataDir, 'projects'), projectId);
+  }
+
+  leased(projectId: string): number {
+    return this.leases.get(projectId) ?? 0;
+  }
+
+  async lease<T>(projectId: string, name: string, themeVersion: string, work: (session: ProjectSession | undefined) => Promise<T>, open = true): Promise<T> {
+    this.leases.set(projectId, this.leased(projectId) + 1);
+    try {
+      const session = open || this.isLoaded(projectId) ? await this.get(projectId, name, themeVersion) : undefined;
+      return await work(session);
+    } finally {
+      const left = this.leased(projectId) - 1;
+      if (left > 0) this.leases.set(projectId, left);
+      else this.leases.delete(projectId);
+    }
   }
 
   loadedCount(): number {
@@ -64,13 +82,15 @@ export class ProjectPool {
       if (this.deleting.has(projectId)) throw new Error('project not found');
       const current = this.active.get(projectId);
       if (current && current.themeVersion === themeVersion) return current.session;
+      const root = this.projectDir(projectId);
+      if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
+      const resolved = resolveTheme(this.config, themeVersion);
       if (current) {
         await current.session.close();
         this.active.delete(projectId);
       }
-      const resolved = resolveTheme(this.config, themeVersion);
       const session = openProject({
-        root: this.projectDir(projectId),
+        root,
         name,
         overlays: resolved.overlays,
         managed: true,
@@ -99,8 +119,16 @@ export class ProjectPool {
 
   async remove(projectId: string): Promise<void> {
     this.deleting.add(projectId);
-    await this.evict(projectId);
-    await this.serial(projectId, () => deleteProjectFolder(this.projectDir(projectId)));
+    try {
+      await this.evict(projectId);
+      await this.serial(projectId, () => deleteProjectFolder(this.projectDir(projectId)));
+    } finally {
+      this.deleting.delete(projectId);
+    }
+  }
+
+  isDeleting(projectId: string): boolean {
+    return this.deleting.has(projectId);
   }
 
   async disconnectUser(projectId: string, userId: string, by: string | null = null): Promise<void> {
@@ -115,7 +143,7 @@ export class ProjectPool {
 
   async sweepIdle(now = Date.now()): Promise<string[]> {
     if (this.config.idleEvictMs <= 0) return [];
-    const idle = (entry: Entry) => entry.session.activeClients() === 0 && now - entry.session.lastActiveAt() >= this.config.idleEvictMs;
+    const idle = (entry: Entry) => !this.leased(entry.projectId) && entry.session.activeClients() === 0 && now - entry.session.lastActiveAt() >= this.config.idleEvictMs;
     const evicted: string[] = [];
     for (const [id, entry] of [...this.active.entries()]) {
       if (!idle(entry)) continue;

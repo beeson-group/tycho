@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { ServerConfig } from './config.ts';
 import { hashToken, type AppStore, type UserRecord } from './store.ts';
@@ -59,25 +59,28 @@ export function apiWriteAllowed(req: IncomingMessage, dashboardOrigin: string): 
   return req.headers['x-slides-app'] === '1' || type === 'application/json';
 }
 
-export type ProjectTicket = { uid: string; pid: string; role: string; name: string; exp: number; n: string };
+export type TicketPurpose = 'ticket' | 'project';
 
-const sign = (secret: string, payload: string) => createHmac('sha256', secret).update(payload).digest('base64url');
+export type ProjectTicket = { uid: string; pid: string; sid: string; purpose: TicketPurpose; exp: number; n: string };
+
+const ticketKey = (secret: string) => createHash('sha256').update(`slides project ticket\0${secret}`).digest();
 
 export function mintProjectTicket(secret: string, claims: Omit<ProjectTicket, 'n'>): string {
-  const payload = Buffer.from(JSON.stringify({ ...claims, n: randomBytes(9).toString('base64url') }), 'utf8').toString('base64url');
-  return `${payload}.${sign(secret, payload)}`;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', ticketKey(secret), iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify({ ...claims, n: randomBytes(9).toString('base64url') }), 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
 }
 
-export function verifyProjectTicket(secret: string, ticket: string, projectId: string, now = Date.now()): ProjectTicket | null {
-  const dot = ticket.indexOf('.');
-  if (dot <= 0) return null;
-  const payload = ticket.slice(0, dot);
-  const given = Buffer.from(ticket.slice(dot + 1), 'utf8');
-  const expected = Buffer.from(sign(secret, payload), 'utf8');
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+export function verifyProjectTicket(secret: string, ticket: string, projectId: string, purpose: TicketPurpose, now = Date.now()): ProjectTicket | null {
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{40,4096}$/.test(ticket)) return null;
   try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as ProjectTicket;
-    if (typeof claims.uid !== 'string' || claims.pid !== projectId || typeof claims.exp !== 'number' || claims.exp <= now || typeof claims.n !== 'string') return null;
+    const raw = Buffer.from(ticket, 'base64url');
+    const decipher = createDecipheriv('aes-256-gcm', ticketKey(secret), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const claims = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8')) as ProjectTicket;
+    if (claims.purpose !== purpose || claims.pid !== projectId || typeof claims.uid !== 'string' || typeof claims.sid !== 'string' || !claims.sid) return null;
+    if (typeof claims.exp !== 'number' || claims.exp <= now || typeof claims.n !== 'string') return null;
     return claims;
   } catch {
     return null;
@@ -92,7 +95,9 @@ export async function currentUser(req: IncomingMessage, store: AppStore, bearerO
   const token = bearerOnly ? bearerOf(req) : extractToken(req);
   if (!token) return null;
   const user = await store.whoami(token.hash);
-  return user ? { user, tokenHash: token.hash, via: token.via } : null;
+  if (!user) return null;
+  if (token.via === 'bearer') await store.touchCliToken(token.hash).catch(() => {});
+  return { user, tokenHash: token.hash, via: token.via };
 }
 
 export function buildGithubAuthUrl(config: ServerConfig, inviteToken?: string): { url: string; stateCookie: string } {
@@ -153,7 +158,8 @@ export async function finishGithubOAuth(
   }
 
   const login = profile.login.toLowerCase();
-  const isBootstrapAdmin = config.adminExternalIds.includes(`github:${profile.id}`) || config.adminLogins.includes(login);
+  const isBootstrapAdmin = config.adminExternalIds.includes(`github:${profile.id}`);
+  const isAdminLogin = config.adminLogins.includes(login);
   const rawSession = randomBytes(32).toString('base64url');
   const { user } = await store.authenticateOAuth({
     provider: 'github',
@@ -164,6 +170,7 @@ export async function finishGithubOAuth(
     avatarUrl: profile.avatar_url ?? undefined,
     isOrgMember,
     isBootstrapAdmin,
+    isAdminLogin,
     inviteToken: inviteToken || undefined,
     sessionTokenHash: hashToken(rawSession),
     sessionExpiresAt: Date.now() + SESSION_TTL_MS,
@@ -191,7 +198,8 @@ export async function devSignIn(
     login,
     name: input.name?.trim() || login,
     isOrgMember: input.isOrgMember ?? false,
-    isBootstrapAdmin: config.adminExternalIds.includes(`local:${externalId}`) || config.adminLogins.includes(login),
+    isBootstrapAdmin: config.adminExternalIds.includes(`local:${externalId}`),
+    isAdminLogin: config.adminLogins.includes(login),
     inviteToken: input.inviteToken || undefined,
     sessionTokenHash: hashToken(rawSession),
     sessionExpiresAt: Date.now() + SESSION_TTL_MS,

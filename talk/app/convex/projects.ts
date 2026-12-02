@@ -132,6 +132,7 @@ export const updateProject = mutation({
     if (args.githubRepo !== undefined || args.githubBranch !== undefined || args.autoBackupMinutes !== undefined) {
       if (!canManageProject(role)) throw new Error('owner permission required');
     }
+    if (args.autoBackupMinutes !== undefined && !(Number.isFinite(args.autoBackupMinutes) && args.autoBackupMinutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
     if (args.githubRepo !== undefined) patch.githubRepo = args.githubRepo || undefined;
     if (args.githubBranch !== undefined) patch.githubBranch = args.githubBranch || undefined;
     if (args.autoBackupMinutes !== undefined) patch.autoBackupMinutes = args.autoBackupMinutes;
@@ -153,6 +154,20 @@ export const deleteProject = mutation({
   },
 });
 
+export const rollbackProjectCreation = mutation({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const memberships = await ctx.db
+      .query('memberships')
+      .withIndex('by_project', (q) => q.eq('projectId', args.projectId))
+      .collect();
+    for (const m of memberships) await ctx.db.delete(m._id);
+    if (await ctx.db.get(args.projectId)) await ctx.db.delete(args.projectId);
+    return { ok: true };
+  },
+});
+
 export const shareProject = mutation({
   args: {
     tokenHash: v.string(),
@@ -164,14 +179,14 @@ export const shareProject = mutation({
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const callerRole = await effectiveRole(ctx.db, user, args.projectId);
     if (!canManageProject(callerRole)) throw new Error('owner permission required');
-    const target = (
+    const matches = (
       await ctx.db
         .query('users')
         .withIndex('by_login', (q) => q.eq('login', args.targetLogin.trim().toLowerCase()))
         .collect()
-    )
-      .filter((u) => u.status === 'active')
-      .sort((a, b) => b.lastLoginAt - a.lastLoginAt)[0];
+    ).filter((u) => u.status === 'active');
+    if (matches.length > 1) throw new Error('several active accounts use this login, an admin has to disable the stale ones first');
+    const target = matches[0];
     if (!target) throw new Error('member not found');
     const project = await ctx.db.get(args.projectId);
     if (!project || project.ownerId === target._id) throw new Error('user is already owner');

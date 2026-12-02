@@ -114,6 +114,7 @@ export type OAuthAuthInput = {
   avatarUrl?: string;
   isOrgMember: boolean;
   isBootstrapAdmin: boolean;
+  isAdminLogin?: boolean;
   inviteToken?: string;
   sessionTokenHash: string;
   sessionExpiresAt: number;
@@ -122,6 +123,7 @@ export type OAuthAuthInput = {
 export interface AppStore {
   authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }>;
   whoami(tokenHash: string): Promise<UserRecord | null>;
+  touchCliToken(tokenHash: string): Promise<void>;
   signOut(tokenHash: string): Promise<void>;
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }>;
   listCliTokens(tokenHash: string): Promise<CliTokenSummary[]>;
@@ -138,6 +140,7 @@ export interface AppStore {
     patch: { title?: string; themeVersion?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number; sizeBytes?: number },
   ): Promise<ProjectRecord>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
+  rollbackProjectCreation(projectId: string): Promise<void>;
   shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }>;
   respondInvite(tokenHash: string, projectId: string, action: 'accept' | 'decline'): Promise<{ status: 'accepted' | 'declined' }>;
   revokeMember(tokenHash: string, projectId: string, targetUserId: string): Promise<{ revokedBy: string }>;
@@ -167,6 +170,16 @@ const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64u
 const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, title: p.title, kind: p.kind, themeVersion: p.themeVersion, showLinkEnabled: p.showLinkEnabled });
 
 const CLI_TOUCH_MS = 60_000;
+
+export const AMBIGUOUS_LOGIN = 'several active accounts use this login, an admin has to disable the stale ones first';
+
+function clean<T>(raw: unknown): T {
+  if (!raw || typeof raw !== 'object') return raw as T;
+  const { _id, _creationTime, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, ...(_id !== undefined || rest.id !== undefined ? { id: String(rest.id ?? _id) } : {}) } as T;
+}
+
+const cleanAll = <T>(rows: unknown[]): T[] => rows.map((row) => clean<T>(row));
 
 type SessionRow = { tokenHash: string; userId: string; expiresAt: number; createdAt: number };
 type CliTokenRow = CliTokenSummary & { tokenHash: string; userId: string };
@@ -229,10 +242,6 @@ export class FileStore implements AppStore {
     if (cli) {
       const user = this.state.users.find((u) => u.id === cli.userId);
       if (!user || user.status !== 'active') throw new Error('account disabled');
-      if (now - (cli.lastUsedAt ?? 0) >= CLI_TOUCH_MS) {
-        cli.lastUsedAt = now;
-        this.save();
-      }
       return user;
     }
     throw new Error('sign in required');
@@ -256,6 +265,7 @@ export class FileStore implements AppStore {
   async authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }> {
     const login = input.login.trim().toLowerCase();
     const now = Date.now();
+    const admin = input.isBootstrapAdmin || (input.isAdminLogin === true && !this.state.users.some((u) => u.role === 'admin'));
     let user = this.state.users.find((u) => u.provider === input.provider && u.externalId === input.externalId);
     if (user) {
       if (user.status !== 'active') throw new Error('account disabled');
@@ -263,14 +273,14 @@ export class FileStore implements AppStore {
       user.name = input.name.trim() || user.name;
       if (input.email) user.email = input.email;
       if (input.avatarUrl) user.avatarUrl = input.avatarUrl;
-      if (input.isBootstrapAdmin) user.role = 'admin';
+      if (admin) user.role = 'admin';
       user.lastLoginAt = now;
     } else {
       const allowed = this.state.allowlist.some((a) => a.login === login);
       const invite = input.inviteToken
         ? this.state.invites.find((i) => i.token === input.inviteToken && !i.revoked && i.usedCount < i.maxUses && (!i.expiresAt || i.expiresAt > now))
         : undefined;
-      if (!input.isBootstrapAdmin && !input.isOrgMember && !allowed && !invite) {
+      if (!admin && !input.isOrgMember && !allowed && !invite) {
         throw new Error('membership in the lab organization or an invite is required');
       }
       if (invite) invite.usedCount += 1;
@@ -282,7 +292,7 @@ export class FileStore implements AppStore {
         name: input.name.trim() || login,
         email: input.email,
         avatarUrl: input.avatarUrl,
-        role: input.isBootstrapAdmin ? 'admin' : 'member',
+        role: admin ? 'admin' : 'member',
         status: 'active',
         createdAt: now,
         lastLoginAt: now,
@@ -300,6 +310,14 @@ export class FileStore implements AppStore {
     } catch {
       return null;
     }
+  }
+
+  async touchCliToken(tokenHash: string): Promise<void> {
+    const now = Date.now();
+    const cli = this.state.cliTokens.find((t) => t.tokenHash === tokenHash && !t.revoked);
+    if (!cli || now - (cli.lastUsedAt ?? 0) < CLI_TOUCH_MS) return;
+    cli.lastUsedAt = now;
+    this.save();
   }
 
   async signOut(tokenHash: string): Promise<void> {
@@ -444,13 +462,19 @@ export class FileStore implements AppStore {
     this.save();
   }
 
+  async rollbackProjectCreation(projectId: string): Promise<void> {
+    this.state.projects = this.state.projects.filter((p) => p.id !== projectId);
+    this.state.memberships = this.state.memberships.filter((m) => m.projectId !== projectId);
+    this.save();
+  }
+
   async shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }> {
     const user = this.activeUser(tokenHash);
     const callerRole = this.roleOf(user, projectId);
     if (callerRole !== 'admin' && callerRole !== 'owner') throw new Error('owner permission required');
-    const target = this.state.users
-      .filter((u) => u.login === targetLogin.trim().toLowerCase() && u.status === 'active')
-      .sort((a, b) => b.lastLoginAt - a.lastLoginAt)[0];
+    const matches = this.state.users.filter((u) => u.login === targetLogin.trim().toLowerCase() && u.status === 'active');
+    if (matches.length > 1) throw new Error(AMBIGUOUS_LOGIN);
+    const target = matches[0];
     if (!target) throw new Error('member not found');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project || project.ownerId === target.id) throw new Error('user is already owner');
@@ -659,8 +683,12 @@ export class ConvexStore implements AppStore {
     return this.client.mutation(makeFunctionReference<'mutation'>(name), args) as Promise<T>;
   }
 
-  private normalizeUser(raw: Record<string, unknown>): UserRecord {
-    return { ...(raw as unknown as UserRecord), id: String(raw.id ?? raw._id) };
+  private normalizeUser(raw: unknown): UserRecord {
+    return clean<UserRecord>(raw);
+  }
+
+  private access(res: { project: unknown; role: Exclude<Role, 'show'>; user: unknown } | null): ProjectAccess | null {
+    return res ? { project: clean<ProjectRecord>(res.project), role: res.role, user: this.normalizeUser(res.user) } : null;
   }
 
   async authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }> {
@@ -670,14 +698,15 @@ export class ConvexStore implements AppStore {
 
   async whoami(tokenHash: string): Promise<UserRecord | null> {
     const raw = await this.q<Record<string, unknown> | null>('auth:whoami', { tokenHash });
-    if (!raw) return null;
+    return raw ? this.normalizeUser(raw) : null;
+  }
+
+  async touchCliToken(tokenHash: string): Promise<void> {
     const now = Date.now();
-    if (now - (this.touched.get(tokenHash) ?? 0) >= CLI_TOUCH_MS) {
-      this.touched.set(tokenHash, now);
-      if (this.touched.size > 10_000) this.touched.delete(this.touched.keys().next().value!);
-      void this.m('auth:touchCliToken', { tokenHash }).catch(() => {});
-    }
-    return this.normalizeUser(raw);
+    if (now - (this.touched.get(tokenHash) ?? 0) < CLI_TOUCH_MS) return;
+    this.touched.set(tokenHash, now);
+    if (this.touched.size > 10_000) this.touched.delete(this.touched.keys().next().value!);
+    await this.m('auth:touchCliToken', { tokenHash });
   }
 
   async signOut(tokenHash: string): Promise<void> {
@@ -696,41 +725,44 @@ export class ConvexStore implements AppStore {
     await this.m('auth:revokeCliToken', { tokenHash, id });
   }
 
-  listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }> {
-    return this.q('projects:listDashboard', { tokenHash });
+  async listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }> {
+    const res = await this.q<{ projects: unknown[]; pendingInvites: PendingInvite[] }>('projects:listDashboard', { tokenHash });
+    return { projects: cleanAll<ProjectWithRole>(res.projects), pendingInvites: res.pendingInvites };
   }
 
   async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
-    const res = await this.q<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: Record<string, unknown> } | null>('projects:getAccess', { tokenHash, projectId });
-    return res ? { ...res, user: this.normalizeUser(res.user) } : null;
+    return this.access(await this.q('projects:getAccess', { tokenHash, projectId }));
   }
 
   async getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null> {
-    const res = await this.q<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: Record<string, unknown> } | null>('projects:getAccessForUser', { secret: this.secret, userId, projectId });
-    return res ? { ...res, user: this.normalizeUser(res.user) } : null;
+    return this.access(await this.q('projects:getAccessForUser', { secret: this.secret, userId, projectId }));
   }
 
   getByShowToken(showToken: string): Promise<ShownProject | null> {
     return this.q('projects:getByShowToken', { showToken });
   }
 
-  createProject(
+  async createProject(
     tokenHash: string,
     input: { slug: string; title: string; kind: ProjectKind; themeVersion: string; githubRepo?: string; githubBranch?: string },
   ): Promise<ProjectRecord> {
-    return this.m('projects:createProject', { tokenHash, ...input });
+    return clean<ProjectRecord>(await this.m('projects:createProject', { tokenHash, ...input }));
   }
 
-  updateProject(
+  async updateProject(
     tokenHash: string,
     projectId: string,
     patch: { title?: string; themeVersion?: string; githubRepo?: string; githubBranch?: string; autoBackupMinutes?: number; sizeBytes?: number },
   ): Promise<ProjectRecord> {
-    return this.m('projects:updateProject', { tokenHash, projectId, ...patch });
+    return clean<ProjectRecord>(await this.m('projects:updateProject', { tokenHash, projectId, ...patch }));
   }
 
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
     await this.m('projects:deleteProject', { tokenHash, projectId });
+  }
+
+  async rollbackProjectCreation(projectId: string): Promise<void> {
+    await this.m('projects:rollbackProjectCreation', { secret: this.secret, projectId });
   }
 
   shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }> {
@@ -753,12 +785,12 @@ export class ConvexStore implements AppStore {
     return this.m('projects:setShowLink', { tokenHash, projectId, enabled, ...(token ? { token } : {}) });
   }
 
-  listUsers(tokenHash: string): Promise<UserRecord[]> {
-    return this.q('admin:listUsers', { tokenHash });
+  async listUsers(tokenHash: string): Promise<UserRecord[]> {
+    return cleanAll<UserRecord>(await this.q('admin:listUsers', { tokenHash }));
   }
 
-  listAllProjects(tokenHash: string): Promise<(ProjectRecord & { ownerName: string; ownerLogin: string })[]> {
-    return this.q('admin:listAllProjects', { tokenHash });
+  async listAllProjects(tokenHash: string): Promise<(ProjectRecord & { ownerName: string; ownerLogin: string })[]> {
+    return cleanAll(await this.q('admin:listAllProjects', { tokenHash }));
   }
 
   setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }> {
@@ -769,8 +801,8 @@ export class ConvexStore implements AppStore {
     await this.m('admin:reassignProjectOwner', { tokenHash, projectId, newOwnerId });
   }
 
-  listAllowlist(tokenHash: string): Promise<AllowlistRecord[]> {
-    return this.q('admin:listAllowlist', { tokenHash });
+  async listAllowlist(tokenHash: string): Promise<AllowlistRecord[]> {
+    return cleanAll<AllowlistRecord>(await this.q('admin:listAllowlist', { tokenHash }));
   }
 
   addAllowlist(tokenHash: string, login: string, note?: string): Promise<{ id: string }> {
@@ -781,8 +813,8 @@ export class ConvexStore implements AppStore {
     await this.m('admin:removeAllowlist', { tokenHash, id });
   }
 
-  listInvites(tokenHash: string): Promise<InviteRecord[]> {
-    return this.q('admin:listInvites', { tokenHash });
+  async listInvites(tokenHash: string): Promise<InviteRecord[]> {
+    return cleanAll<InviteRecord>(await this.q('admin:listInvites', { tokenHash }));
   }
 
   createInvite(tokenHash: string, token: string, maxUses: number, expiresAt?: number): Promise<{ id: string; token: string }> {
@@ -793,8 +825,8 @@ export class ConvexStore implements AppStore {
     await this.m('admin:revokeInvite', { tokenHash, id });
   }
 
-  enqueueExport(tokenHash: string, projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light'): Promise<ExportJobRecord> {
-    return this.m('exports:enqueue', { tokenHash, projectId, format, mode });
+  async enqueueExport(tokenHash: string, projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light'): Promise<ExportJobRecord> {
+    return clean<ExportJobRecord>(await this.m('exports:enqueue', { tokenHash, projectId, format, mode }));
   }
 
   async updateExportJob(
@@ -804,8 +836,8 @@ export class ConvexStore implements AppStore {
     await this.m('exports:updateJob', { secret: this.secret, jobId, ...patch });
   }
 
-  listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]> {
-    return this.q('exports:listForProject', { tokenHash, projectId });
+  async listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]> {
+    return cleanAll<ExportJobRecord>(await this.q('exports:listForProject', { tokenHash, projectId }));
   }
 }
 

@@ -36,6 +36,22 @@ const failure = (e: unknown): Failure => {
   throw e;
 };
 
+const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function projectFolder(projectsRoot: string, projectId: string): string {
+  if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) throw new ProjectPathError(404, 'project not found');
+  if (!existsSync(projectsRoot)) mkdirSync(projectsRoot, { recursive: true });
+  const dir = join(realpathSync.native(projectsRoot), projectId);
+  let info;
+  try {
+    info = lstatSync(dir);
+  } catch {
+    return dir;
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) throw new ProjectPathError(403, 'the project folder is not a folder of the projects root');
+  return dir;
+}
+
 export function normalizeRelPath(relPath: string): string | null {
   if (typeof relPath !== 'string' || relPath.includes('\0')) return null;
   const parts = relPath.replace(/\\/g, '/').split('/').filter((p) => p !== '' && p !== '.');
@@ -159,6 +175,7 @@ export function initProjectFolder(
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; repoRoot: string },
 ): void {
+  mkdirSync(targetDir);
   mkdirSync(join(targetDir, 'media'), { recursive: true });
   mkdirSync(join(targetDir, 'figures'), { recursive: true });
   if (options.template === 'demo' && existsSync(join(options.repoRoot, 'index.html'))) {
@@ -189,24 +206,26 @@ export function duplicateProjectFolder(
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer },
 ): void {
-  mkdirSync(targetDir, { recursive: true });
-  for (const name of readdirSyncSafe(sourceDir)) {
+  const deck = options.deck ?? readSourceDeck(sourceDir);
+  mkdirSync(targetDir);
+  for (const name of readdirSync(sourceDir)) {
     if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;
     const from = join(sourceDir, name);
     if (lstatSync(from).isSymbolicLink()) continue;
     cpSync(from, join(targetDir, name), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
   }
-  if (options.deck) writeFileSync(join(targetDir, 'index.html'), options.deck);
+  writeFileSync(join(targetDir, 'index.html'), deck);
   mkdirSync(join(targetDir, 'media'), { recursive: true });
   mkdirSync(join(targetDir, 'figures'), { recursive: true });
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
 }
 
-function readdirSyncSafe(dir: string): string[] {
+function readSourceDeck(sourceDir: string): Buffer {
+  const fd = openSync(join(sourceDir, 'index.html'), constants.O_RDONLY | NOFOLLOW);
   try {
-    return readdirSync(dir);
-  } catch {
-    return [];
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -281,11 +300,15 @@ export async function statProjectFile(root: string, relPath: string): Promise<{ 
   }
 }
 
-export async function readProjectFile(root: string, relPath: string): Promise<{ bytes: Buffer; isText: boolean } | null> {
+export async function readProjectFile(root: string, relPath: string, maxBytes = Infinity): Promise<{ bytes: Buffer; isText: boolean } | null> {
   const found = await statProjectFile(root, relPath);
   if (!found) return null;
+  if (found.size > maxBytes) throw new ProjectPathError(413, 'the file is too large to be read here, download it with raw=1');
   const handle = await open(found.full, constants.O_RDONLY | NOFOLLOW);
   try {
+    const info = await handle.stat();
+    if (!info.isFile()) return null;
+    if (info.size > maxBytes) throw new ProjectPathError(413, 'the file is too large to be read here, download it with raw=1');
     return { bytes: await handle.readFile(), isText: found.isText };
   } finally {
     await handle.close();
@@ -375,5 +398,12 @@ export async function deleteProjectFile(root: string, relPath: string, session?:
 }
 
 export function deleteProjectFolder(dir: string): void {
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  let info;
+  try {
+    info = lstatSync(dir);
+  } catch {
+    return;
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) throw new ProjectPathError(403, 'the project folder is not a folder of the projects root');
+  rmSync(dir, { recursive: true, force: true });
 }

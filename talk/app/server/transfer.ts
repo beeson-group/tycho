@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { constants, lstatSync } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
-import { dirname, extname } from 'node:path';
-import { figureScript, parseFigure } from '../../scripts/figures.mjs';
+import { mkdir, open, unlink } from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
+import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
@@ -45,15 +45,41 @@ async function readInside(root: string, rel: string): Promise<Buffer | null> {
   }
 }
 
-async function writeInside(root: string, rel: string, bytes: Buffer | string, exclusive: boolean): Promise<void> {
+type Undo = { created: string[]; replaced: [string, Buffer][] };
+
+async function writeInside(root: string, rel: string, bytes: Buffer | string, exclusive: boolean, undo: Undo): Promise<void> {
   const first = assertSafeProjectPath(root, rel, { allowCreate: true });
   await mkdir(dirname(first.full), { recursive: true });
   const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
+  if (!exclusive) {
+    const before = await readInside(root, rel);
+    if (before) undo.replaced.push([rel, before]);
+  }
   const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NOFOLLOW, 0o644);
+  if (exclusive) undo.created.push(rel);
   try {
     await handle.writeFile(bytes);
   } finally {
     await handle.close();
+  }
+}
+
+async function revert(root: string, undo: Undo): Promise<void> {
+  for (const rel of undo.created.reverse()) {
+    try {
+      await unlink(assertSafeProjectPath(root, rel).full);
+    } catch {}
+  }
+  for (const [rel, bytes] of undo.replaced.reverse()) {
+    try {
+      const { full } = assertSafeProjectPath(root, rel);
+      const handle = await open(full, constants.O_WRONLY | constants.O_TRUNC | NOFOLLOW);
+      try {
+        await handle.writeFile(bytes);
+      } finally {
+        await handle.close();
+      }
+    } catch {}
   }
 }
 
@@ -63,7 +89,7 @@ const candidateOf = (rel: string, i: number) => {
   return `${ext ? rel.slice(0, -ext.length) : rel}-${i + 1}${ext}`;
 };
 
-async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string): Promise<string> {
+async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string, undo: Undo): Promise<string> {
   const hash = sha256(bytes);
   for (let i = 0; i < 1000; i++) {
     const candidate = candidateOf(relTarget, i);
@@ -73,7 +99,15 @@ async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string):
       continue;
     }
     if (assertSafeProjectPath(targetRoot, candidate, { allowCreate: true }).exists) continue;
-    await writeInside(targetRoot, candidate, bytes, true);
+    try {
+      await writeInside(targetRoot, candidate, bytes, true, undo);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+        i--;
+        continue;
+      }
+      throw e;
+    }
     return candidate;
   }
   throw new Error(`too many colliding files for ${relTarget}`);
@@ -122,12 +156,26 @@ export async function transferSlideAssets(
   slideHtml: string,
   targetSession?: ProjectSession,
 ): Promise<TransferResult> {
+  const undo: Undo = { created: [], replaced: [] };
+  try {
+    return await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
+  } catch (e) {
+    await revert(targetRoot, undo);
+    if (targetSession && undo.created.some((rel) => rel.startsWith('figures/'))) targetSession.figures.changed();
+    throw e;
+  }
+}
+
+type Figure = Record<string, unknown> & { hash?: unknown; inputs?: unknown };
+
+async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, targetSession?: ProjectSession): Promise<TransferResult> {
   const tokens = tokenize(slideHtml);
   const edits: { start: number; end: number; text: string }[] = [];
   const copiedMedia: { from: string; to: string }[] = [];
   const copiedFigures: { from: string; to: string }[] = [];
   const citeKeys = new Set<string>();
   const figureNames = new Set<string>();
+  const media: { attr: { name: string; start: number; end: number }; decoded: string }[] = [];
 
   for (const t of tokens) {
     if (t.type !== 'start') continue;
@@ -135,17 +183,7 @@ export async function transferSlideAssets(
     for (const a of t.attrs) {
       if (a.value === null) continue;
       const decoded = decodeAttr(a.value).trim();
-      if ((attrs.includes(a.name) || a.name === 'data-trajectories') && decoded && !/^(?:https?:|data:|blob:|theme\/|brand\/)/i.test(decoded)) {
-        const cleanRel = decoded.replace(/[?#].*$/, '');
-        const segments = segmentsOf(cleanRel);
-        const bytes = segments ? await readInside(sourceRoot, segments.join('/')) : null;
-        if (segments && bytes) {
-          const relNorm = segments.join('/');
-          const copied = await copyUnique(bytes, targetRoot, relNorm);
-          copiedMedia.push({ from: relNorm, to: copied });
-          if (copied !== relNorm) edits.push({ start: a.start, end: a.end, text: `${a.name}="${copied}${decoded.slice(cleanRel.length)}"` });
-        }
-      }
+      if ((attrs.includes(a.name) || a.name === 'data-trajectories') && decoded && !/^(?:https?:|data:|blob:|theme\/|brand\/)/i.test(decoded)) media.push({ attr: a, decoded });
       if (t.name === 'cite' && a.name === 'data-key' && decoded) {
         for (const k of decoded.split(',').map((s) => s.trim()).filter(Boolean)) citeKeys.add(k);
       }
@@ -156,12 +194,34 @@ export async function transferSlideAssets(
     }
   }
 
-  const renamedFigures = new Map<string, string>();
+  const sources = new Map<string, { tex: string | null; figure: Figure | null }>();
   for (const figName of figureNames) {
     const texBytes = await readInside(sourceRoot, `figures/${figName}.tex`);
     const jsBytes = await readInside(sourceRoot, `figures/${figName}.js`);
     if (!texBytes && !jsBytes) continue;
-    let tex = texBytes?.toString('utf8') ?? null;
+    const figure = jsBytes ? (parseFigure(jsBytes.toString('utf8'), figName) as Figure | null) : null;
+    if (jsBytes && !figure) throw new Error(`figures/${figName}.js of the source project is not a figure written by npm run tex, compile it again before the transfer`);
+    sources.set(figName, { tex: texBytes?.toString('utf8') ?? null, figure });
+  }
+
+  for (const { attr, decoded } of media) {
+    const cleanRel = decoded.replace(/[?#].*$/, '');
+    const segments = segmentsOf(cleanRel);
+    const bytes = segments ? await readInside(sourceRoot, segments.join('/')) : null;
+    if (!segments || !bytes) continue;
+    const relNorm = segments.join('/');
+    const copied = await copyUnique(bytes, targetRoot, relNorm, undo);
+    copiedMedia.push({ from: relNorm, to: copied });
+    if (copied !== relNorm) edits.push({ start: attr.start, end: attr.end, text: `${attr.name}="${copied}${decoded.slice(cleanRel.length)}"` });
+  }
+
+  const reader = insideReader(sourceRoot);
+  const boxes = new Map(deckFigures(slideHtml).map(({ name, box }: { name: string | null; box: { width: number | null; height: number | null } }) => [name, box]));
+  const renamedFigures = new Map<string, string>();
+  for (const [figName, source] of sources) {
+    let tex = source.tex;
+    let figure = source.figure;
+    const inputRenames = new Map<string, string>();
     if (tex !== null) {
       const csvRenames = new Map<string, string>();
       for (const m of tex.matchAll(TABLE)) {
@@ -170,13 +230,25 @@ export async function transferSlideAssets(
         if (!csvSegs || csvRenames.has(csvRel)) continue;
         const csvBytes = await readInside(sourceRoot, csvSegs.join('/'));
         if (!csvBytes) continue;
-        const copiedCsv = await copyUnique(csvBytes, targetRoot, csvSegs.join('/'));
+        const copiedCsv = await copyUnique(csvBytes, targetRoot, csvSegs.join('/'), undo);
         copiedMedia.push({ from: csvSegs.join('/'), to: copiedCsv });
         if (copiedCsv !== csvRel) csvRenames.set(csvRel, copiedCsv);
+        if (copiedCsv !== csvSegs.join('/')) inputRenames.set(csvSegs.join('/'), copiedCsv);
       }
       if (csvRenames.size) tex = tex.replace(TABLE, (all, open: string, path: string, close: string) => (csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}${close}` : all));
     }
-    const figure = jsBytes ? parseFigure(jsBytes.toString('utf8'), figName) : null;
+    if (figure && source.tex !== null && tex !== source.tex) {
+      const box = boxes.get(figName) ?? { width: null, height: null };
+      const inputs = Array.isArray(figure.inputs) ? (figure.inputs as string[]) : [];
+      const renamedInputs = inputs.map((input) => inputRenames.get(input) ?? input);
+      const current = figure.hash === figureHash({ dir: sourceRoot, source: source.tex, box, inputs, reader });
+      const texts = Object.fromEntries(inputs.filter((input) => inputRenames.has(input)).map((input) => [inputRenames.get(input)!, reader(join(sourceRoot, input), 'latin1')]));
+      figure = {
+        ...figure,
+        ...(Array.isArray(figure.inputs) ? { inputs: renamedInputs } : {}),
+        ...(current ? { hash: figureHash({ dir: sourceRoot, source: tex, box, inputs: renamedInputs, texts, reader }) } : {}),
+      };
+    }
     let targetName: string | null = null;
     for (let i = 0; i < 1000 && targetName === null; i++) {
       const candidate = candidateOf(figName, i);
@@ -190,12 +262,21 @@ export async function transferSlideAssets(
         if (existing ? text === null || sha256(existing) !== sha256(text) : assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists) free = false;
       }
       if (!free) continue;
-      targetName = candidate;
-      for (const [rel, text] of wanted) {
-        if (text === null || (await readInside(targetRoot, rel))) continue;
-        await writeInside(targetRoot, rel, text, true);
-        copiedFigures.push({ from: `figures/${figName}${extname(rel)}`, to: rel });
+      const mine: Undo = { created: [], replaced: [] };
+      try {
+        for (const [rel, text] of wanted) {
+          if (text === null || (await readInside(targetRoot, rel))) continue;
+          await writeInside(targetRoot, rel, text, true, mine);
+        }
+      } catch (e) {
+        await revert(targetRoot, mine);
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        i--;
+        continue;
       }
+      undo.created.push(...mine.created);
+      for (const rel of mine.created) copiedFigures.push({ from: `figures/${figName}${extname(rel)}`, to: rel });
+      targetName = candidate;
     }
     if (targetName === null) throw new Error(`too many colliding figures for ${figName}`);
     if (targetName !== figName) renamedFigures.set(figName, targetName);
@@ -234,7 +315,7 @@ export async function transferSlideAssets(
       }
       if (additions.length) {
         const sepStr = dstRaw.trim().length ? '\n\n' : '';
-        await writeInside(targetRoot, 'references.bib', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n\n')}\n`, false);
+        await writeInside(targetRoot, 'references.bib', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n\n')}\n`, false, undo);
       }
     }
   }
@@ -255,7 +336,7 @@ export async function transferSlideAssets(
       }
       if (additions.length) {
         const sepStr = dstRaw.trim().length ? '\n' : '';
-        await writeInside(targetRoot, 'preamble.tex', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n')}\n`, false);
+        await writeInside(targetRoot, 'preamble.tex', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n')}\n`, false, undo);
       }
     }
   }

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { figureScript, parseFigure } from '../../scripts/figures.mjs';
+import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { writeProjectFile } from '../server/files.ts';
+import { projectFolder, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
-import { previewThemeMigration } from '../server/themes.ts';
+import { ConvexStore } from '../server/store.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -244,7 +246,7 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
 
   await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, cookie, '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n');
   await put(base, `/api/projects/${src.id}/files/figures/data.csv`, cookie, 'x,y\n0,1\n');
-  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, cookie, 'Beeson.figure("phase", { dark: "<svg/>", light: "<svg/>" });\n');
+  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, cookie, figureScript('phase', { hash: 'old', dark: '<svg/>', light: '<svg/>' }));
   await put(base, `/api/projects/${src.id}/files/preamble.tex`, cookie, '\\newcommand{\\R}{\\mathbb{R}}\n');
   await put(base, `/api/projects/${src.id}/files/references.bib`, cookie, '@article{koon2000,\n  author = {Koon, W. S.},\n  title = {Heteroclinic connections},\n  year = {2000}\n}\n');
 
@@ -287,7 +289,7 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
   assert.equal(preview.status, 200);
   assert.ok(preview.data.hits.some((h) => h.rule.includes('data-scene')));
 
-  const upgraded = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { method: 'POST', cookie, body: {} });
+  const upgraded = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { method: 'POST', cookie, body: { targetVersion: preview.data.targetVersion } });
   assert.equal(upgraded.status, 200);
   assert.ok(upgraded.data.hits.some((h) => h.rule.includes('data-scene')));
   const afterHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8');
@@ -596,6 +598,7 @@ test('the theme migration patches start tags only, and an unknown theme version 
     "<div class='panel figure' data-plot-run='1' data-scene=\"tubes\">panel data-scene=</div>",
     '<p class="fragment late" style="--late: 1.2s; --panel-text: red">x</p>',
     '<div data-surface-stage="wells"></div>',
+    '<div class="plot" data-plot="plot"></div>',
     '<script type="application/json" id="plot">{"curves": [{"draw": 2, "label": "draw"}], "regions": [{"spread": 1}]}</script>',
     '<style>.x { color: var(--panel); }</style>',
   ].join('\n');
@@ -608,6 +611,7 @@ test('the theme migration patches start tags only, and an unknown theme version 
       "<div class='text-column figure' data-plot-once='1' data-backdrop=\"tubes\">panel data-scene=</div>",
       '<p class="fragment late" style="--delay: 1.2s; --text-column-text: red">x</p>',
       '<div data-surface-state="gravitational"></div>',
+      '<div class="plot" data-plot="plot"></div>',
       '<script type="application/json" id="plot">{"curves": [{"wipe": 2, "label": "draw"}], "regions": [{"iris": 1}]}</script>',
       '<style>.x { color: var(--text-column); }</style>',
     ].join('\n'),
@@ -624,4 +628,331 @@ test('the theme migration patches start tags only, and an unknown theme version 
   }
   assert.equal((await jsonReq(base, `/api/projects/${project.id}`, { cookie: owner.cookie })).data.project.themeVersion, project.themeVersion);
   execFileSync('git', ['check-ignore', '-q', 'app/.data/store.json'], { cwd: REPO_ROOT });
+});
+
+async function land(deck, launchUrl) {
+  const url = new URL(launchUrl);
+  const landed = await jsonReq(deck, url.pathname + url.search);
+  return { landed, cookie: landed.setCookie[0]?.split(';')[0] ?? '' };
+}
+
+test('a project cookie is bound to the dashboard session that launched it, and a refused one is cleared', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const admin = await signIn(base, 'ryne');
+  const owner = await signIn(base, 'claudio');
+  const editor = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Bound' } })).data.project;
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', editor.cookie, 'editor');
+  const path = `/p/${project.id}`;
+  const ticketOf = async (cookie) => (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie })).data.launchUrl;
+
+  const launch = await ticketOf(owner.cookie);
+  const ticket = new URL(launch).searchParams.get('ticket');
+  const sessionHash = createHash('sha256').update(owner.cookie.split('=')[1]).digest('hex');
+  assert.ok(!Buffer.from(ticket, 'base64url').toString('latin1').includes(sessionHash));
+  assert.ok(!Buffer.from(ticket, 'base64url').toString('latin1').includes(owner.id));
+  const asCookie = await jsonReq(deck, `${path}/index.html`, { cookie: `slides_proj_${project.id}=${ticket}` });
+  assert.equal(asCookie.status, 401);
+  assert.match(asCookie.setCookie[0], /Max-Age=0/);
+
+  const { cookie } = await land(deck, launch);
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie })).status, 200);
+  assert.equal((await jsonReq(deck, `${path}/.auth?ticket=${encodeURIComponent(cookie.split('=')[1])}`)).status, 401);
+
+  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: owner.cookie });
+  const loggedOut = await jsonReq(deck, `${path}/index.html`, { cookie });
+  assert.equal(loggedOut.status, 403);
+  assert.match(loggedOut.setCookie[0], new RegExp(`^slides_proj_${project.id}=; Path=${path}; Max-Age=0`));
+
+  const editorLaunch = await ticketOf(editor.cookie);
+  const editorCookie = (await land(deck, editorLaunch)).cookie;
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: editorCookie })).status, 200);
+  await jsonReq(base, `/api/admin/users/${editor.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'disabled' } });
+  await jsonReq(base, `/api/admin/users/${editor.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'active' } });
+  const reenabled = await jsonReq(deck, `${path}/index.html`, { cookie: editorCookie });
+  assert.equal(reenabled.status, 403);
+  assert.match(reenabled.setCookie[0], /Max-Age=0/);
+
+  const unused = await ticketOf(admin.cookie);
+  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: admin.cookie });
+  assert.equal((await land(deck, unused)).landed.status, 403);
+});
+
+test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {
+  const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false };
+  assert.throws(() => loadConfig({}, base), /SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN/);
+  assert.equal(loadConfig({ SLIDES_ALLOW_SHARED_DECK_ORIGIN: '1' }, base).allowSharedDeckOrigin, true);
+  assert.equal(loadConfig({}, { ...base, deckPort: 9000 }).deckPort, 9000);
+  assert.throws(
+    () => loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://slides.example.org/' }),
+    /must differ from the origin of SLIDES_PUBLIC_URL/,
+  );
+  assert.equal(loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://decks.example.org' }).deckOrigin, 'https://decks.example.org');
+});
+
+test('project folders stay canonical children of the projects root, and large files are not buffered as JSON', async (t) => {
+  const { running, dataDir } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const projects = join(dataDir, 'projects');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  mkdirSync(projects, { recursive: true });
+  symlinkSync(outside, join(projects, 'prj_linked'));
+  assert.throws(() => projectFolder(projects, 'prj_linked'), /not a folder of the projects root/);
+  assert.throws(() => projectFolder(projects, '../escape'), /project not found/);
+  assert.equal(projectFolder(projects, 'prj_new'), join(realpathOf(projects), 'prj_new'));
+
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Large' } })).data.project;
+  const big = Buffer.alloc(17 * 1024 * 1024, 7);
+  assert.equal((await put(base, `/api/projects/${project.id}/files/media/big.png`, owner.cookie, big)).status, 200);
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}/files/media/big.png`, { cookie: owner.cookie })).status, 413);
+  const raw = await fetch(`${base}/api/projects/${project.id}/files/media/big.png?raw=1`, { headers: { cookie: owner.cookie } });
+  assert.equal((await raw.arrayBuffer()).byteLength, big.length);
+
+  for (let i = 0; i < 3; i++) {
+    const controller = new AbortController();
+    const dropped = await fetch(`${base}/p/${project.id}/media/big.png`, { headers: { cookie: owner.cookie }, signal: controller.signal });
+    assert.equal(dropped.status, 200);
+    const reader = dropped.body.getReader();
+    await reader.read();
+    controller.abort();
+    await reader.read().catch(() => {});
+  }
+  const page = await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie });
+  assert.equal(page.status, 200);
+});
+
+function realpathOf(path) {
+  return execFileSync('realpath', [path], { encoding: 'utf8' }).trim();
+}
+
+test('the migration leaves strings, other scripts, and inherited keys alone, and a failed store update restores the deck and project.json', async (t) => {
+  const html = [
+    '<p class="constructor toString panel">x</p>',
+    '<style>.a::after { content: "--late"; } .b { --late: 1s; } /* --late */</style>',
+    '<script type="application/json" id="settings">{"draw": 1}</script>',
+  ].join('\n');
+  const { nextHtml } = previewThemeMigration(html);
+  assert.equal(
+    nextHtml,
+    [
+      '<p class="constructor toString text-column">x</p>',
+      '<style>.a::after { content: "--late"; } .b { --delay: 1s; } /* --late */</style>',
+      '<script type="application/json" id="settings">{"draw": 1}</script>',
+    ].join('\n'),
+  );
+
+  const { running, config } = await bootServer(t);
+  const release = join(config.themesDir, 'test-1');
+  mkdirSync(join(release, 'theme'), { recursive: true });
+  const linked = join(config.themesDir, 'test-2');
+  mkdirSync(linked, { recursive: true });
+  symlinkSync(join(REPO_ROOT, 'theme'), join(linked, 'theme'));
+  assert.deepEqual(listThemeVersions(config).sort(), [config.currentThemeVersion, 'test-1'].sort());
+  assert.throws(() => resolveTheme(config, 'test-2'), /not installed/);
+  assert.throws(() => resolveTheme(config, 'removed-9'), /not installed/);
+
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Restored' } })).data.project;
+  for (const body of [{}, { targetVersion: 7 }, { targetVersion: ' ' }, { targetVersion: 'test-2' }]) {
+    assert.equal((await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body })).status, 400);
+  }
+
+  const dir = running.pool.projectDir(project.id);
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace('data-backdrop="tubes"', 'data-scene="tubes"');
+  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
+  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
+  const update = running.store.updateProject.bind(running.store);
+  running.store.updateProject = async (tokenHash, id, patch) => {
+    if (patch.themeVersion) throw new Error('the store is unreachable');
+    return update(tokenHash, id, patch);
+  };
+  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(failed.status, 400);
+  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  assert.match(session.authority.text, /data-scene="tubes"/);
+
+  running.store.updateProject = update;
+  const upgraded = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(upgraded.status, 200);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, 'test-1');
+  rmSync(release, { recursive: true });
+  assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie })).status, 400);
+});
+
+test('configured admin logins only bootstrap the first admin, ambiguous logins are not shared with, and only bearer calls touch CLI tokens', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const first = await signIn(base, 'ryne', { externalId: 'gh-1' });
+  assert.equal((await jsonReq(base, '/api/auth/me', { cookie: first.cookie })).data.user.role, 'admin');
+  const recycled = await signIn(base, 'ryne', { externalId: 'gh-9' });
+  assert.equal((await jsonReq(base, '/api/auth/me', { cookie: recycled.cookie })).data.user.role, 'member');
+
+  const owner = await signIn(base, 'claudio');
+  await signIn(base, 'alice', { externalId: 'a-1' });
+  await signIn(base, 'alice', { externalId: 'a-2' });
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Shared' } })).data.project;
+  const ambiguous = await jsonReq(base, `/api/projects/${project.id}/shares`, { method: 'POST', cookie: owner.cookie, body: { login: 'alice', role: 'viewer' } });
+  assert.equal(ambiguous.status, 400);
+  assert.match(ambiguous.data.error, /several active accounts/);
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}`, { method: 'PATCH', cookie: owner.cookie, body: { autoBackupMinutes: -5 } })).status, 400);
+
+  const touched = [];
+  const touch = running.store.touchCliToken.bind(running.store);
+  running.store.touchCliToken = async (hash) => {
+    touched.push(hash);
+    return touch(hash);
+  };
+  const cli = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body: { name: 'Laptop' } });
+  await jsonReq(base, '/api/projects', { cookie: owner.cookie });
+  assert.deepEqual(touched, []);
+  assert.equal((await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data.tokens[0].lastUsedAt, undefined);
+  await jsonReq(base, '/api/projects', { bearer: cli.data.token });
+  assert.equal(touched.length, 1);
+  assert.equal(typeof (await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data.tokens[0].lastUsedAt, 'number');
+});
+
+test('the Convex store returns records without database fields, like the file store', async () => {
+  const store = new ConvexStore('http://127.0.0.1:9', 'secret');
+  const row = (id, extra) => ({ _id: id, _creationTime: 1, ...extra });
+  const calls = [];
+  store.client = {
+    query: async (ref, args) => {
+      calls.push(args);
+      if (args.projectId) return { project: { ...row('p1', { title: 'T' }), id: 'p1' }, role: 'owner', user: row('u1', { login: 'claudio' }) };
+      return [row('u1', { login: 'claudio' })];
+    },
+    mutation: async () => ({ ...row('p2', { title: 'Made' }), id: 'p2' }),
+  };
+  const access = await store.getAccess('hash', 'p1');
+  assert.deepEqual(access.project, { id: 'p1', title: 'T' });
+  assert.deepEqual(access.user, { id: 'u1', login: 'claudio' });
+  assert.deepEqual(await store.listUsers('hash'), [{ id: 'u1', login: 'claudio' }]);
+  assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
+});
+
+test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {
+  const { running } = await bootServer(t, { idleEvictMs: 20 });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Leased' } })).data.project;
+  const { pool } = running;
+  let release;
+  const held = new Promise((done) => (release = done));
+  let entered;
+  const inside = new Promise((done) => (entered = done));
+  const leased = pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
+    entered();
+    await held;
+    return session.authority.text.length;
+  });
+  await inside;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(await pool.sweepIdle(), []);
+  assert.equal(pool.isLoaded(project.id), true);
+  release();
+  assert.ok((await leased) > 0);
+  assert.equal(pool.leased(project.id), 0);
+  assert.deepEqual(await pool.sweepIdle(Date.now() + 1000), [project.id]);
+
+  await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(pool.isDeleting(project.id), false);
+  await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+});
+
+test('a transfer refuses a figure it cannot parse before it copies anything, rehashes a figure whose table it renames, and removes what it copied when it fails', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  const srcDir = running.pool.projectDir(src.id);
+  const dstDir = running.pool.projectDir(dst.id);
+  const transfer = (slideHtml) => jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml } });
+
+  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
+  await put(base, `/api/projects/${src.id}/files/figures/broken.js`, owner.cookie, 'window.broken = 1;\n');
+  const broken = await transfer('<section><img src="media/orbit.png"><div class="tikz" data-figure="broken"></div></section>');
+  assert.equal(broken.status, 400);
+  assert.match(broken.data.error, /figures\/broken\.js/);
+  assert.equal(existsSync(join(dstDir, 'media', 'orbit.png')), false);
+
+  const tex = '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n';
+  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, owner.cookie, 'x,y\n0,1\n');
+  const box = { width: null, height: null };
+  const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['figures/data.csv'] });
+  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['figures/data.csv'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${dst.id}/files/figures/data.csv`, owner.cookie, 'x,y\n9,9\n');
+  const moved = await transfer('<section><div class="tikz" data-figure="phase"></div></section>');
+  assert.equal(moved.status, 200);
+  const copiedTex = readFileSync(join(dstDir, 'figures', 'phase.tex'), 'utf8');
+  assert.match(copiedTex, /figures\/data-2\.csv/);
+  const copied = parseFigure(readFileSync(join(dstDir, 'figures', 'phase.js'), 'utf8'), 'phase');
+  assert.deepEqual(copied.inputs, ['figures/data-2.csv']);
+  assert.notEqual(copied.hash, hash);
+  assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['figures/data-2.csv'] }));
+
+  await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
+  await put(base, `/api/projects/${src.id}/files/media/new.png`, owner.cookie, 'new');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'refs.bib'), '');
+  rmSync(join(dstDir, 'references.bib'));
+  symlinkSync(join(outside, 'refs.bib'), join(dstDir, 'references.bib'));
+  const failed = await transfer('<section><img src="media/new.png"><cite data-key="koon2000"></cite></section>');
+  assert.equal(failed.status, 403);
+  assert.equal(existsSync(join(dstDir, 'media', 'new.png')), false);
+  assert.equal(readFileSync(join(outside, 'refs.bib'), 'utf8'), '');
+});
+
+test('a duplicate needs the deck of its source, and a failed creation is rolled back without the credentials of its caller', async (t) => {
+  const { running, dataDir } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Gone' } })).data.project;
+  rmSync(join(running.pool.projectDir(project.id), 'index.html'));
+  const dup = await jsonReq(base, `/api/projects/${project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
+  assert.equal(dup.status, 500);
+  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
+  assert.deepEqual(listed.map((p) => p.id), [project.id]);
+
+  running.store.deleteProject = async () => {
+    throw new Error('owner permission required');
+  };
+  chmodSync(join(dataDir, 'projects'), 0o500);
+  let refused;
+  try {
+    refused = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'No Folder' } });
+  } finally {
+    chmodSync(join(dataDir, 'projects'), 0o700);
+  }
+  assert.equal(refused.status, 500);
+  assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 1);
+});
+
+test('rapid consecutive saves of index.html over HTTP all land in order', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Saves' } })).data.project;
+  const html = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
+  for (let i = 1; i <= 6; i++) {
+    const saved = await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html.replace('First slide', `Slide ${i}`));
+    assert.equal(saved.status, 200);
+  }
+  assert.match((await running.pool.get(project.id, project.slug, project.themeVersion)).authority.text, /Slide 6/);
+  const both = await Promise.all([7, 8].map((i) => put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html.replace('First slide', `Slide ${i}`))));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  assert.match(session.authority.text, /Slide [78]/);
+  assert.doesNotMatch(session.authority.text, /Slide [1-6]\b|First slide/);
+  await running.pool.evict(project.id);
+  const disk = readFileSync(join(running.pool.projectDir(project.id), 'index.html'), 'utf8');
+  assert.equal(disk, session.authority.text);
 });

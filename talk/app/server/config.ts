@@ -20,6 +20,7 @@ export type ServerConfig = {
   adminExternalIds: string[];
   deckPort: number | null;
   deckOrigin: string | null;
+  allowSharedDeckOrigin: boolean;
   devAuth: boolean;
   secureCookies: boolean;
   idleEvictMs: number;
@@ -35,6 +36,14 @@ export type ServerConfig = {
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+function originOf(url: string, name: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    throw new Error(`${name} is not a URL: ${url}`);
+  }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -59,6 +68,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   const deckPort = overrides.deckPort !== undefined ? overrides.deckPort : env.SLIDES_DECK_PORT?.trim() ? positiveInt(env.SLIDES_DECK_PORT, 0) : null;
   const deckOrigin = (overrides.deckOrigin !== undefined ? overrides.deckOrigin : env.SLIDES_DECK_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null;
   if (deckOrigin && deckPort === null) throw new Error('SLIDES_DECK_ORIGIN needs SLIDES_DECK_PORT, the port that serves it');
+  if (deckOrigin && originOf(deckOrigin, 'SLIDES_DECK_ORIGIN') === originOf(publicUrl, 'SLIDES_PUBLIC_URL')) {
+    throw new Error('SLIDES_DECK_ORIGIN must differ from the origin of SLIDES_PUBLIC_URL, or decks could act as the signed-in user of the dashboard');
+  }
+  const devAuth = overrides.devAuth ?? env.SLIDES_DEV_AUTH === '1';
+  const allowSharedDeckOrigin = overrides.allowSharedDeckOrigin ?? env.SLIDES_ALLOW_SHARED_DECK_ORIGIN === '1';
+  if (!devAuth && deckPort === null && !allowSharedDeckOrigin) {
+    throw new Error(
+      'decks need an origin of their own: set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN, or set SLIDES_ALLOW_SHARED_DECK_ORIGIN=1 to serve them from the origin of the dashboard, where a deck can act as the signed-in user and every deck shares one origin',
+    );
+  }
   return {
     port,
     host,
@@ -77,7 +96,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     adminExternalIds,
     deckPort,
     deckOrigin,
-    devAuth: overrides.devAuth ?? env.SLIDES_DEV_AUTH === '1',
+    allowSharedDeckOrigin,
+    devAuth,
     secureCookies: overrides.secureCookies ?? publicUrl.startsWith('https://'),
     idleEvictMs: overrides.idleEvictMs ?? positiveInt(env.SLIDES_IDLE_EVICT_MS, 15 * 60 * 1000),
     exportConcurrency: overrides.exportConcurrency ?? Math.max(1, positiveInt(env.SLIDES_EXPORT_CONCURRENCY, 1)),

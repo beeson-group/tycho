@@ -12,6 +12,7 @@ export const authenticateOAuth = mutation({
     avatarUrl: v.optional(v.string()),
     isOrgMember: v.boolean(),
     isBootstrapAdmin: v.boolean(),
+    isAdminLogin: v.optional(v.boolean()),
     inviteToken: v.optional(v.string()),
     sessionTokenHash: v.string(),
     sessionExpiresAt: v.number(),
@@ -20,6 +21,13 @@ export const authenticateOAuth = mutation({
     assertInternal(args.secret);
     const login = args.login.trim().toLowerCase();
     const now = Date.now();
+    const admin =
+      args.isBootstrapAdmin ||
+      (args.isAdminLogin === true &&
+        !(await ctx.db
+          .query('users')
+          .filter((q) => q.eq(q.field('role'), 'admin'))
+          .first()));
     const user = await ctx.db
       .query('users')
       .withIndex('by_provider_external', (q) => q.eq('provider', args.provider).eq('externalId', args.externalId))
@@ -31,7 +39,7 @@ export const authenticateOAuth = mutation({
         name: args.name.trim() || user.name,
         email: args.email ?? user.email,
         avatarUrl: args.avatarUrl ?? user.avatarUrl,
-        role: args.isBootstrapAdmin ? 'admin' : user.role,
+        role: admin ? 'admin' : user.role,
         lastLoginAt: now,
       });
       await ctx.db.insert('sessions', {
@@ -56,7 +64,7 @@ export const authenticateOAuth = mutation({
         matchedInvite = invite;
       }
     }
-    if (!args.isBootstrapAdmin && !args.isOrgMember && !allowedEntry && !matchedInvite) {
+    if (!admin && !args.isOrgMember && !allowedEntry && !matchedInvite) {
       throw new Error('membership in the lab organization or an invite is required');
     }
     if (matchedInvite) {
@@ -69,7 +77,7 @@ export const authenticateOAuth = mutation({
       name: args.name.trim() || login,
       email: args.email,
       avatarUrl: args.avatarUrl,
-      role: args.isBootstrapAdmin ? 'admin' : 'member',
+      role: admin ? 'admin' : 'member',
       status: 'active',
       createdAt: now,
       lastLoginAt: now,

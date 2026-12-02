@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
@@ -6,7 +6,7 @@ import { tokenize } from '../../src/editor/tokens.ts';
 import { diff } from '../../src/session/patch.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
 import type { ServerConfig } from './config.ts';
-import { writeSafeProjectFileSync } from './files.ts';
+import { assertSafeProjectPath, writeSafeProjectFileSync } from './files.ts';
 
 export type ResolvedTheme = {
   version: string;
@@ -22,47 +22,65 @@ type Edit = { start: number; end: number; text: string; rule: string };
 
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
 
-const ATTRIBUTES: Record<string, string> = {
-  'data-scene': 'data-backdrop',
-  'data-strands': 'data-trajectories',
-  'data-surface-stage': 'data-surface-state',
-  'data-surface-marks': 'data-surface-points',
-  'data-plot-run': 'data-plot-once',
-};
+const ATTRIBUTES = new Map([
+  ['data-scene', 'data-backdrop'],
+  ['data-strands', 'data-trajectories'],
+  ['data-surface-stage', 'data-surface-state'],
+  ['data-surface-marks', 'data-surface-points'],
+  ['data-plot-run', 'data-plot-once'],
+]);
 
-const SURFACE_STATES: Record<string, string> = { flat: 'zero', wells: 'gravitational', bowl: 'centrifugal', sum: 'effective' };
+const SURFACE_STATES = new Map([
+  ['flat', 'zero'],
+  ['wells', 'gravitational'],
+  ['bowl', 'centrifugal'],
+  ['sum', 'effective'],
+]);
 
-const CLASSES: Record<string, string> = {
-  zone: 'figure-box',
-  panel: 'text-column',
-  lab: 'label',
-  veil: 'fill-translucent',
-  ghost: 'faint',
-  paper: 'white-figure',
-  block: 'title-text',
-};
+const CLASSES = new Map([
+  ['zone', 'figure-box'],
+  ['panel', 'text-column'],
+  ['lab', 'label'],
+  ['veil', 'fill-translucent'],
+  ['ghost', 'faint'],
+  ['paper', 'white-figure'],
+  ['block', 'title-text'],
+]);
 
 const PROPERTIES: [RegExp, string, string][] = [
-  [/--panel(-text|-subtle)?(?![\w-])/g, '--text-column$1', 'custom property --panel to --text-column'],
-  [/--paper(?![\w-])/g, '--white-figure', 'custom property --paper to --white-figure'],
-  [/--strand-/g, '--trajectory-', 'custom property --strand- to --trajectory-'],
-  [/--late(?![\w-])/g, '--delay', 'custom property --late to --delay'],
+  [/(?<![\w-])--panel(-text|-subtle)?(?![\w-])/g, '--text-column$1', 'custom property --panel to --text-column'],
+  [/(?<![\w-])--paper(?![\w-])/g, '--white-figure', 'custom property --paper to --white-figure'],
+  [/(?<![\w-])--strand-/g, '--trajectory-', 'custom property --strand- to --trajectory-'],
+  [/(?<![\w-])--late(?![\w-])/g, '--delay', 'custom property --late to --delay'],
 ];
 
-const PLOT_KEYS: Record<string, string> = { draw: 'wipe', spread: 'iris' };
+const PLOT_KEYS = new Map([
+  ['draw', 'wipe'],
+  ['spread', 'iris'],
+]);
 
 const SKIPPED = new Set(['pre', 'code']);
 
-function validVersion(config: ServerConfig, version: string): boolean {
-  if (version === config.currentThemeVersion) return true;
-  if (!VERSION.test(version) || version.includes('..')) return false;
+const inside = (root: string, path: string) => path.startsWith(root + sep);
+
+function releaseOf(config: ServerConfig, version: string): { theme: string; brand: string | null } | null {
+  if (!VERSION.test(version) || version.includes('..')) return null;
   try {
     const base = realpathSync.native(config.themesDir);
     const real = realpathSync.native(join(config.themesDir, version));
-    return real.startsWith(base + sep) && statSync(join(real, 'theme')).isDirectory();
+    if (!inside(base, real)) return null;
+    const theme = realpathSync.native(join(real, 'theme'));
+    if (!inside(real, theme) || !statSync(theme).isDirectory()) return null;
+    if (!existsSync(join(real, 'brand'))) return { theme, brand: null };
+    const brand = realpathSync.native(join(real, 'brand'));
+    return inside(real, brand) && statSync(brand).isDirectory() ? { theme, brand } : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function validVersion(config: ServerConfig, version: string): boolean {
+  return version === config.currentThemeVersion || releaseOf(config, version) !== null;
 }
 
 export function listThemeVersions(config: ServerConfig): string[] {
@@ -74,16 +92,17 @@ export function listThemeVersions(config: ServerConfig): string[] {
 }
 
 export function themeVersionOf(config: ServerConfig, raw: unknown): string | null {
-  const version = typeof raw === 'string' && raw.trim() ? raw.trim() : config.currentThemeVersion;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const version = raw.trim();
   return validVersion(config, version) ? version : null;
 }
 
 export function resolveTheme(config: ServerConfig, pinnedVersion?: string): ResolvedTheme {
   const version = pinnedVersion?.trim() || config.currentThemeVersion;
-  if (version !== config.currentThemeVersion && validVersion(config, version)) {
-    const pinned = realpathSync.native(join(config.themesDir, version));
-    const brand = join(pinned, 'brand');
-    return { version, overlays: { theme: join(pinned, 'theme'), brand: existsSync(brand) ? brand : join(config.repoRoot, 'brand') } };
+  if (version !== config.currentThemeVersion) {
+    const release = releaseOf(config, version);
+    if (!release) throw new Error(`theme ${version} of this project is not installed on the server`);
+    return { version, overlays: { theme: release.theme, brand: release.brand ?? join(config.repoRoot, 'brand') } };
   }
   return {
     version: config.currentThemeVersion,
@@ -94,10 +113,35 @@ export function resolveTheme(config: ServerConfig, pinnedVersion?: string): Reso
   };
 }
 
+function codeRuns(css: string): [number, number][] {
+  const runs: [number, number][] = [];
+  let start = 0;
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i];
+    if (c === '"' || c === "'") {
+      runs.push([start, i]);
+      i++;
+      while (i < css.length && css[i] !== c && css[i] !== '\n') i += css[i] === '\\' ? 2 : 1;
+      start = ++i;
+    } else if (c === '/' && css[i + 1] === '*') {
+      runs.push([start, i]);
+      const end = css.indexOf('*/', i + 2);
+      start = i = end < 0 ? css.length : end + 2;
+    } else i++;
+  }
+  runs.push([start, Math.min(i, css.length)]);
+  return runs.filter(([a, b]) => b > a);
+}
+
 function renameProperties(css: string, offset: number, edits: Edit[]): void {
-  for (const [pattern, replacement, rule] of PROPERTIES) {
-    for (const m of css.matchAll(pattern)) {
-      edits.push({ start: offset + m.index!, end: offset + m.index! + m[0].length, text: m[0].replace(new RegExp(pattern.source), replacement), rule });
+  for (const [from, to] of codeRuns(css)) {
+    const code = css.slice(from, to);
+    for (const [pattern, replacement, rule] of PROPERTIES) {
+      for (const m of code.matchAll(pattern)) {
+        const start = offset + from + m.index!;
+        edits.push({ start, end: start + m[0].length, text: m[0].replace(new RegExp(pattern.source), replacement), rule });
+      }
     }
   }
 }
@@ -114,7 +158,8 @@ function renamePlotKeys(json: string, offset: number, edits: Edit[]): void {
     const key = json.slice(i + 1, j);
     let k = j + 1;
     while (k < json.length && /\s/.test(json[k])) k++;
-    if (json[k] === ':' && PLOT_KEYS[key]) edits.push({ start: offset + i + 1, end: offset + j, text: PLOT_KEYS[key], rule: `plot key ${key} to ${PLOT_KEYS[key]}` });
+    const renamed = PLOT_KEYS.get(key);
+    if (json[k] === ':' && renamed) edits.push({ start: offset + i + 1, end: offset + j, text: renamed, rule: `plot key ${key} to ${renamed}` });
     i = j + 1;
   }
 }
@@ -123,7 +168,13 @@ export function previewThemeMigration(html: string): { nextHtml: string; hits: M
   const edits: Edit[] = [];
   let skipped = 0;
   let open: { name: string; json: boolean } | null = null;
-  for (const token of tokenize(html)) {
+  const tokens = tokenize(html);
+  const plots = new Set<string>();
+  for (const token of tokens) {
+    if (token.type !== 'start') continue;
+    for (const a of token.attrs) if (a.name === 'data-plot' && a.value?.trim()) plots.add(a.value.trim());
+  }
+  for (const token of tokens) {
     if (token.type === 'end') {
       if (SKIPPED.has(token.name) && skipped > 0) skipped--;
       open = null;
@@ -143,25 +194,27 @@ export function previewThemeMigration(html: string): { nextHtml: string; hits: M
     if (skipped > 0) continue;
     const names = new Set(token.attrs.map((a) => a.name));
     for (const a of token.attrs) {
-      const renamed = ATTRIBUTES[a.name];
+      const renamed = ATTRIBUTES.get(a.name);
       if (renamed && !names.has(renamed)) edits.push({ start: a.start, end: a.start + a.name.length, text: renamed, rule: `${a.name} to ${renamed}` });
       if (a.value === null) continue;
       const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";
       const valueStart = quoted ? a.end - 1 - a.value.length : a.end - a.value.length;
       const value = a.value;
-      if ((a.name === 'data-surface-state' || renamed === 'data-surface-state') && SURFACE_STATES[value.trim()]) {
-        edits.push({ start: valueStart, end: valueStart + value.length, text: SURFACE_STATES[value.trim()], rule: `surface state ${value.trim()} to ${SURFACE_STATES[value.trim()]}` });
+      const state = SURFACE_STATES.get(value.trim());
+      if ((a.name === 'data-surface-state' || renamed === 'data-surface-state') && state) {
+        edits.push({ start: valueStart, end: valueStart + value.length, text: state, rule: `surface state ${value.trim()} to ${state}` });
       }
       if (a.name === 'class') {
         for (const m of value.matchAll(/[^\s]+/g)) {
-          const next = CLASSES[m[0]];
+          const next = CLASSES.get(m[0]);
           if (next) edits.push({ start: valueStart + m.index!, end: valueStart + m.index! + m[0].length, text: next, rule: `class ${m[0]} to ${next}` });
         }
       }
       if (a.name === 'style') renameProperties(value, valueStart, edits);
     }
     const type = token.attrs.find((a) => a.name === 'type')?.value?.trim().toLowerCase();
-    open = { name: token.name, json: token.name === 'script' && type === 'application/json' };
+    const id = token.attrs.find((a) => a.name === 'id')?.value?.trim();
+    open = { name: token.name, json: token.name === 'script' && type === 'application/json' && !!id && plots.has(id) };
   }
   const counts = new Map<string, number>();
   let nextHtml = html;
@@ -180,6 +233,7 @@ export async function upgradeProjectTheme(
   project: ProjectSession,
   targetVersion: string,
   personId: string,
+  commit: () => Promise<unknown> = async () => {},
 ): Promise<{ previousVersion: string; themeVersion: string; hits: MigrationHit[]; texUpdated: boolean }> {
   const currentMeta = project.meta() ?? { kind: 'talk' as const, themeVersion: targetVersion };
   const previousVersion = currentMeta.themeVersion;
@@ -191,19 +245,40 @@ export async function upgradeProjectTheme(
     project.history.name(beforeVersion.id, `Before theme upgrade to ${targetVersion}`);
   }
 
+  const texBefore = readTex(project.root);
   if (nextHtml !== before) {
     const { answer } = project.authority.enter(diff(before, nextHtml), personId);
     if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
   }
+  const migrated = project.authority.text;
 
   let texUpdated = false;
-  const derived = deriveTex(project.root, project.authority.text, true);
-  if (derived.sources && !derived.unread.length && derived.text) {
-    writeSafeProjectFileSync(project.root, 'tex.js', derived.text);
-    project.tex.sourceWritten();
-    texUpdated = true;
+  try {
+    const derived = deriveTex(project.root, project.authority.text, true);
+    if (derived.sources && !derived.unread.length && derived.text) {
+      writeSafeProjectFileSync(project.root, 'tex.js', derived.text);
+      project.tex.sourceWritten();
+      texUpdated = true;
+    }
+    writeProjectMeta(project.root, { ...currentMeta, themeVersion: targetVersion });
+    await commit();
+  } catch (e) {
+    writeProjectMeta(project.root, currentMeta);
+    if (texUpdated && texBefore !== null) {
+      writeSafeProjectFileSync(project.root, 'tex.js', texBefore);
+      project.tex.sourceWritten();
+    }
+    if (project.authority.text === migrated && migrated !== before) project.authority.enter(diff(migrated, before), personId);
+    throw e;
   }
-
-  writeProjectMeta(project.root, { ...currentMeta, themeVersion: targetVersion });
   return { previousVersion, themeVersion: targetVersion, hits, texUpdated };
+}
+
+function readTex(root: string): string | null {
+  try {
+    const { full } = assertSafeProjectPath(root, 'tex.js');
+    return lstatSync(full).isFile() ? readFileSync(full, 'utf8') : null;
+  } catch {
+    return null;
+  }
 }

@@ -580,18 +580,19 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
     return scene
 
 
-def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, runtime: str | None = None) -> Path:
+def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, preview: bool = False, runtime: str | None = None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = "s-to-z-slide" if slide else "s-to-z"
-    scene = build_scene(slide=slide)
+    stem = "s-to-z-preview" if preview else "s-to-z-slide" if slide else "s-to-z"
+    scene = build_scene(slide=slide or preview)
     scene.write(out_dir / f"{stem}.tys", out_dir / f"{stem}.tyd")
     html_path = out_dir / f"{stem}.html"
     if write_page:
-        sizes = (
-            scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", runtime=runtime)
-            if slide
-            else scene.write_html(html_path, runtime=runtime)
-        )
+        if preview:
+            sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker", runtime=runtime)
+        elif slide:
+            sizes = scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", runtime=runtime)
+        else:
+            sizes = scene.write_html(html_path, runtime=runtime)
         print(f"wrote {html_path} ({sizes['page'] / 1e6:.2f} MB)")
     return html_path
 
@@ -601,8 +602,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=HERE, help="directory for s-to-z.tys, s-to-z.tyd, and s-to-z.html")
     parser.add_argument("--no-page", action="store_true", help="write scene and container without standalone HTML")
     parser.add_argument("--slide", action="store_true", help="write the minimal talk-slide variant s-to-z-slide.html")
+    parser.add_argument("--preview", action="store_true", help="write the variant for the preview on a website, s-to-z-preview.html")
     args = parser.parse_args(argv)
-    build(args.out, write_page=not args.no_page, slide=args.slide)
+    build(args.out, write_page=not args.no_page, slide=args.slide, preview=args.preview)
     return 0
 
 

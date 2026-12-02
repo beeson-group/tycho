@@ -465,6 +465,14 @@ def test_the_page_holds_the_map_of_each_body_with_its_portrait_from_pytycho(tmp_
     }
 
 
+def test_the_preview_is_the_page_marked_for_the_preview(tmp_path, sample_input):
+    page = build.build(sample_input, tmp_path, runtime="", preview=True)
+    assert page == tmp_path / "periodic-orbit-catalog-preview.html"
+    full = build.build(sample_input, tmp_path, runtime="")
+    marked = full.read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-preview>', 1)
+    assert page.read_text(encoding="utf-8") == marked
+
+
 def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sample_input):
     page = build.build_slide(sample_input, tmp_path, runtime="")
     assert page == tmp_path / "periodic-orbit-catalog-slide.html"

@@ -78,15 +78,19 @@ def build_html(
     *,
     title: str | None = None,
     runtime: str | None = None,
-    kiosk: bool = False,
+    kiosk: bool | str = False,
+    kiosk_phone: bool | str = False,
+    autoplay: bool = False,
     minimal: bool | str = False,
     board: str | None = None,
 ) -> str:
     """Renders the page as a string.
 
     ``document`` is the scene as a dict or as the text of ``scene.tys``. ``title`` defaults to the
-    scene's title. ``kiosk`` hides the controls and autoplays, for slides. ``minimal`` applies the
-    viewer's ``minimal`` attribute, either as a flag or a token string such as ``"slide"``.
+    scene's title. ``kiosk`` hides the controls and autoplays, for slides, either as a flag or a token string such as
+    ``"panels picker"``, which names the parts that stay. ``kiosk_phone``, in the same form, makes the viewer such a kiosk on a
+    phone, in place of what ``kiosk`` and ``minimal`` say. ``autoplay`` plays the clock once the page is loaded.
+    ``minimal`` applies the viewer's ``minimal`` attribute, either as a flag or a token string such as ``"slide"``.
     ``board`` is the id of a declared panel with a 2d camera. Every panel that shows it gets a pencil button,
     with which the person at the page draws sketches on the panel, and the page reads them from JavaScript.
     ``runtime`` overrides the bundled runtime, for development. Raises :class:`ValueError` when
@@ -101,8 +105,16 @@ def build_html(
     scene_b64, data_b64 = _encoded(document, container)
     page = _resource("template.html")
     attrs = ""
-    if kiosk:
+    if kiosk is True:
         attrs += " kiosk"
+    elif isinstance(kiosk, str) and kiosk:
+        attrs += f' kiosk="{html_escape.escape(kiosk)}"'
+    if kiosk_phone is True:
+        attrs += " kiosk-phone"
+    elif isinstance(kiosk_phone, str) and kiosk_phone:
+        attrs += f' kiosk-phone="{html_escape.escape(kiosk_phone)}"'
+    if autoplay:
+        attrs += " autoplay"
     if minimal is True:
         attrs += " minimal"
     elif isinstance(minimal, str) and minimal:

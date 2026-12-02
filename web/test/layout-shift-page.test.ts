@@ -67,7 +67,7 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
     { kind: 'action', label: 'Replay', from: 'a', to: 'b' },
     { kind: 'tabs', input: 'frame', label: 'frame' },
     { kind: 'slider', input: 'w', label: 'w' },
-    { kind: 'points_2d', input: 'poles', secondary_input: 'zeros', label: 'Poles' },
+    { kind: 'points_2d', input: 'poles', secondary_input: 'zeros', label: 'Poles', show_range: [0, L / 2] },
     { kind: 'playback' },
   ];
   scene.readouts = [
@@ -198,6 +198,12 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${expandPad} ${q('.pz-btn')}.click();`,
     act: `[...v.shadowRoot.querySelectorAll('.pz-btn')].at(-1).click();`,
   },
+  {
+    name: 'leave the time range of the pole-zero pad',
+    when: has('.picker'),
+    setup: `${frame(5)} ${expandPad}`,
+    act: frame('v.scene.clock.frame_count - 1'),
+  },
   { name: 'pick a step', when: has('.cap.steps select'), setup: frame(5), act: pick('.cap.steps select', 's.options[s.options.length - 1].value') },
   { name: 'go to the next step', when: has('.cap.steps select'), setup: 'v.goto(0);', act: `${q('.cap.steps [aria-label="Next step"]')}.click();` },
   { name: 'go to the previous step', when: has('.cap.steps select'), setup: 'v.goto(1);', act: `${q('.cap.steps [aria-label="Previous step"]')}.click();` },
@@ -301,6 +307,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       ['plain', ' board="main"'],
       ['slide', ' board="main" minimal="slide"'],
       ['kiosk', ' board="main" kiosk'],
+      ['kiosk with its panel headers, picker, and bare colorbars', ' board="main" kiosk="panels picker gradients"'],
     ] as const) {
       writeFileSync(join(dir, `${name}.html`), page(scene, data, attributes));
       pages.push({ page: name, path: join(dir, `${name}.html`) });
@@ -369,4 +376,131 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));
     }, 600000);
   }
+});
+
+describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => {
+  let chrome: Chrome;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-kiosk-'));
+    await build({
+      entryPoints: [join(root, 'web/src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: join(dir, 'tycho.js'),
+      logLevel: 'error',
+    });
+    const { scene, data } = await testScene();
+    writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
+    writeFileSync(join(dir, 'parts.html'), page(scene, data, ' kiosk="panels picker gradients"'));
+    writeFileSync(join(dir, 'phone.html'), page(scene, data, ' minimal="slide" kiosk-phone="gradients"'));
+    writeFileSync(join(dir, 'parted.html'), page(scene, data, ' kiosk').replace('</style>', 'tycho-viewer::part(colorbars) { display: none; }\n</style>'));
+    chrome = await Chrome.launch(chromePath!);
+  }, 60000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  interface Parts {
+    playing: boolean;
+    bars: boolean[];
+    headers: boolean[];
+    tools: boolean;
+    picker: boolean;
+    collapsed: boolean;
+    overlap: boolean;
+    inside: boolean;
+    barText: boolean;
+    gradient: boolean;
+    scroll: boolean;
+    parts: (string | null)[];
+  }
+
+  async function parts(name: string, width: number, height: number, mobile: boolean): Promise<Parts> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });
+    return chrome.evaluate<Parts>(`(async () => {
+      const t0 = Date.now();
+      while (!document.querySelector('tycho-viewer')?.state) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not load');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const v = document.querySelector('tycho-viewer');
+      const playing = v.playing;
+      v.pause();
+      v.store.setFrame(5);
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => setTimeout(r, 300));
+      const q = (sel) => v.shadowRoot.querySelector(sel);
+      const all = (sel) => [...v.shadowRoot.querySelectorAll(sel)];
+      const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+      const box = (e) => e.getBoundingClientRect();
+      const picker = q('.picker');
+      const area = box(q('.panel-area'));
+      const p = box(picker);
+      const host = box(v);
+      return {
+        playing,
+        bars: ['header', '.stats', 'footer'].map((sel) => shown(q(sel))),
+        headers: all('.pheader').map(shown),
+        tools: all('.pheader [aria-label="Reset view"], .pheader [aria-label="Close panel"], .pheader .handle select').every(shown),
+        picker: shown(picker),
+        collapsed: picker.classList.contains('collapsed'),
+        overlap: p.left < area.right && area.left < p.right && p.top < area.bottom && area.top < p.bottom,
+        inside: p.left >= host.left && p.right <= host.right && p.top >= host.top && p.bottom <= host.bottom,
+        barText: all('.cbar-t, .cbar-n').some(shown),
+        gradient: all('.cbar-g').some(shown),
+        scroll: document.documentElement.scrollHeight > innerHeight,
+        parts: all('.cbars').map((e) => e.getAttribute('part')),
+      };
+    })()`);
+  }
+
+  it('hides every part but the panels on a plain kiosk page, and plays at once', async () => {
+    const got = await parts('kiosk.html', 1024, 576, false);
+    expect([got.playing, got.bars, got.headers, got.picker, got.barText, got.gradient]).toEqual([
+      true,
+      [false, false, false],
+      [false, false],
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it('keeps the panel headers, the picker beside the panels, and the bare gradients of the colorbars named by its tokens on a desktop', async () => {
+    const got = await parts('parts.html', 1024, 576, false);
+    expect(got).toMatchObject({ playing: true, bars: [false, false, false], headers: [true, true], tools: true, picker: true, collapsed: false });
+    expect([got.overlap, got.inside, got.barText, got.gradient]).toEqual([false, true, false, true]);
+  });
+
+  it('keeps the picker collapsed over the panels in the 16:9 frame of a phone', async () => {
+    const got = await parts('parts.html', 390, 219, true);
+    expect(got).toMatchObject({ playing: true, bars: [false, false, false], headers: [true, true], picker: true, collapsed: true, inside: true });
+  });
+
+  it('names the colorbars of each panel after its declared panel, so that the page hides them with ::part', async () => {
+    expect((await parts('kiosk.html', 1024, 576, false)).parts).toEqual(['colorbars colorbars-main', 'colorbars colorbars-main']);
+    expect((await parts('parted.html', 1024, 576, false)).gradient).toBe(false);
+  });
+
+  it('is a kiosk with the parts named by kiosk-phone on a phone, and keeps its minimal bars elsewhere', async () => {
+    const desk = await parts('phone.html', 1024, 576, false);
+    expect([desk.bars[0], desk.bars[2], desk.headers, desk.barText]).toEqual([true, true, [true, true], true]);
+    const phone = await parts('phone.html', 390, 219, true);
+    expect(phone).toMatchObject({
+      playing: true,
+      bars: [false, false, false],
+      headers: [false, false],
+      picker: false,
+      barText: false,
+      gradient: true,
+      scroll: false,
+    });
+  });
 });

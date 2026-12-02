@@ -57,7 +57,12 @@ A page holds at most eight panels.
 Each panel has a header along its top.
 The frame handle at the left of the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
 A chevron of the page points right while its list or menu is closed, and down while it is open.
-The header also holds the controls of the other per-panel inputs, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
+The header also holds the controls of the other per-panel inputs, the camera switch, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
+The camera switch names the camera of the panel, and its list holds the 3d camera and the planes xy, xz, and yz of the display frame.
+The panel moves to the camera that is chosen in a short transition, which is left out when the browser asks for reduced motion.
+A camera whose view was moved shows this view again when it is chosen again, until the view of the panel is reset.
+The camera that is chosen is part of the state of the page, hence it is kept when the layout changes and when the page is opened again.
+A scene leaves the camera switch out of a panel with `camera_switch=False`, e.g. for data that have only two dimensions.
 A page written with `write_html(path, board="plane")` also shows a pencil icon in the header of every panel that shows the declared panel `plane`, whose camera must be a 2d camera.
 While the pencil is pressed, a drag on the panel draws a sketch, i.e. a smooth curve fitted to the path of the pointer, in place of moving the camera.
 A script of the page reads the sketches from the viewer, as described under [The board](../api/javascript.md#the-board).

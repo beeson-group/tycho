@@ -331,8 +331,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
       it('plots the parameter that a menu of the header chooses for an axis', async () => {
         await open(s);
+        // a parameter panel does not have a camera, hence its header leaves the camera switch out, while the other panel has one
+        expect(
+          await chrome.evaluate<number[]>(`['p1', 'p2'].map((id) => viewer.shadowRoot.querySelectorAll('.panel[data-id="' + id + '"] .cam').length)`),
+        ).toEqual([0, 1]);
         const menus = await chrome.evaluate<string[][]>(
-          `[...viewer.shadowRoot.querySelectorAll('.pheader select')].map((m) => [m.getAttribute('aria-label'), m.value, ...[...m.options].map((o) => o.textContent)])`,
+          `[...viewer.shadowRoot.querySelectorAll('.panel[data-id="p1"] .pheader select')].map((m) => [m.getAttribute('aria-label'), m.value, ...[...m.options].map((o) => o.textContent)])`,
         );
         expect(menus).toEqual([
           ['Horizontal axis', 'radius', 'Radius', 'Period', 'Energy'],

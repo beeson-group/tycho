@@ -84,6 +84,9 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert plotted["current"] == out["panels"]["inertial"]["layers"][4]["members"][0]["index"]
     assert doc["requires"] == ["panels.parameters"]
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
+    # the orbits are planar, hence the panels leave the camera switch out, and a parameter panel does not have one
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values() if panel.get("kind") != "parameters")
+    assert "camera_switch" not in doc["panels"]["members"]
     # the pulsation scale rho and the time channel come from the input, with one value per stored sample
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape
@@ -228,6 +231,8 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
     assert any(layer.get("kind") == "surface" and layer.get("source") == "rational_z" for layer in z_layers)
     assert any(layer.get("kind") == "arrow" for layer in z_layers)
     assert doc["inputs"]["poles"]["bounds"] == [[-2.4, 1.6], [-3.2, 3.2]]
+    # the keyframes of the two cameras tell the story of the page, and its axes are not called x, y, and z
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
     html = html_path.read_text(encoding="utf-8")
     assert 'data-tycho="scene"' in html
     assert 'data-tycho="data"' in html

@@ -2773,6 +2773,10 @@
           "description": "The camera is the way the panel shows the display frame.",
           "$ref": "#/$defs/camera"
         },
+        "camera_switch": {
+          "description": "With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)",
+          "type": "boolean"
+        },
         "reference": {
           "description": "The reference trajectory of the panel is given here.",
           "$ref": "#/$defs/reference"
@@ -3282,7 +3286,7 @@
           }
         },
         "panels": {
-          "description": "The shown panels are given by id, each with its declared panel and its values of the per-panel inputs.",
+          "description": "The shown panels are given by id, each with its declared panel, its values of the per-panel inputs, and the camera that was chosen for it.",
           "type": "object",
           "minProperties": 1,
           "propertyNames": {
@@ -3298,6 +3302,15 @@
               "panel": {
                 "description": "The shown panel shows the declared panel with this id.",
                 "$ref": "#/$defs/id"
+              },
+              "camera": {
+                "description": "The camera that was chosen with the camera switch is a 3d camera or a 2d camera of this plane, and the declared camera by default. (rule `camera-switch`)",
+                "enum": [
+                  "3d",
+                  "xy",
+                  "xz",
+                  "yz"
+                ]
               },
               "inputs": {
                 "description": "The values of the per-panel inputs in this shown panel are given by input id. (rule `input-scope`)",

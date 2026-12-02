@@ -25,6 +25,9 @@ export type NumberInput = Extract<Input, { kind: 'number' }>;
 export type Points2dInput = Extract<Input, { kind: 'points_2d' }>;
 export type Points2dValue = Points2DValue;
 export type ShownPanel = NonNullable<State['panels'][string]>;
+/** The name of a camera of the camera switch (rule `camera-switch`): `3d`, or the plane of a 2d camera. */
+export type CameraName = NonNullable<ShownPanel['camera']>;
+export const CAMERA_NAMES: readonly CameraName[] = ['3d', 'xy', 'xz', 'yz'];
 export type InputValue = number | string | boolean | Points2DValue;
 export type DeclaredPanel = Panel | ParameterPanel;
 
@@ -37,6 +40,11 @@ export type Scene = Omit<SchemaScene, 'panels'> & { panels: { [k: string]: Panel
 /** Whether a declared panel is a parameter panel (rule `parameter-panel`), i.e. whether it has a `kind`. */
 export function isParameterPanel(panel: DeclaredPanel): panel is ParameterPanel {
   return 'kind' in panel;
+}
+
+/** Whether the header of a shown panel of this declared panel has the camera switch (rule `camera-switch`), which a parameter panel does not have. */
+export function offersCameraSwitch(panel: DeclaredPanel): boolean {
+  return !isParameterPanel(panel) && panel.camera_switch !== false;
 }
 
 /** The scene format version this reader implements. */

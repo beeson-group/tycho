@@ -138,6 +138,26 @@
   }
  },
  {
+  "name": "state: a camera of a shown parameter panel, which leaves the camera switch out",
+  "rule": "state",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "chart": {
+     "panel": "chart",
+     "camera": "xy"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "chart"
+   }
+  }
+ },
+ {
   "name": "version: a declared panel of an unknown kind",
   "rule": "version",
   "scene": {

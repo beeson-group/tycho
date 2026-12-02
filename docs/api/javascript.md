@@ -66,7 +66,7 @@ This bundle registers the viewer like the ES module, and it also defines `tycho`
 | `theme` | `dark` or `light`, a built-in palette that replaces the theme of the scene. The viewer follows a later change of this attribute |
 | `autoplay` | present or absent, whatever its value. When present, the viewer plays once the scene is loaded and the element is visible |
 | `kiosk` | present or absent, whatever its value. When present, the viewer hides every control and plays as with `autoplay`, which suits a slide, and it neither restores nor stores the state |
-| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers apart from the pencil of [a board](#the-board), the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
+| `minimal` | present or absent. When present, the viewer hides the Add panel group, the camera switch and the icons of the panel headers apart from the pencil of [a board](#the-board), the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group, the camera switch, and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
 | `noexport` | present or absent, whatever its value. When present, the footer does not show the Export video capsule, which suits a page that is not meant for videos. The viewer follows a later change of this attribute, which cancels an export started from the removed capsule. The method `exportVideo` stays available to scripts |
 | `board` | the id of a declared panel with a 2d camera. Every panel that shows this declared panel has a pencil button in its header, with which the person at the page draws sketches on the panel, as described under [The pencil](#the-pencil). The attribute is ignored when the scene does not have this declared panel, and when the camera of the declared panel is a 3d camera |
 
@@ -105,7 +105,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `load(sceneText, dataBytes)` | loads a scene from the text of `scene.tys` and the bytes of `data.tyd`, in place of the attributes, and returns a promise that resolves once the scene or its error shows. A load begun later takes precedence over one still decoding, whose result is then dropped |
 | `loadArrays(scene, arrays, options)` | shows a scene from typed arrays in memory, in place of the scene shown, as described under [Arrays in memory](#arrays-in-memory). It returns a promise that resolves once the viewer holds the scene, and that is rejected with a `TychoError` for a scene or arrays that break a rule |
 | `updateArrays(arrays)` | replaces the named arrays of a scene that `loadArrays` showed, and keeps the state and the view of each panel |
-| `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the values of the inputs, and the clock channel. It is `null` before a scene loads |
+| `state` | the current state snapshot (rule `state` of the spec), which holds the shown panels and their layout, the camera that was chosen with the camera switch of a panel, the values of the inputs, and the clock channel. It is `null` before a scene loads |
 | `setInput(id, value, panel)` | sets the value of an input, as a control of the viewer does, without the event `tycho-input`, as described under [Inputs](#inputs) |
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
@@ -229,6 +229,7 @@ void viewer.updateArrays(integrate(3.05));
 
 A page can let the person at the page draw on a panel with a 2d camera, and read what was drawn.
 Such a panel is a board.
+The camera of a panel is the one that the person at the page chose with the camera switch in its header, and the declared camera otherwise.
 On a board, the pointer draws in the display plane of the panel in place of moving the camera, and the viewer sends each drawing to the page as an event.
 The viewer draws the input and does not compute anything from it.
 A program in the page, such as a trajectory optimizer or a propagator, takes its input from the events.
@@ -263,7 +264,7 @@ A board is kept when the new scene shows a panel under the same key, from the sa
 A board does not keep the view of its panel, and `load` fits the camera of every panel again.
 `panelView` returns `null` for a panel of the loaded scene until the panel is drawn.
 A stroke or a pull that is under way on a board that is kept goes on.
-Any other board is dropped, also when the person at the page removes its panel or shows another declared panel in it.
+Any other board is dropped, also when the person at the page removes its panel, shows another declared panel in it, or chooses a 3d camera or another plane with its camera switch.
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
 These last events are given in the plane of the dropped board, and the last event of a pull has the scale and the frame at which the pull was drawn.
 A panel that stays shown without its board has the mode `'off'`.
@@ -278,6 +279,8 @@ The attribute holds the id of a declared panel with a 2d camera.
 Every panel that shows this declared panel has a pencil button in its header, before the house icon.
 A press of the pencil sets the mode `'sketch'` on the board of its panel, and a second press sets the mode `'off'`.
 The pencil is shown as pressed while its board is in the mode `'sketch'`, also when the page set this mode with `setBoardMode`.
+While its panel shows a 3d camera that was chosen with the camera switch, the pencil stays in its place and is disabled.
+The pencil is released when another camera is chosen, since the board is then dropped.
 The pencil stays under the attribute `minimal`.
 On a viewer with the attribute `kiosk` and in a video export, it is hidden with the header of its panel.
 pytycho writes the attribute with the argument `board` of `write_html`, as described under [Using the page](../guide/html.md#using-the-page).
@@ -404,7 +407,7 @@ It sends the event `tycho-sketch` with the change `'add'` for each of these sket
 A page that listens from its start thus gets the stored sketches as it gets drawn ones.
 A page that gives a board with a pencil sketches of its own at its start calls `clearSketches` first.
 The stored sketches are on the board by then, and the sketches of the page would otherwise be added to them at every reload.
-A panel gets its stored sketches only while it shows the declared panel of the attribute `board`, as it did when they were stored.
+A panel gets its stored sketches only while it shows the declared panel of the attribute `board` and the plane of the sketches, as it did when they were stored.
 
 A board without a pencil, i.e. one that the page switched on with `setBoardMode` on a panel that does not show the declared panel of the attribute, is left to the page.
 Neither its sketches nor its mode are stored, hence the page sets the mode and adds its sketches again after a reload, e.g. with `addSketch` and `controlPoints: true`.
@@ -560,6 +563,7 @@ A page that gives the scene as an object hence builds it with its keys in the sa
 
 Without options, each panel is fitted to what it draws, as after `load`, and a parameter panel shows every member.
 With `{keepView: true}`, the camera of each panel stays where it is.
+The views that a panel keeps for the other cameras of its camera switch stay as well.
 A parameter panel then keeps the part of each axis that it shows, unless the axis has another parameter than before.
 A panel that shows another declared panel or another camera than before is fitted even then.
 The scene, the state, and the views are those of the new scene once the promise resolves, and the picture is drawn in the next animation frame.

@@ -122,7 +122,7 @@ export function dataDirOf(raw) {
 export function mirrorArgs(dataDir, maxBytes = MIRROR_MAX_BYTES) {
   const videos = VIDEO_EXTS.map(ciGlob);
   return {
-    rsync: ['-az', '--delete', `--max-size=${maxBytes}`, '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*', ...videos.flatMap((p) => ['--exclude', p])],
+    rsync: ['-az', '--delete', `--max-size=${maxBytes}`, '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*', '--exclude', '/convex/backup-snapshot.sqlite3*', ...videos.flatMap((p) => ['--exclude', p])],
     restic: [
       'backup',
       dataDir,
@@ -130,6 +130,8 @@ export function mirrorArgs(dataDir, maxBytes = MIRROR_MAX_BYTES) {
       join(dataDir, 'exports'),
       '--exclude',
       join(dataDir, 'convex', 'db.sqlite3*'),
+      '--exclude',
+      join(dataDir, 'convex', 'backup-snapshot.sqlite3*'),
       '--exclude-larger-than',
       String(maxBytes),
       ...VIDEO_EXTS.flatMap((ext) => ['--iexclude', `*${ext}`]),
@@ -153,6 +155,9 @@ export function runBackup(options = {}) {
     summary.sqliteFailed = true;
     if (dbSnap.error) summary.errors.push(dbSnap.error);
   }
+  const databaseBackedUp = () => {
+    if (dbSnap && !dbSnap.ok) throw new Error('the Convex database was not backed up');
+  };
 
   if (resticRepo) {
     if (dryRun) {
@@ -160,6 +165,8 @@ export function runBackup(options = {}) {
     } else {
       try {
         execFileSync('restic', ['-r', resticRepo, ...args.restic], { stdio: 'pipe', env });
+        if (dbSnap?.path) execFileSync('restic', ['-r', resticRepo, 'backup', dbSnap.path], { stdio: 'pipe', env });
+        databaseBackedUp();
         summary.restic = 'ok';
       } catch (e) {
         summary.restic = 'failed';
@@ -175,6 +182,9 @@ export function runBackup(options = {}) {
       try {
         if (sshTarget.startsWith('-') || /[\0\r\n\s;&|$`<>'"\\]/.test(sshTarget)) throw new Error('unsafe ssh target');
         execFileSync('rsync', [...args.rsync, '--', `${dataDir}/`, sshTarget], { stdio: 'pipe', env });
+        const convexTarget = sshTarget.endsWith(':') ? `${sshTarget}convex/` : `${sshTarget.replace(/\/+$/, '')}/convex/`;
+        if (dbSnap?.path) execFileSync('rsync', ['-az', '--', dbSnap.path, convexTarget], { stdio: 'pipe', env });
+        databaseBackedUp();
         summary.rsync = 'ok';
       } catch (e) {
         summary.rsync = 'failed';

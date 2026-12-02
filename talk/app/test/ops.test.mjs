@@ -367,3 +367,34 @@ test('migrateTalkFolder keeps customized template files by hash and warns about 
   assert.match(run.stderr, /warning: theme\/beeson\.css is shadowed/);
   assert.match(run.stderr, /warning: theme\/backdrops\/custom\.js is shadowed/);
 });
+
+test('the mirrors carry the Convex snapshot past the size cap of media, and fail when the database cannot be snapshot', (t) => {
+  try {
+    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
+    execFileSync('rsync', ['--version'], { stdio: 'pipe' });
+  } catch {
+    t.skip('sqlite3 or rsync is not installed');
+    return;
+  }
+  const root = scratch(t, 'mirrordb');
+  const dataDir = dataFolder(root);
+  mkdirSync(join(dataDir, 'convex'), { recursive: true });
+  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), 'CREATE TABLE t (v BLOB); INSERT INTO t VALUES (randomblob(100000));']);
+  const mirror = join(root, 'mirror');
+  mkdirSync(mirror);
+  const bin = join(root, 'bin');
+  const log = join(root, 'restic-argv');
+  fakeBin(bin, 'restic', `printf '%s\\n' "$@" -- >> "${log}"`);
+
+  const res = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), maxBytes: 65536, env: withFakes(bin) });
+  assert.deepEqual([res.rsync, res.restic, res.errors], ['ok', 'ok', []]);
+  assert.equal(execFileSync('sqlite3', [join(mirror, 'convex', 'backup-snapshot.sqlite3'), 'SELECT length(v) FROM t;'], { encoding: 'utf8' }).trim(), '100000');
+  const calls = readFileSync(log, 'utf8').trim().split('\n--\n').map((call) => call.split('\n'));
+  const snapshotCall = calls.find((call) => call.includes(join(dataDir, 'convex', 'backup-snapshot.sqlite3')));
+  assert.ok(snapshotCall, JSON.stringify(calls));
+  assert.equal(snapshotCall.includes('--exclude-larger-than'), false);
+
+  fakeBin(bin, 'sqlite3', 'echo "locked" >&2\nexit 1');
+  const failed = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), env: withFakes(bin) });
+  assert.deepEqual([failed.rsync, failed.restic, failed.sqliteFailed], ['failed', 'failed', true]);
+});

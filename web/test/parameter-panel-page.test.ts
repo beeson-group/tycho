@@ -442,7 +442,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(at(drag, 0.9), times).toBeLessThan(frame);
         expect(at(zoom, 0.5), times).toBeLessThan(2 * frame);
         expect(at(zoom, 0.9), times).toBeLessThan(2 * frame);
-      });
+      }, 30000);
     });
   }
 

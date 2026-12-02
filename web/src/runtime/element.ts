@@ -340,7 +340,10 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 @media (pointer: coarse) {
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
-  .pheader .pencil { width: 36px; height: 36px; }
+  /* a finger presses the pencil within 6 px of its box, which stays the one of the other icons so that the header keeps its height.
+     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above */
+  .pheader .pencil { position: relative; }
+  .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 /* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */

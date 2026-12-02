@@ -1734,11 +1734,27 @@ ${head}</script><script src="tycho.js"></script></head><body>
     ).toEqual([2, 0, 0]);
   }, 60000);
 
-  it('gives the pencil the size of a finger on a phone, where a tap presses it and one finger then draws', async () => {
+  it('gives the pencil the box of the other icons on a phone, where a tap within 6 px of this box presses it and one finger then draws', async () => {
+    const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
+      call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
+    // on a phone on its side, where the pencil fits on the row of the header, the header is as high as the one of a page without a pencil
+    await open('page.html', true);
+    const plain = await rect(`v.shadowRoot.querySelector('.pheader')`);
+    await open('pencil.html', true);
+    expect((await rect(`${pencil()}.closest('.pheader')`)).height).toBe(plain.height);
     await open('pencil.html', 'upright');
-    const box = await call<{ width: number; height: number }>(`((r) => ({ width: r.width, height: r.height }))(${pencil()}.getBoundingClientRect())`);
-    expect(box.width).toBeGreaterThanOrEqual(36);
-    expect(box.height).toBeGreaterThanOrEqual(36);
+    const box = await rect(pencil());
+    const house = await rect(`${pencil()}.nextElementSibling`);
+    expect([box.width, box.height]).toEqual([house.width, house.height]);
+    /** The label of the button that a tap at a point of the page presses, or null. */
+    const under = (x: number, y: number): Promise<string | null> =>
+      call(`v.shadowRoot.elementFromPoint(${x}, ${y})?.closest('button')?.getAttribute('aria-label') ?? null`);
+    const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    expect([await under(box.left - 5, my), await under(box.right + 5, my), await under(mx, box.bottom + 5)]).toEqual(['Sketch', 'Sketch', 'Sketch']);
+    expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, null, null]);
+    expect([await under(house.left + 1, my), await under(house.right - 1, my)]).toEqual(['Reset view', 'Reset view']);
+    // above its box, the pencil is pressed within the gap between two rows of the header alone
+    expect([await under(mx, box.top - 1), await under(mx, box.top - 3)]).toEqual(['Sketch', expect.not.stringMatching('Sketch')]);
     // the pencil does not reach out of the viewer or over another button of its header
     const overlaps = await call<number>(`((h) => {
       const boxes = [...h.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
@@ -1751,7 +1767,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
       return n;
     })(${pencil()}.closest('.pheader'))`);
     expect(overlaps).toBe(0);
-    const at = await middle(pencil());
+    const at: [number, number] = [box.left - 4, my];
     await touch('touchStart', [at]);
     await touch('touchEnd', []);
     await frames();

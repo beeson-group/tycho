@@ -419,7 +419,7 @@ describe('the units and the CSV text', () => {
     const rows = fixture.branches.find((b) => b.key === 'earth-moon/halo/L1/N')!.rows;
     const lines = branch.csv([0, 2], units(system, false)).split('\n');
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toBe('member,x0 (DU),y0 (DU),z0 (DU),vx0 (DU/TU),vy0 (DU/TU),vz0 (DU/TU),C (DU2/TU2),T (TU),stability,source');
+    expect(lines[0]).toBe('member,x0 [DU],y0 [DU],z0 [DU],vx0 [DU/TU],vy0 [DU/TU],vz0 [DU/TU],C [DU2/TU2],T [TU],stability,source');
     expect(lines[1]!.split(',')).toEqual(['1', ...rows[0]!.slice(0, 6).map(String), String(branch.jacobi[0]), String(rows[0]![7]), String(rows[0]![8]), 'JPL']);
     expect(lines[2]!.split(',').at(-1)).toBe('DyLAN');
     expect(lines[3]).toBe('');
@@ -428,7 +428,7 @@ describe('the units and the CSV text', () => {
 
     const si = units(system, true);
     const km = branch.csv([0], si).split('\n');
-    expect(km[0]).toBe('member,x0 (km),y0 (km),z0 (km),vx0 (km/s),vy0 (km/s),vz0 (km/s),C (DU2/TU2),T (d),stability,source');
+    expect(km[0]).toBe('member,x0 [km],y0 [km],z0 [km],vx0 [km/s],vy0 [km/s],vz0 [km/s],C [DU2/TU2],T [d],stability,source');
     const cells = km[1]!.split(',').map(Number);
     expect(cells[1]).toBe(rows[0]![0]! * si.length);
     expect(cells[5]).toBe(rows[0]![4]! * si.velocity);
@@ -437,10 +437,10 @@ describe('the units and the CSV text', () => {
 
   it('write the states of a propagated orbit, in either units', () => {
     const orbit = { time: Float64Array.of(0, 0.5), states: Float64Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) };
-    expect(statesCsv(orbit, units(system, false))).toBe('time (TU),x (DU),y (DU),z (DU),vx (DU/TU),vy (DU/TU),vz (DU/TU)\n0,1,2,3,4,5,6\n0.5,7,8,9,10,11,12\n');
+    expect(statesCsv(orbit, units(system, false))).toBe('time [TU],x [DU],y [DU],z [DU],vx [DU/TU],vy [DU/TU],vz [DU/TU]\n0,1,2,3,4,5,6\n0.5,7,8,9,10,11,12\n');
     const si = units(system, true);
     const lines = statesCsv(orbit, si).split('\n');
-    expect(lines[0]).toBe('time (d),x (km),y (km),z (km),vx (km/s),vy (km/s),vz (km/s)');
+    expect(lines[0]).toBe('time [d],x [km],y [km],z [km],vx [km/s],vy [km/s],vz [km/s]');
     expect(lines[2]!.split(',').map(Number)).toEqual([
       0.5 * si.time,
       7 * si.length,

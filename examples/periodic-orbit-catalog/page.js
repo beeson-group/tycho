@@ -35,22 +35,25 @@ const PARAMETER = {
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
-  members: 'The checked members as CSV, or every member in the table when none is checked.',
+  members: 'The selected members as CSV, or every member in the table when none is selected.',
   kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
   added: "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
   pieces: 'A piece is a stretch of the family between two gaps.',
 };
-const CHART = 'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.';
+const CHART =
+  'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members. ' +
+  'The wheel, a pinch, and the keys + and - zoom. A drag away from the members moves the view, and a double click or the key 0 resets it.';
+// the margin around the values on each axis of the parameter panel, as a fraction of the axis, and the smallest part of an axis
+// that a zoom shows
+const MARGIN = 0.04;
+const DEEPEST = 1 / 2000;
 
-/** The name of each type of bifurcation in the catalog, as examples/periodic-orbit-catalog/bifurcations.py stores it. */
-const BIFURCATION = {
-  tangent: 'Tangent bifurcation',
-  fold: 'Fold, where the Jacobi constant of the family turns',
-  doubling: 'Period-doubling bifurcation',
-  tripling: 'Period-tripling bifurcation',
-  quadrupling: 'Period-quadrupling bifurcation',
-};
+/**
+ * The name of each type of bifurcation that the page marks. The period-doubling, -tripling, and -quadrupling bifurcations that
+ * examples/periodic-orbit-catalog/bifurcations.py also stores are not marked.
+ */
+const BIFURCATION = { tangent: 'Tangent bifurcation', fold: 'Simple fold bifurcation' };
 
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
@@ -73,9 +76,6 @@ const BODY_COLOR = {
 
 /** The color of a body by its name on the dark or the light page, and the ink for a body without its own. */
 const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1] ?? PALETTE[theme].ink;
-
-/** A number in subscript digits, as in L₁ and log₁₀. */
-const subscript = (n) => String(n).replace(/\d/g, (d) => '₀₁₂₃₄₅₆₇₈₉'[d]);
 
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
@@ -108,23 +108,27 @@ function fixed(value, digits) {
   return value.toPrecision(digits);
 }
 
-/** The map of a parameter from its values between `lo` and `hi` onto [0, 1], logarithmic for a wide range of the stability. */
+/**
+ * The map `to` of a parameter from its values between `lo` and `hi` onto [0, 1], logarithmic for a wide range of the stability, and
+ * its inverse `from`. A parameter with one value lies in the middle of an axis as wide as this value.
+ */
 function scaleOf(parameter, lo, hi) {
   const log = PARAMETER[parameter].log && lo > 0 && hi / lo >= 30;
-  const f = log ? Math.log10 : (v) => v;
+  const [f, inverse] = log ? [Math.log10, (v) => 10 ** v] : [(v) => v, (v) => v];
   const [a, b] = [f(lo), f(hi)];
-  return { log, lo, hi, to: (v) => (b > a ? (f(v) - a) / (b - a) : 0.5) };
+  const width = b > a ? b - a : Math.abs(a) || 1;
+  return { log, lo, hi, to: (v) => (b > a ? (f(v) - a) / width : 0.5), from: (t) => inverse(a + (b > a ? t : t - 0.5) * width) };
 }
 
 /** The short label of a parameter with its unit, as the title of a column, or its label `of` another length. */
 function titled(parameter, u, of = 'name') {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` (${name})` : ''}`;
+  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
 }
 
 /** The name of a branch, e.g. `Halo, L1, Northern`, with its parts joined by `joint`. */
 function nameOf(record, joint = ', ') {
-  return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${subscript(record.libr)}`, branchName(record.branch) || null]
+  return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
     .filter(Boolean)
     .join(joint);
 }
@@ -133,7 +137,7 @@ function nameOf(record, joint = ', ') {
 function bifurcationTip(bifurcation) {
   const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
   const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
-  return `${BIFURCATION[bifurcation.type] ?? bifurcation.type}${names.length ? ` into ${list}, drawn dashed` : ''}.`;
+  return `${BIFURCATION[bifurcation.type]}${names.length ? ` into ${list}, drawn dashed` : ''}.`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -146,6 +150,8 @@ const view = {
   colorBy: 'jacobi',
   count: 30,
   chart: { x: 'jacobi', y: 'stability' },
+  // the part of each axis of the parameter panel that is shown, as fractions of the axis. [0, 1] is the whole axis
+  window: { x: [0, 1], y: [0, 1] },
   sort: { key: 'member', down: false },
   theme: darkScheme.matches ? 'dark' : 'light',
 };
@@ -174,7 +180,7 @@ function shade(i) {
   return scaleOf(view.colorBy, lo, hi).to(slot.branch.value(view.colorBy, i));
 }
 
-/** How the family is colored in the viewer: the value of a member, the range of the values, and the title and the unit of the colorbar. */
+/** How the family is colored in the viewer: the value of a member, the range of the values, and the title of the colorbar with its unit. */
 function coloring() {
   const u = unit();
   const parameter = view.colorBy;
@@ -185,8 +191,7 @@ function coloring() {
   return {
     value: (i) => f(slot.branch.value(parameter, i)),
     range: [f(lo), hi > lo ? f(hi) : f(lo) + 1],
-    label: log ? PARAMETER[parameter].logarithm : PARAMETER[parameter].long,
-    unit: PARAMETER[parameter].unit(u),
+    label: log ? PARAMETER[parameter].logarithm : titled(parameter, u, 'long'),
   };
 }
 
@@ -334,8 +339,8 @@ function sceneOf(arrays) {
     positions: `${id}/positions`,
     channels: { time: { array: `${id}/time` } },
   });
-  const { label, unit: unitName, range } = coloring();
-  const value = { array: 'family/value', label, ...(unitName ? { unit: unitName } : {}) };
+  const { label, range } = coloring();
+  const value = { array: 'family/value', label };
   const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
@@ -389,7 +394,7 @@ function sceneOf(arrays) {
       primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: bodyColor(primary, view.theme) },
       secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: bodyColor(secondary, view.theme) },
       ...Object.fromEntries(
-        L.map((p, k) => [`L${k + 1}`, { label: `L${subscript(k + 1)}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
+        L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
       ),
     },
     trajectory_sets: sets,
@@ -690,9 +695,9 @@ function buildFilters() {
       filtered({});
     },
   });
-  // the filters are closed at first. whether a filter is set can be read from the count beside their title
+  // the filters are closed at first. their count and their button keep their places while the filters are closed
   const ranges = el('div', { id: 'ranges' }, rows);
-  const shown = (open) => (clear.style.visibility = open ? '' : 'hidden');
+  const shown = (open) => (ui.count.style.visibility = clear.style.visibility = open ? '' : 'hidden');
   const head = el('header', {}, el('h2', {}, disclosure('filters', 'Filters', ranges, shown)), ui.count, clear);
   shown(false);
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
@@ -743,6 +748,7 @@ function moved(wish) {
     drawn.faint.clear();
     drawn.bold = null;
     drawn.extents = {};
+    view.window = { x: [0, 1], y: [0, 1] };
   }
   syncChoice();
   syncTable(true);
@@ -804,7 +810,7 @@ function syncChoice() {
   );
   fill(
     ui.libr,
-    points.map((p) => [p, `L${subscript(p)}`]),
+    points.map((p) => [p, `L${p}`]),
     libr,
   );
   fill(
@@ -833,7 +839,7 @@ function syncSelection() {
   ui.member.max = String(Math.max(n - 1, 0));
   ui.member.value = String(slot.position);
   ui.member.disabled = n < 2;
-  ui.count.textContent = `${n} of ${slot.branch.count}`;
+  ui.count.textContent = `${n}/${slot.branch.count} in range`;
   ui.values.source.textContent = m.source;
   ui.values.jacobi.textContent = fixed(m.jacobi, 8);
   ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
@@ -846,6 +852,7 @@ function buildChart() {
   const axis = (key, label) => {
     const made = select(`chart-${key}`, label, (parameter) => {
       view.chart[key] = parameter;
+      view.window[key] = [0, 1];
       drawChart();
     });
     fill(
@@ -859,46 +866,128 @@ function buildChart() {
   // the markers of the bifurcations are buttons over the canvas, which carry their tooltips
   ui.marks = el('div', { class: 'marks' });
   ui.chartBox = el('div', { class: 'chart-box' }, ui.chart, ui.marks);
-  const pick = (event) => {
+  ui.home = el(
+    'button',
+    {
+      type: 'button',
+      name: 'home',
+      title: 'Reset view',
+      'aria-label': 'Reset view',
+      disabled: true,
+      onclick: () => {
+        view.window = { x: [0, 1], y: [0, 1] };
+        drawChart();
+      },
+    },
+    tycho.icon('house'),
+  );
+  const place = (event) => {
     const box = ui.chart.getBoundingClientRect();
-    const [x, y] = [event.clientX - box.left, event.clientY - box.top];
-    const hit = ui.hits;
-    let best = null;
-    for (let k = 0; k < (hit?.members.length ?? 0); k++) {
-      const d = (hit.px[k] - x) ** 2 + (hit.py[k] - y) ** 2;
-      if (best === null || d < best.d) best = { d, i: hit.members[k] };
-    }
-    if (best !== null && best.d < 48 ** 2) picked(best.i);
+    return [event.clientX - box.left, event.clientY - box.top];
   };
+  /** A place on the canvas as fractions of the plot, from its left and from its bottom. */
+  const fractions = ([x, y]) => [(x - ui.plot.left) / (ui.plot.right - ui.plot.left), (ui.plot.bottom - y) / (ui.plot.bottom - ui.plot.top)];
+  /** Selects the member in the plot that is nearest to the pointer, when one is near, and returns whether one was. */
+  const pick = (event) => {
+    const [x, y] = place(event);
+    const { members, px, py } = ui.hits ?? { members: [] };
+    let best = null;
+    for (let k = 0; k < members.length; k++) {
+      if (px[k] < ui.plot.left || px[k] > ui.plot.right || py[k] < ui.plot.top || py[k] > ui.plot.bottom) continue;
+      const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
+      if (best === null || d < best.d) best = { d, i: members[k] };
+    }
+    if (best === null || best.d >= 48 ** 2) return false;
+    picked(best.i);
+    return true;
+  };
+  // a pointer that goes down near a member selects members while it is held. a pointer that goes down elsewhere moves the view,
+  // and two pointers zoom and move the view
+  const held = new Map();
+  let selecting = false;
+  const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
+  const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
   ui.chart.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     ui.chart.setPointerCapture(event.pointerId);
-    pick(event);
+    held.set(event.pointerId, place(event));
+    selecting = held.size === 1 && pick(event);
   });
   ui.chart.addEventListener('pointermove', (event) => {
-    if (ui.chart.hasPointerCapture(event.pointerId)) pick(event);
+    if (!held.has(event.pointerId)) return;
+    if (selecting) return void pick(event);
+    const before = [...held.values()];
+    held.set(event.pointerId, place(event));
+    const after = [...held.values()];
+    const [from, to] = [fractions(middle(before)), fractions(middle(after))];
+    zoomChart(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
   });
+  const lifted = (event) => {
+    held.delete(event.pointerId);
+    selecting = false;
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.chart.addEventListener(type, lifted);
+  // as in a panel of the viewer
+  ui.chart.addEventListener('dblclick', () => ui.home.click());
+  ui.chartBox.addEventListener(
+    'wheel',
+    (event) => {
+      const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
+      // the wheel scrolls the page where it cannot zoom out
+      if (factor >= 1 && ui.home.disabled) return;
+      event.preventDefault();
+      const at = place(event);
+      const [x, y] = fractions(at);
+      // over the numbers of an axis, the wheel zooms this axis alone
+      zoomChart(factor, [at[0] < ui.plot.left ? null : x, at[1] > ui.plot.bottom ? null : y]);
+    },
+    { passive: false },
+  );
   ui.chart.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-    if (by === undefined) return;
+    const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
+    if (by !== undefined) picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
+    else if (factor !== undefined) zoomChart(factor, [0.5, 0.5]);
+    else if (event.key === '0') ui.home.click();
+    else return;
     event.preventDefault();
-    picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
   });
   new ResizeObserver(drawChart).observe(ui.chartBox);
-  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate')), ui.chartBox);
+  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), ui.home), ui.chartBox);
 }
 
-function ticksOf(scale, count) {
-  if (scale.log) {
+/**
+ * Zooms the parameter panel by `factor` about the place `at`, and then moves it by `by`. Both are fractions of the plot, from its
+ * left and from its bottom. An axis whose place is null is kept. The view stays inside the whole axes.
+ */
+function zoomChart(factor, at, by = [0, 0]) {
+  ['x', 'y'].forEach((key, k) => {
+    if (at[k] === null) return;
+    const [a, b] = view.window[key];
+    const span = Math.min(Math.max((b - a) * factor, DEEPEST), 1);
+    const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, 0), 1 - span);
+    view.window[key] = [from, from + span];
+  });
+  // the events of one frame are drawn once
+  ui.chartFrame ||= requestAnimationFrame(() => {
+    ui.chartFrame = 0;
+    drawChart();
+  });
+}
+
+/** About `count` ticks between `lo` and `hi`. On a logarithmic axis they are the powers of ten, where it shows two or more of them. */
+function ticksOf(log, lo, hi, count) {
+  if (log) {
     const out = [];
-    for (let e = Math.ceil(Math.log10(scale.lo) - 1e-9); e <= Math.log10(scale.hi) + 1e-9; e++) out.push(10 ** e);
-    return { values: out, text: (v) => v.toLocaleString('en-US') };
+    for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) out.push(10 ** e);
+    if (out.length > 1) return { values: out, text: (v) => v.toLocaleString('en-US') };
   }
-  const span = scale.hi - scale.lo || Math.abs(scale.lo) || 1;
-  const raw = span / Math.max(count, 2);
+  const raw = (hi - lo) / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = power * (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
   const values = [];
-  for (let k = Math.ceil(scale.lo / step); k * step <= scale.hi + 1e-9 * step; k++) values.push(k * step);
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++) values.push(k * step || 0);
   const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
   return { values, text: (v) => v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
 }
@@ -918,19 +1007,39 @@ function drawChart() {
   const branch = slot.branch;
   g.font = `12px ${style.fontFamily}`;
 
-  const axis = (parameter) => {
+  const axis = (key) => {
+    const parameter = view.chart[key];
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
     const [lo, hi] = extentOf(parameter);
-    return { parameter, factor, scale: scaleOf(parameter, lo * factor, hi * factor), title: PARAMETER[parameter].axis ?? titled(parameter, u, 'long') };
+    const scale = scaleOf(parameter, lo * factor, hi * factor);
+    const [from, to] = view.window[key];
+    return {
+      parameter,
+      factor,
+      log: scale.log,
+      // the place of a value as a fraction of the plot, and the values at the two ends of the plot
+      place: (v) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
+      ends: [from, to].map((w) => scale.from((w - MARGIN) / (1 - 2 * MARGIN))),
+      title: PARAMETER[parameter].axis ?? titled(parameter, u, 'long'),
+    };
   };
-  const [ax, ay] = [axis(view.chart.x), axis(view.chart.y)];
-  const yTicks = ticksOf(ay.scale, Math.floor(box.height / 56));
+  const [ax, ay] = [axis('x'), axis('y')];
+  ui.home.disabled = [...view.window.x, ...view.window.y].join() === '0,1,0,1';
   // the left edge of the plot is fixed, so that the plot keeps its place when the numbers of the ticks change their width
   const plot = { left: 64, top: 12, right: box.width - 16, bottom: box.height - 40 };
-  const xTicks = ticksOf(ax.scale, Math.floor((plot.right - plot.left) / 64));
-  const pad = 0.04;
-  const px = (v) => plot.left + (pad + (1 - 2 * pad) * ax.scale.to(v)) * (plot.right - plot.left);
-  const py = (v) => plot.bottom - (pad + (1 - 2 * pad) * ay.scale.to(v)) * (plot.bottom - plot.top);
+  ui.plot = plot;
+  const px = (v) => plot.left + ax.place(v) * (plot.right - plot.left);
+  const py = (v) => plot.bottom - ay.place(v) * (plot.bottom - plot.top);
+  const yTicks = ticksOf(ay.log, ...ay.ends, Math.floor(box.height / 56));
+  // the numbers of the abscissa are longer in a deep zoom, where fewer of them are written, so that they stay apart
+  let xTicks;
+  let wide;
+  for (let count = Math.floor((plot.right - plot.left) / 64); ; count--) {
+    xTicks = ticksOf(ax.log, ...ax.ends, count);
+    wide = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
+    const gaps = xTicks.values.slice(1).map((v, k) => px(v) - px(xTicks.values[k]) - (wide[k] + wide[k + 1]) / 2);
+    if (count <= 2 || Math.min(...gaps) >= 12) break;
+  }
 
   g.clearRect(0, 0, box.width, box.height);
   g.strokeStyle = line;
@@ -948,29 +1057,31 @@ function drawChart() {
   }
   g.textBaseline = 'top';
   g.textAlign = 'center';
-  for (const v of xTicks.values) {
+  xTicks.values.forEach((v, k) => {
     const x = Math.round(px(v)) + 0.5;
     g.beginPath();
     g.moveTo(x, plot.top);
     g.lineTo(x, plot.bottom);
     g.stroke();
-    g.fillText(xTicks.text(v), x, plot.bottom + 6);
-  }
+    // a number that would cross an edge of the canvas is left out
+    if (x - wide[k] / 2 >= 0 && x + wide[k] / 2 <= box.width) g.fillText(xTicks.text(v), x, plot.bottom + 6);
+  });
   g.fillStyle = ink;
   g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
   g.textAlign = 'left';
   g.fillText(ay.title, plot.left + 6, plot.top + 2);
 
+  // a zoom moves members out of the plot, where nothing of them is drawn
+  g.save();
+  g.beginPath();
+  g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
+  g.clip();
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
-  const bifurcations = slot.record.bifurcations ?? [];
+  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION);
   // a branch that is the mirror image of another born at the same bifurcation has the same values, and its ghost is left out
   const into = new Set(bifurcations.flatMap((b) => b.into));
   ui.ghosts = [...into].filter((key) => !into.has(catalog.records.get(key).mirror_of));
   if (ui.ghosts.length > 0) {
-    g.save();
-    g.beginPath();
-    g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
-    g.clip();
     g.strokeStyle = dim;
     g.lineWidth = 1;
     g.setLineDash([4, 3]);
@@ -985,7 +1096,7 @@ function drawChart() {
       }
       g.stroke();
     }
-    g.restore();
+    g.setLineDash([]);
   }
   if (slot.members.length < branch.count) {
     g.fillStyle = dim;
@@ -1028,18 +1139,23 @@ function drawChart() {
   g.beginPath();
   g.arc(x, y, 8, 0, 2 * Math.PI);
   g.stroke();
+  g.restore();
   placeMarks(
     bifurcations.map((b) => {
       const i = Math.floor(b.at);
       const f = b.at - i;
       const [x0, y0] = at(i);
       const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
-      return { x: x0 + f * (x1 - x0), y: y0 + f * (y1 - y0), tip: bifurcationTip(b) };
+      const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
+      return { x, y, tip: bifurcationTip(b), shown: x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom };
     }),
   );
 }
 
-/** Puts one marker on the parameter panel for each bifurcation. On a touch screen a tap opens the tooltip of a marker, and closes it. */
+/**
+ * Puts one marker on the parameter panel for each bifurcation, and hides the markers outside the plot. On a touch screen a tap opens
+ * the tooltip of a marker, and closes it.
+ */
 function placeMarks(marks) {
   const nodes = [...ui.marks.children];
   while (nodes.length < marks.length) {
@@ -1053,14 +1169,15 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip }, k) => {
+  marks.forEach(({ x, y, tip, shown }, k) => {
+    nodes[k].hidden = !shown;
     nodes[k].style.left = `${x}px`;
     nodes[k].style.top = `${y}px`;
     nodes[k].dataset.tip = tip;
     nodes[k].setAttribute('aria-label', tip);
   });
   if (explained?.classList.contains('mark')) {
-    if (explained.isConnected) showTip(explained);
+    if (explained.isConnected && !explained.hidden) showTip(explained);
     else hideTip();
   }
 }
@@ -1071,7 +1188,7 @@ const COLUMNS = [
   { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
   ...['x', 'y', 'z', 'vx', 'vy', 'vz'].map((id, j) => ({
     id,
-    title: (u) => `${['x', 'y', 'z', 'ẋ', 'ẏ', 'ż'][j]}₀ (${j < 3 ? u.lengthUnit : u.velocityUnit})`,
+    title: (u) => `${['x', 'y', 'z', 'ẋ', 'ẏ', 'ż'][j]}₀ [${j < 3 ? u.lengthUnit : u.velocityUnit}]`,
     text: (m, u) => fixed(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
     width: 140,
   })),
@@ -1139,7 +1256,7 @@ function buildTable() {
         },
         TIP.members,
       ),
-      button('download-states', 'States of the orbit (CSV)', () => {
+      button('download-states', 'Selected orbit (CSV)', () => {
         download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit()));
       }),
     ),
@@ -1177,7 +1294,7 @@ function syncTable(reorder) {
       }),
     );
   }
-  ui.tableCount.textContent = `${ui.order.length} members, ${drawn.checked.size} checked`;
+  ui.tableCount.textContent = `${drawn.checked.size}/${ui.order.length} selected`;
   // the rows are written first, since the table cannot be scrolled to the selected member before it has its height
   renderRows();
   const at = ui.order.indexOf(slot.member);
@@ -1259,7 +1376,7 @@ function buildAbout() {
   const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
   const thinning = meta.thinning ? `each family branch is thinned to at most ${meta.thinning.members} members` : 'the families are thinned';
   ui.systemName = el('h2');
-  ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${subscript(k)} (x, y)`])]);
+  ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
   ui.familyName = el('h2');
   ui.aboutFamily = readouts([
     ['members', TIP.kept],

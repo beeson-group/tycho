@@ -311,14 +311,16 @@ button[aria-expanded='true'] .i-chevronDown {
   transform: rotate(180deg);
 }
 
-button[name='settings'] {
+button[name='settings'],
+button[name='home'] {
   display: grid;
   place-items: center;
   width: var(--control);
   padding: 0;
 }
 
-button[name='settings'] .i {
+button[name='settings'] .i,
+button[name='home'] .i {
   width: 16px;
   height: 16px;
 }
@@ -459,7 +461,8 @@ dd {
   gap: 6px;
 }
 
-#chart .name {
+#chart .name,
+button[name='home'] {
   flex: none;
 }
 

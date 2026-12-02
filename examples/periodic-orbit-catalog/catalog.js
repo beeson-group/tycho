@@ -602,7 +602,7 @@ export class Branch {
    */
   csv(indices, unit) {
     const { lengthUnit: l, velocityUnit: v, timeUnit: t } = unit;
-    const rows = [`member,x0 (${l}),y0 (${l}),z0 (${l}),vx0 (${v}),vy0 (${v}),vz0 (${v}),C (DU2/TU2),T (${t}),stability,source`];
+    const rows = [`member,x0 [${l}],y0 [${l}],z0 [${l}],vx0 [${v}],vy0 [${v}],vz0 [${v}],C [DU2/TU2],T [${t}],stability,source`];
     for (const i of indices) {
       const m = this.member(i);
       const state = m.state.map((value, j) => value * (j < 3 ? unit.length : unit.velocity));
@@ -620,7 +620,7 @@ export class Branch {
  */
 export function statesCsv(orbit, unit) {
   const { lengthUnit: l, velocityUnit: v, timeUnit: t } = unit;
-  const rows = [`time (${t}),x (${l}),y (${l}),z (${l}),vx (${v}),vy (${v}),vz (${v})`];
+  const rows = [`time [${t}],x [${l}],y [${l}],z [${l}],vx [${v}],vy [${v}],vz [${v}]`];
   for (let r = 0; r < orbit.time.length; r++) {
     const row = [orbit.time[r] * unit.time];
     for (let j = 0; j < 6; j++) row.push(orbit.states[6 * r + j] * (j < 3 ? unit.length : unit.velocity));

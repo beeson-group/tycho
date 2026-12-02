@@ -26,7 +26,6 @@ from typing import Any
 
 from .container import Container
 
-#: The length of the longest string that Chrome holds, in characters. A longer base64 text reads back as empty.
 MAX_STRING = 536_870_888
 
 
@@ -46,7 +45,6 @@ def runtime_js() -> str:
 
 
 def _encoded(document: dict[str, Any] | str, container: bytes) -> tuple[str, str]:
-    """The base64 of the scene and of the data. Raises :class:`ValueError` when either is longer than :data:`MAX_STRING`."""
     text = document if isinstance(document, str) else json.dumps(document, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     scene_b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
     data_b64 = base64.b64encode(container).decode("ascii")
@@ -60,13 +58,11 @@ def _encoded(document: dict[str, Any] | str, container: bytes) -> tuple[str, str
 
 
 def _viewer(scene_b64: str, data_b64: str, attributes: str) -> str:
-    """The ``<tycho-viewer>`` element with its two blocks. ``attributes`` is empty, or starts with a space."""
     block = '<script type="application/octet-stream" data-tycho="{}" data-encoding="base64">{}</script>'
     return f"<tycho-viewer{attributes}>\n{block.format('scene', scene_b64)}\n{block.format('data', data_b64)}\n</tycho-viewer>"
 
 
 def _check_board(document: dict[str, Any] | str, board: Any) -> None:
-    """Raises :class:`ValueError` unless ``board`` is the id of a declared panel of the scene that has a camera other than a 3d camera."""
     panels = (json.loads(document) if isinstance(document, str) else document).get("panels", {})
     if not isinstance(board, str) or board not in panels:
         raise ValueError(f"the board is the id of a declared panel, and {board!r} is not one of {sorted(panels)}")
@@ -117,7 +113,7 @@ def build_html(
     for key, value in (
         ("{{TITLE}}", html_escape.escape(str(title))),
         ("{{VIEWER}}", _viewer(scene_b64, data_b64, attrs)),
-        ("{{RUNTIME}}", js),  # last, so that a placeholder inside the runtime is not substituted
+        ("{{RUNTIME}}", js),
     ):
         page = page.replace(key, value)
     return page

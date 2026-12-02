@@ -1,8 +1,3 @@
-/**
- * Scene types. Every structural type comes from scene.gen.ts, which is generated from
- * spec/scene.schema.json, and the types therefore cannot drift apart from the schema. The aliases below
- * only name parts that the generator, web/scripts/gen-types.mjs, leaves anonymous.
- */
 import type { Input, Layer, Panel, ParameterPanel, Points2DValue, Scene as SchemaScene, State, TrajectorySet } from './scene.gen.js';
 
 export type * from './scene.gen.js';

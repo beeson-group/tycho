@@ -1,8 +1,3 @@
-"""Closed-form complex-domain evaluators for schema 0.6 morph and surface layers.
-
-All arithmetic runs in float64 or complex128 and matches ``web/src/evaluate/complex.ts``.
-"""
-
 from __future__ import annotations
 
 import cmath
@@ -19,7 +14,6 @@ ZETA_MAX_TERMS = 400
 ZETA_POLE_RADIUS = 1e-4
 ZETA_MAX_SUM = 1e12
 
-# Pade [6/6] weights (12 - k)! * 6! / (12! * k! * (6 - k)!) for k in 0..6
 _PADE6 = (
     1.0,
     0.5,
@@ -32,13 +26,11 @@ _PADE6 = (
 
 
 def conformal_exp(u: float, v: float, alpha: float, period: float) -> tuple[float, float]:
-    """The image of u + j v under the conformal rolling-ribbon homotopy at progress alpha and sampling period."""
     denom_a = (1.0 - alpha) * period + alpha
     w_re = alpha * u * period
     w_im = alpha * v * period
     w_abs = math.hypot(w_re, w_im)
     if alpha < 1e-5 or w_abs < 1e-4:
-        # cancel the leading alpha factor near alpha = 0 or w = 0 using a third-order Taylor sum
         w = complex(w_re, w_im)
         s_scaled = complex(u * period, v * period) / denom_a
         series = 1.0 + w * (0.5 + w * ((1.0 / 6.0) + w / 24.0))
@@ -52,7 +44,6 @@ def conformal_exp(u: float, v: float, alpha: float, period: float) -> tuple[floa
 
 @lru_cache(maxsize=8)
 def zeta_weights(terms: int) -> tuple[float, ...]:
-    """The weights ``1 - d_k / d_n`` of the terms of Borwein's algorithm, with ``d_k`` the partial sums of the series ``a_i``."""
     a = 1.0
     partial = [a]
     for i in range(terms):
@@ -62,13 +53,6 @@ def zeta_weights(terms: int) -> tuple[float, ...]:
 
 
 def zeta(s: complex, terms: int) -> complex:
-    """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights.
-
-    Raises :class:`ValueError` for ``terms`` outside 1 to :data:`ZETA_MAX_TERMS`, and where the sum has no value. This is at or near a
-    pole of the sum, where the sum or ``M(s)``, the bound on the sum without the cancellation of its signs, is not finite, and where
-    ``M(s)`` is above :data:`ZETA_MAX_SUM`, e.g. at a real part below about -10 for 40 terms and below about -5 for 400 terms (rule
-    `morph`).
-    """
     if not 1 <= terms <= ZETA_MAX_TERMS:
         raise ValueError(f"zeta has terms {terms}, not from 1 to {ZETA_MAX_TERMS}")
     s = complex(s)
@@ -85,7 +69,6 @@ def zeta(s: complex, terms: int) -> complex:
         for k, w in enumerate(zeta_weights(terms)):
             ln = math.log(k + 1.0)
             top += w * math.exp(-s.real * ln)
-            # where |Im(s)| ln(k + 1) overflows, the phase of the term has no value, and cmath.exp raises ValueError
             acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * ln)
         if math.isfinite(size) and top / size <= ZETA_MAX_SUM and cmath.isfinite(acc / denom):
             return acc / denom
@@ -95,17 +78,14 @@ def zeta(s: complex, terms: int) -> complex:
 
 
 def line_samples(u0: float, v0: float, u1: float, v1: float, samples: int) -> list[tuple[float, float]]:
-    """The points of a morph line, ``samples`` of them uniformly from ``(u0, v0)`` to ``(u1, v1)`` (rule `morph`)."""
     return [(u0 + t * (u1 - u0), v0 + t * (v1 - v0)) for t in (i / (samples - 1) for i in range(samples))]
 
 
 def region_samples(u0: float, u1: float, v0: float, v1: float, nu: int, nv: int) -> list[tuple[float, float]]:
-    """The ``(nu + 1) * (nv + 1)`` grid points of a morph region, in rows of constant ``v`` (rule `morph`)."""
     return [(u0 + (i / nu) * (u1 - u0), v0 + (j / nv) * (v1 - v0)) for j in range(nv + 1) for i in range(nu + 1)]
 
 
 def poly_from_roots(roots: Sequence[complex]) -> np.ndarray:
-    """The monic polynomial whose roots are the given sequence, ordered from degree zero up."""
     coeffs = np.array([1.0 + 0.0j], dtype=np.complex128)
     for r in roots:
         nxt = np.zeros(len(coeffs) + 1, dtype=np.complex128)
@@ -116,7 +96,6 @@ def poly_from_roots(roots: Sequence[complex]) -> np.ndarray:
 
 
 def expm_pade6(mat: np.ndarray) -> np.ndarray:
-    """The matrix exponential computed by scaling and squaring with the diagonal [6/6] Pade approximant."""
     a = np.asarray(mat, dtype=np.complex128)
     n = a.shape[0]
     if n == 0:
@@ -146,7 +125,6 @@ def companion_system(
     zeros: Sequence[complex],
     gain: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, complex | float]:
-    """The controllable canonical state-space tuple (A, b, c, d_inf) for a proper rational Laplace transform."""
     n = len(poles)
     if n < 1:
         raise ValueError("companion_system requires at least one pole")
@@ -183,7 +161,6 @@ def impulse_invariant_z(
     gain: float,
     period: float,
 ) -> dict[str, Any]:
-    """The causal impulse-invariant Z-transform coefficients and convergence bounds for the given poles and zeros."""
     p_cpx = _to_cpx_list(poles)
     z_cpx = _to_cpx_list(zeros)
     n = len(p_cpx)
@@ -212,7 +189,6 @@ def impulse_invariant_z(
 
 
 def eval_poly(coeffs: Sequence[complex], w: complex) -> complex:
-    """The value of a polynomial ordered from degree zero up, evaluated at w by Horner's rule."""
     acc = complex(coeffs[-1])
     for i in range(len(coeffs) - 2, -1, -1):
         acc = acc * w + complex(coeffs[i])
@@ -226,7 +202,6 @@ def eval_rational_s(
     x: float,
     y: float,
 ) -> float:
-    """The magnitude of a proper rational Laplace transform evaluated at x + j y."""
     s = complex(x, y)
     num = complex(float(gain), 0.0)
     if zeros:
@@ -248,7 +223,6 @@ def eval_rational_z(
     x: float,
     y: float,
 ) -> float:
-    """The magnitude of a rational Z-transform given z-plane poles and numerator coefficients."""
     z = complex(x, y)
     num = eval_poly([complex(float(c[0]), float(c[1])) for c in z_num], z)
     den = 1.0 + 0.0j
@@ -262,7 +236,6 @@ def eval_rational_z(
 
 
 def smooth_clamp(r: float, ceil_max: float, softness: float) -> float:
-    """The smooth ceiling clamp bounded below at zero."""
     t = (ceil_max - r) / softness
     softplus = t + math.log1p(math.exp(-t)) if t > 0.0 else math.log1p(math.exp(t))
     out = ceil_max - softness * softplus
@@ -276,7 +249,6 @@ def map_height(
     height_scale: float = 1.0,
     grow: float = 1.0,
 ) -> float:
-    """The transformed height after applying logarithmic scaling, smooth clamping, and vertical scaling."""
     raw = math.log1p(mag) if scale_mode == "log" else mag
     val = smooth_clamp(raw, clamp_spec[0], clamp_spec[1]) if clamp_spec is not None else raw
     return float(val * height_scale * grow)
@@ -290,7 +262,6 @@ def eval_time_response(
     t_max: float = 8.0,
     n_cont: int = 240,
 ) -> dict[str, Any]:
-    """The causal time-domain impulse response f(t) and its samples f(k T) up to t_max."""
     p_cpx = _to_cpx_list(poles)
     z_cpx = _to_cpx_list(zeros)
     mat, b, c, _d_inf = companion_system(p_cpx, z_cpx, gain)

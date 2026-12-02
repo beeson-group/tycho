@@ -1,5 +1,3 @@
-// Loads the scenes of spec/conformance for the runtime tests. Their containers are parsed once, on
-// import, since parsing is asynchronous, and every load of a scene shares its container.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

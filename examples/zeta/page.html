@@ -36,15 +36,12 @@
 <div id="tip" role="tooltip" hidden></div>
 <script>{{RUNTIME}}</script>
 <script>
-  // The explanation is the tooltip of the info icon. It is open while the pointer of a mouse is over the icon, while the icon has the
-  // focus of the keyboard, and after a tap on the icon.
   const info = document.querySelector('.info');
   const tip = document.getElementById('tip');
   info.append(tycho.icon('info'));
   function show() {
     tip.textContent = info.dataset.tip;
     tip.hidden = false;
-    // a left edge that is left from an earlier place would squeeze the tooltip, which is measured next
     tip.style.left = '0px';
     const box = info.getBoundingClientRect();
     const { width } = tip.getBoundingClientRect();

@@ -4,7 +4,6 @@ import { paintPanelArea } from '../src/runtime/paint';
 import type { PanelAreaRenderer } from '../src/runtime/renderer';
 import { loadCorpus } from './corpus';
 
-/** A stand-in for a 2D context, which records the alpha of every stroked rectangle and ignores what else is drawn. */
 function recorder(): { g: CanvasRenderingContext2D; alphas: number[] } {
   const saved: number[] = [];
   const alphas: number[] = [];

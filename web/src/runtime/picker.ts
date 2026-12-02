@@ -1,6 +1,3 @@
-/**
- * Compact interactive 2D pole-zero picker pad and time-domain impulse response strip (rule `points-2d`).
- */
 import { evalTimeResponse } from '../evaluate/complex.js';
 import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { Control, InputValue, Points2DValue } from '../scene.js';
@@ -22,7 +19,6 @@ const TIME_H = 68;
 const SNAP_PX = 10;
 const HIT_RADIUS = 22;
 
-/** Converts canvas pixel coordinates to bounded world coordinates with magnetic snapping to both complex axes. */
 export function snapPickerPoint(
   px: number,
   py: number,
@@ -48,7 +44,6 @@ function stabilityColor(sigma: number): string {
   return COLOR_MARGINAL;
 }
 
-/** Whether the state gives input `id` a value, in place of the default of the input. */
 function holdsInput(scope: PanelScope, id: string): boolean {
   const values = inputDef(scope.scene, id)?.scope === 'per_panel' ? scope.panel.inputs : scope.state.inputs;
   return values !== undefined && Object.hasOwn(values, id) && values[id] !== undefined;
@@ -73,7 +68,6 @@ interface DragState {
   snappedY: boolean;
 }
 
-/** Floating/collapsible 2D complex-plane pad that edits poles, zeros, and conjugate locking. */
 export class PoleZeroPicker {
   readonly el: HTMLDivElement;
   readonly showRange: [number, number] | undefined;
@@ -206,7 +200,6 @@ export class PoleZeroPicker {
     if (!collapsed) this.draw();
   }
 
-  /** Collapses a pad whose body the panel area is too short to show whole. */
   collapseIfCut(): void {
     if (!this.collapsed && this.bodyEl.scrollHeight > this.bodyEl.clientHeight + 1) this.setCollapsed(true);
   }
@@ -262,7 +255,6 @@ export class PoleZeroPicker {
       this.hasCustomPreset = prDef?.kind === 'choice' && prDef.values.includes('custom');
       const presetVal = String(inputValue(scope, this.control.preset_input));
       if (presetVal !== this.lastSyncedPreset) {
-        // a new picker keeps the points that the state holds, as after a reload and in the twin of an export
         const keep = this.lastSyncedPreset === null && holdsInput(scope, this.control.input);
         this.lastSyncedPreset = presetVal;
         const match = keep ? undefined : this.control.presets.find((p) => p.id === presetVal);
@@ -451,7 +443,6 @@ export class PoleZeroPicker {
 
     this.padCanvas.addEventListener('pointermove', (ev) => {
       if (this.drag === null || ev.pointerId !== this.drag.pointerId) return;
-      // the pad does not see the release of a pointer whose capture ended while the viewer was off the page
       if ((ev.buttons & 1) === 0) {
         endDrag(ev);
         return;
@@ -482,7 +473,6 @@ export class PoleZeroPicker {
           this.drag.spawnedPartner = true;
           arr.push([x, -y]);
         } else if (this.drag.partnerIdx < 0 && Math.abs(y) > 0 && arr.length >= maxPts) {
-          // Keep point real when no capacity remains for its mirror partner
           arr[this.drag.idx] = [x, 0];
         }
       }
@@ -520,14 +510,12 @@ export class PoleZeroPicker {
     const [y0, y1] = this.bounds[1];
     const [ox, oy] = this.worldToPx(0, 0);
 
-    // Subtle stability half-plane tints
     const lhpW = Math.max(0, Math.min(PAD_W, ox));
     g.fillStyle = dark ? 'rgba(176, 110, 243, 0.09)' : 'rgba(176, 110, 243, 0.08)';
     g.fillRect(0, 0, lhpW, PAD_H);
     g.fillStyle = dark ? 'rgba(240, 160, 80, 0.08)' : 'rgba(240, 160, 80, 0.08)';
     g.fillRect(lhpW, 0, Math.max(0, PAD_W - lhpW), PAD_H);
 
-    // Integer grid
     g.strokeStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
     g.lineWidth = 1;
     for (let x = Math.ceil(x0); x <= Math.floor(x1); x++) {
@@ -545,7 +533,6 @@ export class PoleZeroPicker {
       g.stroke();
     }
 
-    // Real axis
     if (this.drag?.snappedY) {
       g.save();
       g.strokeStyle = this.theme.foreground;
@@ -570,7 +557,6 @@ export class PoleZeroPicker {
       g.stroke();
     }
 
-    // Marginal axis sigma = 0
     if (this.drag?.snappedX) {
       g.save();
       g.strokeStyle = COLOR_MARGINAL;
@@ -596,7 +582,6 @@ export class PoleZeroPicker {
       g.stroke();
     }
 
-    // Live Nyquist bounds +/- pi/T
     const nyq = Math.PI / Math.max(1e-6, this.period);
     g.save();
     g.strokeStyle = dark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
@@ -618,7 +603,6 @@ export class PoleZeroPicker {
     g.fillText('σ', PAD_W - 12, Math.max(11, Math.min(PAD_H - 4, oy - 4)));
     g.fillText('jω', Math.min(PAD_W - 18, Math.max(4, ox + 4)), 11);
 
-    // Draw zeros (circles) then poles (crosses)
     const drawHalo = (px: number, py: number) => {
       g.save();
       g.strokeStyle = this.theme.foreground;
@@ -735,7 +719,6 @@ export class PoleZeroPicker {
     g.lineTo(TIME_W - 6, y0);
     g.stroke();
 
-    // Continuous f(t) curve
     g.strokeStyle = COLOR_FT;
     g.lineWidth = 1.5;
     g.beginPath();
@@ -747,7 +730,6 @@ export class PoleZeroPicker {
     }
     g.stroke();
 
-    // Discrete f(kT) stems and dots
     g.strokeStyle = COLOR_MARGINAL;
     g.fillStyle = COLOR_MARGINAL;
     g.lineWidth = 1.2;

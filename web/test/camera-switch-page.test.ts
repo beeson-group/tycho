@@ -1,6 +1,3 @@
-// Tests the camera switch in the header of a panel (rule `camera-switch`) in a headless Google Chrome, with a mouse, on a touch screen, and
-// from the keyboard, at the size of a desktop and of a phone. The pages show the corpus scene two-panels, whose two shown panels show one
-// declared panel. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,24 +14,19 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the camera switch test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/** A box in CSS pixels of the page. */
 interface Box {
   left: number;
   top: number;
   right: number;
   bottom: number;
 }
-/** The header of a panel and its parts, as they are laid out. */
 interface Header {
   panel: Box;
   header: Box;
-  /** The visible parts of the header, with whether the point in the middle of each part belongs to it. */
   parts: { name: string; box: Box; topmost: boolean }[];
-  /** The select of the camera switch, which takes the pointer. */
   select: Box;
   selectOnTop: boolean;
   label: string;
-  /** Whether the name of the camera is laid out at its whole width. */
   labelWhole: boolean;
 }
 
@@ -80,7 +72,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     page('panels.html', 'minimal="panels"', () => undefined);
     page('pencil.html', 'board="v"', () => undefined);
     page('pencil-3d.html', 'board="v"', (scene) => (scene.panels.v!.camera = { kind: '3d' }));
-    // the narrowest panel that a drag of the gutter leaves is a tenth of the panel area
     page('narrow.html', '', (scene) => ((scene.initial.layout as { ratio: number }).ratio = 0.12));
     page('narrow-pencil.html', 'board="v"', (scene) => ((scene.initial.layout as { ratio: number }).ratio = 0.12));
     chrome = await Chrome.launch(chromePath!);
@@ -94,7 +85,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const frames = (count = 2): Promise<void> =>
     chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
 
-  /** Loads a page at 1200 by 675 px with a mouse, or as a phone of 390 by 844 px with a touch screen. With `keep`, the stored state is restored. */
   async function open(name = 'page.html', { phone = false, keep = false, reduced = false } = {}): Promise<void> {
     await chrome.send(
       'Emulation.setDeviceMetricsOverride',
@@ -110,7 +100,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
           await new Promise((r) => setTimeout(r, 50));
         }
         window.v = document.querySelector('tycho-viewer');
-        // a state stored by an earlier test is dropped
         if (${!keep}) v.reset();
         window.cam = (pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .cam');
         window.choose = (pid, name) => { const s = cam(pid).querySelector('select'); s.value = name; s.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -125,13 +114,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   const call = <T>(expression: string): Promise<T> => chrome.evaluate<T>(`(() => { const out = (${expression}); return out === undefined ? null : out; })()`);
   const state = (): Promise<State> => call('JSON.parse(JSON.stringify(v.state))');
-  /** Chooses a camera of a panel as a pick in its select does, and waits until the transition is over. */
   async function choose(pid: string, name: string): Promise<void> {
     await call(`choose('${pid}', '${name}')`);
     await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (moving('${pid}')); })()`);
     await frames();
   }
-  /** What a panel shows, with its rectangle from the top left corner of the page, or null under a 3d camera. */
   const view = (pid = 'p1'): Promise<PanelView | null> =>
     call(`((p, r) => p === null ? null : ({ ...p, left: p.left + r.left, top: p.top + r.top }))(v.panelView('${pid}'), v.getBoundingClientRect())`);
 
@@ -163,14 +150,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: [number, number], pressed = true): Promise<unknown> =>
     chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: pressed && type !== 'mouseReleased' ? 1 : 0, clickCount: 1 });
-  /** Draws a path with the left mouse button. */
   async function drag(path: [number, number][]): Promise<void> {
     await mouse('mousePressed', path[0]!);
     for (const at of path.slice(1)) await mouse('mouseMoved', at);
     await mouse('mouseReleased', path[path.length - 1]!);
     await frames();
   }
-  /** An arc of points on the page about (cx, cy). */
   const arc = (cx: number, cy: number, radius: number, a0: number, a1: number): [number, number][] =>
     Array.from({ length: 40 }, (_, i) => {
       const a = a0 + ((a1 - a0) * i) / 39;
@@ -188,16 +173,13 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await state()).panels).toMatchObject({ p1: { panel: 'v', camera: 'xz' }, p2: { panel: 'v' } });
     expect((await state()).panels.p2).not.toHaveProperty('camera');
     expect((await header()).label).toBe('xz');
-    // the trajectories of the scene lie in the plane xy, hence the plane xz shows them on a line
     const xz = (await view())!;
     expect([xz.x0, xz.x1]).toEqual([expect.closeTo(xy.x0, 6), expect.closeTo(xy.x1, 6)]);
     await choose('p1', '3d');
     expect((await state()).panels.p1).toMatchObject({ camera: '3d' });
     expect(await view()).toBeNull();
     expect(await call(`v.renderer.orbitPanels()`)).toEqual(['p1']);
-    // the keys of a 3d camera are listed only on a panel that shows one
     expect(await call(`['p1', 'p2'].map((pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .hint').hidden)`)).toEqual([false, true]);
-    // the frame is shown in 3d and in a plane, and the Add panel group lists its one declared panel once
     expect(await call(`v.shadowRoot.querySelectorAll('.add .handle').length`)).toBe(1);
     await choose('p1', 'xy');
     expect((await state()).panels.p1).not.toHaveProperty('camera');
@@ -207,7 +189,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('keeps the camera of a panel when the layout changes, when a panel is copied, and when the page is opened again', async () => {
     await open();
     await choose('p1', 'yz');
-    // a click on the handle of the declared panel adds a panel, which changes the layout
     const [x, y] = await call<[number, number]>(
       `(() => { const r = v.shadowRoot.querySelector('.add .handle .body').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
     );
@@ -221,7 +202,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await frames();
     expect((await state()).panels.p1).toMatchObject({ camera: 'yz' });
     expect((await header()).label).toBe('yz');
-    // the state is stored after a pause
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 600))`);
     await open('page.html', { keep: true });
     expect((await state()).panels.p1).toMatchObject({ camera: 'yz' });
@@ -233,13 +213,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await open();
     await call(`cam('p1').querySelector('select').focus()`);
     expect(await call(`v.shadowRoot.activeElement === cam('p1').querySelector('select')`)).toBe(true);
-    // a select takes a typed character as the start of the name of an option
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '3', code: 'Digit3', text: '3', windowsVirtualKeyCode: 51 });
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '3', code: 'Digit3', windowsVirtualKeyCode: 51 });
     await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (moving('p1')); })()`);
     expect((await state()).panels.p1).toMatchObject({ camera: '3d' });
     expect((await header()).label).toBe('3d');
-    // the viewer leaves the arrows to the select, which do not step the frame while the select has the focus
     const frame = await call<number>(`v.store.frame`);
     await call(
       `cam('p1').querySelector('select').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, composed: true }))`,
@@ -285,7 +263,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
             expect(part.topmost, `${part.name} of ${at}`).toBe(true);
           }
           expect(h.selectOnTop, at).toBe(true);
-          // a finger that aims at Reset view does not close the panel
           const [reset, close] = ['Reset view', 'Close panel'].map((name) => h.parts.find((p) => p.name === name)!.box);
           expect(close!.left - reset!.right, at).toBeGreaterThanOrEqual(8);
         }
@@ -317,14 +294,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
             expect(part.topmost, `${part.name} of ${at}`).toBe(true);
           }
           expect(h.labelWhole, at).toBe(true);
-          // no part covers another
           for (const [i, a] of h.parts.entries())
             for (const b of h.parts.slice(i + 1))
               expect(
                 a.box.right <= b.box.left || b.box.right <= a.box.left || a.box.bottom <= b.box.top || b.box.bottom <= a.box.top,
                 `${a.name} and ${b.name} of ${at}`,
               ).toBe(true);
-          // the reach of the select below the switch leaves the icon on the next row to the finger, from its top edge
           const tops = await call<boolean[]>(`[...v.shadowRoot.querySelectorAll('.panel[data-id="${pid}"] .tools .icon')].map((b) => {
             const r = b.getBoundingClientRect();
             const hit = v.shadowRoot.elementFromPoint((r.left + r.right) / 2, r.top + 1);
@@ -348,7 +323,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       expect(inside(h.select, h.panel), at).toBe(true);
       expect(h.selectOnTop, at).toBe(true);
     }
-    // a tap at the lower edge of the select, below the name, reaches the select, and does not start a drag of the panel
     const h = await header();
     await call(`(window.taps = [], cam('p1').querySelector('select').addEventListener('pointerdown', (e) => taps.push(e.pointerType)))`);
     const point = { x: (h.select.left + h.select.right) / 2, y: h.select.bottom - 2 };
@@ -371,16 +345,13 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
     const drawn = (await call<{ change: string; live: boolean; points: number[] | null }[]>(`sketches.splice(0)`)).pop()!;
     expect([drawn.change, drawn.live]).toEqual(['add', false]);
-    // the sketch is drawn along x and z
     const points = drawn.points!;
     expect(points.length).toBeGreaterThan(6);
     for (let i = 0; i < points.length; i += 3) expect(points[i + 1]).toBe(0);
     expect(new Set(points.filter((_, i) => i % 3 === 2)).size).toBeGreaterThan(1);
-    // the sketches are kept while the panel shows the plane, also when the layout changes
     await call(`v.shadowRoot.querySelector('.panel[data-id="p2"] [aria-label="Close panel"]').click()`);
     await frames();
     expect(await call(`board('p1')`)).toEqual([true, 1]);
-    // another plane and a 3d camera drop the board, and the page is told that the sketches are gone
     await choose('p1', 'yz');
     expect(await call(`board('p1')`)).toEqual([false, 0]);
     expect((await call<{ change: string }[]>(`sketches.splice(0)`)).map((e) => e.change)).toEqual(['clear']);
@@ -395,13 +366,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await call(`${pencilOf()}.click()`);
     expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
     const before = await header();
-    // another plane drops the board, hence its pencil is released
     await choose('p1', 'xz');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
     expect(await call(`board('p1')`)).toEqual([false, 0]);
     await call(`${pencilOf()}.click()`);
     expect(await call(`board('p1')`)).toEqual([true, 0]);
-    // a board needs a 2d camera, hence the pencil is disabled under a 3d camera, where it stays in its place
     await choose('p1', '3d');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
     expect((await header()).parts.map((p) => [p.name, p.box])).toEqual(before.parts.map((p) => [p.name, p.box]));
@@ -419,14 +388,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const p = (await view())!;
     await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
     expect(await call(`board('p1')`)).toEqual([true, 1]);
-    // the state and the boards are stored after a pause
     const stored = `new Promise((r) => setTimeout(r, 600))`;
     await chrome.evaluate(stored);
     await open('pencil.html', { keep: true });
     expect((await state()).panels.p1).toMatchObject({ camera: 'xz' });
     expect(await call(`board('p1')`)).toEqual([true, 1]);
     expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
-    // a stored state with another plane, as a viewer without the attribute \`board\` stores it for the same scene
     await chrome.evaluate(stored);
     await call(`(() => {
       for (let i = 0; i < localStorage.length; i++) {
@@ -451,7 +418,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const p = (await view())!;
     await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
     expect(await call(`board('p1')`)).toEqual([true, 1]);
-    // neither the mode nor the sketches of a board without a pencil are stored
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 600))`);
     await open('pencil-3d.html', { keep: true });
     expect((await state()).panels.p1).toMatchObject({ camera: 'xy' });

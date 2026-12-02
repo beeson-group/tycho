@@ -1,9 +1,3 @@
-/**
- * The plot of a parameter panel (rule `parameter-panel`), i.e. one parameter of the members of trajectory sets against another, on a
- * canvas of its own. `plotData` resolves what a shown panel plots, and a `ParameterPlot` draws it and answers the pointer and the keys.
- * A press near a member of a layer with an input makes this member the current one, and a drag moves the current member. A press
- * elsewhere moves the view, as two pointers and the wheel zoom it. A second pointer takes a press near a member back.
- */
 import type { TypedArray } from '../container.js';
 import { plotted } from '../evaluate/parameters.js';
 import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
@@ -15,29 +9,18 @@ import { colorbarLabel } from './overlay.js';
 import { FONT } from './paint.js';
 import { formatNumber } from './readouts.js';
 
-/** The margin around the values on each axis, as a fraction of the axis. */
 const MARGIN = 0.04;
-/** The smallest part of an axis that a zoom shows. */
 const DEEPEST = 1 / 2000;
-/** The zoom of a drag with the right button, as the logarithm of its factor per pixel. As in a panel with a camera, 100 px zoom by two. */
 const ZOOM_DRAG = Math.LN2 / 100;
-/**
- * The distance in CSS pixels within which a press picks a member. It is shorter for a finger, which moves the view by a drag from any
- * place farther from the members.
- */
 const REACH = { mouse: 48, coarse: 22 } as const;
-/** The count of colors into which the colormap of a layer is divided, so that the members of one color are painted together. */
 const SHADES = 64;
-/** The name of the parameter that holds the index of each member (rule `index-channel`), and its title on an axis. */
 const INDEX = '@index';
 
-/** The map `to` of the values between `lo` and `hi` onto [0, 1], and its inverse `from`. */
 export interface Scale {
   to(v: number): number;
   from(t: number): number;
 }
 
-/** The scale of an axis over the values from `lo` to `hi`. A single value lies in the middle of an axis as wide as this value. */
 export function axisScale(log: boolean, lo: number, hi: number): Scale {
   const f = log ? Math.log10 : (v: number) => v;
   const inverse = log ? (v: number) => 10 ** v : (v: number) => v;
@@ -47,17 +30,12 @@ export function axisScale(log: boolean, lo: number, hi: number): Scale {
   return { to: (v) => (f(v) - start) / width, from: (t) => inverse(start + t * width) };
 }
 
-/**
- * About `count` ticks between `lo` and `hi`, with their text. On a logarithmic axis they are powers of ten, where it shows two or more
- * of them. Numbers below 0.0001, and powers of ten from 1,000,000, are written with an exponent.
- */
 export function axisTicks(log: boolean, lo: number, hi: number, count: number): { values: number[]; text: (v: number) => string } {
   const minus = (s: string) => s.replace(/-/g, '−');
   if (log) {
     const all: number[] = [];
     for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) all.push(e);
     if (all.length > 1) {
-      // the exponents are the multiples of one step, so that a tick stays while the axis is moved
       const step = Math.ceil(all.length / Math.max(count, 2));
       let kept = all.filter((e) => e % step === 0);
       if (kept.length < 2) kept = all.filter((_, k) => k % step === 0);
@@ -69,15 +47,12 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
   const raw = (hi - lo) / Math.max(count, 2);
   if (!(raw > 0)) return { values: [lo], text: (v) => formatNumber(v) };
   const power = 10 ** Math.floor(Math.log10(raw));
-  // a narrower step is taken while fewer than two ticks are on the axis
   let step = power;
   let values: number[] = [];
   const most = 10 * Math.max(count, 2) + 2;
   for (const m of [10, 5, 2, 1].slice(raw / power >= 5 ? 0 : raw / power >= 2 ? 1 : 2)) {
     step = m * power;
     values = [];
-    // on an axis of a few units in the last place, the steps cannot be told apart. the count of steps is bounded there, and a tick is
-    // kept only when it is past the one before it
     for (let k = Math.ceil(lo / step - 1e-9), n = 0; n < most && k * step <= hi + 1e-9 * step; k++, n++) {
       const v = k * step || 0;
       if (values.length === 0 || v > values[values.length - 1]!) values.push(v);
@@ -95,7 +70,6 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
   return { values, text: (v) => minus(format.format(v)) };
 }
 
-/** A format of numbers in English with grouped thousands, kept by its counts of decimals, since a format is slow to make. */
 function decimalFormat(least: number, most: number): Intl.NumberFormat {
   const key = `${least} ${most}`;
   let f = formats.get(key);
@@ -104,16 +78,11 @@ function decimalFormat(least: number, most: number): Intl.NumberFormat {
 }
 const formats = new Map<string, Intl.NumberFormat>();
 
-/** The part of each axis that a plot shows, as fractions of the whole axis. */
 export interface PlotWindow {
   x: [number, number];
   y: [number, number];
 }
 
-/**
- * The window `w` zoomed by `factor` about the place `at`, and then moved by `by`. Both are fractions of the plot, from its left and
- * from its bottom. An axis whose place is null is kept. The result stays inside the whole axes.
- */
 export function zoomWindow(w: PlotWindow, factor: number, at: [number | null, number | null], by: [number, number] = [0, 0]): PlotWindow {
   const one = ([a, b]: [number, number], k: 0 | 1): [number, number] => {
     const p = at[k];
@@ -130,23 +99,15 @@ export interface Box {
   top: number;
   right: number;
   bottom: number;
-  /** Whether the numbers of the ticks and the titles of the axes are left out. */
   bare: boolean;
 }
 
-/**
- * The box of the plot in a panel of `width` by `height` CSS pixels under a header of `header` pixels. The left edge is fixed, so that
- * the plot keeps its place when the numbers of the ticks change their width. The title of the vertical axis is written above the box,
- * where no member is drawn through it. A panel that is too small for the numbers and the titles is plotted without them, e.g. one of
- * several panels on a phone.
- */
 export function plotBox(width: number, height: number, header: number): Box {
   const box = { left: 64, top: header + 28, right: width - 16, bottom: height - 40, bare: false };
   if (box.right - box.left >= 80 && box.bottom - box.top >= 40) return box;
   return { left: 8, top: header + 8, right: width - 8, bottom: height - 8, bare: true };
 }
 
-/** The index of the member in the box that is nearest to (x, y), when one is within `reach` pixels, and -1 otherwise. */
 export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: number, y: number, box: Box, reach: number = REACH.mouse): number {
   let best = -1;
   let d2 = reach * reach;
@@ -161,13 +122,6 @@ export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: numb
 
 type Tracer = Pick<CanvasRenderingContext2D, 'strokeStyle' | 'fillStyle' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'fillRect'>;
 
-/**
- * Strokes the line through the members of a set at (px, py), when `line` is true, and fills a square point at each member over it.
- * Each segment of the line has the color of its first member. The segments of one color are stroked together, and the points are filled
- * by color, in the order `order`, which visits the members by their shades `shade`. What the clip of the box would
- * cut whole is left out, and so is a segment shorter than 2 pixels, which the points at its ends cover. Hence a dense family costs
- * little more than its points.
- */
 export function traceMembers(
   g: Tracer,
   px: ArrayLike<number>,
@@ -179,7 +133,6 @@ export function traceMembers(
   box: Box,
 ): void {
   const n = px.length;
-  // the points are squares 3 pixels wide, and the line is 1.5 pixels wide
   const [left, right, top, bottom] = [box.left - 1.5, box.right + 1.5, box.top - 1.5, box.bottom + 1.5];
   let color = -1;
   if (line) {
@@ -204,7 +157,6 @@ export function traceMembers(
     }
     g.stroke();
   }
-  // a point is filled as a rectangle of its own, which costs less than a rectangle in a path
   color = -1;
   for (let i = 0; i < n; i++) {
     const k = order === null ? i : order[i]!;
@@ -220,10 +172,8 @@ export interface PlotAxis {
   parameter: string;
   label: string;
   unit: string | undefined;
-  /** The label with the unit in brackets. */
   title: string;
   log: boolean;
-  /** The smallest and the largest value over every plotted member. */
   lo: number;
   hi: number;
 }
@@ -232,22 +182,16 @@ export interface PlotSet {
   id: string;
   x: TypedArray;
   y: TypedArray;
-  /** The current member of the layer in this set, or null for a layer without an input. */
   current: number | null;
-  /** The index into the colors of the layer per member, or null where every member has the first color. */
   shade: Uint8Array | null;
-  /** The indices of the members in the order of their shades, so that the members of one color are painted together, or null without shades. */
   order: Uint32Array | null;
-  /** The value per member that a pick writes into the input of the layer, or null for a layer without an input. */
   values: TypedArray | null;
 }
 
 export interface PlotLayer {
   input: string | null;
-  /** The value of the input, or null for a layer without an input. */
   value: number | null;
   line: boolean;
-  /** One CSS color, or the colors of a colormap from its low end to its high end. */
   colors: string[];
   sets: PlotSet[];
 }
@@ -258,10 +202,6 @@ export interface PlotData {
   layers: PlotLayer[];
 }
 
-/**
- * The label and the unit of a parameter, as the trajectory set `set` declares them, or else the first trajectory set of the scene that
- * declares the parameter. A parameter without a label is named by its name.
- */
 function parameterNames(scene: Scene, name: string, set?: string): { label: string; unit: string | undefined } {
   if (name === INDEX) return { label: 'Index', unit: undefined };
   const ids = [...(set === undefined ? [] : [set]), ...Object.keys(scene.trajectory_sets)];
@@ -273,13 +213,11 @@ function parameterNames(scene: Scene, name: string, set?: string): { label: stri
   return { label: name, unit: undefined };
 }
 
-/** The title of a parameter on an axis and in a menu, i.e. its label with its unit in brackets. */
 export function parameterTitle(scene: Scene, name: string, set?: string): string {
   const { label, unit } = parameterNames(scene, name, set);
   return colorbarLabel(label, unit);
 }
 
-/** The indices of the members in the order of their shades, and in the order of the indices within one shade. */
 export function byShade(shade: Uint8Array): Uint32Array {
   const starts = new Uint32Array(SHADES + 1);
   for (const s of shade) starts[s + 1] = starts[s + 1]! + 1;
@@ -292,8 +230,6 @@ export function byShade(shade: Uint8Array): Uint32Array {
   return order;
 }
 
-/** What the parameter panel `panel` plots in a shown panel: its axes, and the members, the colors, and the current member of each layer. */
-/** The least and the greatest of some values, kept while the array of the values is. */
 function extentOf(values: ArrayLike<number>): readonly [number, number] {
   let e = extents.get(values);
   if (e === undefined) {
@@ -308,10 +244,6 @@ function extentOf(values: ArrayLike<number>): readonly [number, number] {
 }
 const extents = new WeakMap<ArrayLike<number>, readonly [number, number]>();
 
-/**
- * The shade of each member over the range of a colormap, the extent of the values by default, and the members in the order of their
- * shades. They are kept while the array of the values and the range are, since a pick asks for them again at every move.
- */
 function shadesOf(values: ArrayLike<number>, given: readonly [number, number] | undefined): { shade: Uint8Array; order: Uint32Array } {
   const range = given ?? extentOf(values);
   const kept = shadings.get(values);
@@ -322,7 +254,6 @@ function shadesOf(values: ArrayLike<number>, given: readonly [number, number] | 
   return made;
 }
 const shadings = new WeakMap<ArrayLike<number>, { range: readonly [number, number]; shade: Uint8Array; order: Uint32Array }>();
-/** The colors of the shades of a colormap, by its name and its truncation. */
 const shadeColors = new Map<string, string[]>();
 
 export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCache, theme: Theme): PlotData {
@@ -374,10 +305,6 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
   return { x: axis('x'), y: axis('y'), layers };
 }
 
-/**
- * Whether two plots have the same axes, members, and colors, i.e. the same picture apart from their current members. The picture of
- * the members is then kept, and only the markers of the current members are painted again.
- */
 export function samePicture(a: PlotData | null, b: PlotData | null): boolean {
   if (a === null || b === null) return false;
   const array = (u: ArrayLike<number> | null, v: ArrayLike<number> | null): boolean => {
@@ -396,11 +323,6 @@ export function samePicture(a: PlotData | null, b: PlotData | null): boolean {
   return axis(a.x, b.x) && axis(a.y, b.y) && a.layers.length === b.layers.length && a.layers.every((l, k) => layer(l, b.layers[k]!));
 }
 
-/**
- * The input and the value that make the member `by` places beside the current one current, in the first layer with an input and
- * the first of its sets, or null when the plot does not have such a layer. The member stays inside its set. Among the members of one
- * value, the input shows the first (section 2.5), hence the places are counted over the first member of each value.
- */
 export function steppedValue(data: PlotData, by: number): { input: string; value: number } | null {
   for (const l of data.layers) {
     if (l.input === null) continue;
@@ -421,21 +343,16 @@ export function steppedValue(data: PlotData, by: number): { input: string; value
   return null;
 }
 
-/** The part of the axes that a plot shows, with the parameter of each axis, with which a plot that is built in its place starts. */
 export interface PlotView {
   window: PlotWindow;
   shown: { x?: string; y?: string };
 }
 
-/** What a plot asks of the viewer that shows it. */
 export interface PlotHost {
-  /** Writes `value` into the shared input `input`, as a control of the viewer does. */
   pick(input: string, value: number): void;
-  /** Asks for a draw at the next animation frame. */
   invalidate(): void;
 }
 
-/** The members of one set of one layer where the last draw put them, in CSS pixels from the corner of the canvas. */
 interface Hits extends Places {
   layer: PlotLayer;
   set: PlotSet;
@@ -446,25 +363,18 @@ interface Places {
   py: Float32Array;
 }
 
-/** The plot of one shown parameter panel. The canvas fills the body of the panel, and the button `home` of the header is disabled while the plot shows the whole axes. */
 export class ParameterPlot {
   readonly canvas = document.createElement('canvas');
   private data: PlotData | null = null;
   private theme: Theme | null = null;
   private window: PlotWindow = { x: [0, 1], y: [0, 1] };
-  /** The parameter of each axis of which `window` shows a part. */
   private shown: PlotView['shown'] = {};
   private size = { w: 0, h: 0, header: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
-  /**
-   * The picture of the axes and of the members, over which the markers are drawn, with the places of the members in it. It is painted
-   * again only when the members, the axes, the colors, or the size change, so that a drag of the current member costs one copy.
-   */
   private readonly members = document.createElement('canvas');
   private places: Places[] = [];
   private repaint = true;
-  /** The member under the pointer of a mouse, which the plot names. */
   private hover: { at: number; k: number } | null = null;
   private ratio = 0;
   private stale = true;
@@ -484,7 +394,6 @@ export class ParameterPlot {
     this.listen();
   }
 
-  /** Gives the plot what it draws from the next draw on, or null for a panel that cannot be drawn. A new parameter on an axis is shown whole. */
   set(data: PlotData | null, theme: Theme): void {
     for (const key of ['x', 'y'] as const) {
       if (data?.[key].parameter !== this.shown[key]) this.window[key] = [0, 1];
@@ -496,7 +405,6 @@ export class ParameterPlot {
     this.stale = true;
   }
 
-  /** Gives the plot the size of the body of its panel and the height of the header over it, in CSS pixels. */
   place(width: number, height: number, header: number): void {
     if (width === this.size.w && height === this.size.h && header === this.size.header) return;
     this.size = { w: width, h: height, header };
@@ -507,7 +415,6 @@ export class ParameterPlot {
     return { window: this.window, shown: this.shown };
   }
 
-  /** Shows the whole of both axes. */
   reset(): void {
     this.show({ x: [0, 1], y: [0, 1] });
   }
@@ -522,7 +429,6 @@ export class ParameterPlot {
     this.show(zoomWindow(this.window, factor, at, by));
   }
 
-  /** Makes the member nearest to a place current, when one of a layer with an input is within `reach`, and returns its layer, or null. */
   private pick([x, y]: [number, number], reach: number): PlotLayer | null {
     let best: { hits: Hits; k: number; d: number } | null = null;
     for (const hits of this.hits) {
@@ -543,7 +449,6 @@ export class ParameterPlot {
       const r = c.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
     };
-    /** A place on the canvas as fractions of the plot, from its left and from its bottom. */
     const fractions = ([x, y]: [number, number]): [number, number] => {
       const b = this.box;
       return [(x - b.left) / (b.right - b.left), (b.bottom - y) / (b.bottom - b.top)];
@@ -552,10 +457,8 @@ export class ParameterPlot {
       [0, 1].map((k) => points.reduce((sum, p) => sum + p[k]!, 0) / points.length) as [number, number];
     const apart = (points: [number, number][]) => (points.length < 2 ? 1 : Math.hypot(points[0]![0] - points[1]![0], points[0]![1] - points[1]![1]) || 1);
     const held = new Map<number, [number, number]>();
-    /** The input that a press near a member moves, with its value before the press, while the pointer is held. */
     let selecting: { input: string; value: number | null; reach: number } | null = null;
     let zooming: [number, number] | null = null;
-    // the picks of one frame are made once, at the place of the last one
     let picking: [number, number] | null = null;
     const pickNow = () => {
       const last = picking;
@@ -570,10 +473,8 @@ export class ParameterPlot {
       if (e.button > 2) return;
       c.setPointerCapture(e.pointerId);
       held.set(e.pointerId, place(e));
-      // the right button zooms by the drag of its pointer alone, and with another pointer the two zoom as two fingers do
       zooming = e.button === 2 && held.size === 1 ? fractions(place(e)) : null;
       if (held.size > 1) {
-        // a second pointer takes the press of the first back, e.g. the second finger of a pinch, and the two then zoom the view
         if (selecting !== null && selecting.value !== null) this.host.pick(selecting.input, selecting.value);
         selecting = null;
         return;
@@ -582,7 +483,6 @@ export class ParameterPlot {
       const layer = e.button === 0 ? this.pick(place(e), reach) : null;
       selecting = layer === null ? null : { input: layer.input!, value: layer.value, reach };
     });
-    // the menu of the right button, and the scrolling that the wheel button starts, are not opened over the plot
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('mousedown', (e) => {
       if (e.button === 1) e.preventDefault();
@@ -603,7 +503,6 @@ export class ParameterPlot {
       this.zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
     });
     const lifted = (e: PointerEvent) => {
-      // the pick of the last move is made before the pointer is let go, so that a quick drag ends at the member under it
       if (e.type === 'pointerup') pickNow();
       held.delete(e.pointerId);
       selecting = null;
@@ -615,12 +514,10 @@ export class ParameterPlot {
       'wheel',
       (e) => {
         const factor = Math.exp(e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.002));
-        // the wheel scrolls the page where it cannot zoom out
         if (factor >= 1 && this.home.disabled) return;
         e.preventDefault();
         const at = place(e);
         const [x, y] = fractions(at);
-        // over the numbers of an axis, the wheel zooms this axis alone
         this.zoom(factor, [at[0] < this.box.left ? null : x, at[1] > this.box.bottom ? null : y]);
       },
       { passive: false },
@@ -640,7 +537,6 @@ export class ParameterPlot {
     });
   }
 
-  /** Names the member under the pointer of a mouse, or none for null. */
   private point(at: [number, number] | null): void {
     let best: { at: number; k: number; d: number } | null = null;
     if (at !== null) {
@@ -658,7 +554,6 @@ export class ParameterPlot {
     this.host.invalidate();
   }
 
-  /** Draws the plot at the pixel ratio `ratio`, when what it shows changed since the last draw. */
   draw(ratio: number): void {
     if (!this.stale && ratio === this.ratio) return;
     if (ratio !== this.ratio) this.repaint = true;
@@ -695,7 +590,6 @@ export class ParameterPlot {
     g.beginPath();
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
-    // the crosshair of the current member of each layer with an input
     const current = this.hits.filter((hits) => hits.set.current !== null && hits.set.current < hits.px.length);
     g.globalAlpha = 0.45;
     g.lineWidth = 1;
@@ -717,7 +611,6 @@ export class ParameterPlot {
       g.stroke();
     }
     g.restore();
-    // the marker of a current member in the plot is drawn whole, hence its ring may cross the edge of the plot
     g.lineWidth = 2;
     for (const hits of current) {
       const [x, y] = [hits.px[hits.set.current!]!, hits.py[hits.set.current!]!];
@@ -730,8 +623,6 @@ export class ParameterPlot {
       g.stroke();
     }
     if (hover !== undefined && this.hover!.k < hover.px.length) {
-      // the values of the member under the pointer, on the background so that they can be read over the members. They are written at
-      // the first corner of the member where they are inside the plot
       const lines = this.named(data, hover, this.hover!.k);
       const [x, y] = [hover.px[this.hover!.k]!, hover.py[this.hover!.k]!];
       const [width, height] = [Math.max(...lines.map((t) => g.measureText(t).width)) + 12, 16 * lines.length + 4];
@@ -752,7 +643,6 @@ export class ParameterPlot {
     this.describe(`Parameter panel, ${data.y.title} against ${data.x.title}.${named.join('')}`);
   }
 
-  /** Paints the axes and the members of the plot into the picture that the markers are drawn over, and keeps the places of the members. */
   private paintMembers(data: PlotData, theme: Theme, box: Box, ratio: number): void {
     const c = this.members;
     const { w } = this.size;
@@ -760,7 +650,6 @@ export class ParameterPlot {
     const axis = (a: PlotAxis, [from, to]: [number, number]) => {
       const scale = axisScale(a.log, a.lo, a.hi);
       return {
-        // the place of a value as a fraction of the plot, and the values at the two ends of the plot
         place: (v: number) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
         ends: [from, to].map((t) => scale.from((t - MARGIN) / (1 - 2 * MARGIN))) as [number, number],
       };
@@ -768,7 +657,6 @@ export class ParameterPlot {
     const [ax, ay] = [axis(data.x, this.window.x), axis(data.y, this.window.y)];
     const px = (v: number) => box.left + ax.place(v) * (box.right - box.left);
     const py = (v: number) => box.bottom - ay.place(v) * (box.bottom - box.top);
-    // a place is affine in the value, or in its logarithm on a logarithmic axis, hence it is found from the places of two values
     const placed = (values: ArrayLike<number>, log: boolean, place: (v: number) => number) => {
       const [v0, v1] = log ? [1, 10] : [0, 1];
       const [at, by] = [place(v0), place(v1) - place(v0)];
@@ -783,7 +671,6 @@ export class ParameterPlot {
     const ink = theme.foreground;
     g.font = `12px ${theme.font ?? FONT}`;
     const yTicks = axisTicks(data.y.log, ...ay.ends, Math.floor((box.bottom - box.top) / 56));
-    // the numbers of the horizontal axis are longer in a deep zoom, where fewer of them are written, so that they stay apart
     let xTicks: ReturnType<typeof axisTicks>;
     let wide: number[];
     for (let count = Math.floor((box.right - box.left) / 64); ; count--) {
@@ -816,7 +703,6 @@ export class ParameterPlot {
       g.moveTo(x, box.top);
       g.lineTo(x, box.bottom);
       g.stroke();
-      // a number that would cross an edge of the canvas is left out
       if (!box.bare && x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
     });
     g.fillStyle = ink;
@@ -824,7 +710,6 @@ export class ParameterPlot {
     g.textAlign = 'left';
     if (!box.bare) g.fillText(data.y.title, box.left, box.top - 20, box.right - box.left);
 
-    // a zoom moves members out of the plot, where nothing of them is drawn
     g.beginPath();
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
@@ -839,7 +724,6 @@ export class ParameterPlot {
     }
   }
 
-  /** The value of each axis at a member, each with the label of its parameter before it and its unit after it. */
   private named(data: PlotData, hits: Hits, k: number): string[] {
     const one = (a: PlotAxis, v: number) => `${a.label} ${formatNumber(v)}${a.unit ? ` ${a.unit}` : ''}`;
     return [one(data.x, hits.set.x[k]!), one(data.y, hits.set.y[k]!)];

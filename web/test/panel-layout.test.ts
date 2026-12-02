@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome that the overlay of a panel stays inside the part of the panel under its head, i.e. that the
-// colorbars and the tick numbers stay below the head and inside the panel, and that the labels are kept clear of the colorbars.
-// The page lays out the corpus scene broucke-mini in the five panels of the Broucke example, at the size of the README's recording,
-// shorter, and at the width of a phone. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +13,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the panel layout test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/** The corpus scene broucke-mini under a 2d camera with axes and a colormap, in the five panels of the Broucke example. */
 async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const dir = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
@@ -41,7 +36,6 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-/** A box in CSS pixels of the page. */
 interface Box {
   left: number;
   top: number;
@@ -53,12 +47,10 @@ interface PanelBoxes {
   body: Box;
   head: Box;
   bars: Box[];
-  /** The title, the bar, the column of end numbers, and the marker of each colorbar. */
   parts: { title: Box; bar: Box; ends: Box; mark: Box }[];
   labels: { text: string; kind: string; box: Box }[];
 }
 
-// two boxes that share less than half a pixel are taken as touching, which the rounding of a layout gives
 const overlap = (a: Box, b: Box): boolean => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
 describe.skipIf(chromePath === null)('the overlay of a panel', () => {
@@ -95,7 +87,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The boxes of every panel's body, head, colorbars, and shown labels, on a page of `width` by `height` at frame index `index`. */
   async function boxes(width: number, height: number, index: number): Promise<PanelBoxes[]> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
@@ -161,7 +152,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         p.parts.forEach((c, i) => {
           const at = `${p.panel}: colorbar ${JSON.stringify(c)}, whole ${JSON.stringify(p.bars[i])}`;
           expect(c.bar.right, at).toBeGreaterThanOrEqual(p.bars[i]!.right - 0.5);
-          // the marker is a triangle drawn from the left edge of its box
           expect(c.ends.right, at).toBeLessThanOrEqual(c.mark.left);
           expect(c.title.bottom, at).toBeLessThanOrEqual(c.bar.top);
           expect(c.title.left < c.bar.right && c.bar.left < c.title.right, at).toBe(true);

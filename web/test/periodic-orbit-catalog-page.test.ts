@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome the page of examples/periodic-orbit-catalog, at the size of a desktop and of a phone. The page is
-// built by `build.py --sample` from the sample of JPL's answers, with the runtime in src/pytycho/_static. The test is skipped where
-// uv, the built runtime, or Chrome is missing. The web job of CI has no uv, hence the test runs only on a machine with all three.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +10,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
-// HOOKS runs before the scripts of the page. It keeps what the page writes to the console and the files that the page offers to save.
 const HOOKS = `
 window.__errors = [];
 addEventListener('error', (e) => __errors.push(String(e.message)));
@@ -37,7 +33,6 @@ HTMLAnchorElement.prototype.click = function () {
   else click.call(this);
 };`;
 
-// READY waits for the page, and then keeps the calls of loadArrays and updateArrays with their arrays.
 const READY = `(async () => {
   const t0 = Date.now();
   while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
@@ -59,7 +54,6 @@ const READY = `(async () => {
   };
   window.set = async (control, value) => {
     control.value = String(value);
-    // a slider is read while it moves, and a field once its text is entered
     for (const type of control.tagName === 'SELECT' ? ['change'] : control.type === 'range' ? ['input'] : ['input', 'change']) {
       control.dispatchEvent(new Event(type, { bubbles: true }));
     }
@@ -71,8 +65,6 @@ const READY = `(async () => {
     if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
     await settle();
   };
-  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts,
-  // without the settings, which are opened over the page, and without what is drawn of a filter: the bars and the part between the thumbs
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
       .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
@@ -100,7 +92,6 @@ interface CsvFile {
   rows: string[];
 }
 
-/** The lines of the tooltips of markers, with a line that is written once as `n × line` given n times. */
 function lines(tips: string[]): string[] {
   return tips
     .flatMap((tip) => tip.split('\n'))
@@ -232,7 +223,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             if (this.canvas === ui.chart) texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
-          // the same abscissa is chosen again, hence the panel is drawn once more in the same axes
           await set(control('chart-x'), axes[0]);
           CanvasRenderingContext2D.prototype.fillText = fill;
           return { axes, titles: texts.slice(-2) };`);
@@ -245,7 +235,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         interface Look {
           requires: string[];
           cameras: Record<string, { kind: string; keyframes?: { at: number; center: number[]; width: number; azimuth: number; elevation: number }[] }>;
-          // for each panel, the largest distance of a framed point from the center of the window, as a fraction of the distance to its edge
           reach: Record<string, number>;
         }
         const seen = await run<{ planar: Look; km: Look; spatial: Look; lunit: number }>(`
@@ -354,7 +343,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.systems.length).toBeGreaterThan(0);
         expect(seen.empty).toEqual([]);
         expect(seen.menus.filter((m) => m.wrong.length > 0)).toEqual([]);
-        // the sample has the halo family at L1 in two branches, the Lyapunov family at L1, and the vertical family at L4 and L5
         const menu = (family: string) => seen.menus.find((m) => m.family === family)!;
         expect(seen.menus.map((m) => `${m.family} ${m.libr}`).sort()).toEqual(['halo 1', 'lyapunov 1', 'vertical 4', 'vertical 5']);
         expect([...menu('halo').branches!].sort()).toEqual(['N', 'S']);
@@ -504,7 +492,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       it('makes the member under a click on the parameter panel current', async () => {
-        // a member whose point has no other point within 6 pixels
         const point = await run<{ x: number; y: number; member: number } | null>(`
           const { ui, slot } = catalogPage;
           await set(control('chart-x'), 'jacobi');
@@ -592,7 +579,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
-          // the sample has no fold in this family, hence one is put between two of its members here
           const stored = slot.record.bifurcations;
           slot.record.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
           await set(control('chart-x'), 'jacobi');
@@ -603,9 +589,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           const box = ui.chart.getBoundingClientRect();
           const marks = [...document.querySelectorAll('#chart .mark')];
-          // the tangent bifurcations, the folds, and the period-doublings are marked, and the period-triplings and -quadruplings are not
           const marked = stored.filter((b) => ['tangent', 'fold', 'doubling'].includes(b.type));
-          // the center of every marker lies on the line between the points of the two members around its bifurcation
           const off = marks.map((m, k) => {
             const at = marked[k].at;
             const [i, j] = [Math.floor(at), Math.ceil(at)].map((n) => ui.hits.members.indexOf(n));
@@ -669,7 +653,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
-          // the shape of each marker that is shown, and the size of its button
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].map((m) => {
               const shape = getComputedStyle(m, '::before');
@@ -683,7 +666,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               };
             });
           const out = { off: read(), ghosts: [] };
-          // the sample has no family born at a period-multiplying bifurcation, hence one is put between two members here
           const stored = slot.record.bifurcations;
           slot.record.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
@@ -713,7 +695,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
-        // a marker whose center lies under the button of another one is named in the tooltip of this button, and of every other button over it
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
           [
             doubling,
@@ -724,14 +705,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ].sort(),
         );
         expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
-        // the switch redraws the parameter panel alone, and draws the ghost of the family born at a period-tripling
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
           ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
           ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
         ]);
-        // every marker keeps its shape, also where its center lies under the button of another one
         expect(seen.on).toHaveLength(6);
         expect(seen.on.filter((m) => m.hollow)).toHaveLength(3);
         const diamond = seen.on.find((m) => !m.hollow)!;
@@ -754,7 +733,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
-          // the sample has no collision in this family, hence one of each type is put between two members here
           const stored = slot.record.bifurcations;
           slot.record.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
           await set(control('chart-x'), 'jacobi');
@@ -786,7 +764,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           [hyperbolic, hyperbolic],
         ]);
         expect(seen.on).toEqual(seen.off);
-        // a cross is two bars of the color of the text, turned by 45 degrees, without the border and the fill of the diamond
         expect(seen.cross).toMatchObject({ border: '0px', turned: true, size: seen.diamond });
         expect(seen.cross.image.match(/linear-gradient/g)).toHaveLength(2);
       });
@@ -811,14 +788,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const before = document.querySelectorAll('#chart .mark').length;
           const stored = slot.record.bifurcations;
           const bifurcation = stored.find((b) => b.type === 'fold' || b.type === 'doubling' || b.type === 'tangent');
-          // the collision comes first along the family, as the Krein collisions before the folds of the butterfly families do
           slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
           await set(control('chart-x'), 'jacobi');
           const marks = [...document.querySelectorAll('#chart .mark')];
           const cross = marks.find((m) => m.classList.contains('collision'));
           const marker = marks[marks.indexOf(cross) + 1];
           marker.scrollIntoView({ block: 'center' });
-          // the scroll hides an open tooltip, hence it ends before the pointer is moved
           await settle();
           const center = (m) => {
             const r = m.getBoundingClientRect();
@@ -839,7 +814,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };`);
         expect(await errors()).toEqual([]);
         const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
-        // the cross is drawn over the diamond, at its own place, and the button of the diamond covers it
         expect(seen.after).toBe(seen.before + 1);
         expect(seen.covered).toEqual([true, false]);
         expect(seen.over).toEqual(['2', 'auto']);
@@ -873,11 +847,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           marks: number;
           covered: number;
           size: number;
-          // the distance between the centers of the two nearest buttons, in the larger of x and y
           apart: number;
-          // of each marker, the distance of its center from the center of the button found there, or -1 where no button is found
           reached: number[];
-          // the number of pairs of a button and a marker whose center lies under it, and the number of lines of the tooltips
           pairs: number;
           tips: string[];
         }
@@ -988,7 +959,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return line.call(this, x, y);
           };
           const out = { ghosts: [], shown: [] };
-          // z₀ against C, and C against T
           for (const [x, y] of [['jacobi', 'z'], ['period', 'jacobi']]) {
             await set(control('chart-x'), x);
             points = [];
@@ -1009,7 +979,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.ghosts).toEqual([['earth-moon/halo/L1/N', 'earth-moon/halo/L1/S'], ['earth-moon/halo/L1/N']]);
-        // the northern halo orbits start above z₀ = 0 and the southern ones below, near the middle of the plot
         expect(seen.shown[0]).toBeGreaterThan(0);
         expect(seen.shown[1]).toBeGreaterThan(0);
       });
@@ -1024,7 +993,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           marks: number[];
           outside: number;
         }
-        // LOOK reads the place of the current member on the canvas, the size of the family there, and the markers that are shown
         await run(`
           const { ui, slot } = catalogPage;
           window.look = () => {
@@ -1046,7 +1014,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               outside: marks.filter(([hidden, x, y]) => !hidden && (x < p.left || x > p.right || y < p.top || y > p.bottom)).length,
             };
           };
-          // the wheel is turned near a place of the canvas, at whole pixels of the window, which are all that a wheel event keeps
           window.wheel = async (x, y, deltaY) => {
             const box = ui.chart.getBoundingClientRect();
             const event = new WheelEvent('wheel', { deltaY, clientX: Math.round(box.left + x), clientY: Math.round(box.top + y), bubbles: true, cancelable: true });
@@ -1059,7 +1026,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
-          // the member nearest to the middle of the plot is selected, so that the view is not held at an end of an axis
           const p = ui.plot;
           const far = (k) => Math.hypot(ui.hits.px[k] - (p.left + p.right) / 2, ui.hits.py[k] - (p.top + p.bottom) / 2);
           let best = 0;
@@ -1081,7 +1047,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { ui } = catalogPage;
           const before = places();
           const out = { icon: [ui.home.querySelectorAll('svg.i-house').length, ui.home.textContent, ui.home.getAttribute('aria-label')], first: look() };
-          // at the home view the wheel zooms in, and it is left to the page when it would zoom out. it is turned over the first member
           const first = [ui.hits.px[0], ui.hits.py[0]];
           out.scrolls = !(await wheel(...first, 400)).caught;
           const turned = await wheel(...first, -400);
@@ -1091,7 +1056,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await wheel(out.zoomed.spot[0], ui.plot.bottom + 12, -400);
           out.abscissa = look();
           out.moved = moved(before);
-          // a place in the plot that is far from every member, from which a drag moves the view
           const { px, py } = ui.hits;
           const p = ui.plot;
           const places_ = [0.15, 0.5, 0.85].flatMap((u) => [0.15, 0.5, 0.85].map((v) => [p.left + u * (p.right - p.left), p.top + v * (p.bottom - p.top)]));
@@ -1106,11 +1070,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.scrolls).toBe(true);
         expect(seen.caught).toBe(true);
         expect(seen.zoomed.home).toBe(false);
-        // the place under the pointer stays, and the family grows from it by the factor of the zoom on both axes
         for (const k of [0, 1]) expect(seen.zoomed.spot[k]! - seen.pointer[k]!).toBeCloseTo(Math.exp(0.8) * (seen.first.spot[k]! - seen.pointer[k]!), 1);
         expect(seen.zoomed.width / seen.first.width).toBeCloseTo(Math.exp(0.8), 3);
         expect(seen.zoomed.height / seen.first.height).toBeCloseTo(Math.exp(0.8), 3);
-        // over the numbers of the abscissa, only the abscissa is zoomed
         expect(seen.abscissa.width / seen.zoomed.width).toBeCloseTo(Math.exp(0.8), 3);
         expect(seen.abscissa.height).toBeCloseTo(seen.zoomed.height, 6);
         expect(seen.abscissa.outside).toBe(0);
@@ -1134,7 +1096,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(dragged.width).toBeCloseTo(seen.abscissa.width, 6);
 
         if (!phone) {
-          // the wheel button moves the view from a member as well, and the member is not made current
           const other = await run<{ at: number[]; caught: boolean[] }>(`
             const { ui, slot } = catalogPage;
             const { px, py, members } = ui.hits;
@@ -1142,7 +1103,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const [a, b] = look().spot;
             const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 40 && px[k] < p.right - 40 && py[k] > p.top + 40 && py[k] < p.bottom - 40);
             const box = ui.chart.getBoundingClientRect();
-            // the menu of the right button, and the scrolling of the wheel button, are kept from the plot
             const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
               const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });
               ui.chart.dispatchEvent(event);
@@ -1159,7 +1119,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
           expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
           expect(panned.width).toBeCloseTo(dragged.width, 6);
-          // the right button zooms about the place where it went down, by a factor of two for 100 px, in by a drag upward and out by a drag downward
           const right = async (dy: number): Promise<Look> => {
             await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
             await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
@@ -1178,7 +1137,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }
 
         if (phone) {
-          // two fingers that move apart to twice their distance zoom in by a factor of two
           const pinch = (d: number) => [
             { x: x - d, y, id: 0 },
             { x: x + d, y, id: 1 },
@@ -1218,7 +1176,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           scrollTo(0, 0);
           return out;`);
         expect(await errors()).toEqual([]);
-        // a marker that a zoom moves out of the plot is left out, and is put back at home
         expect(after.deep.marks[0]).toBeLessThan(seen.first.marks[0]!);
         expect(after.deep.outside).toBe(0);
         expect(after.keys[0]!.width / after.deep.width).toBeCloseTo(2 / 3, 3);
@@ -1250,12 +1207,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           const middle = (i, j) => [0, 1].map((n) => (spot(i)[n] + spot(j)[n]) / 2);
           const apart = (i, j) => Math.hypot(spot(i)[0] - spot(j)[0], spot(i)[1] - spot(j)[1]);
-          // the line is looked at between the members k and k + 1, whose middle is the nearest to the middle of the plot
           const p = ui.plot;
           const far = (k) => Math.hypot(middle(all[k], all[k + 1])[0] - (p.left + p.right) / 2, middle(all[k], all[k + 1])[1] - (p.top + p.bottom) / 2);
           let k = 1;
           for (let n = 2; n < all.length - 3; n++) if (far(n) < far(k)) k = n;
-          // a gap of the family is put before member k, and member k + 2 is left out here as a filter would leave it out
           slot.record.pieces = [all[k]];
           slot.members = all.filter((i) => i !== all[k + 2]);
           await set(control('chart-x'), 'x');
@@ -1266,12 +1221,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           for (let t = 0; t < 20 && apart(all[k], all[k + 1]) < 24; t++) await wheel(...middle(all[k], all[k + 1]));
           const g = ui.chart.getContext('2d');
-          // the pixels of the canvas within one pixel of the device around a place, each as red, green, blue, and alpha
           const around = ([x, y]) => {
             const data = g.getImageData(Math.floor(x * devicePixelRatio) - 1, Math.floor(y * devicePixelRatio) - 1, 3, 3).data;
             return Array.from({ length: 9 }, (_, n) => data.slice(4 * n, 4 * n + 4));
           };
-          // the smallest distance in RGB between an opaque pixel around the middle of two members and the colors of their points
           const painted = (i, j) => {
             const colors = [i, j].map((m) => around(spot(m))[4]);
             const opaque = around(middle(i, j)).filter((q) => q[3] >= 160);
@@ -1282,7 +1235,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const out = {
             apart: apart(all[k], all[k + 1]),
             inside: looked.flat().every((i) => spot(i)[0] > p.left + 2 && spot(i)[0] < p.right - 2 && spot(i)[1] > p.top + 2 && spot(i)[1] < p.bottom - 2),
-            // the distance of the places looked at from the cross-hair and the ring of the current member
             clear: Math.min(...looked.map(([i, j]) => middle(i, j)).flatMap(([x, y]) => [Math.abs(x - now[0]), Math.abs(y - now[1]), Math.hypot(x - now[0], y - now[1]) - 10])),
             line: painted(...looked[0]),
             gap: painted(...looked[1]),
@@ -1310,7 +1262,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('branch'), 'N');
-          // ż₀ and y₀ of a halo orbit are zero by symmetry, and are stored with the round-off of the corrector
           await set(control('chart-x'), 'vz');
           const g = CanvasRenderingContext2D.prototype;
           const fill = g.fillText;
@@ -1385,7 +1336,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('stability-highest'), 1e9);
           const after = slot.members.length;
           const ranges = Array.from(slot.ranges.period);
-          // an edit changes the bound of its field, in the units shown
           await set(control('period-lowest'), 0);
           const low = slot.ranges.period[0];
           await units('du');
@@ -1393,7 +1343,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return { period, one, shown, after, ranges, low, back: slot.members.length };`);
         expect(await errors()).toEqual([]);
         expect(kept.one).toBe(1);
-        // the fields show the period in days, rounded
         expect(Number(kept.shown[0])).not.toBe(kept.period);
         expect(kept.shown[0]).toBe(kept.shown[1]);
         expect(kept.after).toBe(1);
@@ -1506,14 +1455,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(plain.states.rows[1]!.split(',').map(Number)).toEqual([0, ...plain.state]);
         const last = plain.states.rows.at(-1)!.split(',').map(Number);
         expect(last[0]).toBeCloseTo(plain.time, 12);
-        // the orbit is closed after one period
         plain.state.forEach((v, k) => expect(last[k + 1]).toBeCloseTo(v, 6));
       });
 
       it('names the source of a member that was added, and shows a member that is selected by its checkbox in the table', async () => {
         const made = await run<{ source: string; row: string; csv: string; sets: string[]; selected: number; keys: string[]; count: string; after: string[] }>(`
           const { slot, ui } = catalogPage;
-          // the sample has members of JPL only, hence one member gets the source DyLAN here
           slot.branch.source[5] = 1;
           await openTable();
           await set(control('member'), 5);
@@ -1709,7 +1656,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
           return out;`);
         expect(await errors()).toEqual([]);
-        // a filter has two fields and the two thumbs of its slider
         expect(seen.shown).toEqual([0, 12]);
         expect(seen.clear).toEqual(['hidden', 'visible']);
         expect(seen.counted).toEqual(['hidden', 'visible']);
@@ -1751,7 +1697,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
           const actions = [...document.querySelectorAll('#table .action')];
           out.files = actions.map((a) => [a.children[0].textContent, a.children[1].getAttribute('aria-label'), a.children[1].dataset.tip ? 'told' : null]);
-          // the space from a file to its info icon, and from this icon to what comes after it in the same row
           out.gaps = actions.map((a) => {
             const [file, icon] = [...a.children].map((e) => e.getBoundingClientRect());
             const next = a.nextElementSibling?.getBoundingClientRect();
@@ -1777,7 +1722,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(next! / own!).toBeGreaterThan(2);
         }
         expect(seen.closed).toBe(0);
-        // the count of the selected members is beside the title only while the table is open
         expect(seen.counted).toEqual(['hidden', 'visible', 'hidden']);
         expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
         expect(seen.about[2]).toBe(seen.about[0]);
@@ -1819,13 +1763,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.label).toBe('Detailed information');
         expect(seen.shown).toEqual([false, true, false]);
         expect(seen.expanded).toEqual(['false', 'true']);
-        // a quarter turn clockwise turns the chevron that points right into one that points down
         expect(seen.turns).toEqual([Array(3).fill('none'), Array(3).fill('matrix(0, 1, -1, 0, 0, 0)')]);
         expect(seen.sizes).toEqual([true, true, true]);
-        // the credits are three short paragraphs of whole sentences
         expect(seen.credits).toHaveLength(3);
         expect(seen.credits[0]).toBe('The data are taken from the Three-Body Periodic Orbit Catalog of NASA/JPL Solar System Dynamics.');
-        // the sentence on pydylan, with its link, is written only for a catalog that has members of pydylan
         const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
         const added = seen.credits[1]!.endsWith(continued);
         expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
@@ -1894,7 +1835,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const t = document.querySelector('#tip');
             const r = t.getBoundingClientRect();
             return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
-          // a finger also reaches the icon from just beside it
           await press(info.x + 14, info.y, true);
           expect(await tip()).toEqual({ hidden: false, text: info.tip, inside: true });
           await press(info.x, info.y, true);
@@ -1917,12 +1857,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect((await tip()).hidden).toBe(true);
           await move(at.icon);
           expect(await tip()).toEqual({ hidden: false, text: at.tip });
-          // a click keeps the explanation that the pointer has opened
           await press(at.icon[0]!, at.icon[1]!, false);
           expect((await tip()).hidden).toBe(false);
           await move(at.away);
           expect((await tip()).hidden).toBe(true);
-          // an explanation of the detailed information, below the table, is opened as well
           const below = await run<number[]>(`
             const toggle = document.querySelector('button[name=about]');
             if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
@@ -2030,7 +1968,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             };
           };
           const out = { all: slot.branch.count, bars: Object.values(ui.filters).map((g) => g.bars.length), tall: Math.max(...f.bars.map((b) => b.getBoundingClientRect().height)) };
-          // a phone shows its decimal keypad for a parameter without negative values, and its whole keyboard for the others
           out.keypad = [f.low.getAttribute('inputmode')];
           await set(control('family'), 'vertical');
           out.keypad.push(slot.branch.extent('jacobi')[0] < 0 ? f.low.getAttribute('inputmode') : 'no negative value');
@@ -2043,10 +1980,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           f.low.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
           await settle();
           out.up = read();
-          // a thumb that is pushed past the other one stops at it
           await set(control('jacobi-highest-slider'), 100);
           out.pushed = read();
-          // a number in a field that lies past the other bound opens the other bound
           await set(control('jacobi-highest'), out.up.range[0] - 0.25);
           out.crossed = read();
           control('clear').click();
@@ -2061,7 +1996,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const { slid, up, pushed, crossed, cleared } = seen;
         expect(slid.range[1]).toBeNull();
         expect(slid.low).toBe(String(slid.range[0]));
-        // the thumb gives a round number, of four digits here
         expect(slid.low.replace('.', '').length).toBeLessThanOrEqual(4);
         expect(slid.high).toBe('');
         expect(Math.abs(slid.thumbs[0]! - 600)).toBeLessThanOrEqual(1);
@@ -2081,7 +2015,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         for (const state of [slid, up, pushed, crossed]) expect(state.inside).toBe(true);
         expect(cleared).toEqual({ low: '', high: '', thumbs: [0, 1000], lit: 40, range: [null, null], left: seen.all, inside: true });
 
-        // under the pointer, only the thumbs of a slider move a bound. a press on the rail between them does not
         const at = await run<{ thumb: number[]; rail: number[] }>(`
           const f = catalogPage.ui.filters.jacobi;
           f.thumbs[0].scrollIntoView({ block: 'center' });
@@ -2167,7 +2100,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           button.click();
           await new Promise((r) => setTimeout(r, 400));
           out.states.push(read());
-          // the clock runs on when another member and another branch are shown
           await set(control('member'), 3);
           await set(control('branch'), 'S');
           out.states.push(read());
@@ -2176,7 +2108,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.states.push(read());
           await set(scrub, 360);
           out.states.push(read());
-          // a script of another page, e.g. web/scripts/poster.mjs, moves the clock with seek
           v.seek(3);
           await settle();
           out.states.push(read());
@@ -2184,17 +2115,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
           out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
           out.below = b.top >= p.bottom - 0.5;
-          // the bar is not over a capsule of the viewer
           const hit = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
           out.over = [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
-          // the distances of the bar, and of the View group of the viewer, from the left and from the right end of the viewer
           const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
           const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter(visible);
           out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
           out.gap = group.length > 0 ? group[0].getBoundingClientRect().left - b.right : null;
           out.widths = [scrub.getBoundingClientRect().width];
           out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
-          // what the pointer touches in the viewer is in the accent of the page
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
           out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
           return out;`);
@@ -2210,7 +2138,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(changed.playing).toBe(true);
         expect(changed.label).toBe('Pause');
         expect(paused).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0] });
-        // a paused clock shows the time of the current member at the place of the slider, to four digits
         for (const clock of [paused, scrubbed, sought]) {
           expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
           expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
@@ -2227,11 +2154,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const [bar, group] = seen.ends as [number[], number[] | undefined];
         expect(bar[0]).toBeLessThan(20);
         if (phone) {
-          // a phone has no View group, and the bar spans the width of the viewer
           expect(group).toBeUndefined();
           expect(bar[1]).toBeLessThan(20);
         } else {
-          // the bar runs from the left end of the row to the View group, which is at the right end
           expect(group![1]).toBeLessThan(20);
           expect(seen.gap).toBeGreaterThanOrEqual(8);
           expect(seen.gap).toBeLessThanOrEqual(24);

@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome that the shaders of a zeta morph compile and draw: its lines, its dashed lines, and its regions, whole and
-// revealed in part. The scene shows the critical line, a dashed line, and a region under the map zeta at three values of alpha. three.js
-// reports a shader that does not compile on the console, which the test keeps. The test runs where Chrome is found, and fails in CI when it is
-// not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,8 +25,6 @@ for (const kind of ['error', 'warn']) {
 }
 </script><script src="tycho.js"></script></head><body>
 <script>
-// a scene of one trajectory, which only gives the panel its reference, and a zeta morph layer at the given alpha. The line of the critical
-// line is whole, the dashed line is revealed up to 0.6 of its length, and the region is revealed up to 0.5 of its radius
 const ITEMS = [
   { kind: 'line', from: [0.5, -5], to: [0.5, 5], samples: 161, color: '#38d0e8', width: 4 },
   { kind: 'line', from: [2, -5], to: [2, 5], samples: 81, color: '#f0a050', width: 3, dash: [6, 3], reveal: 0.6 },
@@ -53,7 +47,6 @@ function scene(alpha, terms, items) {
 }
 const arrays = () => ({ off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(0, 0, 0, 1, 0, 0), shape: [2, 3] }, time: Float64Array.of(0, 1) });
 const frame = () => new Promise((r) => requestAnimationFrame(r));
-// a new kiosk viewer, which shows the scene once it is drawn
 async function show(alpha, terms = 24, items) {
   document.querySelector('tycho-viewer')?.remove();
   const v = document.createElement('tycho-viewer');
@@ -72,7 +65,6 @@ async function pixels(png) {
   return c.getImageData(0, 0, shot.width, shot.height).data;
 }
 const near = (d, i, r, g, b) => Math.abs(d[i] - r) < 30 && Math.abs(d[i + 1] - g) < 30 && Math.abs(d[i + 2] - b) < 30;
-// the pixels of the picture that are not the black background, and the horizontal extent of the pixels of one color
 async function measure(png) {
   const d = await pixels(png);
   const ink = { any: 0, cyan: 0, orange: 0, violet: 0, left: Infinity, right: -Infinity };
@@ -129,7 +121,6 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     extent: number;
   }
 
-  /** Shows the scene at `alpha` and `terms`, and measures the screenshot of the viewer. */
   async function look(alpha: number, terms = 24, items?: unknown[]): Promise<Ink & { errors: string[]; panelError: string | null }> {
     await chrome.evaluate(`(async () => { await show(${alpha}, ${terms}, ${JSON.stringify(items ?? null)} ?? undefined); })()`);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
@@ -141,7 +132,6 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
   it('compiles its shaders and draws its lines, its dashed line, and its region without an error on the console', async () => {
     const half = await look(0.5);
     expect(half.errors).toEqual([]);
-    // the whole line in cyan, the dashed line in orange, and the part of the region in violet are drawn on the black background
     expect(half.any).toBeGreaterThan(1000);
     expect(half.cyan).toBeGreaterThan(300);
     expect(half.orange).toBeGreaterThan(30);
@@ -153,7 +143,6 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     const image = await look(1);
     expect(plane.errors).toEqual([]);
     expect(image.errors).toEqual([]);
-    // the critical line is a stripe of 4 px at first, and the image of its first zero is a loop, which is much wider
     expect(plane.extent).toBeGreaterThan(0);
     expect(plane.extent).toBeLessThan(12);
     expect(image.extent).toBeGreaterThan(60);
@@ -170,7 +159,6 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     const bad = await look(0.5, 400, [line]);
     expect(bad.panelError).toMatch(/^\[morph\] a sample of a zeta morph is at s = -800 \+ j 0/);
     expect(bad.cyan).toBe(0);
-    // the same layer with a sample whose sum is finite is drawn, hence the panel shows no error
     const fine = await look(0.5, 400, [{ ...line, from: [0.5, -5], to: [0.5, 5], samples: 161 }]);
     expect(fine.panelError).toBeNull();
     expect(fine.cyan).toBeGreaterThan(300);

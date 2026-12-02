@@ -1,5 +1,3 @@
-// Tests the viewer's controls (its chrome), first the pure helpers behind them, then the shell built under Node on the DOM
-// stand-in of dom-shim.ts, without a renderer, since WebGL is not available under Node.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
@@ -133,7 +131,6 @@ describe('frame rate', () => {
     const m = new FrameMeter();
     const step = 1000 / 60;
     let now = 0;
-    // a drag that stops for 300 ms halfway
     for (let i = 0; i < 70; i++) {
       now += i === 35 ? 300 : step;
       m.note(now);
@@ -173,20 +170,22 @@ describe('keys', () => {
     expect(keyAction('[', false, 480, 'BracketLeft')).toBeNull();
   });
 
-  it('turn the view of an 3d camera by 90 degrees with Shift, whichever character the layout then gives', () => {
-    // a US keyboard
+  it('turn the view of an 3d camera by 90 degrees with Shift on a US keyboard', () => {
     expect(keyAction('>', true, 480, 'Period')).toEqual({ kind: 'turn', degrees: 90 });
     expect(keyAction('<', true, 480, 'Comma')).toEqual({ kind: 'turn', degrees: -90 });
-    // a German or an Italian keyboard, on which Shift with the two keys gives ":" and ";"
+  });
+
+  it('turn the view of an 3d camera by 90 degrees with Shift on a German or an Italian keyboard, on which the two keys then give ":" and ";"', () => {
     expect(keyAction(':', true, 480, 'Period')).toEqual({ kind: 'turn', degrees: 90 });
     expect(keyAction(';', true, 480, 'Comma')).toEqual({ kind: 'turn', degrees: -90 });
-    // the same characters from other keys of a US keyboard do not turn the view
+  });
+
+  it('do not turn the view for ":" and ";" from their own keys of a US keyboard', () => {
     expect(keyAction(':', true, 480, 'Semicolon')).toBeNull();
     expect(keyAction(';', false, 480, 'Semicolon')).toBeNull();
   });
 
   it('take the side of an axis from Shift alone, so that Caps Lock does not change it', () => {
-    // under Caps Lock, x arrives as "X" without Shift, and Shift with x as "x"
     expect(keyAction('X', false, 480)).toEqual({ kind: 'view', axis: 'x', sign: 1 });
     expect(keyAction('z', true, 480)).toEqual({ kind: 'view', axis: 'z', sign: -1 });
   });
@@ -223,7 +222,11 @@ describe('chrome tokens', () => {
   });
 });
 
-/** The broucke-mini scene dressed as examples/broucke is, with controls, readouts, a colormap by eccentricity, and two panels. */
+function subscribeAsStartDoes(v: { unsubscribe: unknown; store: { subscribe(f: (c: string) => void): unknown }; onChange(c: string): void }): void {
+  v.unsubscribe = v.store.subscribe((c) => v.onChange(c));
+  v.onChange('state');
+}
+
 function dressedBroucke(): { scene: Scene; text: string; bytes: Uint8Array } {
   const c = loadCorpus('broucke-mini');
   const scene = structuredClone(c.scene);
@@ -354,7 +357,6 @@ describe('adding a declared panel', () => {
       b: { kind: 'split', dir: 'col', ratio: 0.5, a: { kind: 'panel', id: 'inertial' }, b: { kind: 'panel', id: 'p3' } },
     });
     expect(withDrop(scene, st, 'pulsating', 'centre', payload, 8)).toBe(st);
-    // with equal areas, the first panel in layout order counts as the largest, and it is split below when it is tall
     const added = withAdd(scene, st, payload, 8, (id) => id === 'pulsating');
     expect(added.panels.p3).toEqual({ panel: 'main', inputs: { frame: 'rotating-pulsating' } });
     expect(added.layout.kind === 'split' && added.layout.a).toEqual({
@@ -456,9 +458,7 @@ describe('the chrome under a DOM stand-in', () => {
         },
       });
       await v.load(text, bytes);
-      // the next two lines do what start() does once a renderer exists
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       const shadow = v.shadowRoot as FakeElement;
       const root = byClass(shadow, 'root')[0]!;
       const one = (cls: string, under: FakeElement = root) => {
@@ -468,7 +468,6 @@ describe('the chrome under a DOM stand-in', () => {
       };
       expect(hostEvents.style['--accent']).toBe('#f0a050');
 
-      // the top bar holds the title, the scene inputs as label and control, then Add panel
       const header = byTag(root, 'header')[0]!;
       expect(header.childNodes.map((c) => (c.tagName === 'H1' ? 'h1' : c.className))).toEqual(['h1', 'vars', 'add']);
       expect(byTag(header, 'h1')[0]!.textContent).toBe('Broucke families, mini');
@@ -482,13 +481,11 @@ describe('the chrome under a DOM stand-in', () => {
       expect(handles.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main']);
       expect(handles.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret').length === 0)).toBe(true);
 
-      // a panel header holds the frame handle with its value list over the caret, reset view, and close, and it does not show a title when the scene declares one panel
       const panels = byClass(root, 'panel');
       expect(panels.map((p) => p.dataset.id)).toEqual(['pulsating', 'inertial']);
       const pheader = one('pheader', panels[0]);
       expect(one('t', pheader).hidden).toBe(true);
       const frameHandle = one('handle', pheader);
-      // the label is followed by a hidden sizer for each value, so that the handle is as wide as the widest label
       const [shown, ...sizers] = byClass(frameHandle, 'lbl');
       expect(shown!.textContent).toBe('rotating-pulsating');
       expect(sizers.every((l) => l.getAttribute('aria-hidden') === 'true')).toBe(true);
@@ -505,7 +502,6 @@ describe('the chrome under a DOM stand-in', () => {
       expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
       expect(one('u', preadout).textContent).toBe('rad');
 
-      // the caption shows as stat tiles, with the constant last
       const stats = one('stats');
       expect(byTag(stats, 'dt').map((d) => d.textContent)).toEqual(['e', 'mu']);
       fillReadout(v.captions[0], v.pieces('pulsating', v.captions[0].parts));
@@ -514,20 +510,17 @@ describe('the chrome under a DOM stand-in', () => {
         formatNumber(0.012155, 6),
       ]);
 
-      // the footer holds the Playback, View, and Export capsules and does not have step buttons. the frame-rate counter shows dashes while paused
       const caps = byClass(root, 'cap');
       expect(caps.map((c) => c.getAttribute('aria-label'))).toEqual(['Playback', 'View', 'Export']);
       const play = one('play', caps[0]);
       expect(play.getAttribute('aria-label')).toBe('Play (k)');
       expect(byTag(caps[0]!, 'input').map((i) => i.type)).toEqual(['range']);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
-      // the frame counter reserves "dd / dd" for 64 steps, so that its width stays the same once the index reaches two digits
       expect([scene.clock.frame_count, one('frame', caps[0]).style.minWidth]).toEqual([64, '7ch']);
       expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Play (k)', 'true_anomaly', 'time', '@index']);
       expect(byTag(caps[1]!, 'button').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset every view', 'Reset scene']);
       expect(byClass(caps[1]!, 'i-house')).toHaveLength(1);
 
-      // k plays, a digit seeks to as many tenths of the loop, and Shift with the right arrow steps ten frames and pauses
       const key = (k: string, shiftKey = false) =>
         v.onKey({ key: k, shiftKey, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {}, stopPropagation() {}, composedPath: () => [v] });
       key('k');
@@ -539,10 +532,8 @@ describe('the chrome under a DOM stand-in', () => {
       expect([v.store.frame, v.store.playing]).toEqual([42, false]);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
 
-      // the export controls sit behind a disclosure that keeps its label and closes by its x button or by Esc
       const disclose = one('disclose', caps[2]);
       const bar = one('exportbar');
-      // a closed dropdown shows a chevron that points right, and every select of the viewer is drawn with one in place of the browser's arrow
       expect([byClass(disclose, 'i-chevronRight').length, byClass(one('add'), 'i-chevronRight').length, byClass(root, 'i-chevronDown').length]).toEqual([
         1, 1, 0,
       ]);
@@ -563,7 +554,6 @@ describe('the chrome under a DOM stand-in', () => {
       ]);
       disclose.click();
       expect([disclose.textContent, disclose.getAttribute('aria-expanded'), bar.hidden]).toEqual(['Export video', 'true', false]);
-      // the export opens at one loop and the highest rate that fits, and both are chosen again after a change of speed
       const [fpsSelect, loopsSelect] = byTag(bar, 'select').filter((s) => ['Frame rate', 'Loops'].includes(s.getAttribute('aria-label')!));
       expect([fpsSelect!.value, loopsSelect!.value]).toEqual(['60', '1']);
       expect(one('info', bar).textContent).toMatch(/^480 frames, 8\.0 s at 1× speed$/);
@@ -583,11 +573,9 @@ describe('the chrome under a DOM stand-in', () => {
       key('Escape');
       expect([disclose.getAttribute('aria-expanded'), bar.hidden]).toEqual(['false', true]);
 
-      // a single panel handle cannot wrap, hence it stays in place of the Add panel menu button
       v.fitAddGroup();
       const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
       expect([one('handles', add).hidden, fallback.hidden]).toEqual([false, true]);
-      // the Add panel menu button lists the declared panels, and an item adds its panel where there is most room
       fallback.click();
       expect(fallback.getAttribute('aria-expanded')).toBe('true');
       const items = byTag(one('menu'), 'button');
@@ -599,26 +587,22 @@ describe('the chrome under a DOM stand-in', () => {
       key('Escape');
       expect(byClass(root, 'menu')).toHaveLength(0);
 
-      // dragging a colorbar keyed on eccentricity, or using the keyboard on it, sets the shared eccentricity parameter input `e`
       const bars: Colorbar[] = [{ label: 'eccentricity', gradient: 'linear-gradient(red, blue)', stops: [], lo: 0, hi: 1, marker: 0.5, band: [0.4, 0.65] }];
       v.renderer = { colorbars: () => bars, refit() {}, refitAll() {}, bind() {}, dispose() {} };
       const dom = v.panelDom.get('pulsating');
       v.syncBars('pulsating', dom);
       const grad = one('cbar-g', panels[0]);
       expect([grad.classList.contains('live'), grad.getAttribute('role'), grad.getAttribute('aria-label')]).toEqual([true, 'slider', 'eccentricity']);
-      // the ends of the bar are written as integers when both are integers, as for an iterate count, and to three significant digits otherwise
       const ticks = one('cbar-n', panels[0]);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['1', '0']);
       bars[0]!.hi = 0.9;
       v.syncBars('pulsating', dom);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['0.900', '0.00']);
-      // the ends of a narrow range read differently
       [bars[0]!.lo, bars[0]!.hi] = [3.000034, 3.000132];
       v.syncBars('pulsating', dom);
       expect(ticks.children.map((c: FakeElement) => c.textContent)).toEqual(['3.00013', '3.00003']);
       [bars[0]!.lo, bars[0]!.hi] = [0, 1];
       v.syncBars('pulsating', dom);
-      // the kernel's band is shaded over the bar, and the marker sits above it
       const band = one('cbar-k', grad);
       expect(grad.children.map((c: FakeElement) => c.tagName.toLowerCase())).toEqual(['span', 'i']);
       expect([band.hidden, band.style.bottom, band.style.height]).toEqual([false, '40.00%', '25.00%']);
@@ -635,10 +619,8 @@ describe('the chrome under a DOM stand-in', () => {
         scene.controls![2] as Extract<Control, { kind: 'slider' }>,
       );
       expect(stops.length).toBeGreaterThan(1);
-      // a drag sets the value under the pointer, between the stops, and a key steps to the next stop
       v.setFromBar(dom.barDom[0], 0.37);
       expect((v.state as State).inputs!.e).toBe(0.37);
-      // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
       v.syncBars('pulsating', dom);
       expect(one('cbar-g', panels[0]).children[1]!.style.bottom).toBe('37.00%');
       v.setFromBar(dom.barDom[0], 1);
@@ -684,8 +666,7 @@ describe('the chrome under a DOM stand-in', () => {
         },
       });
       await v.load(text, bytes);
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
       const vars = byClass(root, 'vars')[0]!;
       const modeField = byClass(vars, 'field').find((f) => byClass(f, 'k')[0]!.textContent === 'mode')!;
@@ -708,7 +689,6 @@ describe('the chrome under a DOM stand-in', () => {
   });
 });
 
-// every node the shell builds is an element. scene strings thus reach the DOM as text and never as markup
 describe('a viewer embedded on a page, under a DOM stand-in', () => {
   const g = globalThis as Record<string, unknown>;
   let doc: FakeDocument;
@@ -731,7 +711,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     return b;
   }
 
-  /** A viewer on the stand-in, without a renderer. `connected` stays false, hence start() leaves the canvas out. */
   function viewer(attributes: Record<string, string> = {}, children: FakeElement[] = []) {
     const host = new FakeElement(doc as never, 'tycho-viewer');
     for (const [k, v] of Object.entries(attributes)) host.setAttribute(k, v);
@@ -755,13 +734,11 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     return { v, host };
   }
 
-  /** A loaded viewer with a stand-in for its renderer, which holds a live WebGL context, and the subscription that start() makes. */
   async function live(attributes: Record<string, string> = {}, text = dressedBroucke().text) {
     const { bytes } = dressedBroucke();
     const { v, host } = viewer(attributes);
     await v.load(text, bytes);
-    v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-    v.onChange('state');
+    subscribeAsStartDoes(v);
     v.renderer = { connected: true, live: true, release() {}, onChange() {}, setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined };
     v.syncShown();
     return { v, host };
@@ -813,7 +790,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('takes a palette in place of the scene theme, and a custom property of the host over both', () => {
       const none = () => '';
       const scene = { background: '#102030', foreground: '#405060', grid: '#708090' };
-      // the theme keeps the scene's own foreground and background, which the colors equal to them follow
       const own = { sceneForeground: '#405060', sceneBackground: '#102030' };
       expect(hostTheme(scene, null, none)).toEqual({ ...scene, ...own });
       expect(hostTheme(scene, 'sepia', none)).toEqual({ ...scene, ...own });
@@ -1103,7 +1079,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
   });
 
   describe('stages (rule `steps`)', () => {
-    /** A live viewer of the dressed Broucke scene with three stages, at 0, a quarter, and a half of its loop. */
     async function staged(end?: 'stop', edit: (scene: Scene, L: number) => void = () => {}) {
       const { scene, bytes } = dressedBroucke();
       const L = loopSeconds(scene.clock);
@@ -1116,8 +1091,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       edit(scene, L);
       const { v } = viewer();
       await v.load(JSON.stringify(scene), bytes);
-      v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
-      v.onChange('state');
+      subscribeAsStartDoes(v);
       v.renderer = { setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined };
       v.dispatchEvent = vi.fn();
       v.syncShown();
@@ -1190,7 +1164,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
       v.goto('a');
       v.play();
-      // playback is in its third loop, at a tenth of it
       now.mockReturnValue(1000 + 2100 * L);
       v.tick(1000 + 2100 * L);
       v.playTo('c');
@@ -1203,7 +1176,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.dispatchEvent.mock.calls.at(-1)[0].detail).toEqual({ id: 'c', index: 2, at: L / 2 });
       now.mockRestore();
     });
-    // a new anchor of playback is taken when the speed changes, when the viewer comes back into the viewport, and when it is put back on the page
     const anchoredAgain: [string, (v: any) => void][] = [
       [
         'the speed changes',
@@ -1236,7 +1208,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
               disconnect() {}
             },
           );
-          // start() makes a renderer, whose texture of a disc is drawn on a 2d canvas, and binds the panels to it
           const make = doc.createElement.bind(doc);
           vi.spyOn(doc, 'createElement').mockImplementation((tag: string) =>
             Object.assign(make(tag), { getContext: () => new Proxy({}, { get: () => () => undefined }) }),
@@ -1289,7 +1260,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.tick(v.anchor.time + 1000 * L);
       expect(v.playing).toBe(false);
       expect(v.time).toBeCloseTo(L / 2, 6);
-      // a time is not a stage, hence the viewer does not announce one
       expect(v.dispatchEvent).not.toHaveBeenCalled();
     });
     it('shows a control only while the timeline lies in its show_range (rule `control`), and keeps its place otherwise', async () => {
@@ -1325,7 +1295,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
   describe('the frame rate and the event tycho-fps', () => {
     afterEach(() => vi.useRealTimers());
 
-    /** A live, paused viewer with fake timers, a record of the events `tycho-fps` it fired, and a function that draws it at the time given. */
     async function metered(attributes: Record<string, string> = {}) {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
       const { v } = await live(attributes);
@@ -1334,13 +1303,11 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.dispatchEvent = vi.fn();
       const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
       const fps = byClass(root, 'fps')[0]!;
-      /** The events `tycho-fps` fired since the last call. */
       const events = (): CustomEvent[] => {
         const fired = (v.dispatchEvent.mock.calls as [CustomEvent][]).map(([ev]) => ev).filter((ev) => ev.type === 'tycho-fps');
         v.dispatchEvent.mockClear();
         return fired;
       };
-      /** Draws once on demand, as a move of a drag does, `ms` after the last draw. */
       const drag = (ms: number) => {
         vi.advanceTimersByTime(ms);
         v.invalidate();
@@ -1358,7 +1325,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(fired.map((ev) => [ev.bubbles, ev.composed])).toContainEqual([true, true]);
       expect(fired.at(-1)!.detail).toEqual({ drawn: 51, late: 0, refresh: 20 });
       expect(fps.title).toBe('51 frames drawn in the last second, 0 of them late during playback, on a display refreshing about 50 times a second');
-      // another draw at the same rate leaves the text, hence the event is not fired again
       drag(20);
       expect(events()).toEqual([]);
     });
@@ -1388,7 +1354,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       for (let i = 0; i < 25; i++) drag(20);
       drag(300);
       for (let i = 0; i < 25; i++) drag(20);
-      // the pause of 300 ms lies in the last second, and it would be a late draw during playback
       expect(events().at(-1)!.detail).toMatchObject({ late: 0 });
     });
 
@@ -1399,7 +1364,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
         v.countDraw(performance.now());
       }
       expect(fps.textContent).toBe('51 fps');
-      // the callbacks of requestAnimationFrame in one frame are given the same time
       for (let i = 0; i < 51; i++) {
         drag(20);
         v.countDraw(performance.now());
@@ -1411,7 +1375,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
   });
 
   describe('the event tycho-input and setInput', () => {
-    /** A live viewer of the dressed Broucke scene with a toggle, one colorbar over the eccentricity, and a record of the events it fired. */
     async function told() {
       const { scene } = dressedBroucke();
       scene.inputs = { ...scene.inputs, faint: { kind: 'toggle', default: false } };
@@ -1423,7 +1386,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.dispatchEvent = vi.fn();
       const state = v.state as State;
       const stops = sliderStops({ scene, state, panel: state.panels.pulsating! }, v.geometry.sets, scene.controls![2] as Extract<Control, { kind: 'slider' }>);
-      /** The details of the events `tycho-input` fired since the last call. */
       const events = (): unknown[] => {
         const fired = (v.dispatchEvent.mock.calls as [CustomEvent][]).map(([ev]) => ev).filter((ev) => ev.type === 'tycho-input');
         v.dispatchEvent.mockClear();
@@ -1514,7 +1476,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect([state.panels.pulsating!.inputs!.frame, state.panels.inertial!.inputs!.frame]).toEqual(['inertial-m1', 'barycentric-inertial']);
       expect(byTag(field('eccentricity'), 'output')[0]!.textContent).toBe(formatNumber(stops[2]!));
       expect(byTag(field('faint'), 'input')[0]!.checked).toBe(true);
-      // a value between two members is kept as given, and the member nearest to it is shown
       v.setInput('e', (stops[0]! + stops[1]!) / 2);
       expect((v.state as State).inputs!.e).toBe((stops[0]! + stops[1]!) / 2);
       v.reset();
@@ -1619,7 +1580,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(press(host, ' ', button)).toEqual({ stopped: true, prevented: false });
       expect(press(host, 'Enter', button).stopped).toBe(true);
       expect(v.playing).toBe(false);
-      // a tab of a control is a button, and a key that a button does not take acts on the viewer
       expect(press(host, 'k', button)).toEqual({ stopped: true, prevented: true });
       expect(v.playing).toBe(true);
       press(host, 'k', button);
@@ -1672,7 +1632,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
   });
 });
 
-/** The background of the chrome for a scene without a `theme` attribute. */
 function sceneThemeBackground(scene: Scene): string {
   return controlsTokens({ ...DEFAULT_THEME, ...(scene.theme ?? {}) })['--bg']!;
 }

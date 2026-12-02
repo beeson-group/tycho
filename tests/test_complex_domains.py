@@ -1,5 +1,3 @@
-"""Tests for TyCHO 0.6 complex-domain evaluators, builders, and validations."""
-
 from __future__ import annotations
 
 import json
@@ -212,7 +210,6 @@ def test_06_builders_and_validation_errors():
 
 
 def _surface_scene(poles=((-0.5, 0.0),), zeros=None, *, source="rational_s", poles_kwargs=None, zeros_kwargs=None):
-    """A scene with one rational surface over the inputs ``poles`` and ``zeros``, and these two inputs."""
     scene = ty.Scene("surface")
     f = scene.frame("s")
     ts = scene.trajectory_set("pts", frame=f)
@@ -309,7 +306,6 @@ def test_the_truncated_zeta_has_no_value_at_its_pole():
 
 
 def _zeta_scene(alpha, items, **layer):
-    """Evaluates a zeta morph layer of ``items`` at the start of the clock, in a scene that holds nothing else."""
     scene = ty.Scene("zeta")
     f = scene.frame("s")
     ts = scene.trajectory_set("pts", frame=f)
@@ -358,13 +354,11 @@ def test_a_zeta_morph_reads_the_terms_and_has_no_period():
 
 
 def test_a_zeta_morph_rejects_a_sample_at_the_pole():
-    # the writer rejects it, and the evaluators do too, which the corpus tests with scenes that the writer would not write
     with pytest.raises(ty.SceneError, match="pole"):
         _zeta_scene(1.0, [ty.morph_line((0.0, 0.0), (2.0, 0.0), samples=3)])
 
 
 def test_the_truncated_zeta_has_no_value_where_the_denominator_of_the_sum_is_nearly_zero():
-    # the points s = 1 + 2 pi j k / ln 2 are zeros of 1 - 2^(1 - s), where the sum is 0 divided by 0
     s_k = complex(1.0, 2.0 * math.pi / math.log(2.0))
     for s in (s_k, s_k + 5e-5, s_k - 5e-5j):
         with pytest.raises(ValueError, match="pole"):
@@ -425,7 +419,6 @@ def test_the_writer_rejects_a_zeta_sample_that_the_evaluators_reject(terms, star
     line = ty.morph_line(start, end, samples=3)
     with pytest.raises(ty.SceneError, match=r"^morph: .*no value"):
         ty.morph(map="zeta", terms=terms, alpha=0.0, items=[line])
-    # a toggle that hides the item does not let it through, and a region is checked at each of its vertices
     scene = ty.Scene("hidden")
     toggle = scene.toggle("extra", default=False)
     with pytest.raises(ty.SceneError, match="no value"):
@@ -438,11 +431,9 @@ def test_the_truncated_zeta_has_no_value_where_its_bound_is_not_finite_or_above_
     for s, terms in ((complex(-800.0, 0.0), 400), (complex(-2000.0, 0.0), 400), (complex(-150.0, 3.0), 400), (complex(-100.0, 3.0), 400)):
         with pytest.raises(ValueError, match="no value"):
             zeta(s, terms)
-    # the cancelled sum was 7e29 at -21.08 for 400 terms, which is rounding noise, and the bound M of rule `morph` is far above 1e12 there
     with pytest.raises(ValueError, match="no value"):
         zeta(complex(-21.08, 0.0), 400)
     assert abs(zeta(complex(-9.23, 0.0), 40)) < 1e12
-    # the denominator overflows at -2000, however few the terms are
     with pytest.raises(ValueError, match="no value"):
         zeta(complex(-2000.0, 0.0), 1)
 
@@ -452,7 +443,6 @@ def test_the_truncated_zeta_has_no_value_where_its_bound_is_not_finite_or_above_
     [(40, -10.0, -10.2), (100, -7.2, -7.4), (400, -4.8, -5.0)],
 )
 def test_the_truncated_zeta_has_a_value_down_to_a_real_part_that_the_terms_set(terms, last, first):
-    # on the real axis, M of rule `morph` passes 1e12 near -10.1 for 40 terms, near -7.3 for 100, and near -4.9 for 400
     assert math.isfinite(abs(zeta(complex(last, 0.0), terms)))
     with pytest.raises(ValueError, match="no value"):
         zeta(complex(first, 0.0), terms)

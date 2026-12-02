@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome the page of examples/zeta, at the size of a desktop and of a phone: the morph is drawn, and the
-// tooltip of the info icon opens by the pointer of a mouse, by the keyboard, and by a tap, without moving another part of the page. The
-// page is built by `build.py` with the runtime in src/pytycho/_static. The test is skipped where uv, the built runtime, or Chrome is
-// missing. The web job of CI has no uv, hence the test runs only on a machine with all three.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +28,6 @@ const READY = `(async () => {
     if (Date.now() - t0 > 30000) throw new Error('the page did not load: ' + __errors.join(' | ') + document.body.innerText.slice(0, 300));
     await new Promise((r) => setTimeout(r, 50));
   }
-  // the place and the size of every part of the page but the tooltip
   window.places = () =>
     [...document.querySelectorAll('header, header *, tycho-viewer')]
       .map((e) => [e.tagName, e.className, ...Object.values(e.getBoundingClientRect().toJSON()).map((v) => Math.round(v * 10) / 10)].join(' '));
@@ -109,7 +104,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
       });
 
       it('draws the critical line of the image in cyan at the end of the morph, and not at its start', async () => {
-        // the horizontal extent in px of the cyan pixels of the screenshot at a fraction of the loop, and 0 where there are none
         const cyan = async (fraction: number): Promise<number> => {
           await run(`await seek(${fraction})`);
           const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
@@ -133,7 +127,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         };
         const start = await cyan(0.2);
         const end = await cyan(0.98);
-        // the critical line is a stripe of a few px of the plane at first, and a spiral of the image, which is much wider, at the end
         expect(start).toBeGreaterThan(0);
         expect(start).toBeLessThan(12);
         expect(end).toBeGreaterThan(50);
@@ -144,7 +137,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         const before = await run<string[]>(`return places()`);
         const [x, y] = await iconCenter();
         expect((await tip()).hidden).toBe(true);
-        // the label is not the target of the explanation
         const label = await run<[number, number]>(
           `const r = document.querySelector('.terms span').getBoundingClientRect(); return [r.left + 4, r.top + r.height / 2];`,
         );
@@ -162,7 +154,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         expect((await tip()).hidden).toBe(true);
         expect(await run<string[]>(`return places()`)).toEqual(before);
-        // a left edge that an earlier place left near the right of the page does not squeeze the tooltip, which is measured when it opens
         await run(`document.querySelector('#tip').style.left = innerWidth - 30 + 'px'`);
         if (!phone) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: height - 5 });
         await press(x, y, phone);

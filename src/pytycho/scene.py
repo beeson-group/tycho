@@ -45,7 +45,6 @@ RULE = re.compile(r"[a-z][a-z0-9-]*: ")
 
 
 def _error(rule: str, message: str) -> SceneError:
-    """A :class:`SceneError` whose message opens with ``rule``, unless ``message`` already opens with a rule name."""
     return SceneError(message if RULE.match(message) else f"{rule}: {message}")
 
 
@@ -86,9 +85,6 @@ def _color(value: Any, what: str) -> str:
     if not isinstance(value, str) or not HEX.fullmatch(value):
         raise _error("scene", f"{what} is {value!r}, not a #rrggbb color")
     return value
-
-
-# scalars
 
 
 class Channel:
@@ -163,7 +159,6 @@ def rotation(axis: str, angle: Any) -> Rotation:
 
 
 def _scalar(value: Any, what: str, *, constant: bool = False) -> Any:
-    """The JSON of a number, an attribute, or a channel (section 2.2)."""
     if isinstance(value, Channel):
         if constant:
             raise SceneError(f"origin: {what} takes a number or an attribute, not a channel")
@@ -176,13 +171,9 @@ def _scalar(value: Any, what: str, *, constant: bool = False) -> Any:
 
 
 def _point(values: Any, what: str, *, channels: bool = False) -> list[Any]:
-    """A list of three scalars, which are constant unless ``channels``, as in the origin of a frame (rules `origin` and `body`)."""
     if isinstance(values, (str, bytes, Mapping)) or not isinstance(values, (Sequence, np.ndarray)) or len(values) != 3:
         raise SceneError(f"origin: {what} is {values!r}, not three scalars")
     return [_scalar(v, what, constant=not channels) for v in values]
-
-
-# handles
 
 
 class Frame:
@@ -214,18 +205,11 @@ def _id(value: Any) -> str:
 
 
 def _input_ref(value: Any, what: str, kind: str | None = None) -> dict[str, Any]:
-    """The reference ``{"input": id}`` to an input given as a handle or an id.
-
-    A handle of the wrong kind fails here, and an id of the wrong kind fails at the write.
-    """
     if isinstance(value, Input):
         if kind is not None and value.kind != kind:
             raise _error("input", f"{what} names {value.id!r}, which is a {value.kind}, not a {kind}")
         return value.to_json()
     return {"input": _check_id(value, what)}
-
-
-# layers and queries
 
 
 def by_tags(tags: Mapping[str, Any] | None = None, **kw: Any) -> dict[str, Any]:
@@ -315,7 +299,6 @@ def _unit_interval(value: Any, what: str) -> float:
 
 
 def _taper(value: Any, what: str) -> dict[str, float]:
-    """The trail taper ``trail.taper``, from ``(width, opacity)`` or from a dict with either key."""
     if isinstance(value, Mapping):
         spec = dict(value)
     elif isinstance(value, Sequence) and not isinstance(value, str) and len(value) == 2:
@@ -328,7 +311,6 @@ def _taper(value: Any, what: str) -> dict[str, float]:
 
 
 def _trail(value: Any, what: str) -> dict[str, Any]:
-    """A trail from a fraction or a dict of ``fraction`` and an optional ``taper``."""
     spec = dict(value) if isinstance(value, Mapping) else {"fraction": value}
     if "fraction" not in spec or set(spec) - {"fraction", "taper"}:
         raise SceneError(f"panel: {what} is a fraction or a dict of fraction and taper, not {value!r}")
@@ -339,7 +321,6 @@ def _trail(value: Any, what: str) -> dict[str, Any]:
 
 
 def _head(value: Any) -> bool | dict[str, Any]:
-    """The head of a trajectories layer, as a boolean or a marker dict with an optional ``glow`` (rule `head` and section 2.11)."""
     if isinstance(value, bool):
         return value
     if not isinstance(value, Mapping):
@@ -384,7 +365,6 @@ def _has_head(layer: Mapping[str, Any]) -> bool:
 
 
 def _named_colormap(value: Any, what: str, rule: str) -> Any:
-    """A colormap name, or a list of at least two #rrggbb colors (section 2.7)."""
     if isinstance(value, str):
         return _enum(value, COLORMAPS, f"{rule}: {what}")
     if isinstance(value, (Sequence, np.ndarray)) and not isinstance(value, (bytes, Mapping)) and len(value) >= 2:
@@ -393,7 +373,6 @@ def _named_colormap(value: Any, what: str, rule: str) -> Any:
 
 
 def _colormap(value: Any, what: str) -> Any:
-    """A colormap, or ``{"input": choice, "map": {value: colormap}}`` (section 2.7)."""
     if not isinstance(value, Mapping):
         return _named_colormap(value, f"the colormap of {what}", "panel")
     if set(value) != {"input", "map"} or not isinstance(value["map"], Mapping) or not value["map"]:
@@ -431,13 +410,9 @@ def _nonnegative(value: Any, what: str, rule: str = "timeline") -> float:
     return x
 
 
-# the timeline (section 2.11)
-
-
 def _keyframe_list(
     value: Any, what: str, *, low: float | None = None, high: float | None = None, positive: bool = False
 ) -> list[list[Any]]:
-    """A list of keyframes (rules `keyframes` and `ease`), from ``{"keyframes": [...]}`` or a list of ``(t, v)`` and ``(t, v, ease)``."""
     if isinstance(value, Mapping):
         if set(value) != {"keyframes"}:
             raise SceneError(f"keyframes: {what} is {{'keyframes': [...]}}, not {dict(value)!r}")
@@ -468,14 +443,12 @@ def _keyframed(value: Any, what: str, **bounds: Any) -> dict[str, Any]:
 
 
 def _opacity(value: Any, what: str) -> Any:
-    """An opacity in [0, 1], or keyframes of opacities (section 2.11)."""
     if isinstance(value, (Mapping, list, tuple)):
         return _keyframed(value, what, low=0.0, high=1.0)
     return _unit_interval(value, what)
 
 
 def _size(value: Any, what: str) -> Any:
-    """A positive size in CSS pixels, or keyframes of positive sizes (section 2.11)."""
     if isinstance(value, (Mapping, list, tuple)):
         return _keyframed(value, what, positive=True)
     return _positive(value, what)
@@ -504,7 +477,6 @@ def fade(
 
 
 def _layer_clock(value: Any, what: str) -> dict[str, Any]:
-    """The clock of a layer, ``{"channel": name}`` with a ``range`` or ``keyframes`` (rule `layer-clock`)."""
     if not isinstance(value, Mapping) or "channel" not in value:
         raise SceneError(f"layer-clock: the clock of {what} is a dict of a channel and a range or keyframes, not {value!r}")
     if extra := set(value) - {"channel", "range", "keyframes"}:
@@ -536,8 +508,6 @@ def layer_clock(channel: str, *, range: Sequence[float] | None = None, keyframes
 
 
 def _marker(value: Any, what: str, *, extra: Sequence[str] = (), color_spec: bool = False) -> dict[str, Any]:
-    """A marker ``{"shape", "size", "color", "edge", "edge_width", "opacity"}``, all keys optional. With ``color_spec``, the color may
-    be any color of a trajectories layer, as on a points layer."""
     if not isinstance(value, Mapping):
         raise SceneError(f"timeline: {what} is a dict of shape, size, color, edge, edge_width, and opacity, not {value!r}")
     if unknown := set(value) - {"shape", "size", "color", "edge", "edge_width", "opacity", *extra}:
@@ -553,7 +523,6 @@ def _marker(value: Any, what: str, *, extra: Sequence[str] = (), color_spec: boo
         out["edge"] = _color(value["edge"], f"the edge of {what}")
     if "edge_width" in value:
         w = value["edge_width"]
-        # an edge width may thin as the marker grows, e.g. a pulse
         out["edge_width"] = (
             _keyframed(w, f"the edge width of {what}", low=0.0)
             if isinstance(w, (Mapping, list, tuple))
@@ -600,7 +569,6 @@ def _box(value: Any, what: str) -> dict[str, Any]:
 
 
 def _text_style(value: Mapping[str, Any], what: str, out: dict[str, Any]) -> None:
-    """The keys that a label and a text overlay share: align, baseline, size, color, weight, linespacing, box, and opacity."""
     if "align" in value:
         out["align"] = _enum(value["align"], ("start", "center", "end"), f"timeline: the align of {what}")
     if "baseline" in value:
@@ -623,7 +591,6 @@ FORMAT_KEYS = ("width", "digits", "decimals", "grouping", "factor", "offset")
 
 
 def _format(p: Mapping[str, Any], out: dict[str, Any]) -> None:
-    """The number format of a part: digits or decimals, grouping, factor, and offset (rule `timeline-parts`)."""
     if "digits" in p and "decimals" in p:
         raise SceneError("timeline-parts: a part gives both digits and decimals, not one")
     if "digits" in p:
@@ -646,7 +613,6 @@ def _format(p: Mapping[str, Any], out: dict[str, Any]) -> None:
 
 
 def _text_part(p: Any) -> Any:
-    """One part of a readout, a label, or a text overlay (section 2.9 and rule `timeline-parts`)."""
     if isinstance(p, str):
         return p
     if isinstance(p, Input):
@@ -721,7 +687,6 @@ def _text_part(p: Any) -> Any:
 
 
 def _text_parts(value: Any, what: str) -> Any:
-    """A text, as a string or a list of parts (rule `label`)."""
     if isinstance(value, str):
         return value
     if isinstance(value, (Input, Channel, Attr, Mapping)):
@@ -732,7 +697,6 @@ def _text_parts(value: Any, what: str) -> Any:
 
 
 def _static_text(value: Any, what: str) -> Any:
-    """A text of strings, ``sub`` parts, and ``sup`` parts only, e.g. ``["λ", ty.sub("r1")]``. ``what`` opens with the rule."""
     if isinstance(value, str):
         return value
     if isinstance(value, (bytes, Mapping)) or not isinstance(value, Sequence):
@@ -788,7 +752,6 @@ def roc_status(poles: Any, period: Any = 1.0) -> dict[str, Any]:
 
 
 def _anchor(value: Any) -> dict[str, Any]:
-    """The anchor of a label (rule `label`)."""
     if not isinstance(value, Mapping):
         raise SceneError(f"label: a label's anchor is at_point, at_member, or at_screen, not {value!r}")
     if "point" in value:
@@ -839,7 +802,6 @@ def _color_spec(value: Any, what: str) -> Any:
     if isinstance(value, str):
         return _color(value, what)
     if isinstance(value, Mapping) and "thresholds" in value:
-        # a color by thresholds of a channel (section 2.7)
         if set(value) != {"channel", "thresholds", "colors"}:
             raise SceneError(f"timeline: {what} by thresholds is a dict of channel, thresholds, and colors, not {dict(value)!r}")
         cuts = value["thresholds"]
@@ -875,8 +837,6 @@ def _color_spec(value: Any, what: str) -> Any:
 
 
 def _color_data(ts: Any, color: Any, where: str, rule: str = "panel") -> list[str]:
-    """The faults of a color over a channel or a parameter, or by thresholds of a channel, on a trajectory set that lacks it. They are
-    reported under ``rule``."""
     out = []
     if isinstance(color, Mapping):
         if "channel" in color and color["channel"] not in ts.channels[0]:
@@ -894,7 +854,6 @@ def threshold_color(channel: str, thresholds: Sequence[float], colors: Sequence[
 
 
 def _check_layer(layer: Any) -> dict[str, Any]:
-    """A layer dict in the form that the schema and section 2.7 define, with every value checked."""
     if not isinstance(layer, Mapping) or "kind" not in layer:
         raise SceneError(f"panel: a layer is a dict with a kind, not {layer!r}")
     kind = _enum(
@@ -1259,7 +1218,6 @@ def _morph_coord(value: Any, *, nyquist: bool = True) -> Any:
 
 
 def _check_zeta_samples(items: Sequence[Mapping[str, Any]], terms: int) -> None:
-    """Rejects a zeta morph with a sample at which the sum has no value, as the evaluators do, also in an item that a toggle hides."""
     for item in items:
         if item["kind"] == "line":
             (u0, v0), (u1, v1) = item["from"], item["to"]
@@ -1877,12 +1835,10 @@ def surface(
 
 
 def _offers_camera_switch(panel: Mapping[str, Any]) -> bool:
-    """Whether the shown panels of a declared panel have the camera switch (rule `camera-switch`), which a parameter panel does not have."""
     return panel.get("kind") != "parameters" and panel.get("camera_switch", True)
 
 
 def _check_parameter_layer(layer: Any) -> dict[str, Any]:
-    """A layer of a parameter panel in the form that the schema and rule `parameter-panel` define, with every value checked."""
     if not isinstance(layer, Mapping) or "sets" not in layer:
         raise SceneError(f"parameter-panel: a layer of a parameter panel is {layer!r}, not parameter_layer(sets)")
     if extra := set(layer) - {"sets", "input", "color", "line"}:
@@ -1951,7 +1907,6 @@ def _node(value: Any) -> dict[str, Any]:
 
 
 def _leaves(node: Mapping[str, Any]) -> list[str]:
-    """The ids of the shown panels that a layout names, in order."""
     return [node["id"]] if node["kind"] == "panel" else _leaves(node["a"]) + _leaves(node["b"])
 
 
@@ -2132,7 +2087,6 @@ def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
 
 
 def _entry(value: Any) -> dict[str, Any]:
-    """A legend entry, ``{"label"}`` with a ``line``, a ``marker``, or ``colors``."""
     if not isinstance(value, Mapping) or "label" not in value:
         raise SceneError(f"timeline: a legend entry is a dict with a label, not {value!r}")
     if extra := set(value) - {"label", "line", "marker", "colors"}:
@@ -2174,9 +2128,6 @@ def entry(
         if value is not None:
             spec[key] = value
     return _entry(spec)
-
-
-# trajectory sets
 
 
 def _check_points2d_list(value: Any, what: str, min_p: int, max_p: int | None) -> list[list[float]]:
@@ -2346,7 +2297,7 @@ class TrajectorySet:
                     per_trajectory.append(tree.transform(p3, self.frame, fid, self._context(i)))
                 in_frames.append(per_trajectory)
             kept = select(in_frames, n=n, tolerance=tolerance, keep=keep)
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             raise SceneError(f"trajectory-set: trajectory set {self.id!r} cannot be thinned: {exc}") from None
         self.kept = [np.array(k, dtype=np.int64) for k in kept]
         for k in self.kept:
@@ -2360,9 +2311,6 @@ class TrajectorySet:
             [p[k] for p, k in zip(self.positions, self.kept, strict=True)],
             [{n: v[k] for n, v in c.items()} for c, k in zip(self.channels, self.kept, strict=True)],
         )
-
-
-# the scene
 
 
 class Scene:
@@ -2398,7 +2346,6 @@ class Scene:
         arr = np.asarray(values, dtype=np.float64)
         if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2:
             raise SceneError(f"surface: grid array {name!r} must have 2d shape with at least 2x2 samples, got {arr.shape}")
-        # a value that is finite in float64 may overflow in float32
         with np.errstate(over="ignore"):
             stored = arr.astype(dtype)
         if not np.all(np.isfinite(stored)):
@@ -2407,7 +2354,6 @@ class Scene:
         return name
 
     def _check_rational_defaults(self, src: Mapping[str, Any], where: str) -> list[str]:
-        """The failures of a rational surface whose inputs default to a function that the evaluators reject (rule `surface`)."""
 
         def default(ref: Mapping[str, Any]) -> list[Any] | None:
             spec = self._inputs.get(ref["input"])
@@ -3072,8 +3018,6 @@ class Scene:
             out["opacity"] = _opacity(opacity, "the opacity of a legend")
         self._overlays.append(out)
 
-    # output
-
     def to_document(self) -> dict[str, Any]:
         """The scene document, ``scene.tys``, as a plain dict that does not share any object with the scene."""
         if self._clock is None:
@@ -3081,7 +3025,6 @@ class Scene:
         if not self._panels:
             raise SceneError("panel: the scene does not have a panel")
         doc: dict[str, Any] = {"format": "tycho-scene", "version": "0.6"}
-        # a reader that does not implement a feature of section 4 then rejects the scene (rule `version`)
         layers = [layer for panel in self._panels.values() if "kind" not in panel for layer in panel["layers"]]
         requires = [
             f
@@ -3177,13 +3120,7 @@ class Scene:
             raise SceneError("scene: the scene breaks these rules:\n" + "\n".join(f"  {f}" for f in failures))
         return copy.deepcopy(doc)
 
-    # the write-time check
-
     def _check(self, doc: dict[str, Any]) -> list[str]:
-        """Every failure of the cross-references and of the rules that hold for the whole scene.
-
-        The rules that depend on an input are checked for every combination of choice values.
-        """
         failures: list[str] = []
         if not self._sets:
             failures.append("trajectory-set: the scene does not have a trajectory set")
@@ -3228,7 +3165,6 @@ class Scene:
             failures += self._check_control(control, combos)
         for readout in self._readouts:
             failures += self._check_readout(readout, doc["initial"], panel_ok, combos)
-        # the parts of a text overlay are read through the first panel in layout order, as a caption is (rule `timeline-parts`)
         for overlay in self._overlays:
             if overlay["kind"] == "text" and isinstance(overlay["text"], list):
                 failures += self._check_readout({"place": "caption", "parts": overlay["text"]}, doc["initial"], panel_ok, combos)
@@ -3253,8 +3189,6 @@ class Scene:
         return out
 
     def _check_clock_channels(self, clock: Mapping[str, Any]) -> list[str]:
-        """Checks that each clock channel, as stored, is strictly monotone and finite along every trajectory, with a finite span (rule
-        `monotone-clock-channel`)."""
         out = []
         for name in clock["channels"]:
             if name == INDEX:
@@ -3279,8 +3213,6 @@ class Scene:
         return out
 
     def _channel_dtype(self, ts: TrajectorySet, name: str) -> str:
-        """The stored dtype of a channel. It is the dtype given in ``channel_dtypes``, else float64 for a clock
-        channel that float32 would spoil (see :meth:`trajectory_set`), else the trajectory set's dtype."""
         if name in ts.channel_dtypes:
             return ts.channel_dtypes[name]
         if ts.dtype == "float64" or self._clock is None or name not in self._clock_names():
@@ -3291,15 +3223,12 @@ class Scene:
             d = np.diff(rounded)
             if not (np.all(d > 0) or np.all(d < 0)):
                 return "float64"
-            # compare each step with the larger rounding error of its two ends
             error = np.abs(rounded - exact)
             if np.any(np.maximum(error[:-1], error[1:]) > 0.01 * np.abs(np.diff(exact))):
                 return "float64"
         return ts.dtype
 
     def _clock_names(self) -> set[str]:
-        """The channels that a clock reads: those of the scene's clock and those of every layer clock (rules `sample-fraction` and
-        `layer-clock`)."""
         names = set(self._clock["channels"]) if self._clock is not None else set()
         for panel in self._panels.values():
             for layer in panel["layers"]:
@@ -3325,7 +3254,6 @@ class Scene:
         return out
 
     def _check_references(self, pid: str, panel: Mapping[str, Any]) -> list[str]:
-        """Checks that every name in a panel refers to a declared frame, body, trajectory set, or input of the right kind."""
         out = []
         where = f"panel {pid!r}"
         if isinstance(panel["frame"], Mapping):
@@ -3436,8 +3364,6 @@ class Scene:
         return out
 
     def _check_colormap(self, cmap: Mapping[str, Any], where: str) -> list[str]:
-        """Checks that a colormap keyed on an input refers to a choice, and that its map gives a colormap for every value
-        of the choice and only for these values (section 2.7)."""
         what = f"panel: a colormap of {where}"
         broken = self._check_input(cmap["input"], "choice", what)
         if broken:
@@ -3451,11 +3377,9 @@ class Scene:
         return out
 
     def _choices_of(self, panel: Mapping[str, Any]) -> set[str]:
-        """The choice inputs on which the frame of a panel and the trajectory sets of its reference trajectory and layers depend."""
         used = set()
         if isinstance(panel["frame"], Mapping):
             used.add(panel["frame"]["input"])
-        # the frame of an inset box's target panel, which may be a choice too (rule `inset-box`)
         for layer in panel["layers"]:
             target = self._panels.get(layer["panel"]) if layer["kind"] == "inset_box" else None
             if target is not None and isinstance(target.get("frame"), Mapping):
@@ -3470,7 +3394,6 @@ class Scene:
         return {v["input"] for v in query.get("tags", {}).values() if isinstance(v, Mapping)}
 
     def _check_state(self, state: Mapping[str, Any]) -> list[str]:
-        """Checks section 2.8 and rule `input-scope` on the initial state."""
         out = []
 
         def held(values: Mapping[str, Any], where: str, scope: str) -> None:
@@ -3541,15 +3464,11 @@ class Scene:
     def _check_panel(
         self, pid: str, panel: Mapping[str, Any], values: Mapping[str, str], tree: FrameTree | None, clock: Mapping[str, Any]
     ) -> list[str]:
-        """Checks rules `origin`, `transform-channels`, `set-query`, `members`, `clock-channel-carried`, `revolutions`, and the drawing
-        references for one panel, at one combination of choice values."""
         out = []
         frame = values[panel["frame"]["input"]] if isinstance(panel["frame"], Mapping) else panel["frame"]
         where = f"panel {pid!r} with {dict(values)}" if values else f"panel {pid!r}"
 
         def through(ts: TrajectorySet, src: str, what: str, body: str | None = None) -> None:
-            """Checks rules `transform-channels` and `origin` for a trajectory set evaluated from src, or from the position of body, to the
-            display frame."""
             if tree is None:
                 return
             channels, attrs = tree.requirements(src, frame) if body is None else tree.body_requirements(body, frame)
@@ -3563,8 +3482,6 @@ class Scene:
                     if scale.get("factor", 1.0) * ts.attrs[scale["attr"]] + scale.get("offset", 0.0) == 0.0:
                         out.append(f"origin: {where}: the scale of frame {fid!r} is zero for trajectory set {ts.id!r}")
                 elif isinstance(scale, Mapping) and "channel" in scale:
-                    # check every revolution that a trail or a reveal can reach, from -n to n - 1 for a clock of n revolutions (rules
-                    # `trail-wrap` and `revolutions`)
                     revolutions = range(-clock.get("revolutions", 1), clock.get("revolutions", 1)) if ts.periodic else range(1)
                     for i, c in enumerate(ts._stored()[1]):
                         stored = c[scale["channel"]].astype(ts.dtype).astype(np.float64)
@@ -3576,7 +3493,6 @@ class Scene:
         def clocked(ts: TrajectorySet, what: str, layer: Mapping[str, Any] | None = None) -> None:
             own = layer.get("clock") if layer is not None else None
             if own is not None:
-                # a layer with a clock of its own reads its channel, in one revolution (rule `layer-clock`)
                 name = own["channel"]
                 if name == INDEX:
                     return
@@ -3638,8 +3554,6 @@ class Scene:
                     )
                 elif matched:
                     ts = matched[0]
-                    # a layer in the reference trajectory's context reads the edges from the frame of its set on the reference trajectory's
-                    # set (rule `read-from`)
                     if layer.get("read_from") != "reference":
                         through(ts, ts.frame, "its trajectories")
                     elif len(references) == 1:
@@ -3731,8 +3645,6 @@ class Scene:
                             out.append(f"control: {where}: a label names attribute {part['attr']!r}, which trajectory set {d.id!r} lacks")
                         if "channel" in part and part["channel"] not in d.channels[0]:
                             out.append(f"control: {where}: a label names channel {part['channel']!r}, which trajectory set {d.id!r} lacks")
-        # a camera keyframe's targets take a reading on the member of a trajectories layer (rules `camera-keyframes` and
-        # `clock-channel-carried`)
         for key in (panel.get("camera") or {}).get("keyframes", []):
             for target in key.get("follow", []):
                 layer = panel["layers"][target["layer"]]
@@ -3751,8 +3663,6 @@ class Scene:
         return out
 
     def _check_parameter_panel(self, pid: str, panel: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:
-        """Checks rule `parameter-panel` for one parameter panel, at every combination of the values of the choices that give its axes
-        and its trajectory sets."""
         out = []
         used: set[str] = set()
         for key in ("x", "y"):
@@ -3823,7 +3733,6 @@ class Scene:
                 out += self._check_input(control["preset_input"], "choice", "control: preset_input")
             if "show_time_domain" in control:
                 out += self._check_input(control["show_time_domain"], "toggle", "control: show_time_domain")
-            # a preset outside the counts of its inputs could not be applied
             for preset in control.get("presets", []):
                 for key, iid in (("poles", control["input"]), ("zeros", control.get("secondary_input"))):
                     spec = self._inputs.get(iid) if iid is not None else None
@@ -3870,8 +3779,6 @@ class Scene:
         panel_ok: Mapping[str, bool],
         combos: Callable[[set[str]], list[dict[str, str]]],
     ) -> list[str]:
-        """Checks section 2.9: an input part names an input, and the trajectory set of every possible reference trajectory carries
-        each part that is read on the reference trajectory."""
         out = []
         parts = [p for p in readout["parts"] if isinstance(p, Mapping)]
         for part in parts:
@@ -3887,7 +3794,6 @@ class Scene:
             return out
         shown_ids = list(state["panels"])
         if readout["place"] != "panel":
-            # a caption is read through the first shown panel in layout order that does not show a parameter panel (section 2.9)
             declared = {sid: self._panels.get(shown["panel"], {}) for sid, shown in state["panels"].items()}
             shown_ids = [sid for sid in _leaves(state["layout"]) if "kind" not in declared.get(sid, {})][:1]
         for sid in shown_ids:
@@ -3966,7 +3872,6 @@ class Scene:
 
 
 def _edges_used(tree: FrameTree, src: str, dst: str, _stack: tuple[str, ...] = ()) -> set[str]:
-    """The frames whose edge is evaluated to take a point from ``src`` to ``dst``, through body origins too."""
     up, down = tree.path(src, dst)
     used: set[str] = set()
     for fid in up + down:

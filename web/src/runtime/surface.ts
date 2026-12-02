@@ -1,9 +1,3 @@
-/**
- * Three-dimensional height-field surface layer for WebGL (rule `surface` of spec/tycho-scene.md).
- *
- * Evaluates closed-form rational Laplace/Z-transform magnitudes, smooth ceiling clamps, diffuse lighting,
- * anti-aliased grid grooves, causal ROC shading, Fourier slices, and floor pole/zero markers at 120 fps.
- */
 import * as THREE from 'three';
 import { fail } from '../errors.js';
 import { evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, polyRoots } from '../evaluate/complex.js';
@@ -19,7 +13,7 @@ const COLOR_STABLE = '#b06ef3';
 const COLOR_UNSTABLE = '#f0a050';
 const COLOR_MARGINAL = '#5b9bd5';
 
-const RATIONAL_HELPERS = /* glsl */ `
+const RATIONAL_HELPERS = `
 uniform int uMode;
 uniform int uNPoles;
 uniform int uNZeros;
@@ -88,7 +82,7 @@ float mapH(float mag) {
 }
 `;
 
-const SURFACE_RATIONAL_VS = /* glsl */ `
+const SURFACE_RATIONAL_VS = `
 invariant gl_Position;
 attribute vec2 aXY;
 varying float vHeight;
@@ -130,7 +124,7 @@ void main() {
 }
 `;
 
-const SURFACE_GRID_VS = /* glsl */ `
+const SURFACE_GRID_VS = `
 invariant gl_Position;
 attribute float aVal;
 attribute vec4 aNeighbors;
@@ -171,7 +165,7 @@ void main() {
 }
 `;
 
-const SURFACE_FS = /* glsl */ `
+const SURFACE_FS = `
 precision highp float;
 uniform sampler2D uRamp;
 uniform float uColorLo;
@@ -200,7 +194,7 @@ void main() {
 }
 `;
 
-const SURFACE_RATIONAL_FS = /* glsl */ `
+const SURFACE_RATIONAL_FS = `
 precision highp float;
 ${RATIONAL_HELPERS}
 uniform sampler2D uRamp;
@@ -258,14 +252,14 @@ void main() {
 }
 `;
 
-const DEPTH_ONLY_FS = /* glsl */ `
+const DEPTH_ONLY_FS = `
 precision highp float;
 void main() {
   gl_FragColor = vec4(0.0);
 }
 `;
 
-const RATIONAL_DEPTH_FS = /* glsl */ `
+const RATIONAL_DEPTH_FS = `
 precision highp float;
 uniform int uMode;
 uniform float uCutout;
@@ -279,7 +273,7 @@ void main() {
 }
 `;
 
-const ROC_VS = /* glsl */ `
+const ROC_VS = `
 varying vec2 vXY;
 void main() {
   vXY = position.xy;
@@ -287,7 +281,7 @@ void main() {
 }
 `;
 
-const ROC_FS = /* glsl */ `
+const ROC_FS = `
 precision highp float;
 uniform int uMode;
 uniform float uThreshold;
@@ -306,7 +300,7 @@ void main() {
 }
 `;
 
-const SLICE_VS = /* glsl */ `
+const SLICE_VS = `
 uniform float uGrow;
 uniform float uMinZ;
 attribute float aArc;
@@ -319,7 +313,7 @@ void main() {
 }
 `;
 
-const SLICE_FS = /* glsl */ `
+const SLICE_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -331,7 +325,7 @@ void main() {
 }
 `;
 
-const STEM_FS = /* glsl */ `
+const STEM_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -429,7 +423,6 @@ function stabilityRgb(val: number, threshold: number): [number, number, number] 
 const MAX_CONT_SAMPLES = 256;
 const MAX_STEMS = 256;
 
-/** Draws a 3D surface layer along with optional causal ROC, Fourier slices, and floor markers. */
 export class SurfaceDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -475,7 +468,6 @@ export class SurfaceDraw implements Draw {
   private cachedConverges = true;
   private cachedZPoles: [number, number][] = [];
   private cachedZNum: [number, number][] = [];
-  /** The zeros of a rational surface in z, i.e. the roots of its numerator. */
   private cachedZZeros: [number, number][] = [];
 
   constructor(ctx: DrawContext, layer: SurfaceLayer, key: string) {
@@ -674,7 +666,6 @@ export class SurfaceDraw implements Draw {
       this.contCurtainMesh.frustumCulled = false;
       this.group.add(this.contCurtainMesh);
 
-      // Build crossed horizontal + vertical bold ribbon (4 vertices per sample)
       this.contLinePos = new Float32Array(MAX_CONT_SAMPLES * 4 * 3);
       this.contLineArc = new Float32Array(MAX_CONT_SAMPLES * 4);
       const lZOff = new Float32Array(MAX_CONT_SAMPLES * 4);
@@ -725,7 +716,6 @@ export class SurfaceDraw implements Draw {
     if (layer.slices?.discrete !== undefined) {
       const dColor = layer.slices.discrete.color ?? '#5b9bd5';
       const dRgb = hexRgb(dColor);
-      // Two crossed vertical quads per stem (8 vertices, 12 indices per stem)
       this.stemPos = new Float32Array(MAX_STEMS * 8 * 3);
       const sZOff = new Float32Array(MAX_STEMS * 8);
       for (let i = 0; i < MAX_STEMS; i++) {
@@ -1021,7 +1011,6 @@ export class SurfaceDraw implements Draw {
           for (let i = 0; i < pts.length; i++) {
             const [x, y, h] = pts[i]!;
             const b = i * 24;
-            // X-oriented stem quad
             this.stemPos[b] = x - sw;
             this.stemPos[b + 1] = y;
             this.stemPos[b + 2] = 0;
@@ -1034,7 +1023,6 @@ export class SurfaceDraw implements Draw {
             this.stemPos[b + 9] = x + sw;
             this.stemPos[b + 10] = y;
             this.stemPos[b + 11] = h;
-            // Y-oriented stem quad
             this.stemPos[b + 12] = x;
             this.stemPos[b + 13] = y - sw;
             this.stemPos[b + 14] = 0;

@@ -1,4 +1,3 @@
-// Tests the copy of a panel's static layers under Node, with a stub in place of the WebGL renderer.
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneTheme } from '../src/runtime/colors';
@@ -7,7 +6,6 @@ import { overlaps, Shared, PanelAreaRenderer } from '../src/runtime/renderer';
 import type { Keyframes, Layout, PointsLayer, Scene, State } from '../src/scene';
 import { baseScene, MemoryStore } from './helpers';
 
-/** Copies a panel's region `r` into a target of 782 by 600 px, and returns where the copy ends. */
 function copyEnd(r: THREE.Vector4): { x: number; y: number } {
   let end = { x: 0, y: 0 };
   const gl = {
@@ -25,7 +23,6 @@ function copyEnd(r: THREE.Vector4): { x: number; y: number } {
 
 describe('the copy of static layers', () => {
   it('stops at the end of the target when the viewport is rounded up past it', () => {
-    // 626 CSS px at a pixel ratio of 1.25 are a viewport of 783 px and a drawing buffer of 782 px
     expect(copyEnd(new THREE.Vector4(0, 0, 783, 600))).toEqual({ x: 782, y: 600 });
     expect(copyEnd(new THREE.Vector4(400, 100, 383, 501))).toEqual({ x: 782, y: 600 });
   });
@@ -35,11 +32,6 @@ describe('the copy of static layers', () => {
   });
 });
 
-/**
- * A stand-in for three's renderer at a pixel ratio of 1, which keeps for every pixel of the underlay and of the canvas the number of
- * the panel whose static layers were drawn there, or 0. It does not draw the live layers, hence the canvas shows what the underlay
- * gives back, and `owner` gives the number of a panel's static scene, or null for a live scene.
- */
 class PixelGl {
   w = 0;
   h = 0;
@@ -60,7 +52,6 @@ class PixelGl {
       for (let i = Math.max(0, x); i < Math.min(this.w, x + w); i++) pixels[j * this.w + i] = typeof value === 'number' ? value : value(j * this.w + i);
   }
 
-  /** The numbers of the panels seen on the canvas in region `r`. */
   seen(r: THREE.Vector4): number[] {
     const out = new Set<number>();
     for (let j = r.y; j < r.y + r.w; j++) for (let i = r.x; i < r.x + r.z; i++) out.add(this.canvas[j * this.w + i]!);
@@ -80,7 +71,6 @@ class PixelGl {
   setScissorTest(): void {}
   setClearColor(): void {}
   clear(): void {
-    // only the frame clears the canvas, and a draw into the scratch target replaces all of it
     if (this.target === null) this.canvas.fill(0);
   }
   setViewport(x: number | THREE.Vector4, y = 0, w = 0, h = 0): void {
@@ -118,7 +108,6 @@ class PixelGl {
   }
 }
 
-/** A stage of 100 by 40 CSS pixels whose panels p1 and p2 draw one static trajectory each, without WebGL, laid out by `layout`. */
 function pixelStage(layout: Layout) {
   const scene = baseScene({ version: '0.4' });
   scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 's' }, members: 'all', reveal: 'none' }];
@@ -132,7 +121,6 @@ function pixelStage(layout: Layout) {
   return stageOf(scene, data, layout);
 }
 
-/** A stage of 100 by 40 CSS pixels whose panels p1 and p2 show the panel `main` of `scene`, without WebGL, laid out by `layout`. */
 function stageOf(scene: Scene, data: MemoryStore, layout: Layout) {
   const geometry = new GeometryCache(scene, data);
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
@@ -165,9 +153,7 @@ function stageOf(scene: Scene, data: MemoryStore, layout: Layout) {
     onChange: () => undefined,
   });
   const state: State = { clock: { channel: 'time' }, panels: { p1: { panel: 'main' }, p2: { panel: 'main' } }, layout };
-  // the timeline of the default clock lasts 8 s. a frame with shared inputs is drawn from a new state, as a frame after a slider moved is
   const at = (s: number, inputs?: State['inputs']) => stage.renderAt(inputs === undefined ? state : { ...state, inputs }, s / 8, 100, 40, 1);
-  /** The numbers of the panels that the canvas shows in panel `pid`'s region. */
   const shows = (pid: string): number[] => gl.seen(panels.get(pid).underlay);
   return { at, shows, panels };
 }
@@ -191,7 +177,6 @@ describe('the underlay shared by the panels', () => {
     expect(overlaps(r(-1, -1, -1, -1), r(0, 0, 100, 40))).toBe(false);
   });
 
-  // a panel that takes the whole stage for a while, then gives a side back, either the first one or the second
   for (const [name, keys, cover] of [
     [
       'the first panel',
@@ -216,10 +201,8 @@ describe('the underlay shared by the panels', () => {
       const { at, shows } = pixelStage(split(keys));
       at(6);
       expect([shows('p1'), shows('p2')]).toEqual([[1], [2]]);
-      // the covering panel draws its static layers over the whole underlay
       at(0);
       expect(shows(cover)).toEqual([Number(cover.slice(1))]);
-      // a seek back: the other panel returns to its region of 6 s, with its camera of 6 s
       at(7);
       expect([shows('p1'), shows('p2')]).toEqual([[1], [2]]);
     });
@@ -237,9 +220,7 @@ describe('the underlay shared by the panels', () => {
 describe('a points layer that the clock does not change', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  /** A stage whose panel p1 draws, as points, the member of a set of two rows that the parameter input k selects, and the positions of the points it draws. */
   function rowStage(layer: Partial<PointsLayer> = {}) {
-    // the texture of a marker is drawn on a canvas, which Node does not have
     const context = new Proxy({}, { get: () => () => undefined, set: () => true });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) });
     const scene = baseScene({ version: '0.4', inputs: { k: { kind: 'parameter', parameter: '@index', default: 0 } } });
@@ -259,13 +240,10 @@ describe('a points layer that the clock does not change', () => {
     const { at, panels } = stageOf(scene, data, { kind: 'panel', id: 'p1' });
     const sprites = () => panels.get('p1').draws.get(0).sprites;
     const drawn = (): number[] => Array.from(sprites().position.array.subarray(0, 3 * sprites().points.geometry.drawRange.count));
-    /** The colors of the points it draws, rounded to two decimals, and whether the sprites take them. */
     const colors = (): number[] =>
       Array.from(sprites().color.array.subarray(0, 3 * sprites().points.geometry.drawRange.count) as Float32Array, (c) => Math.round(100 * c) / 100);
     const tinted = (): boolean => sprites().points.material.vertexColors;
-    /** The marker that the texture of the sprites is drawn from. */
     const marker = (): { color?: string } => sprites().marker;
-    /** The number of times the points were filled, since three.js counts the uploads that a fill asks for. */
     const fills = (): number => sprites().position.version;
     return { at, drawn, colors, tinted, marker, fills };
   }

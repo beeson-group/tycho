@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome that a colorbar selects a member on a page that gives its arrays to the viewer with loadArrays. The
-// page of input-page.ts hears the event `tycho-input` and answers each with updateArrays. The bar is worked with a mouse, with the keys,
-// and on a phone with a finger. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,7 +41,6 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Loads the page at 900 by 600 px with a mouse, or as a phone held upright with a touch screen. */
   async function open(phone = false): Promise<void> {
     await chrome.send(
       'Emulation.setDeviceMetricsOverride',
@@ -57,9 +53,7 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
   }
 
   const frames = (count = 2): Promise<void> => chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await frame(); })()`);
-  /** The events `tycho-input` that the page heard since the last call. */
   const told = (): Promise<Told[]> => chrome.evaluate<Told[]>(`log.splice(0)`);
-  /** The point of the page at the share `t` of the bar, from its lower end. */
   const along = (t: number): Promise<{ x: number; y: number }> =>
     chrome.evaluate(`(() => { const r = bar().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - ${t} * r.height }; })()`);
   const mouse = async (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', t: number): Promise<void> => {
@@ -71,7 +65,6 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     for (const type of ['rawKeyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
     await frames();
   };
-  /** The value of the input `r`, the radius of the rosette that the page gave last, the value on the bar, and whether the bar is the element it was. */
   const shown = (): Promise<{ r: number | undefined; drawn: number; now: number; kept: boolean }> =>
     chrome.evaluate(`({ r: viewer.state.inputs?.r, drawn: drawn(), now: Number(bar().getAttribute('aria-valuenow')), kept: bar().kept === true })`);
 
@@ -84,13 +77,11 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     expect(await told()).toEqual([]);
   });
 
-  /** Expects the values of the events since the last call to be near `want`, to the precision of a pixel of the bar. */
   const toldNear = async (want: number[]): Promise<void> => {
     const values = (await told()).map((e) => e.value);
     expect(values).toHaveLength(want.length);
     values.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 2));
   };
-  /** Expects the input, the bar, and the rosette that the page drew to show `r`, to the precision of a pixel of the bar. */
   const showsNear = async (r: number): Promise<void> => {
     const s = await shown();
     expect(s.r).toBeCloseTo(r, 2);
@@ -110,7 +101,6 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await mouse('mouseMoved', -0.2);
     await mouse('mouseReleased', -0.2);
     expect((await told()).map((e) => e.value)).toEqual([0.2]);
-    // the drag is over, hence a move of the released mouse does not set the input
     await mouse('mouseMoved', 0.5);
     expect(await told()).toEqual([]);
     await showsNear(0.2);
@@ -137,7 +127,6 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await open();
     await mouse('mousePressed', 0.02);
     await toldNear([0.216]);
-    // fifteen moves within one task of the page, up the bar. Chrome sends the moves of a real pointer once per animation frame
     await chrome.evaluate(`(() => {
       const r = bar().getBoundingClientRect();
       for (let i = 6; i <= 20; i++) {

@@ -1,9 +1,3 @@
-/**
- * Parametric conformal morph layer for WebGL (rule `morph` of spec/tycho-scene.md).
- *
- * Allocates static region grids and instanced line-segment quads once per layer plan,
- * then updates only uniforms and optional dash arc-length buffers when `alpha` or `period` changes.
- */
 import * as THREE from 'three';
 import { conformalExp } from '../evaluate/complex.js';
 import { morphImage, morphPeriod, resolveMorphCoord, type LayerEnv } from '../evaluate/layers.js';
@@ -13,14 +7,13 @@ import type { MorphItem, MorphLayer } from '../scene.js';
 import { hexRgb, themed } from './colors.js';
 import { flatten, type Draw, type DrawContext } from './renderer.js';
 
-const CONFORMAL_GLSL = /* glsl */ `
+const CONFORMAL_GLSL = `
 vec2 cmul(vec2 a, vec2 b) {
   return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 vec2 conformalExp(vec2 s, float alpha, float period) {
   float denomA = (1.0 - alpha) * period + alpha;
   vec2 w = alpha * period * s;
-  // Float32 exp(w) - 1 loses precision below |w| < 1e-3, where |w|^4 / 120 < 1e-14 is below float32 epsilon.
   if (alpha < 1e-4 || length(w) < 1e-3) {
     vec2 sScaled = (period / denomA) * s;
     vec2 t2 = vec2(1.0 / 6.0, 0.0) + w / 24.0;
@@ -35,7 +28,6 @@ vec2 conformalExp(vec2 s, float alpha, float period) {
 }
 `;
 
-/** The map `zeta` is a linear homotopy to images that are summed once on the CPU, hence the shader only blends them. */
 const MAP_GLSL = {
   conformal_exp: `${CONFORMAL_GLSL}
 vec2 morphPoint(vec2 s, vec2 image) {
@@ -51,7 +43,7 @@ vec2 morphPoint(vec2 s, vec2 image) {
 
 type MapName = keyof typeof MAP_GLSL;
 
-const regionVs = (map: MapName) => /* glsl */ `
+const regionVs = (map: MapName) => `
 attribute vec2 aParam;
 ${map === 'zeta' ? 'attribute vec2 aImage;' : ''}
 uniform vec4 uRange;
@@ -69,7 +61,7 @@ void main() {
 }
 `;
 
-const REGION_FS = /* glsl */ `
+const REGION_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -92,7 +84,7 @@ void main() {
 }
 `;
 
-const lineVs = (map: MapName) => /* glsl */ `
+const lineVs = (map: MapName) => `
 attribute float aSide;
 attribute float aEnd;
 attribute vec2 aT;
@@ -150,7 +142,6 @@ void main() {
   clip.xy += (pxOff / halfRes) * clip.w;
   gl_Position = clip;
   float frac = (mix(t0, t1, aEnd) - aT.x) / max(1e-6, aT.y - aT.x);
-  // Estimate CSS pixels per world unit at this point for consistent dash cadence
   vec4 clipO = projectionMatrix * modelViewMatrix * vec4(p0, 0.001, 1.0);
   vec4 clipX = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.05, 0.0), 0.001, 1.0);
   vec4 clipY = projectionMatrix * modelViewMatrix * vec4(p0 + vec2(0.0, 0.05), 0.001, 1.0);
@@ -161,7 +152,7 @@ void main() {
 }
 `;
 
-const LINE_FS = /* glsl */ `
+const LINE_FS = `
 precision highp float;
 uniform vec3 uColor;
 uniform float uOpacity;
@@ -173,6 +164,10 @@ void main() {
   gl_FragColor = vec4(uColor, uOpacity);
 }
 `;
+
+const STENCIL_VALUES = 256;
+const FIRST_MORPH_LINE_MARK = 128;
+const MORPH_LINE_MARKS_PER_LAYER = 16;
 
 type RegionItem = Extract<MorphItem, { kind: 'region' }>;
 type LineItem = Extract<MorphItem, { kind: 'line' }>;
@@ -189,7 +184,6 @@ interface RegionEntry {
   v1: number;
   nu: number;
   nv: number;
-  /** The images of the vertices under the map zeta at alpha = 1, in x and y, or null under the map conformal_exp. */
   images: Float64Array | null;
 }
 
@@ -206,7 +200,6 @@ interface LineEntry {
   lastPeriod: number;
   from: [number, number];
   to: [number, number];
-  /** The images of the samples under the map zeta at alpha = 1, in x and y, or null under the map conformal_exp. */
   images: Float64Array | null;
 }
 
@@ -245,10 +238,6 @@ function buildRegionGeometry(nu: number, nv: number, images: Float64Array | null
   return g;
 }
 
-/**
- * The images of the items of a zeta layer, summed once for as long as the layer lives, hence a new draw of the same layer, as after
- * `updateArrays`, a change of the theme, or the restore of a lost context, does not sum them again.
- */
 const imageCache = new WeakMap<MorphLayer, WeakMap<MorphItem, { terms: number; images: Float64Array }>>();
 
 function cachedImages(layer: MorphLayer, item: MorphItem, compute: () => Float64Array): Float64Array {
@@ -261,7 +250,6 @@ function cachedImages(layer: MorphLayer, item: MorphItem, compute: () => Float64
   return images;
 }
 
-/** The images of the vertices of a region of a zeta layer at alpha = 1, in the order of `buildRegionGeometry`. */
 function regionImages(layer: MorphLayer, item: RegionItem, nu: number, nv: number): Float64Array {
   const [u0, u1] = [resolveMorphCoord(item.u[0], Number.NaN), resolveMorphCoord(item.u[1], Number.NaN)];
   const [v0, v1] = [resolveMorphCoord(item.v[0], Number.NaN), resolveMorphCoord(item.v[1], Number.NaN)];
@@ -277,7 +265,6 @@ function regionImages(layer: MorphLayer, item: RegionItem, nu: number, nv: numbe
   return out;
 }
 
-/** The images of the samples of a line of a zeta layer at alpha = 1. */
 function lineImages(layer: MorphLayer, item: LineItem, samples: number): Float64Array {
   const [fx, fy] = [resolveMorphCoord(item.from[0], Number.NaN), resolveMorphCoord(item.from[1], Number.NaN)];
   const [tx, ty] = [resolveMorphCoord(item.to[0], Number.NaN), resolveMorphCoord(item.to[1], Number.NaN)];
@@ -315,7 +302,6 @@ function buildLineGeometry(
   }
   g.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 2));
   if (images !== null) {
-    // the images of the two ends of each segment
     const pairs = new Float32Array(segs * 4);
     for (let i = 0; i < segs; i++) pairs.set(images.subarray(2 * i, 2 * i + 4), 4 * i);
     g.setAttribute('aImage', new THREE.InstancedBufferAttribute(pairs, 4));
@@ -333,7 +319,6 @@ function buildLineGeometry(
   return { geometry: g, distAttr, distArr };
 }
 
-/** Draws `morph` layer curves and regions using closed-form GPU shaders. */
 export class MorphDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -343,8 +328,7 @@ export class MorphDraw implements Draw {
   private lastAlpha = 0;
   private lastPeriod = 1;
 
-  /** `index` is the index of the layer in its panel, from which the stencil marks of its lines are taken. */
-  constructor(ctx: DrawContext, layer: MorphLayer, key: string, index: number) {
+  constructor(ctx: DrawContext, layer: MorphLayer, key: string, indexInPanel: number) {
     this.key = key;
     this.layer = layer;
     this.map = layer.map;
@@ -404,9 +388,8 @@ export class MorphDraw implements Draw {
             uOpacity: { value: 1 },
           },
         });
-        // The quads of two segments overlap at their joint, where a translucent line would be blended twice. Each solid line thus
-        // carries a mark of its own in 128 to 255, apart from the marks of the flat trajectories layers of a panel with fewer than 127 layers.
-        if (dash === undefined) flatten(material, 128 + ((16 * index + lines++) % 128));
+        if (dash === undefined)
+          flatten(material, FIRST_MORPH_LINE_MARK + ((MORPH_LINE_MARKS_PER_LAYER * indexInPanel + lines++) % (STENCIL_VALUES - FIRST_MORPH_LINE_MARK)));
         const mesh = new THREE.Mesh(geometry, material);
         mesh.frustumCulled = false;
         this.group.add(mesh);
@@ -521,7 +504,6 @@ export class MorphDraw implements Draw {
     }
   }
 
-  /** The image of the point u + j v, whose number among the vertices of the entry is `k`, at the progress and the period of the last update. */
   private imageOf(entry: MorphEntry, k: number, u: number, v: number): [number, number] {
     if (entry.images === null) return conformalExp(u, v, this.lastAlpha, this.lastPeriod);
     const a = this.lastAlpha;
@@ -533,7 +515,6 @@ export class MorphDraw implements Draw {
     for (const entry of this.entries) {
       if (!entry.mesh.visible) continue;
       if (entry.kind === 'region') {
-        // a zeta region is probed at all its vertices, which have the images, and a conformal_exp region at 5 by 5 points
         const cu = entry.images !== null ? entry.nu + 1 : 5;
         const cv = entry.images !== null ? entry.nv + 1 : 5;
         for (let j = 0; j < cv; j++) {

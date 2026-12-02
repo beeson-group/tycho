@@ -282,7 +282,6 @@ describe('arrows (arrow)', () => {
   it('blends the base and the tip at the reading, with the scale of an attribute', () => {
     const s = scene({ scale: { attr: 'k', factor: 2 } }, { k: 0.25 });
     validate(s, data(), state());
-    // at frame 2 of 4 the reading is 0.5, halfway between samples 0 and 1
     const r = evaluate(s, data(), state(), 2).panels.p1!.layers[0] as ArrowLayerResult;
     close(
       [r.members[0]!.base!, r.members[0]!.tip!],

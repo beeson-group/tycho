@@ -1,11 +1,3 @@
-// The record of the boxes of a page, by which a test in Chrome finds the parts that a change moved (hard invariant 7).
-
-/**
- * The script of the page side, as `window.audit`. `snap()` records the box of every element, its own text, its style, its attribute
- * `hidden`, and its children. `diff()` returns the outermost elements whose box moved since. It leaves out an element whose text,
- * style, or attribute `hidden` changed, together with its descendants, and an element whose children changed, without its
- * descendants. An element is matched across the two records by its identity.
- */
 export const AUDIT = `(() => {
   const ids = new WeakMap();
   let next = 0;

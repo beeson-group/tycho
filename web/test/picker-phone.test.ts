@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome that the pole-zero pad can be used on a phone, upright and on its side, i.e. that the pad stays
-// inside the panel area, that its toggle can be reached and opens and collapses it, and that its buttons are large enough for a finger.
-// The page shows the corpus scene complex-domains with a points_2d control and the f(t) strip, which is the tallest pad. The test runs
-// where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +13,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the picker test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/** A box in CSS pixels of the page. */
 interface Box {
   left: number;
   top: number;
@@ -30,11 +25,8 @@ interface Pad {
   area: Box;
   pad: Box;
   toggle: Box;
-  /** Whether the point in the middle of the toggle belongs to the toggle, hence a tap there reaches it. */
   toggleOnTop: boolean;
-  /** The buttons and the checkboxes with their labels, each after the body of the pad was scrolled to it. */
   controls: { name: string; box: Box; topmost: boolean }[];
-  /** The canvas of the pad, after the body of the pad was scrolled to it. */
   canvas: Box;
 }
 
@@ -91,7 +83,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Loads the page at a size of `width` by `height`, as a phone with a touch screen or as a desktop with a mouse. */
   async function open(width: number, height: number, phone: boolean): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 3 : 1, mobile: phone });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
@@ -140,7 +131,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
   }
 
-  /** Taps the middle of `box` with one finger. */
   async function tap(box: Box): Promise<void> {
     const point = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
     await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
@@ -182,7 +172,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       const at = JSON.stringify(opened);
       expect(opened.collapsed, at).toBe(false);
       expect(inside(opened.canvas, opened.area), at).toBe(true);
-      // the canvas keeps the proportions of its picture
       expect((opened.canvas.right - opened.canvas.left) / (opened.canvas.bottom - opened.canvas.top)).toBeCloseTo(224 / 172, 2);
       expect(opened.controls.map((c) => c.name)).toEqual(['Conjugate', 'Snap', '+Pole', '+Zero', 'Del']);
       for (const c of opened.controls) {

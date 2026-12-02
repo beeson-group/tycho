@@ -79,7 +79,7 @@ The controls of the page are the following.
 ```
 
 ```{only} not manifolds_page
-The page is not part of this build of the documentation. It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.2.0, and you can also build it from its input file, as the docstring of its script describes.
+The page is not part of this build of the documentation. It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.2.0, and you can also build it from its input file, as the [README of the example](https://github.com/beeson-group/tycho/tree/main/examples/manifolds) describes.
 ```
 ```{card-footer}
 [`examples/manifolds/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/manifolds/build.py)
@@ -172,7 +172,7 @@ The interactive page has a size of {{ periodic_orbit_catalog_size }}, about {{ p
 
 ```{only} not periodic_orbit_catalog_page
 The page is not part of this build of the documentation.
-It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file, as the docstring of its script describes.
+It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file, as the [README of the example](https://github.com/beeson-group/tycho/tree/main/examples/periodic-orbit-catalog) describes.
 ```
 ```{card-footer}
 [`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)

@@ -1,10 +1,9 @@
-# The lint job of .github/workflows/ci.yml runs these hooks, and Dependabot updates each rev monthly.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: "v6.0.0"
     hooks:
       - id: check-added-large-files
-        args: ["--maxkb=1024"]  # the conformance corpus has cases of several hundred KB
+        args: ["--maxkb=1024"]
       - id: check-case-conflict
       - id: check-merge-conflict
       - id: check-symlinks
@@ -32,7 +31,6 @@ repos:
         args: ["--fix", "--show-fixes"]
       - id: ruff-format
 
-  # pyright is used because src passes its standard mode as written, while mypy would need code changes
   - repo: https://github.com/RobertCraigie/pyright-python
     rev: "v1.1.414"
     hooks:
@@ -40,7 +38,6 @@ repos:
         files: ^(src|tests|examples)/
         additional_dependencies: ["numpy", "pytest", "jsonschema"]
 
-  # prettier runs in check mode, since the TypeScript follows web/.prettierrc.json and is reformatted by hand
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: "v3.10.1"
     hooks:
@@ -48,7 +45,7 @@ repos:
         entry: prettier --check --ignore-unknown
         files: ^web/(src|test|scripts)/
         types_or: [ts, javascript]
-        exclude: ^web/src/scene\.gen\.ts$  # web/scripts/gen-types.mjs writes it, and a test compares it verbatim
+        exclude: ^web/src/scene\.gen\.ts$
 
   - repo: https://github.com/codespell-project/codespell
     rev: "v2.4.3"

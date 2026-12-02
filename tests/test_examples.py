@@ -1,5 +1,3 @@
-"""The Broucke and the manifolds examples, built with a few members or arcs and skipped when their input files have not been downloaded."""
-
 from __future__ import annotations
 
 import ast
@@ -22,7 +20,6 @@ MANIFOLDS_INPUT = EXAMPLES / "manifolds" / "manifolds-input.tyd"
 
 
 def _example(name: str):
-    """The ``build.py`` module of an example, imported from the directory of the example."""
     spec = importlib.util.spec_from_file_location(f"{name}_build", EXAMPLES / name / "build.py")
     assert spec is not None
     assert spec.loader is not None
@@ -70,12 +67,9 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert len(doc["trajectory_sets"]) == 6
     out = evaluate(doc, container, doc["initial"], 120)
     layers = out["panels"]["inertial"]["layers"]
-    # the sparse subset holds every trajectory of a trajectory set of three, and the white trail has the head
     assert len(layers[0]["members"]) == len(layers[1]["members"]) == 3
     assert layers[4]["members"][0]["head"] is not None
-    # each frame is a declared panel with the colormap of the frame, hence Add panel offers the five frames and the parameter panel
     assert sorted(doc["panels"]) == sorted([*build.PANELS, "members"])
-    # the parameter panel plots the closure error against the eccentricity, and marks the member that the slider shows
     chart = out["panels"]["members"]
     assert chart["x"] == {"parameter": "eccentricity", "log": False}
     assert chart["y"] == {"parameter": "closure_error", "log": True}
@@ -85,10 +79,8 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert plotted["current"] == out["panels"]["inertial"]["layers"][4]["members"][0]["index"]
     assert doc["requires"] == ["panels.parameters"]
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
-    # the orbits are planar, hence the panels leave the camera switch out, and a parameter panel does not have one
     assert all(panel["camera_switch"] is False for panel in doc["panels"].values() if panel.get("kind") != "parameters")
     assert "camera_switch" not in doc["panels"]["members"]
-    # the pulsation scale rho and the time channel come from the input, with one value per stored sample
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape
     assert float(rho.min()) > 0.0
@@ -96,7 +88,6 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
 
 
 def _lines(out, panel: str, layer: int) -> list[int]:
-    """The number of vertices of every member's line in one layer of one panel."""
     return [len(m["line"]) for m in out["panels"][panel]["layers"][layer]["members"]]
 
 
@@ -124,40 +115,32 @@ def test_manifolds_example_builds_a_valid_scene(tmp_path):
     manifold_time = float(Container(MANIFOLDS_INPUT.read_bytes()).meta["manifold_time"])
     assert clock["range"][0] == -manifold_time
 
-    # the time of a stable leg increases along the stored trajectory and runs from the departure minus the manifold time
     offsets = container.array("halo-L1-stable-left/offsets")
     stable_time = container.array("halo-L1-stable-left/channels/time")[offsets[0] : offsets[1]]
     departure = container.array("halo-L1-stable-left/parameters/departure")
     assert bool(np.all(np.diff(stable_time) > 0))
     assert stable_time[0] == pytest.approx(departure[0] - manifold_time)
     assert stable_time[-1] < departure[0]
-    # a stable arc ends where it comes within the clearance of the orbit, and an unstable arc starts where it leaves it
     orbit = Container(MANIFOLDS_INPUT.read_bytes()).array("halo-L1-orbit/positions")
     for set_id, end in (("halo-L1-stable-left", -1), ("halo-L1-unstable-left", 0)):
         bounds = container.array(f"{set_id}/offsets")
         arc = container.array(f"{set_id}/positions")[bounds[0] : bounds[1]]
         gap = float(np.min(np.linalg.norm(orbit - arc[end], axis=1)))
         assert build.CLEARANCE <= gap < 1.5 * build.CLEARANCE
-    # the repeated orbit covers the clock range with a strictly increasing time
     orbit_time = container.array("halo-L1-orbit/channels/time")
     assert orbit_time[0] < clock["range"][0]
     assert orbit_time[-1] > clock["range"][1]
     assert bool(np.all(np.diff(orbit_time) > 0))
 
-    # layers 0 to 3 are the four legs, 4 the orbit, 5 and 6 the Earth and the Moon
     frame_count = clock["frame_count"]
     first, last = evaluate(doc, container, doc["initial"], 0), evaluate(doc, container, doc["initial"], frame_count - 1)
-    # at the start, every unstable arc is hidden and only the stable arc arriving at departure 0 shows, as its first sample
     assert _lines(first, "rotating", 2) == [0, 0, 0]
     assert sorted(_lines(first, "rotating", 0)) == [0, 0, 1]
-    # the arcs are complete once 20 of the 24 seconds have passed, and they are held to the end of the loop
     hold = evaluate(doc, container, doc["initial"], int(frame_count * 20.2 / 24))
     whole = [int(d) for d in np.diff(offsets)]
     assert _lines(hold, "rotating", 0) == _lines(last, "rotating", 0) == whole
     assert all(x > 0 for x in _lines(last, "rotating", 2))
-    # nothing is drawn with a head
     assert all(m.get("head") is None for layer in last["panels"]["rotating"]["layers"] for m in layer.get("members", []))
-    # the orbit trail is drawn throughout, and it differs between the rotating and the inertial frame
     rot = first["panels"]["rotating"]["layers"][4]["members"][0]["line"]
     inert = first["panels"]["inertial"]["layers"][4]["members"][0]["line"]
     assert len(rot) == len(inert) > 2
@@ -191,7 +174,6 @@ def test_board_example_builds_a_page_with_a_board_on_the_earth_moon_rotating_fra
     html_path = build.build(tmp_path, runtime=runtime)
     doc = json.loads((tmp_path / "board.tys").read_text(encoding="utf-8"))
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
-    # the libration points of the JPL Three-Body Periodic Orbits API for the Earth-Moon system, in the order L1 to L5
     jpl = [
         [0.836915125772357, 0.0],
         [1.15568216544488, 0.0],
@@ -232,7 +214,6 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
     assert any(layer.get("kind") == "surface" and layer.get("source") == "rational_z" for layer in z_layers)
     assert any(layer.get("kind") == "arrow" for layer in z_layers)
     assert doc["inputs"]["poles"]["bounds"] == [[-2.4, 1.6], [-3.2, 3.2]]
-    # the keyframes of the two cameras tell the story of the page, and its axes are not called x, y, and z
     assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
     html = html_path.read_text(encoding="utf-8")
     assert 'data-tycho="scene"' in html
@@ -274,11 +255,9 @@ def test_zeta_example_builds_a_valid_scene(tmp_path):
     assert (layer["map"], layer["terms"]) == ("zeta", build.TERMS)
     data = Container.read(tmp_path / "zeta.tyd")
     frames = doc["clock"]["frame_count"]
-    # no sample of the grid is at the pole, which the evaluator would reject
     plane = evaluate(doc, data, doc["initial"], 0)["panels"]["zeta"]["layers"][1]["items"]
     image = evaluate(doc, data, doc["initial"], frames - 1)["panels"]["zeta"]["layers"][1]["items"]
     assert len(plane) == len(image) == len(layer["items"])
-    # the critical line is the item of the thickest line. At the start it is the plane, and at the end it passes the first zero
     thickest = max((i for i, item in enumerate(layer["items"]) if item["kind"] == "line"), key=lambda i: layer["items"][i]["width"])
     omega = np.linspace(-build.LIMIT, build.LIMIT, len(plane[thickest]["points"]))
     assert np.allclose(np.array(plane[thickest]["points"])[:, :2], np.column_stack([np.full_like(omega, 0.5), omega]))
@@ -299,14 +278,11 @@ def test_the_zeta_example_shows_the_whole_plane_first_and_the_image_by_the_middl
     seconds = doc["clock"]["seconds"]
     steps = {step["id"]: step["at"] for step in doc["steps"]}
     layer = doc["panels"]["zeta"]["layers"][1]
-    # the poster is taken at the middle of the loop, which shows the image and not a deformed plane
     ramp = layer["alpha"]["keyframes"]
     assert (ramp[0][0], ramp[-1][0], ramp[-1][1]) == (0.0, steps["image"], 1.0)
     assert steps["image"] <= seconds / 2
-    # every line is drawn before the morph begins, hence the morph does not deform a line that is still appearing
     for item in layer["items"]:
         assert item["reveal"]["keyframes"][-1][0] <= steps["morph"]
-    # at the aspect 1.9 of the panels of a 1440 by 900 page, the first window holds every line up to |omega| = 16.8
     first = doc["panels"]["zeta"]["camera"]["keyframes"][0]
     assert first["width"] / 1.9 >= 2 * 16.8
     assert doc["panels"]["zeta"]["camera"]["keyframes"][-1]["at"] == steps["image"]

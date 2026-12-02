@@ -1,7 +1,3 @@
-// A small stand-in for the DOM, enough to build the viewer's controls (its chrome) under Node, since the project does not
-// depend on jsdom or happy-dom. The stand-in does not lay out elements or bubble events: an event reaches only the element it
-// is dispatched on, every box is empty, and every element has the size of the stage.
-
 type Listener = (ev: any) => void;
 
 export class FakeElement {
@@ -30,7 +26,6 @@ export class FakeElement {
   offsetWidth = 0;
   clientWidth = 800;
   clientHeight = 500;
-  // form properties are plain fields
   [key: string]: any;
 
   constructor(
@@ -98,7 +93,6 @@ export class FakeElement {
     return this.childNodes.filter((c) => c.tagName === 'OPTION');
   }
   private stored: string | undefined;
-  /** A select without a set value takes the value of its first option, as in a browser. */
   get value(): string {
     return this.stored ?? (this.tagName === 'SELECT' ? (this.options[0]?.value ?? '') : '');
   }
@@ -195,7 +189,6 @@ export class FakeDocument {
   readyState = 'complete';
   hidden = false;
   readonly body = new FakeElement(this, 'body');
-  /** The type of every listener added and not removed. */
   readonly listening: string[] = [];
   addEventListener(type: string): void {
     this.listening.push(type);
@@ -204,7 +197,6 @@ export class FakeDocument {
     const i = this.listening.indexOf(type);
     if (i >= 0) this.listening.splice(i, 1);
   }
-  /** Finds an element under `body` by `#id`, and throws on a string with a slash or a colon, as a browser does for most URLs. */
   querySelector(selector: string): FakeElement | null {
     if (/[/:]/.test(selector)) throw new SyntaxError(`${selector} is not a valid selector`);
     return walk(this.body).find((e) => `#${e.id}` === selector) ?? null;
@@ -217,12 +209,10 @@ export class FakeDocument {
   }
 }
 
-/** Every element under `root`, depth first, `root` first. */
 export function walk(root: FakeElement): FakeElement[] {
   return [root, ...root.childNodes.flatMap(walk)];
 }
 
-/** The elements under `root` whose class list holds every class of `cls`, a space-separated list. */
 export function byClass(root: FakeElement, cls: string): FakeElement[] {
   const want = cls.split(' ');
   return walk(root).filter((e) => want.every((c) => e.classList.contains(c)));
@@ -232,11 +222,9 @@ export function byTag(root: FakeElement, tag: string): FakeElement[] {
   return walk(root).filter((e) => e.tagName.toLowerCase() === tag);
 }
 
-/** Installs the fake `document`, a minimal `window`, and an in-memory `localStorage`, and returns a function that takes them away. */
 export function installDom(): { doc: FakeDocument; uninstall: () => void } {
   const g = globalThis as Record<string, unknown>;
   const names = ['document', 'window', 'cancelAnimationFrame', 'requestAnimationFrame', 'localStorage'];
-  // the descriptors are saved, since reading the localStorage getter that Node defines prints a warning
   const saved = names.map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
   const doc = new FakeDocument();
   const stored = new Map<string, string>();
@@ -249,7 +237,6 @@ export function installDom(): { doc: FakeDocument; uninstall: () => void } {
     },
   });
   const listeners = new FakeElement(doc, 'window');
-  // the timers set through `window`, e.g. the one that saves the state of a viewer, are cancelled on uninstall, since they would fire without a `window`
   const timers = new Set<ReturnType<typeof setTimeout>>();
   g.document = doc;
   g.window = {

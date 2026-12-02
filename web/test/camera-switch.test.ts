@@ -1,5 +1,3 @@
-// Tests the renderer under Node, without WebGL, for a camera that was chosen with the camera switch of a panel (rule `camera-switch`).
-// The tests are about the camera that a shown panel shows, the place that a camera returns to, and the transition between two cameras.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { sceneTheme } from '../src/runtime/colors';
@@ -14,11 +12,6 @@ const END_TO_END = [
   [10, 1, 1],
 ];
 
-/**
- * A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory, from (0, 0, 0) to (10, 1, 1) unless `positions` are given, and
- * the axes, planned and fitted without WebGL. With `draw`, the panel is planned, fitted, and laid out for a state as in a frame. With `choose`, the same is done for the
- * camera `name` of the camera switch.
- */
 function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => {}, positions = END_TO_END) {
   const scene = baseScene({ version: '0.6' });
   if (camera !== undefined) scene.panels.main!.camera = camera;
@@ -48,7 +41,6 @@ function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => 
   };
   const choose = (name: CameraName, rect = p.rect) => draw(withCamera(scene, state, 'p1', name), rect);
   draw(state);
-  /** The two ends of the trajectory in normalized device coordinates, from -1 to 1 across and up the panel, as the panel is drawn. */
   const ends = (): number[] => {
     const k = p.scene.scale;
     p.drawn.updateMatrixWorld();
@@ -94,7 +86,6 @@ describe('a panel whose camera was switched', () => {
     choose('xz');
     expect(p.cameraSpec).toEqual({ kind: '2d', plane: 'xz' });
     expect(p.camera).toBeInstanceOf(THREE.OrthographicCamera);
-    // x is drawn across the panel and z up it, and the trajectory from (0, 0, 0) to (10, 1, 1) is as wide as the panel less the margin
     expect([p.view.x0, p.view.x1, p.view.y0, p.view.y1]).toEqual(close([-0.5, 10.5, -5, 6], 9));
     expect(axes().ticks).toBe(true);
     choose('yz');
@@ -119,7 +110,6 @@ describe('a panel whose camera was switched', () => {
       [1, 1, 1],
       [1, 1, 1],
     ]);
-    // z is fitted separately under the free aspect
     expect([p.view.y0, p.view.y1]).toEqual(close([-0.05, 1.05], 9));
     choose('3d');
     expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
@@ -127,7 +117,6 @@ describe('a panel whose camera was switched', () => {
 });
 
 describe('what a panel draws in the plane of its camera, after a switch', () => {
-  /** The fill of the trajectories layer of a panel, as the corners of its triangles. */
   const fill = ({ p, stage, scene }: ReturnType<typeof panel>): number[][] => {
     stage.advance(p, scene.initial, 0);
     const draw = [...p.draws.values()].find((d: { fill?: THREE.Mesh | null }) => d.fill != null);
@@ -137,7 +126,6 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
   };
   it('lays the fill of a trajectory that is not revealed out in the chosen plane', () => {
     const t = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { fill: {} }));
-    // the fill reaches from the trajectory from (0, 0, 0) to (10, 1, 1) down to y = 0 in the plane xy
     const xy = fill(t);
     expect(xy.length).toBeGreaterThan(0);
     expect([Math.max(...xy.map((v) => v[1]!)), Math.max(...xy.map((v) => Math.abs(v[2]!)))]).toEqual([1, 0]);
@@ -146,7 +134,6 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
     expect([Math.max(...xz.map((v) => Math.abs(v[1]!))), Math.max(...xz.map((v) => v[2]!))]).toEqual([0, 1]);
   });
   it('measures a dash along the chosen plane under a free aspect', () => {
-    // the trajectory is 10 long along x, and 1 along y and along z, hence the planes xy and xz show it at the same aspect
     const bent = [
       [0, 0, 0],
       [5, 1, 0],
@@ -154,7 +141,6 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
     ];
     const t = panel({ kind: '2d', aspect: 'free' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { dash: [4, 2] }), bent);
     const { p, stage, scene } = t;
-    /** The arclength at the end of the trajectory, in which the axis up the screen is scaled to the pixels of the axis across it, after a frame. */
     const length = (): number => {
       stage.advance(p, scene.initial, 0);
       const draw = [...p.draws.values()].find((d: { src?: { dist: Float32Array | null } }) => d.src?.dist != null);
@@ -162,21 +148,18 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
       draw.setPixels(p.rect.w / ((ortho.right - ortho.left) / ortho.zoom), p.rect.h / ((ortho.top - ortho.bottom) / ortho.zoom));
       return draw.src.dist[2];
     };
-    // a step of 1 up the screen is as long as a step of 10 across it
     expect(length()).toBeCloseTo(Math.hypot(5, 10, 0) + Math.hypot(5, 10, 1), 4);
     t.choose('xz');
     expect(length()).toBeCloseTo(Math.hypot(5, 1, 0) + Math.hypot(5, 1, 10), 4);
   });
   it('keeps the draw of a trajectories layer with a dash or a fill through a switch that leaves what the draw holds as it is', () => {
     const trajectories = ({ p }: ReturnType<typeof panel>) => [...p.draws.values()].find((d: object) => 'setPixels' in d);
-    // under an equal aspect, a dash is measured along the trajectory in three dimensions, whatever the camera
     const dashed = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { dash: [4, 2] }));
     const dash = trajectories(dashed);
     for (const name of ['xz', '3d', 'yz', 'xy'] as const) {
       dashed.choose(name);
       expect(trajectories(dashed), name).toBe(dash);
     }
-    // a fill is laid out in the plane xy under a 3d camera as well
     const filled = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { fill: {} }));
     const fillXy = trajectories(filled);
     filled.choose('3d');
@@ -187,7 +170,6 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
 });
 
 describe('the place of a camera before a switch', () => {
-  /** Pans and zooms the 2d camera of a panel as the viewer does, and returns the rectangle that is shown afterward. */
   const move = ({ p, stage }: ReturnType<typeof panel>) => {
     p.camera.position.x += 3;
     p.camera.zoom = 2;
@@ -205,7 +187,6 @@ describe('the place of a camera before a switch', () => {
     t.choose('xy');
     expect(t.p.view).toEqual(moved);
     expect(t.p.userMoved).toBe(true);
-    // the place of a 3d camera is kept as well
     t.choose('3d');
     t.p.camera.position.set(7, 8, 9);
     t.p.userMoved = true;
@@ -304,7 +285,6 @@ describe('the transition of the camera switch', () => {
       const after = t.ends();
       expect(between, at).not.toEqual(close(before, 3));
       expect(between, at).not.toEqual(close(after, 3));
-      // the picture just before the end of a transition is close to the picture at its end
       t.choose(chosen === '3d' ? 'xy' : '3d');
       t.stage.runTransition(t.p, 3000);
       t.stage.runTransition(t.p, 3000 + TRANSITION_MS);
@@ -352,7 +332,6 @@ describe('the transition of the camera switch', () => {
   });
   it('draws each frame with its own camera, without the texts that the camera of the panel places, and asks for the next frame', () => {
     const t = panel({ kind: '2d' }, (scene) => scene.panels.main!.layers.push({ kind: 'label', text: 'A', at: { point: [5, 0.5, 0] } }));
-    // a WebGL renderer that only records the camera of each draw
     const cameras: THREE.Camera[] = [];
     const record = { render: (_: THREE.Object3D, camera: THREE.Camera) => void cameras.push(camera) };
     const gl = new Proxy(record, { get: (target, key) => (key === 'render' ? target.render : () => undefined) });
@@ -366,7 +345,6 @@ describe('the transition of the camera switch', () => {
       onChange: () => asked++,
     });
     const now = vi.spyOn(performance, 'now');
-    /** Draws a frame of the whole panel area at the time `at` in milliseconds, and returns the cameras of its draws and what was placed over the panel. */
     const frame = (state: State, at: number) => {
       now.mockReturnValue(at);
       cameras.length = 0;
@@ -395,12 +373,10 @@ describe('the transition of the camera switch', () => {
     const listens = { addEventListener() {}, removeEventListener() {} };
     let asked = 0;
     Object.assign(t.stage, { transitions: true, onChange: () => asked++ });
-    // the controls of a camera are made only for a panel with an element, which here takes their listeners and never calls them
     t.p.element = { ...listens, ownerDocument: listens, style: {} };
     t.choose('3d');
     t.stage.runTransition(t.p, 1000);
     t.stage.runTransition(t.p, 1000 + TRANSITION_MS / 2);
-    // the fit of the chosen camera moved it through its controls
     expect([t.p.transition === null, t.p.userMoved, t.p.drawn === t.p.camera, asked]).toEqual([false, false, false, 0]);
     t.p.controls.rotateLeft(0.4);
     t.p.controls.update();

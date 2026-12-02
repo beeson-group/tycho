@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome the layout of a viewer with five panels on a phone in landscape, at 667 by 375 px with a touch
-// screen (#155). The page shows the corpus scene broucke-mini in the layout of the Broucke example, with its controls, a caption
-// readout, and playback. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +13,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the phone landscape test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/** The corpus scene broucke-mini with the title, the controls, the caption readout, and the five panels of the Broucke example. */
 async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const dir = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
@@ -58,7 +54,6 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-/** A box in CSS pixels of the page. */
 interface Box {
   left: number;
   top: number;
@@ -100,7 +95,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Loads the page at `width` by `height` px, with a touch screen or a mouse, and with its stored state dropped. */
   async function open(width: number, height: number, touch: boolean): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: touch });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
@@ -169,7 +163,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       return v.shadowRoot.querySelector('.root').scrollTop;
     })()`);
     expect(scrolled).toBeGreaterThan(0);
-    // a sticky box at a fractional scroll offset may be placed a fraction of a device pixel away, which the layout shift test allows as well
     const after = await chrome.evaluate<Box>(box('.panel-area'));
     for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(Math.abs(after[side] - before[side])).toBeLessThanOrEqual(0.5);
   }, 60000);

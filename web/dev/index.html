@@ -4,24 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TyCHO runtime, dev page</title>
-<!--
-  A page for checking the browser runtime by hand against a conformance scene. Build the dev
-  bundle and serve the checkout root, then open /web/dev/index.html:
-
-    npm --prefix web run build:dev
-    python3 -m http.server 8000        (from the checkout root)
-
-  Query parameters:
-    scene=<name>   a directory of spec/conformance, two-panels by default
-    src=<path>     <path>.tys and <path>.tyd from the checkout root instead, for example
-                   src=examples/broucke/broucke
-    plain          the scene as it is. A corpus scene does not have controls or readouts, and
-                   one without controls gets dev controls unless this parameter is given. Dev
-                   controls also color every trajectories layer of all members by the parameter of the
-                   first parameter input and highlight the member shown, so that the colorbar of the
-                   layer can be dragged to set this input.
-    kiosk          the kiosk attribute, which hides the controls and plays automatically
--->
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #d8d8d8; font: 13px/1.4 "Helvetica Neue", Arial, sans-serif; }
   body { display: grid; grid-template-rows: auto 1fr auto; }
@@ -82,9 +64,6 @@
     return fail(`cannot fetch the corpus scene: ${e.message}\nServe the checkout root, not web/.`);
   }
 
-  // withControls adds controls and readouts to a corpus scene, which does not have any. It adds a playback control,
-  // tabs for every choice, a toggle for every toggle, a slider for every parameter input other than @index, and readouts of
-  // the reference trajectory, each kept only while the scene still validates.
   let data;
   try {
     data = await tycho.Container.parse(dataBytes);
@@ -116,14 +95,13 @@
       const trial = { ...scene, controls: [...(scene.controls || []), c] };
       if (valid(trial)) scene.controls = trial.controls;
     }
-    // for a colorbar to drag, the trajectories of all members are colored by the parameter of the first parameter input
-    const first = Object.entries(scene.inputs || {}).find(([, v]) => v.kind === 'parameter' && v.parameter !== '@index' && v.scope !== 'per_panel' && v.parameter);
-    if (first !== undefined) {
+    const colorbarInput = Object.entries(scene.inputs || {}).find(([, v]) => v.kind === 'parameter' && v.parameter !== '@index' && v.scope !== 'per_panel' && v.parameter);
+    if (colorbarInput !== undefined) {
       for (const panel of Object.values(scene.panels)) {
         panel.layers.forEach((layer, i) => {
           if (layer.kind !== 'trajectories' || layer.members !== 'all' || layer.color !== undefined) return;
           const before = panel.layers[i];
-          panel.layers[i] = { ...layer, color: { colormap: 'viridis', parameter: first[1].parameter }, highlight: { input: first[0] } };
+          panel.layers[i] = { ...layer, color: { colormap: 'viridis', parameter: colorbarInput[1].parameter }, highlight: { input: colorbarInput[0] } };
           if (!valid(scene)) panel.layers[i] = before;
         });
       }

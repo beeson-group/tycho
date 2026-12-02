@@ -16,7 +16,6 @@ const rule = async (f: () => unknown): Promise<string> => {
 
 const bits = (a: TypedArray): number[] => Array.from(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
 
-// the extremes of every dtype, and for floats the values whose bit patterns a careless decoder changes
 const VALUES: Record<Dtype, number[]> = {
   int8: [-128, 127, 0, -1, 5, 6],
   uint8: [0, 255, 7, 8, 254, 1],
@@ -39,13 +38,11 @@ const CTORS: Record<Dtype, { from(x: number[]): TypedArray }> = {
   float64: Float64Array,
 };
 
-/** `rows` rows of `width` values, cycling through the dtype's values. */
 function values(dtype: Dtype, rows: number, width: number): number[] {
   const base = VALUES[dtype];
   return Array.from({ length: rows * width }, (_, i) => base[i % base.length]!);
 }
 
-/** Where the first chunk of array x starts in the file, and its length. */
 function firstChunk(bytes: Uint8Array): [number, number] {
   const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length)));
@@ -58,7 +55,6 @@ describe('data.tyd version 2', () => {
     const arrays: TydArray[] = [];
     for (const dtype of DTYPES) {
       arrays.push({ name: `${dtype}/raw`, dtype, shape: [4, 3], values: values(dtype, 4, 3) });
-      // shorter than one chunk, one full chunk, and three chunks with a short last one
       arrays.push({ name: `${dtype}/short`, dtype, shape: [4, 3], values: values(dtype, 4, 3), chunkRows: 5 });
       arrays.push({ name: `${dtype}/one`, dtype, shape: [4, 3], values: values(dtype, 4, 3), chunkRows: 4 });
       arrays.push({ name: `${dtype}/three`, dtype, shape: [7, 3], values: values(dtype, 7, 3), chunkRows: 3 });
@@ -81,7 +77,6 @@ describe('data.tyd version 2', () => {
       { name: 'u8', dtype: 'uint8', shape: [4], values: [255, 0, 255, 1], chunkRows: 4 },
       { name: 'u16', dtype: 'uint16', shape: [3], values: [65535, 0, 65535], chunkRows: 4 },
       { name: 'u32', dtype: 'uint32', shape: [3], values: [4294967295, 0, 4294967295], chunkRows: 4 },
-      // the low half of each float64 overflows, and the high half thus takes a carry
       { name: 'f64', dtype: 'float64', shape: [4, 2], values: [1, -1, 1 + 2 ** -52, -2, 2 ** -1074, 3, -0, Number.MAX_VALUE], chunkRows: 4 },
     ];
     const c = await Container.parse(encodeTyd(arrays));
@@ -167,18 +162,15 @@ describe('data.tyd version 2', () => {
   it('rejects a chunk that inflates to the wrong size, a corrupted chunk, and a chunk with bytes after its stream (shuffle-delta-deflate)', async () => {
     const one = (rows: number, patch?: (h: Record<string, any>) => void) =>
       encodeTyd([{ name: 'x', dtype: 'float32', shape: [rows, 3], values: [...Array(rows * 3).keys()], chunkRows: 4 }], { patch });
-    // three rows in a chunk that the header declares to hold four, and five rows in a chunk of four
     expect(await rule(() => Container.parse(one(3, (h) => (h.arrays.x.shape = [4, 3]))))).toBe('shuffle-delta-deflate');
     expect(await rule(() => Container.parse(one(4, (h) => ((h.arrays.x.shape = [3, 3]), (h.arrays.x.chunk_rows = 3)))))).toBe('shuffle-delta-deflate');
     const bytes = one(4);
     const [start, length] = firstChunk(bytes);
-    // a byte of the deflate data, and one of the Adler-32 checksum
     for (const at of [2, length - 1]) {
       const bad = bytes.slice();
       bad[start + at]! ^= 0x40;
       expect(await rule(() => Container.parse(bad)), `byte ${at}`).toBe('shuffle-delta-deflate');
     }
-    // a chunk one byte longer than its stream, with the byte taken from the padding after it
     expect(length % 8).not.toBe(0);
     const junk = one(4, (h) => (h.arrays.x.chunks[0][1] += 1));
     const [at, longer] = firstChunk(junk);

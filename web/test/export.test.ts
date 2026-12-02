@@ -1,4 +1,3 @@
-// Tests the pure parts of the video export, and an MP4 round trip of synthetic frames that does not need a codec.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { avcCodec, avcFits, checkExport, chooseConfig, defaultExportFps, exportBitrate, frameSchedule, Mp4Writer, sizePreset } from '../src/runtime/export';
 import { parseGradient, parseShadows } from '../src/runtime/raster';
@@ -35,7 +34,6 @@ describe('frame schedule', () => {
     expect([0, 1, 2, 3].map(slow.index)).toEqual([0, 0, 1, 1]);
     const s30 = frameSchedule(480, 30, 1);
     expect(Array.from({ length: s30.count }, (_, k) => s30.progress(k))).toEqual(Array.from({ length: 240 }, (_, k) => (2 * k) / 480));
-    // the progress wraps with the index from a start near the end
     const late = frameSchedule(6, 30, 1, 1, 5);
     expect([late.index(30), late.progress(30), late.index(50), late.progress(50)]).toEqual([5, 5.75 / 6, 0, 0.25 / 6]);
   });
@@ -48,10 +46,8 @@ describe('frame schedule', () => {
     expect(checkExport(frameSchedule(4320, 30, 1, 2, 0, 72).count, 30)).toBeNull();
   });
   it('starts the export row at the highest rate whose one loop fits the ceiling', () => {
-    // nine revolutions of 480 steps, 72 s a loop at speed 1
     expect([1, 2, 4].map((speed) => defaultExportFps(4320, speed, 72))).toEqual([24, 30, 60]);
     expect([0.25, 0.5].map((speed) => defaultExportFps(4320, speed, 72))).toEqual([null, null]);
-    // the Broucke example has one revolution of 480 steps, 8 s a loop
     expect([0.25, 0.5, 1, 2, 4].map((speed) => defaultExportFps(480, speed, 8))).toEqual([60, 60, 60, 60, 60]);
   });
   it('is refused past 2000 frames or 90 s, or past the limits a caller gives', () => {
@@ -60,10 +56,8 @@ describe('frame schedule', () => {
     expect(checkExport(2001, 30)).toMatch(/2001 frames/);
     expect(checkExport(frameSchedule(480, 24, 4, 0.5).count, 24)).toBeNull();
     expect(checkExport(frameSchedule(480, 24, 3, 0.25).count, 24)).toMatch(/2304 frames is more than the 2000/);
-    // at 24 fps and above, the frame ceiling binds first, hence the time ceiling shows at a lower rate
     expect(checkExport(1000, 10)).toMatch(/100\.0 s is longer than the 90 s an export may last: lower the loops or raise the speed/);
     expect(checkExport(0, 30)).toMatch(/is 0, not a count of at least one/);
-    // one loop of the demo of slides at 60 fps, 4320 frames over 72 s, under raised limits
     expect(checkExport(4320, 60)).toMatch(/4320 frames/);
     expect(checkExport(4320, 60, { frames: 4320, seconds: 72 })).toBeNull();
     expect(checkExport(4320, 50, { frames: 5000, seconds: 80 })).toMatch(/86\.4 s is longer than the 80 s/);
@@ -90,6 +84,10 @@ describe('export size and codec', () => {
     expect(avcCodec(1280, 720, 30, 'baseline')).toBe('avc1.42e01f');
     expect(avcCodec(7680, 4320, 30)).toBeNull();
   });
+  it('refuses a side past 4096 pixels within level 5.2, since the H.264 hardware encoder of macOS does not open a session at 4352 by 2160', () => {
+    expect(avcCodec(4352, 2160, 30)).not.toBeNull();
+    expect(avcFits(4352, 2160, 30)).toBe(false);
+  });
   it('fits H.264 with even sides, level 5.2 at most, and 4096 pixels a side', () => {
     for (const fps of [24, 30, 60]) {
       expect(avcFits(1280, 720, fps)).toBe(true);
@@ -98,26 +96,29 @@ describe('export size and codec', () => {
     expect(avcFits(1281, 720, 30)).toBe(false);
     expect(avcFits(4352, 2160, 30)).toBe(false);
     expect(avcFits(5904, 2924, 60)).toBe(false);
-    // level 5.2 holds 36864 macroblocks a frame and 2073600 a second, which at 60 fps is 34560 a frame
     expect(avcFits(4096, 2304, 30)).toBe(true);
     expect(avcFits(4096, 2304, 60)).toBe(false);
     expect(avcFits(4096, 2160, 60)).toBe(true);
   });
   it('keeps the stage within H.264 on a wide pane at a pixel ratio of 2', () => {
-    // an export of a stage of 2952 by 1462 CSS pixels at a pixel ratio of 2 and 60 fps was refused by QuickTime
     const s = sizePreset('panels', { w: 2952, h: 1462 }, 2, 60);
     expect(avcCodec(s.width, s.height, 60)).not.toBeNull();
     expect(Math.max(s.width, s.height)).toBeLessThanOrEqual(4096);
     expect(s).toEqual({ width: 4058, height: 2010, pixelRatio: 1.375 });
     expect(sizePreset('panels', { w: 1500, h: 900 }, 2, 60)).toEqual({ width: 3000, height: 1800, pixelRatio: 2 });
-    // past 4096 CSS pixels the ratio goes below 1, and the size still fits
     const huge = sizePreset('panels', { w: 9000, h: 3000 }, 1, 30);
     expect(huge.pixelRatio).toBe(0.375);
     expect(avcFits(huge.width, huge.height, 30)).toBe(true);
     for (const fps of [24, 30, 60])
       for (const dpr of [1, 1.5, 2, 3])
-        // prettier-ignore
-        for (const [w, h] of [[800, 600], [1500, 900], [2560, 1300], [2952, 1462], [3840, 2000], [1200, 2400]] as const) {
+        for (const [w, h] of [
+          [800, 600],
+          [1500, 900],
+          [2560, 1300],
+          [2952, 1462],
+          [3840, 2000],
+          [1200, 2400],
+        ] as const) {
           const s = sizePreset('panels', { w, h }, dpr, fps);
           expect(avcFits(s.width, s.height, fps), `${w}x${h} at ${dpr} and ${fps} fps`).toBe(true);
         }
@@ -132,7 +133,6 @@ describe('export size and codec', () => {
 
 describe('encoder choice', () => {
   afterEach(() => vi.unstubAllGlobals());
-  // the answers of Chrome 154 on macOS: H.264 up to 4096 pixels a side, and VP9 at any size
   const chrome = (asked: string[]) => ({
     isConfigSupported: async (config: VideoEncoderConfig) => {
       asked.push(config.codec);
@@ -166,8 +166,6 @@ describe('encoder choice', () => {
   });
 });
 
-// a reader of the MP4 boxes that the round trip checks
-
 interface Box {
   type: string;
   start: number;
@@ -190,8 +188,6 @@ function boxes(bytes: Uint8Array, start = 0, end = bytes.length, out: Box[] = []
     if (size === 0) size = end - at;
     out.push({ type, start: at, end: at + size, body });
     if (CONTAINERS.has(type)) boxes(bytes, body, at + size, out);
-    // a sample description holds its entries after a version, flags, and a count. a visual
-    // sample entry holds its configuration box after 78 bytes of entry fields
     else if (type === 'stsd') boxes(bytes, body + 8, at + size, out);
     else if (type === 'avc1' || type === 'vp09') boxes(bytes, body + 78, at + size, out);
     at += size;
@@ -215,7 +211,6 @@ function parse(bytes: Uint8Array) {
   const offsets = Array.from({ length: u32(full(stco)) }, (_, i) => u32(full(stco) + 4 + 4 * i));
   const stsc = one('stsc');
   const runs = Array.from({ length: u32(full(stsc)) }, (_, i) => [u32(full(stsc) + 4 + 12 * i), u32(full(stsc) + 8 + 12 * i)] as const);
-  // the samples in order, from the chunks the sample-to-chunk runs describe
   const samples: Uint8Array[] = [];
   let s = 0;
   for (let c = 0; c < offsets.length; c++) {
@@ -280,7 +275,6 @@ describe('MP4 muxing of synthetic frames, without a codec', () => {
     const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
     const avc1 = mp4.all.find((b) => b.type === 'avc1')!;
     expect([dv.getUint16(avc1.body + 24), dv.getUint16(avc1.body + 26)]).toEqual([4058, 2010]);
-    // a version 0 tkhd holds its width and height, in 16.16 fixed point, in its last 8 bytes
     const tkhd = mp4.all.find((b) => b.type === 'tkhd')!;
     expect([dv.getUint32(tkhd.end - 8) / 65536, dv.getUint32(tkhd.end - 4) / 65536]).toEqual([4058, 2010]);
     expect(mp4.samples.length).toBe(75);

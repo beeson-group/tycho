@@ -1,4 +1,3 @@
-// Tests under the DOM stand-in, without a WebGL context, what loadArrays and updateArrays of a viewer validate, keep, and store.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArrayInput } from '../src/container';
 import { TychoError } from '../src/errors';
@@ -8,14 +7,12 @@ import type { Scene } from '../src/scene';
 import { byClass, FakeDocument, FakeElement, installDom } from './dom-shim';
 import { baseScene, encodeTyd } from './helpers';
 
-/** The arrays of `scene()`: one trajectory of `n` samples along the x axis. */
 const arrays = (n = 3): Record<string, ArrayInput> => ({
   off: Uint32Array.of(0, n),
   pos: { data: Float64Array.from({ length: 3 * n }, (_, i) => (i % 3 === 0 ? i / 3 : 0)), shape: [n, 3] },
   time: Float64Array.from({ length: n }, (_, i) => i),
 });
 
-/** The arrays of `arrays()` as the bytes of a data.tyd. */
 const tyd = (): Uint8Array =>
   encodeTyd([
     { name: 'off', dtype: 'uint32', shape: [2], values: [0, 3] },
@@ -23,7 +20,6 @@ const tyd = (): Uint8Array =>
     { name: 'time', dtype: 'float64', shape: [3], values: [0, 1, 2] },
   ]);
 
-/** A scene of two declared panels, with a playback control and a toggle. */
 function scene(over: Partial<Scene> = {}): Scene {
   const base = baseScene();
   return {
@@ -55,7 +51,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     uninstall();
   });
 
-  /** A viewer on the stand-in. `isConnected` stays false, hence start() leaves the renderer out. */
   function viewer() {
     const host = new FakeElement(doc as never, 'tycho-viewer');
     const v = new TychoViewerElement() as any;
@@ -77,7 +72,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     return v;
   }
 
-  /** Gives a viewer that shows a scene the subscription that start() makes, and a stand-in for its renderer. */
   function attach(v: any) {
     v.unsubscribe = v.store.subscribe((c: string) => v.onChange(c));
     v.onChange('state');
@@ -97,7 +91,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     return v.renderer as { setScene: ReturnType<typeof vi.fn>; bind: ReturnType<typeof vi.fn> };
   }
 
-  /** A viewer that shows `scene()` from `arrays()`, with a stand-in for its renderer. */
   async function shown(first: Scene | string = scene()) {
     const v = viewer();
     await v.loadArrays(first, arrays());
@@ -232,7 +225,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     const before = nodes();
     v.openMenu(v.addEl, [{ label: 'Split', run() {} }]);
     await v.loadArrays(next(), arrays(), { keepView: true });
-    // an open menu names the panels by their labels
     expect(v.menu === null).toBe(change === 'a new panel label');
     const after = nodes();
     expect(after).toHaveLength(before.length);
@@ -270,7 +262,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     v.store.setFrame(5);
     expect(panelTitles(v)).toEqual(['main', 'Side']);
     const footer = [...v.footer.children];
-    // the second scene lacks the declared panel of p2, the input, and frame index 5
     const base = scene();
     const next = scene({
       title: 'second',
@@ -321,7 +312,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.state).toBe(before.state);
     expect(v.store.frame).toBe(5);
     expect(renderer.setScene).toHaveBeenLastCalledWith(v.scene, v.geometry, true);
-    // an array that is not named stays
     const time = Float64Array.of(0, 10, 20, 30, 40);
     await v.updateArrays({ time });
     expect(v.geometry.data.array('pos').data).toBe(pos);
@@ -394,7 +384,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.state).toEqual(scene().initial);
     expect(set).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
-    // the state of a scene shown by load is stored, also when loadArrays replaces the scene before the timer fires
     const loaded = viewer();
     await loaded.load(JSON.stringify(scene()), tyd());
     attach(loaded);
@@ -424,7 +413,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     for (let k = 0; k < 130; k++) await v.loadArrays({ ...scene(), [`extra${k}`]: 1 } as never, arrays());
     expect(warn).toHaveBeenCalledTimes(100);
     expect(v.warned.size).toBe(100);
-    // a warning that was written is not written again, and the scene of a warning that is not written is still shown
     await v.loadArrays({ ...scene(), extra0: 1 } as never, arrays());
     expect(warn).toHaveBeenCalledTimes(100);
     expect(v.scene.extra0).toBe(1);
@@ -557,7 +545,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
       const { v } = await shown(scene({ steps: [{ id: 'old', at: L / 4 }] }));
       v.playTo('old');
       await v.load(text, tyd());
-      // a second scene replaces the one of a load, and it is the first scene shown after a load that failed
       for (const title of ['second', 'third']) {
         expect(await rejection(v.loadArrays(scene({ title }), arrays()))).toBe('no error');
         expect(v.scene.title).toBe(title);

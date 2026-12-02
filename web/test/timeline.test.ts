@@ -1,5 +1,3 @@
-// Tests the pure parts of the timeline of section 2.11 of spec/tycho-scene.md: the eases and lists of keyframes of rules `keyframes` and `ease`, the window of a camera
-// with keys (rule `camera-keyframes`), the layout at a time, the formats of rule `timeline-parts`, and the drawing helpers of the stepped colors, the fills, the boxes, and the markers.
 import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
 import { layerClock } from '../src/evaluate/clock';
@@ -218,7 +216,6 @@ describe('what a frame does not compute again', () => {
       ],
     } as NonNullable<TrajectoriesLayer['clock']>;
     expect(layerClock(clock, own)).toBe(layerClock(clock, own));
-    // another scene clock gives another loop length, hence another clock of the layer
     expect(layerClock({ ...clock, seconds: 20 }, own).seconds).toBe(20);
     expect(layerClock(clock, own).seconds).toBe(10);
   });
@@ -266,7 +263,6 @@ describe('formats of a number part (rule `timeline-parts`)', () => {
 describe('drawing helpers (section 2.11)', () => {
   it('spaces the lines of a text as matplotlib does, by its linespacing', () => {
     expect(linePitch()).toBeCloseTo(1.15, 12);
-    // matplotlib's linespacing=1.5 puts each baseline 0.3 ascents further below the line before
     expect(linePitch(1.5)).toBeCloseTo(1.15 + 0.3 * 0.757, 12);
   });
   it('starts a dash pattern again wherever its trajectory enters the stage, as matplotlib clips a line to its figure', () => {
@@ -275,15 +271,10 @@ describe('drawing helpers (section 2.11)', () => {
       dashRestarts(xy, dist, from, count, 0, 0, 10, 10, out, 0);
       return out;
     };
-    // four samples along y = 5, from x = -10 to 15, and a stage of 10 by 10: the pattern starts where the trajectory comes in at x = 0
     expect(restarts([-10, 5, -5, 5, 5, 5, 15, 5], [0, 5, 15, 25])).toEqual([0, 10, 10]);
-    // a trajectory that starts on the stage starts its pattern at its first sample, and keeps it while it stays on
     expect(restarts([2, 5, 5, 5, 8, 5], [3, 6, 9])).toEqual([3, 3]);
-    // a trajectory that leaves the stage and comes back starts its pattern again where it comes back
     expect(restarts([5, 5, 15, 5, 15, 8, 5, 8], [0, 10, 13, 23])).toEqual([0, 0, 18]);
-    // a trajectory that never enters the stage starts at its first sample
     expect(restarts([-10, 20, -5, 20, 5, 20], [0, 5, 15])).toEqual([0, 0]);
-    // a trajectory that crosses a corner region enters where it meets the first edge inside the stage
     expect(restarts([-5, -5, 5, 5], [0, Math.SQRT2 * 10])[0]).toBeCloseTo((Math.SQRT2 * 10) / 2, 12);
   });
   it('step a color by the steps below a value', () => {
@@ -304,7 +295,6 @@ describe('drawing helpers (section 2.11)', () => {
     expect(boxTicks(0, 22.06, 9)).toEqual({ values: [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20], step: 2.5 });
     expect(boxTicks(-0.595, 1.255, 9).step).toBe(0.25);
     expect(boxTicks(-1.15, 1.15, 4)).toEqual({ values: [-1, 0, 1], step: 1 });
-    // matplotlib keeps two ticks at least, and steps down when the round step leaves one
     expect(boxTicks(-1.06, -0.94, 2).values.map((v) => Number(v.toFixed(2)))).toEqual([-1.05, -1, -0.95]);
     expect(tickLabel(2.5, 2.5)).toBe('2.5');
     expect(tickLabel(-0.5, 0.25)).toBe('−0.50');

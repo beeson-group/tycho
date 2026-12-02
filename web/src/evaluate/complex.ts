@@ -1,9 +1,3 @@
-/**
- * Closed-form complex-domain evaluators for schema 0.6 `morph` and `surface` layers.
- *
- * All arithmetic runs in float64 with identical formulas to `src/pytycho/_complex.py`.
- */
-
 export interface Cpx {
   re: number;
   im: number;
@@ -17,7 +11,6 @@ export const cScale = (a: Cpx, k: number): Cpx => ({ re: a.re * k, im: a.im * k 
 export const cAbs = (a: Cpx): number => Math.hypot(a.re, a.im);
 
 export function cDiv(a: Cpx, b: Cpx): Cpx {
-  // Smith's overflow-safe complex division
   if (Math.abs(b.re) >= Math.abs(b.im)) {
     const r = b.im / b.re;
     const d = b.re + r * b.im;
@@ -35,7 +28,6 @@ export function cExp(a: Cpx): Cpx {
 
 const PADE6 = [1.0, 0.5, 5.0 / 44.0, 1.0 / 66.0, 1.0 / 792.0, 1.0 / 15840.0, 1.0 / 665280.0];
 
-/** Scale-preserving conformal rolling-ribbon homotopy h_alpha(u + j v) for alpha in [0, 1] and T > 0. */
 export function conformalExp(u: number, v: number, alpha: number, period: number): [number, number] {
   const denomA = (1.0 - alpha) * period + alpha;
   const wRe = alpha * u * period;
@@ -57,19 +49,14 @@ export function conformalExp(u: number, v: number, alpha: number, period: number
 
 const LN2 = Math.log(2);
 
-/** The greatest number of terms of a zeta morph, above which the partial sums of Borwein's weights overflow (rule `morph`). */
 export const ZETA_MAX_TERMS = 400;
 
-/** The sum of a zeta morph is not evaluated where |1 - 2^(1 - s)| is below this bound (rule `morph`). */
 export const ZETA_POLE_RADIUS = 1e-4;
 
-/** The sum of a zeta morph has no value where M(s), its bound without the cancellation of its signs, is above this (rule `morph`). */
 export const ZETA_MAX_SUM = 1e12;
 
 interface ZetaTable {
-  /** The weights 1 - d_k / d_n of the first n terms of Borwein's algorithm, where d_k is the partial sum of its series a_i. */
   weights: Float64Array;
-  /** The natural logarithms of the numbers 1 to n, which are the same for every sample. */
   logs: Float64Array;
 }
 
@@ -96,12 +83,6 @@ function zetaTable(terms: number): ZetaTable {
   return table;
 }
 
-/**
- * The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series (rule `morph`), or null where
- * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. near each point s = 1 + 2 pi j k / ln 2, the pole s = 1 included, where the sum or M(s)
- * is not finite, or where M(s) is above `ZETA_MAX_SUM`, e.g. at a real part below about -10 for 40 terms and below about -5 for 400 terms.
- * Throws a RangeError for `terms` that is not an integer from 1 to `ZETA_MAX_TERMS`.
- */
 export function zeta(u: number, v: number, terms: number): [number, number] | null {
   if (!Number.isInteger(terms) || terms < 1 || terms > ZETA_MAX_TERMS) throw new RangeError(`zeta has terms ${terms}, not from 1 to ${ZETA_MAX_TERMS}`);
   const e = Math.exp((1.0 - u) * LN2);
@@ -121,11 +102,9 @@ export function zeta(u: number, v: number, terms: number): [number, number] | nu
   }
   if (!(top / size <= ZETA_MAX_SUM)) return null;
   const q = cDiv(cpx(re, im), denom);
-  // where |v| ln(k + 1) overflows, the cosine and the sine of the phase of a term are NaN
   return Number.isFinite(q.re) && Number.isFinite(q.im) ? [q.re, q.im] : null;
 }
 
-/** Monic polynomial prod_k (s - roots[k]) in ascending power order s^0 ... s^n. */
 export function polyFromRoots(roots: readonly Cpx[]): Cpx[] {
   let coeffs: Cpx[] = [cpx(1, 0)];
   for (const r of roots) {
@@ -206,7 +185,6 @@ function matSolve(aMat: Cpx[][], bMat: Cpx[][]): Cpx[][] {
   return b;
 }
 
-/** Matrix exponential exp(mat) via scaling-and-squaring with the diagonal [6/6] Pade approximant. */
 export function expmPade6(mat: Cpx[][]): Cpx[][] {
   const n = mat.length;
   if (n === 0) return [];
@@ -251,7 +229,6 @@ export function expmPade6(mat: Cpx[][]): Cpx[][] {
   return r;
 }
 
-/** Controllable canonical realization (A, b, c, dInf) for proper rational F(s). */
 export function companionSystem(poles: readonly Cpx[], zeros: readonly Cpx[], gain: number): { mat: Cpx[][]; b: Cpx[]; c: Cpx[]; dInf: Cpx } {
   const n = poles.length;
   if (n < 1) throw new Error('companionSystem requires at least one pole');
@@ -295,7 +272,6 @@ function dotCpx(a: readonly Cpx[], b: readonly Cpx[]): Cpx {
   return acc;
 }
 
-/** Exact causal impulse-invariant Z-transform F(z) = sum_{k>=0} f(kT) z^{-k}. */
 export function impulseInvariantZ(
   poles: readonly [number, number][],
   zeros: readonly [number, number][],
@@ -339,11 +315,6 @@ export function evalPoly(coeffs: readonly Cpx[], w: Cpx): Cpx {
   return acc;
 }
 
-/**
- * The roots of a polynomial with ascending complex coefficients, by a fixed number of Durand-Kerner steps. The leading coefficients
- * that vanish against the largest one do not count toward the degree, and a multiple root is found to about the square root of the
- * rounding error.
- */
 export function polyRoots(coeffs: readonly [number, number][], steps = 80): [number, number][] {
   const largest = Math.max(0, ...coeffs.map(([re, im]) => Math.hypot(re, im)));
   let degree = coeffs.length - 1;
@@ -351,11 +322,10 @@ export function polyRoots(coeffs: readonly [number, number][], steps = 80): [num
   if (degree < 1 || largest === 0) return [];
   const lead = cpx(coeffs[degree]![0], coeffs[degree]![1]);
   const monic = coeffs.slice(0, degree + 1).map(([re, im]) => cDiv(cpx(re, im), lead));
-  // every root lies within the bound of Cauchy, and the starting points lie on a circle inside it, turned off the real axis
-  const radius = 1 + Math.max(...monic.slice(0, degree).map(cAbs));
+  const cauchyBound = 1 + Math.max(...monic.slice(0, degree).map(cAbs));
   const roots: Cpx[] = Array.from({ length: degree }, (_, k) => {
-    const angle = (2 * Math.PI * k) / degree + 0.4;
-    return cpx(0.5 * radius * Math.cos(angle), 0.5 * radius * Math.sin(angle));
+    const angleOffTheRealAxis = (2 * Math.PI * k) / degree + 0.4;
+    return cpx(0.5 * cauchyBound * Math.cos(angleOffTheRealAxis), 0.5 * cauchyBound * Math.sin(angleOffTheRealAxis));
   });
   for (let step = 0; step < steps; step++) {
     for (let i = 0; i < degree; i++) {
@@ -368,7 +338,6 @@ export function polyRoots(coeffs: readonly [number, number][], steps = 80): [num
   return roots.map((r) => [r.re, r.im]);
 }
 
-/** Magnitude |F(x + j y)| of proper rational Laplace transform. */
 export function evalRationalS(poles: readonly [number, number][], zeros: readonly [number, number][], gain: number, x: number, y: number): number {
   const s = cpx(x, y);
   let num = cpx(gain, 0);
@@ -381,7 +350,6 @@ export function evalRationalS(poles: readonly [number, number][], zeros: readonl
   return aNum / aDen;
 }
 
-/** Magnitude |F(x + j y)| of rational Z-transform given z-plane poles and ascending numerator coefficients. */
 export function evalRationalZ(zPoles: readonly [number, number][], zNum: readonly [number, number][], x: number, y: number): number {
   const z = cpx(x, y);
   const num = evalPoly(
@@ -396,7 +364,6 @@ export function evalRationalZ(zPoles: readonly [number, number][], zNum: readonl
   return aNum / aDen;
 }
 
-/** Smooth ceiling clamp C - w * ln(1 + exp((C - r) / w)) bounded below by 0. */
 export function smoothClamp(r: number, ceilMax: number, softness: number): number {
   const t = (ceilMax - r) / softness;
   const softplus = t > 0 ? t + Math.log1p(Math.exp(-t)) : Math.log1p(Math.exp(t));
@@ -404,7 +371,6 @@ export function smoothClamp(r: number, ceilMax: number, softness: number): numbe
   return out > 0 ? out : 0;
 }
 
-/** Transforms magnitude to surface height using scale mode, smooth clamp, heightScale, and grow. */
 export function mapHeight(
   mag: number,
   scaleMode: 'linear' | 'log' = 'linear',
@@ -417,7 +383,6 @@ export function mapHeight(
   return val * heightScale * grow;
 }
 
-/** Causal inverse Laplace response f(t) on [0, tMax] and discrete impulse samples f(kT). */
 export function evalTimeResponse(
   poles: readonly [number, number][],
   zeros: readonly [number, number][],

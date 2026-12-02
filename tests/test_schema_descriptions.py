@@ -1,5 +1,3 @@
-"""Tests that every key of the scene schema is described, and that the scene reference page is generated from it."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -14,7 +12,6 @@ SCHEMA = json.loads((ROOT / "spec" / "scene.schema.json").read_text(encoding="ut
 
 
 def _described(node: Any, path: str, out: dict[str, str]) -> None:
-    """Collects the description of every property, every $defs entry, and every variant with properties, by path."""
     if not isinstance(node, dict):
         return
     for group in ("properties", "$defs"):

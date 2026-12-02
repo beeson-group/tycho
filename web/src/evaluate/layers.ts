@@ -1,4 +1,3 @@
-/** Polylines, trails, and layers by rules `polyline` to `visible`, with the point of rule `segment` and the revolutions of rule `revolutions`. */
 import { fail } from '../errors.js';
 import type { DataStore } from '../container.js';
 import {
@@ -38,10 +37,6 @@ import type {
   Vec3,
 } from './types.js';
 
-/**
- * A vertex is a stored sample or a point blended between samples k and k + 1, in the context of
- * its revolution of rule `revolutions` (0 when absent). `shifted` puts it one revolution lower (rule `trail-wrap`).
- */
 export type Vertex = { sample: number; shifted: boolean; revolution?: number } | BlendVertex;
 export type BlendVertex = { k: number; w: number; shifted: boolean; revolution?: number };
 
@@ -50,7 +45,6 @@ export function point(tc: TrajectoryClock, u: number, shifted: boolean, revoluti
   return { k, w, shifted, revolution };
 }
 
-/** The polyline of a trajectory between readings `ua` and `ub` within one revolution (rule `polyline`). */
 export function polyline(tc: TrajectoryClock, ua: number, ub: number, revolution = 0): Vertex[] {
   if (ua === ub) return [point(tc, ua, false, revolution)];
   const out: Vertex[] = [point(tc, ua, false, revolution)];
@@ -62,7 +56,6 @@ export function polyline(tc: TrajectoryClock, ua: number, ub: number, revolution
   return out;
 }
 
-/** The polyline between loop readings `ua <= ub` across revolutions (rule `revolutions`). Each joint keeps the first sample of the higher revolution. */
 export function loopPolyline(tc: TrajectoryClock, ua: number, ub: number, revolutions: number): Vertex[] {
   const a = revolutionOf(ua, revolutions);
   const b = revolutionOf(ub, revolutions);
@@ -73,7 +66,6 @@ export function loopPolyline(tc: TrajectoryClock, ua: number, ub: number, revolu
   return out;
 }
 
-/** Every sample of every revolution, joined (rule `revolutions`). A trajectory set that is not periodic has one revolution. */
 export function whole(m: number, revolutions: number, periodic: boolean): Vertex[] {
   const n = periodic ? revolutions : 1;
   const out: Vertex[] = [];
@@ -81,19 +73,16 @@ export function whole(m: number, revolutions: number, periodic: boolean): Vertex
   return out;
 }
 
-/** The trail from loop reading `loopReading - revolutions * fraction` to `loopReading`, cut at 0 unless the trajectory set is periodic (rules `trail-wrap` and `revolutions`). */
 export function trail(tc: TrajectoryClock, loopReading: number, revolutions: number, fraction: number, periodic: boolean): Vertex[] {
   let tail = loopReading - revolutions * fraction;
   if (tail < 0 && !periodic) tail = 0;
   return loopPolyline(tc, tail, loopReading, revolutions);
 }
 
-/** Whether a trajectories layer gives a head (rule `head`), i.e. whether its `head` is `true` or an object. */
 export function hasHead(layer: TrajectoriesLayer): boolean {
   return layer.head === true || (typeof layer.head === 'object' && layer.head !== null);
 }
 
-/** Evaluates a vertex with `f`, which gives the position of a sample in a context (rule `segment`). */
 export function vertexPosition(v: Vertex, set: SetData, trajectory: number, f: (ctx: Context) => Vec3): Vec3 {
   const revolution = v.revolution ?? 0;
   if ('sample' in v) return f({ set, trajectory, sample: v.sample, shifted: v.shifted, revolution });
@@ -110,11 +99,9 @@ export interface LayerEnv {
   channel: string;
   q: number;
   display: string;
-  /** The environment of the scene's clock, for a layer with a clock of its own (rule `layer-clock`), whose reference still reads the scene's clock. */
   base?: LayerEnv;
 }
 
-/** The environment in which a layer takes its readings: the scene's, or one on the layer's own clock (rule `layer-clock`). */
 export function layerEnv(env: LayerEnv, layer: { clock?: TrajectoriesLayer['clock'] }): LayerEnv {
   if (layer.clock === undefined) return env;
   const base = env.base ?? env;
@@ -122,19 +109,13 @@ export function layerEnv(env: LayerEnv, layer: { clock?: TrajectoriesLayer['cloc
   return { ...base, clock, channel: clock.channels[0]!, base };
 }
 
-/** The reference's trajectory, as a panel resolves it, or null when its set query does not match any set. */
 export type Reference = { set: SetData; trajectory: number } | null;
 
-/**
- * The reference's clock and loop reading, and the point at the reading in its revolution. A body layer and a layer that reads from the reference lack `before` and `after`,
- * thus the reading is clamped (rules `body-layer` and `read-from`). A caller that keeps the reference trajectory's clock on `env.channel` passes it as `tc`, which is otherwise built here.
- */
 export function referencePoint(
   env: LayerEnv,
   reference: NonNullable<Reference>,
   tc?: TrajectoryClock,
 ): { tc: TrajectoryClock; loopReading: number; at: BlendVertex } {
-  // a layer clock does not move the reference, which reads the scene's clock (rule `layer-clock`)
   env = env.base ?? env;
   tc ??= new TrajectoryClock(reference.set, reference.trajectory, env.channel);
   const revolutions = clockRevolutions(env.clock);
@@ -143,7 +124,6 @@ export function referencePoint(
   return { tc, loopReading, at: point(tc, revolution.u, false, revolution.revolution) };
 }
 
-/** The contexts of the reference trajectory's samples k and k + 1 at its point `at`, and the weight that blends them (rules `body-layer` and `read-from`). */
 export function referenceContexts(reference: NonNullable<Reference>, at: BlendVertex): { a: Context; b: Context; w: number } {
   const revolution = at.revolution ?? 0;
   const { set, trajectory } = reference;
@@ -164,7 +144,6 @@ export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: 
   const revolutions = clockRevolutions(env.clock);
   const from = set.def.frame;
   let f = (ctx: Context): Vec3 => env.frames.transform(set.position(ctx.trajectory, ctx.sample), from, env.display, ctx);
-  // in a layer that reads from the reference, every sample is transformed in the two contexts around the reference trajectory's reading, then blended (rule `read-from`)
   const blended = context === 'reference' && reference !== null ? referenceContexts(reference, referencePoint(env, reference).at) : null;
   if (blended !== null) {
     const { a, b, w } = blended;
@@ -205,7 +184,6 @@ export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: 
   return { kind: 'trajectories', set: set.id, members: out };
 }
 
-/** Checks the keys of an arrow layer that rule `arrow` restricts, and returns its vector channels and its scale. */
 export function arrowParts(layer: ArrowLayer): { vector: string[]; scale: ArrowLayer['scale'] & {} } {
   const vector = layer.vector as unknown;
   if (!Array.isArray(vector) || vector.length < 2 || vector.length > 3 || !vector.every((c) => typeof c === 'string'))
@@ -217,10 +195,6 @@ export function arrowParts(layer: ArrowLayer): { vector: string[]; scale: ArrowL
   return { vector: vector as string[], scale };
 }
 
-/**
- * The base and the tip of each member's arrow at the reading (rule `arrow`). A caller that keeps the clocks of the set's trajectories on `env.channel` passes them as
- * `clocks`, which are otherwise built here.
- */
 export function arrowLayer(env: LayerEnv, layer: ArrowLayer, set: SetData | null, clocks?: (t: number) => TrajectoryClock): ArrowLayerResult {
   const { vector, scale } = arrowParts(layer);
   for (const key of ['before', 'after'] as const) {
@@ -246,7 +220,6 @@ export function arrowLayer(env: LayerEnv, layer: ArrowLayer, set: SetData | null
     const s = scalarValue(scale, { set, trajectory: t, sample: 0, shifted: false, revolution: 0 });
     const first = set.start(t);
     const base = (ctx: Context): Vec3 => env.frames.transform(set.position(ctx.trajectory, ctx.sample), from, env.display, ctx);
-    // the vector is read from the stored values in every revolution, since rule `revolutions` raises only the context
     const tip = (ctx: Context): Vec3 => {
       const p = set.position(ctx.trajectory, ctx.sample);
       for (let j = 0; j < channels.length; j++) p[j]! += s * channels[j]![first + ctx.sample]!;
@@ -259,10 +232,6 @@ export function arrowLayer(env: LayerEnv, layer: ArrowLayer, set: SetData | null
   return { kind: 'arrow', set: set.id, members: out };
 }
 
-/**
- * Checks that the panel of an inset_box layer is declared, is not the declared panel `host` that holds the layer, and has a 2d camera
- * (rule `inset-box`).
- */
 export function checkInsetBoxPanel(
   scene: { panels: Record<string, { kind?: string; camera?: { kind: string } } | undefined> },
   host: string,
@@ -276,10 +245,6 @@ export function checkInsetBoxPanel(
   if ((scene.panels[panel]!.camera?.kind ?? '2d') !== '2d') fail('inset-box', `an inset_box layer names panel ${panel}, whose camera is not a 2d camera`);
 }
 
-/**
- * The target panel and frame of an inset_box layer, and the affine map from the target frame into the display frame at the reading of
- * the reference trajectory (rule `inset-box`).
- */
 export function insetBoxLayer(env: LayerEnv, layer: InsetBoxLayer, reference: Reference): InsetBoxLayerResult {
   checkInsetBoxPanel(env.scope.scene, env.scope.panel.panel, layer);
   const result: InsetBoxLayerResult = { kind: 'inset_box', panel: layer.panel, shown_panel: null, frame: null, origin: null, axes: null };
@@ -289,7 +254,6 @@ export function insetBoxLayer(env: LayerEnv, layer: InsetBoxLayer, reference: Re
   result.frame = target.frame;
   if (reference === null) return result;
   const { a, b, w } = referenceContexts(reference, referencePoint(env, reference).at);
-  // every edge is affine for a fixed context, and so is the blend of two, hence the images of the origin and the unit points give the map
   const image = (p: Vec3): Vec3 => {
     const pa = env.frames.transform(p, target.frame, env.display, a);
     const pb = env.frames.transform(p, target.frame, env.display, b);
@@ -312,7 +276,6 @@ function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
   return f;
 }
 
-/** The position and trail of a body layer (rule `body-layer`). The reference's reading is clamped to [0, 1], since a body layer does not have `before` or `after`. */
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
   if (reference === null) {
@@ -330,7 +293,6 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   return result;
 }
 
-/** How a trajectories layer takes a sample into the display frame: in its own context, or in the contexts of the reference trajectory, blended at its reading (rule `read-from`). */
 function sampleTransform(env: LayerEnv, layer: TrajectoriesLayer, set: SetData, reference: Reference): { f: (ctx: Context) => Vec3; hidden: boolean } {
   const from = set.def.frame;
   const own = (ctx: Context): Vec3 => env.frames.transform(set.position(ctx.trajectory, ctx.sample), from, env.display, ctx);
@@ -348,16 +310,11 @@ function sampleTransform(env: LayerEnv, layer: TrajectoriesLayer, set: SetData, 
   };
 }
 
-/** Fails unless trajectory `k` lies in the set, as a literal member index must (rule `members`). */
 function checkMember(set: SetData, k: number, rule: string, what: string): void {
   if (!Number.isInteger(k) || k < 0 || k >= set.trajectories)
     fail(rule, `${what} names member ${String(k)}, which is not a trajectory of trajectory set ${set.id} of ${set.trajectories}`);
 }
 
-/**
- * The point at the reading of member `k` of a set, clamped to [0, 1] as for a body (rule `body-layer`), in its revolution of rule `revolutions`, under the clock
- * of `env`, transformed by `f`. This is the anchor of a label at a member (rule `label`) and the target of a camera keyframe (rule `camera-keyframes`).
- */
 export function memberPoint(env: LayerEnv, set: SetData, k: number, f: (ctx: Context) => Vec3): Vec3 {
   const revolutions = clockRevolutions(env.clock);
   if (revolutions > 1 && !set.periodic)
@@ -367,7 +324,6 @@ export function memberPoint(env: LayerEnv, set: SetData, k: number, f: (ctx: Con
   return vertexPosition(point(tc, at.u, false, at.revolution), set, k, f);
 }
 
-/** The target of a camera keyframe (rule `camera-keyframes`): the point at the reading of member `k` of a trajectories layer, in the layer's context, or null when its set query does not match any set. */
 export function targetPoint(env: LayerEnv, layer: TrajectoriesLayer, set: SetData | null, k: number, reference: Reference): Vec3 | null {
   if (set === null) return null;
   checkMember(set, k, 'camera-keyframes', 'a camera keyframe');
@@ -377,7 +333,6 @@ export function targetPoint(env: LayerEnv, layer: TrajectoriesLayer, set: SetDat
   return memberPoint(lenv, set, k, f);
 }
 
-/** The position of a label's anchor (rule `label`), or null on the screen or when the anchor does not resolve. */
 export function labelLayer(env: LayerEnv, layer: LabelLayer, set: SetData | null, reference: Reference): LabelLayerResult {
   const at = layer.at as unknown as Record<string, unknown>;
   if (at === null || typeof at !== 'object') fail('label', `a label's anchor is ${JSON.stringify(at)}, not an object`);
@@ -389,7 +344,6 @@ export function labelLayer(env: LayerEnv, layer: LabelLayer, set: SetData | null
     const v: Vec3 = [p[0], p[1], p[2]];
     if (at.frame === undefined) return { kind: 'label', position: v };
     if (reference === null) return { kind: 'label', position: null };
-    // a point in another frame moves with the reference, as a body does (rule `body-layer`)
     const { a, b, w } = referenceContexts(reference, referencePoint(env, reference).at);
     const pa = env.frames.transform(v, at.frame as string, env.display, a);
     const pb = env.frames.transform(v, at.frame as string, env.display, b);
@@ -405,7 +359,6 @@ export function labelLayer(env: LayerEnv, layer: LabelLayer, set: SetData | null
   return { kind: 'label', position: memberPoint(lenv, set, k, f) };
 }
 
-/** The drawn samples of each member of a points layer (rule `points`). */
 export function pointsLayer(env: LayerEnv, layer: PointsLayer, set: SetData | null): PointsLayerResult {
   const reveal = layer.reveal ?? 'none';
   if (reveal !== 'none' && reveal !== 'grow') fail('points', `a points layer's reveal is ${JSON.stringify(reveal)}, not none or grow`);
@@ -465,7 +418,6 @@ export function resolvePoints2d(scope: PanelScope, spec: { input: string }, rule
   return val as Points2dValue;
 }
 
-/** The coordinate of a morph item, where `period` is NaN for the map zeta, whose items do not take a Nyquist multiple. */
 export function resolveMorphCoord(coord: MorphCoord, period: number): number {
   if (typeof coord === 'number') {
     if (!Number.isFinite(coord)) fail('morph', `a morph coordinate is ${String(coord)}, not finite`);
@@ -476,7 +428,6 @@ export function resolveMorphCoord(coord: MorphCoord, period: number): number {
   return (coord.nyquist * Math.PI) / period;
 }
 
-/** The sampling period of a conformal_exp morph layer, or NaN for a zeta layer, whose terms must be an integer from 1 to 400 and which has no period. */
 export function morphPeriod(env: LayerEnv, layer: MorphLayer): number {
   if (layer.map === 'zeta') {
     const terms = layer.terms;
@@ -490,7 +441,6 @@ export function morphPeriod(env: LayerEnv, layer: MorphLayer): number {
   return resolveNumber(env.scope, layer.period, 'morph', true, 'a morph period');
 }
 
-/** The image of u + j v at progress `alpha` under the homotopy of a morph layer whose period is `period` (NaN for a zeta layer). */
 export function morphImage(layer: MorphLayer, alpha: number, period: number, u: number, v: number): [number, number] {
   if (layer.map !== 'zeta') return conformalExp(u, v, alpha, period);
   const z = zeta(u, v, layer.terms!);
@@ -502,7 +452,6 @@ export function morphImage(layer: MorphLayer, alpha: number, period: number, u: 
   return [(1.0 - alpha) * u + alpha * z[0], (1.0 - alpha) * v + alpha * z[1]];
 }
 
-/** The deformed curves and regions of a morph layer at the timeline time (rule `morph`). */
 export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
   const period = morphPeriod(env, layer);
   checkKeyframed(layer.alpha, "a morph layer's alpha", isOpacity, 'morph');
@@ -556,17 +505,14 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
       hidden = inputValue(env.scope, item.visible.input) === false;
     }
     if (hidden && layer.map !== 'zeta') continue;
-    // an item of a zeta morph is checked while it is hidden too, since its toggle could turn it on
     const built = build(item);
     if (!hidden) items.push(built);
   }
   return { kind: 'morph', alpha, items };
 }
 
-/** The sample counts [nx, ny] of a rational surface that does not give a resolution. */
 export const SURFACE_RESOLUTION: readonly [number, number] = [64, 64];
 
-/** Evaluates a surface layer height field from a stored grid or closed-form rational transform (rule `surface`). */
 export function surfaceLayer(env: LayerEnv, layer: SurfaceLayer, data: DataStore): SurfaceLayerResult {
   const s = timeAt(env.clock, env.q);
   let scaleMode: 'linear' | 'log' = 'linear';

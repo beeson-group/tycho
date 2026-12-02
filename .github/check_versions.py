@@ -1,10 +1,3 @@
-"""Fails unless pytycho, the npm package, and the Claude Code plugin carry the same version.
-
-Given a tag such as ``v0.2.0``, it also fails unless the tag names this version and CHANGELOG.md has a
-section for it. A release thus cannot go out with mismatched versions or without its notes. The script
-uses only the standard library.
-"""
-
 from __future__ import annotations
 
 import json

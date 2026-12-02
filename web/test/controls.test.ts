@@ -1,5 +1,6 @@
 // Tests the controls of a panel's camera under Node, with a stand-in for the element they listen on.
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
 import type { Camera } from '../src/scene';
@@ -128,6 +129,17 @@ describe('a drag that zooms a 3d camera', () => {
     controls._handleMouseMoveDolly({ clientX: 0, clientY: -50 });
     expect(start / distance(p)).toBeCloseTo(2 ** 0.5, 9);
     expect(controls.zoomSpeed).toBe(1);
+  });
+
+  it('still makes the controls when three no longer has the method', () => {
+    const proto = OrbitControls.prototype as unknown as Partial<Dolly>;
+    const dolly = proto._handleMouseMoveDolly;
+    delete proto._handleMouseMoveDolly;
+    try {
+      expect(() => panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7])).not.toThrow();
+    } finally {
+      proto._handleMouseMoveDolly = dolly;
+    }
   });
 
   it('leaves the wheel at the speed of three', () => {

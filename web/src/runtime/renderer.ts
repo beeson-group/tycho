@@ -3075,14 +3075,16 @@ export class PanelAreaRenderer implements ContextHolder {
     c.enableDamping = false;
     c.screenSpacePanning = true;
     c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
-    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone
-    const controls = c as unknown as { _handleMouseMoveDolly(e: PointerEvent): void };
-    const dolly = controls._handleMouseMoveDolly.bind(c);
-    controls._handleMouseMoveDolly = (e) => {
-      c.zoomSpeed = DRAG_ZOOM_SPEED;
-      dolly(e);
-      c.zoomSpeed = 1;
-    };
+    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone, and a three without the method zooms a drag at its own speed
+    const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
+    const dolly = controls._handleMouseMoveDolly?.bind(c);
+    if (dolly !== undefined) {
+      controls._handleMouseMoveDolly = (e) => {
+        c.zoomSpeed = DRAG_ZOOM_SPEED;
+        dolly(e);
+        c.zoomSpeed = 1;
+      };
+    }
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;

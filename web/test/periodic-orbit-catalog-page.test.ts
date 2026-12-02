@@ -212,7 +212,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(at.overflow).toBeLessThanOrEqual(0);
       });
 
-      it('plots the Jacobi constant against x₀ on the parameter panel at first', async () => {
+      it('plots x₀ against the Jacobi constant on the parameter panel at first', async () => {
         const seen = await run<{ axes: string[]; titles: string[] }>(`
           const { ui } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
@@ -227,8 +227,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           CanvasRenderingContext2D.prototype.fillText = fill;
           return { axes, titles: texts.slice(-2) };`);
         expect(await errors()).toEqual([]);
-        expect(seen.axes).toEqual(['x', 'jacobi']);
-        expect(seen.titles).toEqual(['Initial x, x₀ [DU]', 'Jacobi constant, C']);
+        expect(seen.axes).toEqual(['jacobi', 'x']);
+        expect(seen.titles).toEqual(['Jacobi constant, C', 'Initial x, x₀ [DU]']);
       });
 
       it('starts a planar family above its plane, with its drawn orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {

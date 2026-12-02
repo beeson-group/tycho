@@ -173,7 +173,7 @@ const view = {
   dimensional: false,
   colorBy: 'jacobi',
   count: 30,
-  chart: { x: 'x', y: 'jacobi' },
+  chart: { x: 'jacobi', y: 'x' },
   // the part of each axis of the parameter panel that is shown, as fractions of the axis. [0, 1] is the whole axis
   window: { x: [0, 1], y: [0, 1] },
   sort: { key: 'member', down: false },

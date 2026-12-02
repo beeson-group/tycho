@@ -13,6 +13,8 @@ const TAKEN = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf)$/i;
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv)$/i;
 const UPLOAD_WAIT = 30_000;
 const UPLOAD_PER_MB = 1000;
+const broken = (el: Element): boolean =>
+  el instanceof HTMLImageElement ? el.complete && !el.naturalWidth : el.closest('video')?.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
 export const FAILED = (path: string) => `Could not send ${path}. Try again`;
 const FINAL = new Set([403, 409, 413, 414, 415]);
 
@@ -228,25 +230,26 @@ export function install(client: Client): void {
     if (given.size && !client.ended) lose(store.unsaved(client.port.text()));
   });
   const lastMedia = new Map<string, string>();
+  let based = false;
   client.on('media', (hashes) => {
     const changed = new Map<string, string>();
+    const added = new Set<string>();
     for (const [path, hash] of Object.entries(hashes)) {
       const prev = lastMedia.get(path);
       lastMedia.set(path, hash);
-      if (prev !== undefined && prev !== hash) changed.set(path, hash);
+      if (!based || prev === hash) continue;
+      changed.set(path, hash);
+      if (prev === undefined) added.add(path);
     }
+    based = true;
     if (!changed.size) return;
-    const strip = (s: string) => s.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : '')).replace(/^\.\//, '');
-    const withBust = (raw: string, hash: string) => {
-      const clean = raw.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : ''));
-      return `${clean}${clean.includes('?') ? '&' : '?'}slides-v=${hash}`;
-    };
     for (const el of client.app.slides().querySelectorAll('img, video, source')) {
       for (const attr of ['src', 'poster']) {
         const val = el.getAttribute(attr);
         if (!val || val.startsWith('blob:') || val.startsWith('data:')) continue;
-        const hash = changed.get(mediaPathOf(val));
-        if (!hash) continue;
+        const path = mediaPathOf(val);
+        const hash = changed.get(path);
+        if (!hash || (added.has(path) && !broken(el))) continue;
         el.setAttribute(attr, addMediaBust(val, hash));
         if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
         else if (el instanceof HTMLVideoElement) el.load();

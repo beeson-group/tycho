@@ -71,6 +71,7 @@ export type HelloAnswer = {
   tex: number;
   figures: FigureState;
   applied?: number;
+  media?: Record<string, string>;
 } & ({ ops: AppliedOp[]; text?: undefined } | { text: string; ops?: undefined });
 
 export type NameRequest = { token: Token; name: string };

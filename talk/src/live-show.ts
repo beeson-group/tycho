@@ -139,7 +139,7 @@ function initLiveShow(): void {
     for (const [path, hash] of Object.entries(hashes)) {
       const prev = known.get(path);
       known.set(path, hash);
-      if (prev === undefined ? first && rev !== servedMediaRev : prev !== hash) changed.set(path, hash);
+      if (prev === undefined ? !first || rev !== servedMediaRev : prev !== hash) changed.set(path, hash);
     }
     if (!changed.size) return;
     for (const el of document.querySelectorAll('img, video, source')) {

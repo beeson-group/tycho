@@ -580,6 +580,41 @@ test('a live show update keeps the slide the presenter moved to', async (t) => {
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 1);
 });
 
+const putFile = (project, path, body) =>
+  fetch(`${lab.srv.url}/api/projects/${project.id}/files/${path}`, { method: 'PUT', headers: { Cookie: lab.alice.cookie, Origin: lab.srv.url, 'x-slides-app': '1' }, body });
+
+test('the hello answer of a session carries the media snapshot', async () => {
+  const { srv, alice } = lab;
+  const { project, session } = await liveProject('Hello Media Talk');
+  assert.equal((await putFile(project, 'media/chart.png', ONE_PX_PNG)).status, 200);
+  const hash = session.mediaWatcher.snapshot()['media/chart.png'];
+  assert.ok(hash);
+  const res = await write(srv.url, alice.cookie, `/p/${project.id}/.session/hello`, { name: '' });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).media?.['media/chart.png'], hash);
+});
+
+test('a live show and an editor reload an image supplied after the page loaded', async (t) => {
+  const { srv, alice } = lab;
+  const { project, showLinkToken, session } = await liveProject('Late Media Talk');
+  retext(session, '<p class="sub">Beeson Group</p>', '<p class="sub">Beeson Group</p>\n    <img src="media/late.png" alt="late" style="width: 40px; height: 20px">');
+  const show = await livePage(t, showLinkToken);
+  const editor = await browser.newPage();
+  t.after(() => editor.close());
+  const at = alice.cookie.indexOf('=');
+  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
+  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
+  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
+  const loaded = `document.querySelector('.reveal img[alt="late"]')?.naturalWidth > 0`;
+  assert.equal(await show.evaluate(loaded), false);
+  assert.equal(await editor.evaluate(loaded), false);
+  assert.equal((await putFile(project, 'media/late.png', ONE_PX_PNG)).status, 200);
+  await front(show);
+  await show.waitFor(loaded);
+  await front(editor);
+  await editor.waitFor(loaded);
+});
+
 test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {
   const { srv, alice, project } = lab;
   const authHeader = { Cookie: alice.cookie, Origin: srv.url, 'x-slides-app': '1' };

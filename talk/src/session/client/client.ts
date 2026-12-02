@@ -312,6 +312,7 @@ export class Client {
     this.emit('me');
     this.emit('people');
     this.emit('known');
+    if (a.media) this.emit('media', a.media);
     this.emit('hello');
   }
 

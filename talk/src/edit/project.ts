@@ -795,6 +795,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         known: people.known(),
         tex: people.tex(),
         figures: figures.state(),
+        media: mediaWatcher.snapshot(),
         ...(applied === undefined ? {} : { applied }),
       };
       const ops = typeof hello.v === 'string' ? authority.since(hello.v) : null;

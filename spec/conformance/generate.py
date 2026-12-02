@@ -2505,6 +2505,7 @@ def complex_domains():
     """Schema 0.6 morph, surface, number, and points_2d cases computed independently from closed forms."""
     import cmath
     import math
+    from fractions import Fraction
 
     scene = pytycho.Scene(title="Complex domains conformance")
     s_frame = scene.frame("s_plane")
@@ -2578,9 +2579,62 @@ def complex_domains():
             ),
         ],
     )
+    zeta_terms = 30
+    scene.panel(
+        "zeta",
+        frame=s_frame,
+        reference=pytycho.reference(ref, 0),
+        layers=[
+            pytycho.morph(
+                map="zeta",
+                terms=zeta_terms,
+                alpha=pytycho.keyframes((0.0, 0.0), (5.0, 0.5), (9.0, 1.0)),
+                items=[
+                    # the critical line near the first zero, the line of a real part -1 and a region, none of which holds a pole
+                    pytycho.morph_line([0.5, 13.0], [0.5, 15.0], samples=3),
+                    pytycho.morph_line([-1.0, 2.0], [2.0, 2.0], samples=3, visible=show_extra),
+                    pytycho.morph_region([-1.0, 0.0], [1.0, 2.0], samples=[2, 2]),
+                ],
+            ),
+        ],
+    )
     scene.show("p1", panel="main")
     doc = scene.to_document()
     data = scene.to_container()
+
+    def zeta_n(s, n):
+        """The zeta sum of Borwein's algorithm with n terms, from the exact integers d_k, in plain complex arithmetic."""
+        d = [sum(Fraction(n * 4**i * math.comb(n + i, 2 * i), n + i) for i in range(k + 1)) for k in range(n + 1)]
+        total = sum((-1) ** k * float(1 - d[k] / d[n]) * cmath.exp(-s * math.log(k + 1)) for k in range(n))
+        return total / (1 - cmath.exp((1 - s) * math.log(2)))
+
+    def zeta_point(u, v, alpha):
+        z = zeta_n(complex(u, v), zeta_terms)
+        return [(1.0 - alpha) * u + alpha * z.real, (1.0 - alpha) * v + alpha * z.imag, 0.0]
+
+    def zeta_case(name, frame_idx, extra):
+        alpha = {0: 0.0, 5: 0.5, 9: 1.0}[frame_idx]
+        st = copy.deepcopy(doc["initial"])
+        st["inputs"] = {"extra": extra}
+        st["panels"] = {"p1": {"panel": "zeta"}}
+        items = [{"kind": "line", "points": [zeta_point(0.5, v, alpha) for v in (13.0, 14.0, 15.0)]}]
+        if extra:
+            items.append({"kind": "line", "points": [zeta_point(u, 2.0, alpha) for u in (-1.0, 0.5, 2.0)]})
+        items.append(
+            {
+                "kind": "region",
+                "grid": [2, 2],
+                "points": [zeta_point(u, v, alpha) for v in (1.0, 1.5, 2.0) for u in (-1.0, -0.5, 0.0)],
+            }
+        )
+        return {
+            "name": name,
+            "source": "analytic",
+            "state": st,
+            "frame_index": frame_idx,
+            "tolerance": 1e-10,
+            "expected": {"panels": {"p1": {"frame": "s_plane", "layers": [{"kind": "morph", "alpha": alpha, "items": items}]}}},
+        }
 
     def sc_clamp(r, ceil_max=4.0, soft=0.5):
         t = (ceil_max - r) / soft
@@ -2811,11 +2865,37 @@ def complex_domains():
         ),
     ]
 
+    cases += [
+        zeta_case("zeta morph alpha=0 is the plane", 0, True),
+        zeta_case("zeta morph alpha=0.5 extra hidden", 5, False),
+        zeta_case("zeta morph alpha=1 is the truncated zeta function", 9, True),
+    ]
+
     def with_surface(source, change):
         """The panels of the scene with ``change`` applied to its first surface layer of this source kind."""
         layers = copy.deepcopy(doc["panels"]["main"]["layers"])
         change(next(layer for layer in layers if layer["kind"] == "surface" and layer["source"]["kind"] == source))
         return {"panels": {"main": {"layers": layers}}}
+
+    def zeta_rejections():
+        """Rejections of a zeta morph layer, shown in the panel zeta."""
+        layer = doc["panels"]["zeta"]["layers"][0]
+        shown = {**doc["initial"], "panels": {"p1": {"panel": "zeta"}}}
+
+        def reject(name, **change):
+            patched = {key: value for key, value in {**layer, **change}.items() if value is not None}
+            return {"name": name, "rule": "morph", "state": shown, "scene": {"panels": {"zeta": {"layers": [patched]}}}}
+
+        yield reject(
+            "morph: a sample of a zeta morph at the pole s = 1",
+            items=[{"kind": "line", "from": [0.0, 0.0], "to": [2.0, 0.0], "samples": 3}],
+        )
+        yield reject("morph: a zeta morph with terms 0", terms=0)
+        yield reject("morph: a zeta morph with a period", period=1.0)
+        yield reject(
+            "morph: a zeta morph with a Nyquist coordinate", items=[{"kind": "line", "from": [0.0, {"nyquist": 1}], "to": [1.0, 2.0]}]
+        )
+        yield reject("morph: a conformal_exp morph with terms and without a period", map="conformal_exp", alpha=0.0)
 
     rejections = [
         {
@@ -2865,6 +2945,7 @@ def complex_domains():
                 }
             },
         },
+        *zeta_rejections(),
         {
             "name": "surface: improper transfer function (more zeros than poles)",
             "rule": "surface",

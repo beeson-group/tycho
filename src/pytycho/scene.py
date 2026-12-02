@@ -1157,14 +1157,24 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a points layer's opacity")
     elif kind == "morph":
-        allowed |= {"map", "alpha", "period", "items", "opacity"}
-        out["map"] = _enum(layer.get("map"), ("conformal_exp",), "morph: a morph layer's map")
+        allowed |= {"map", "alpha", "period", "terms", "items", "opacity"}
+        out["map"] = _enum(layer.get("map"), ("conformal_exp", "zeta"), "morph: a morph layer's map")
         out["alpha"] = _opacity(layer.get("alpha"), "a morph layer's alpha")
-        out["period"] = _number_or_ref(layer.get("period"), "morph: a morph period", positive=True)
+        if out["map"] == "zeta":
+            if "period" in layer:
+                raise SceneError("morph: a zeta morph does not have a period")
+            terms = _integer(layer.get("terms"), "morph: a zeta morph's terms")
+            if terms < 1:
+                raise SceneError(f"morph: a zeta morph's terms is {terms}, not at least 1")
+            out["terms"] = terms
+        else:
+            if "terms" in layer:
+                raise SceneError("morph: a conformal_exp morph does not have terms")
+            out["period"] = _number_or_ref(layer.get("period"), "morph: a morph period", positive=True)
         raw_items = layer.get("items")
         if isinstance(raw_items, (str, bytes, Mapping)) or not isinstance(raw_items, Sequence):
             raise SceneError("morph: a morph layer's items must be a list")
-        out["items"] = [_check_morph_item(it) for it in raw_items]
+        out["items"] = [_check_morph_item(it, nyquist=out["map"] == "conformal_exp") for it in raw_items]
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a morph layer's opacity")
     else:
@@ -1236,13 +1246,15 @@ def _number_or_ref(value: Any, what: str, *, positive: bool) -> Any:
     return _positive(value, name, rule)
 
 
-def _morph_coord(value: Any) -> Any:
+def _morph_coord(value: Any, *, nyquist: bool = True) -> Any:
     if isinstance(value, Mapping) and set(value) == {"nyquist"}:
+        if not nyquist:
+            raise SceneError("morph: a Nyquist multiple needs the period of a conformal_exp morph")
         return {"nyquist": _finite(value["nyquist"], "morph: Nyquist multiple")}
     return _finite(value, "morph: coordinate")
 
 
-def _check_morph_item(item: Any) -> dict[str, Any]:
+def _check_morph_item(item: Any, *, nyquist: bool = True) -> dict[str, Any]:
     if not isinstance(item, Mapping) or "kind" not in item:
         raise SceneError(f"morph: an item is a dict with kind, not {item!r}")
     kind = _enum(item["kind"], ("line", "region"), "morph: item kind")
@@ -1261,7 +1273,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             pt = item.get(key)
             if isinstance(pt, (str, bytes, Mapping)) or not isinstance(pt, Sequence) or len(pt) != 2:
                 raise SceneError(f"morph: line {key} must be a 2-element list, not {pt!r}")
-            out[key] = [_morph_coord(pt[0]), _morph_coord(pt[1])]
+            out[key] = [_morph_coord(pt[0], nyquist=nyquist), _morph_coord(pt[1], nyquist=nyquist)]
         if "samples" in item:
             s = _integer(item["samples"], "morph: line samples")
             if s < 2:
@@ -1282,7 +1294,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             iv = item.get(key)
             if isinstance(iv, (str, bytes, Mapping)) or not isinstance(iv, Sequence) or len(iv) != 2:
                 raise SceneError(f"morph: region {key} must be a 2-element list, not {iv!r}")
-            out[key] = [_morph_coord(iv[0]), _morph_coord(iv[1])]
+            out[key] = [_morph_coord(iv[0], nyquist=nyquist), _morph_coord(iv[1], nyquist=nyquist)]
         if "samples" in item:
             sp = item["samples"]
             if isinstance(sp, (str, bytes, Mapping)) or not isinstance(sp, Sequence) or len(sp) != 2:
@@ -1297,7 +1309,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             ro = item["reveal_origin"]
             if isinstance(ro, (str, bytes, Mapping)) or not isinstance(ro, Sequence) or len(ro) != 2:
                 raise SceneError(f"morph: region reveal_origin must be a 2-element list, not {ro!r}")
-            out["reveal_origin"] = [_morph_coord(ro[0]), _morph_coord(ro[1])]
+            out["reveal_origin"] = [_morph_coord(ro[0], nyquist=nyquist), _morph_coord(ro[1], nyquist=nyquist)]
     if extra := set(item) - allowed:
         raise SceneError(f"morph: {kind} item has unknown keys {sorted(extra)}")
     return out
@@ -1787,15 +1799,20 @@ def morph_region(
 def morph(
     *,
     alpha: Any,
-    period: Any,
     items: Sequence[Mapping[str, Any]],
+    period: Any = None,
+    terms: int | None = None,
     map: str = "conformal_exp",
     opacity: Any = None,
     visible: Any = None,
 ) -> dict[str, Any]:
-    """A morph layer deforming declared lines and regions under the conformal homotopy."""
-    layer: dict[str, Any] = {"kind": "morph", "map": map, "alpha": alpha, "period": period, "items": list(items)}
-    for key, value in (("opacity", opacity), ("visible", visible)):
+    """A morph layer deforming declared lines and regions under a homotopy.
+
+    The map ``"conformal_exp"`` takes the sampling ``period``, and the map ``"zeta"`` takes the number of ``terms`` of the sum that
+    approximates the Riemann zeta function.
+    """
+    layer: dict[str, Any] = {"kind": "morph", "map": map, "alpha": alpha, "items": list(items)}
+    for key, value in (("period", period), ("terms", terms), ("opacity", opacity), ("visible", visible)):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
@@ -3241,7 +3258,7 @@ class Scene:
                     if isinstance(part, Mapping) and "input" in part:
                         out += self._check_input(part["input"], None, f"control: a label of {where}")
             elif layer["kind"] == "morph":
-                if isinstance(layer["period"], Mapping):
+                if isinstance(layer.get("period"), Mapping):
                     out += self._check_input(layer["period"]["input"], "number", f"morph: a morph period of {where}")
                 for item in layer["items"]:
                     if "visible" in item:

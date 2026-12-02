@@ -8,9 +8,12 @@ from __future__ import annotations
 import cmath
 import math
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
+
+_LN2 = math.log(2.0)
 
 # Pade [6/6] weights (12 - k)! * 6! / (12! * k! * (6 - k)!) for k in 0..6
 _PADE6 = (
@@ -41,6 +44,29 @@ def conformal_exp(u: float, v: float, alpha: float, period: float) -> tuple[floa
     ez_minus_1 = cmath.exp(complex(w_re, w_im)) - 1.0
     res = alpha + ez_minus_1 / c_alpha
     return float(res.real), float(res.imag)
+
+
+@lru_cache(maxsize=8)
+def zeta_weights(terms: int) -> tuple[float, ...]:
+    """The weights ``1 - d_k / d_n`` of the terms of Borwein's algorithm, with ``d_k`` the partial sums of the series ``a_i``."""
+    a = 1.0
+    partial = [a]
+    for i in range(terms):
+        a *= 4.0 * (terms + i) * (terms - i) / ((2.0 * i + 1.0) * (2.0 * i + 2.0))
+        partial.append(partial[-1] + a)
+    return tuple(1.0 - d / partial[terms] for d in partial[:terms])
+
+
+def zeta(s: complex, terms: int) -> complex:
+    """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights."""
+    s = complex(s)
+    denom = 1.0 - cmath.exp((1.0 - s) * _LN2)
+    if denom == 0.0:
+        raise ValueError(f"zeta has a pole at s = {s}")
+    acc = 0.0 + 0.0j
+    for k, w in enumerate(zeta_weights(terms)):
+        acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * math.log(k + 1.0))
+    return acc / denom
 
 
 def poly_from_roots(roots: Sequence[complex]) -> np.ndarray:

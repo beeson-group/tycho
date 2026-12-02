@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from ._complex import conformal_exp, eval_rational_s, eval_rational_z, impulse_invariant_z, map_height
+from ._complex import conformal_exp, eval_rational_s, eval_rational_z, impulse_invariant_z, map_height, zeta
 from .container import Container
 
 INDEX = "@index"
@@ -1297,13 +1297,36 @@ class _Panel:
 
     def morph_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
         """The deformed lines and regions of a morph layer at the timeline time (rule `morph`)."""
-        if layer.get("map") != "conformal_exp":
-            raise EvaluationError(f"morph: a morph layer's map is {layer.get('map')!r}, not conformal_exp")
+        kind = layer.get("map")
+        if kind not in ("conformal_exp", "zeta"):
+            raise EvaluationError(f"morph: a morph layer's map is {kind!r}, not conformal_exp or zeta")
         alpha = self._unit_keyframed(layer.get("alpha"), 0.0, "morph", "a morph layer's alpha")
-        period = self._resolve_number_ref(layer.get("period"), "morph", positive=True, what="a morph period")
+        if kind == "zeta":
+            terms = layer.get("terms")
+            if isinstance(terms, bool) or not isinstance(terms, int) or terms < 1 or "period" in layer:
+                raise EvaluationError(f"morph: a zeta morph has terms {terms!r}, not an integer >= 1, and no period")
+            period = math.nan
+
+            def image(u: float, v: float) -> tuple[float, float]:
+                s = complex(u, v)
+                try:
+                    value = zeta(s, terms)
+                except ValueError as err:
+                    raise EvaluationError(f"morph: {err}") from err
+                return (1.0 - alpha) * u + alpha * value.real, (1.0 - alpha) * v + alpha * value.imag
+
+        else:
+            if "terms" in layer:
+                raise EvaluationError("morph: a conformal_exp morph has terms")
+            period = self._resolve_number_ref(layer.get("period"), "morph", positive=True, what="a morph period")
+
+            def image(u: float, v: float) -> tuple[float, float]:
+                return conformal_exp(u, v, alpha, period)
 
         def coord(c: Any) -> float:
             if isinstance(c, Mapping) and "nyquist" in c:
+                if kind == "zeta":
+                    raise EvaluationError("morph: a Nyquist multiple needs the period of a conformal_exp morph")
                 k = c["nyquist"]
                 if isinstance(k, bool) or not isinstance(k, (int, float)) or not math.isfinite(k):
                     raise EvaluationError(f"morph: a Nyquist multiple is {k!r}, not finite")
@@ -1336,7 +1359,7 @@ class _Panel:
                 pts = []
                 for i in range(samples):
                     t = i / (samples - 1)
-                    x, y = conformal_exp(u0 + t * (u1 - u0), v0 + t * (v1 - v0), alpha, period)
+                    x, y = image(u0 + t * (u1 - u0), v0 + t * (v1 - v0))
                     pts.append([x, y, 0.0])
                 out_items.append({"kind": "line", "points": pts})
             elif ikind == "region":
@@ -1355,7 +1378,7 @@ class _Panel:
                     v = v0 + (j / nv) * (v1 - v0)
                     for i in range(nu + 1):
                         u = u0 + (i / nu) * (u1 - u0)
-                        x, y = conformal_exp(u, v, alpha, period)
+                        x, y = image(u, v)
                         pts.append([x, y, 0.0])
                 out_items.append({"kind": "region", "grid": [nu, nv], "points": pts})
             else:

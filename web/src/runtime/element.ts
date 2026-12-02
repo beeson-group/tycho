@@ -155,7 +155,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .handles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .k { color: var(--dim); font-size: 12px; }
 .handles > .k { margin-right: 2px; }
-.field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
 .field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
 
@@ -185,8 +185,8 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
 /* a select is drawn with the chevron of a .sel holder in place of the browser's arrow. a browser without :open leaves it pointing right */
 select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
-  padding: 3px 26px 3px 6px; cursor: pointer; }
-.sel { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+  padding: 3px 26px 3px 6px; cursor: pointer; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.sel { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
 .sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
 select option { background: var(--raised); color: var(--fg); }

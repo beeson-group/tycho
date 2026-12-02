@@ -139,8 +139,6 @@ def test_a_mirrored_branch_is_not_stored_and_a_perturbed_one_is(tmp_path):
 
 @pytest.mark.usefixtures("without_bifurcations")
 def test_a_southern_branch_whose_answer_holds_the_northern_orbits_is_the_mirror_image_of_the_northern_branch(tmp_path):
-    # JPL answers the southern L1 halo family of Saturn-Titan with the northern orbits, reflected in the xz plane with time reversed.
-    # every halo orbit is its own mirror image in this plane, and its initial state has a small vz
     folder = _sample_copy(tmp_path, "earth-moon_halo_L1_N", "earth-moon_halo_L1_S")
     north = json.loads((folder / "earth-moon_halo_L1_N.json").read_text())
     for row in north["data"]:
@@ -597,8 +595,6 @@ def _bifurcations(data: Container, key: str, kind: str) -> list[dict]:
     return [b for b in branch["bifurcations"] if b["type"] == kind]
 
 
-# the period-multiplying bifurcations of the Earth-Moon system in Tables 4 to 11 of Aydin and Joung 2026, as Jacobi constants, and in
-# Table 4 of Caleb et al. 2023, as periods. the second period-doubling of the L2 Lyapunov family, at 2.83529544, lies beyond the catalog
 PUBLISHED = [
     ("lyapunov/L1", "doubling", "jacobi", 2.94927519),
     ("lyapunov/L1", "tripling", "jacobi", 2.95928993),
@@ -635,8 +631,6 @@ def test_the_input_has_the_published_period_multiplying_bifurcations_of_the_eart
     assert min(abs(np.array(found) - value)) < (1e-5 if quantity == "jacobi" else 2e-4)
 
 
-# period-multiplying crossings that were found with the indices of the trace formulas at a tolerance of 1e-10, and that are not
-# found with the indices at 1e-12. they lie on near-Keplerian orbits around the primary, or they were placed far from the crossing
 FALSE = [
     ("saturn-titan/lyapunov/L3", "doubling", 179.077),
     ("saturn-titan/lyapunov/L3", "tripling", 239.727),
@@ -697,8 +691,6 @@ def test_the_l3_lyapunov_family_bifurcates_into_the_l3_axial_family_where_it_cro
     assert abs(found[0] - 458.635) < 2
 
 
-# crossings of 1 that were found where an index stays on 1 within the error of the integration (the first three), where it reaches 1
-# and turns back (the next three), and where it does not reach 1 (the last four)
 NOT_CROSSING = [
     ("sun-earth/vertical/L4", 182.968),
     ("sun-earth/resonant/23", 3708.317),
@@ -728,7 +720,6 @@ def test_the_input_has_folds_where_neither_the_mirror_image_nor_a_family_of_anot
 
 
 def _collisions(data: Container, kind: str) -> set[tuple[str, int]]:
-    """The branches that are not mirror images, each with the member before each of its collisions of the type ``kind``."""
     return {
         (e["key"], int(b["at"]))
         for e in data.meta["catalog"]["branches"]
@@ -738,7 +729,6 @@ def _collisions(data: Container, kind: str) -> set[tuple[str, int]]:
     }
 
 
-# the members before the Krein collisions of the investigation of #109. the last three are between the same two members as a fold
 KREIN = {
     ("sun-mars/butterfly/N", 1372),
     ("earth-moon/butterfly/N", 2331),
@@ -755,8 +745,6 @@ def test_the_input_has_the_krein_collisions_of_two_elliptic_pairs(full_input):
     assert _collisions(full_input, "krein") == KREIN
 
 
-# the members before the collisions of two hyperbolic pairs of the investigation of #109. one member with two real indices between two
-# complex pairs is the end of a collision on each side, and only the first of the two is kept
 HYPERBOLIC = {
     "sun-earth/butterfly/N": [482, 488, 891, 957, 1182],
     "sun-mars/butterfly/N": [433, 436, 936, 1017, 1290],
@@ -884,8 +872,6 @@ def test_the_stability_indices_are_the_two_nontrivial_pairs_of_a_monodromy_matri
 
 def test_the_trivial_pair_is_removed_where_the_integration_moves_it_off_one():
     m, flow, gradient = _conjugated([_TRIVIAL, np.diag([40.0, 1 / 40]), _rotation(2.0)])
-    # errors along the vector field, and errors in proportion to the change of the Jacobi constant, move the trivial pair to 0.97 and
-    # 0.98, as the errors of the integration do along a near-Keplerian family. they leave the other eigenvalues where they are
     rng = np.random.default_rng(3)
     along, across = rng.standard_normal(6), rng.standard_normal(6)
     m = m + np.outer(flow, -0.03 * along / (along @ flow)) + np.outer(-0.02 * across / (gradient @ across), gradient)
@@ -944,7 +930,6 @@ def test_a_member_whose_index_disagrees_with_the_catalog_is_left_out():
 
 
 def test_an_index_that_stays_on_a_critical_value_within_the_noise_does_not_cross():
-    # the noise is larger than DEPTH, so that NOISE alone keeps the members on neither side
     noise = 1e-4 * np.random.default_rng(2).standard_normal(200)
     nu = np.column_stack([1.0 + noise, np.linspace(0.2, 0.4, 200)]).astype(complex)
     assert (np.diff(np.sign(noise)) != 0).sum() > 50
@@ -952,7 +937,6 @@ def test_an_index_that_stays_on_a_critical_value_within_the_noise_does_not_cross
 
 
 def test_an_index_that_stays_within_the_depth_of_a_critical_value_does_not_cross():
-    # the indices are smooth, so their scatter is far below the depth
     k = np.arange(200.0)
     wander = 1.0 + 1e-6 * np.sin(k / 7)
     touch = 1.0 + 1e-3 * ((k - 100) / 50) ** 2 - 2e-6
@@ -999,14 +983,12 @@ def test_a_crossing_is_found_between_a_real_pair_around_the_critical_value_and_a
 def test_a_period_multiplying_crossing_is_left_out_where_its_index_changes_by_more_than_half_between_two_members():
     s = np.arange(12.0)
     for slope, kinds in ((0.45, ["doubling", "tripling", "quadrupling", "tangent"]), (0.55, ["tangent"])):
-        # the indices are ordered by their size, as stability_indices orders them, and they swap their places where -1 is crossed
         nu = np.array([sorted((-2.99 + slope * k, 1.05), key=abs, reverse=True) for k in s], dtype=complex)
         assert [kind for _, kind in bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[])] == kinds
 
 
 @pytest.mark.parametrize(("center", "kind"), [(0.3, "krein"), (-0.7, "krein"), (-8.7, "hyperbolic"), (5.0, "hyperbolic")])
 def test_two_real_indices_that_become_a_complex_pair_collide_on_the_unit_circle_or_off_it(center, kind):
-    # half the difference of the two indices is real before member 20.4 and imaginary after it
     half = np.sqrt((1e-3 * (20.4 - np.arange(40.0))).astype(complex))
     nu = np.column_stack([center + half, center - half])
     assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == [(20.4, kind)]
@@ -1015,7 +997,6 @@ def test_two_real_indices_that_become_a_complex_pair_collide_on_the_unit_circle_
 
 @pytest.mark.parametrize(("place", "kind"), [(10.1, "hyperbolic"), (10.9, "krein")])
 def test_a_collision_is_typed_by_the_half_sum_of_the_indices_at_its_place(place, kind):
-    # the half sum is -1.05 at member 10 and -0.95 at member 11, and is taken at the place of the collision between them
     half = np.sqrt((1e-3 * (place - np.arange(20.0))).astype(complex))
     center = -1.05 + 0.1 * (np.arange(20.0) - 10)
     nu = np.column_stack([center + half, center - half])
@@ -1050,14 +1031,12 @@ def test_the_branches_of_the_planar_families_are_searched_as_planar(monkeypatch)
 
 
 def test_two_indices_that_are_a_complex_pair_within_the_noise_do_not_collide():
-    # along a near-Keplerian family, both indices stay near 1, and the errors of the integration make them a complex pair at times
     half = np.where(np.arange(40) % 3 == 0, 1e-5j, 2e-3)
     nu = np.column_stack([1 + half, 1 - half])
     assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == []
 
 
 def test_two_pairs_collide_on_the_unit_circle_where_one_index_has_crossed_1_by_the_next_member():
-    # on three butterfly families, a Krein collision and a crossing of 1 are between the same two members
     nu = np.array([[0.6 + 0.3j, 0.6 - 0.3j], [0.62 + 0.1j, 0.62 - 0.1j], [1.29, 0.05], [1.5, 0.1]])
     found = bifurcations.crossings(nu, jacobi=np.arange(4.0), pieces=[])
     assert [kind for _, kind in found] == ["krein", "tangent"]
@@ -1065,7 +1044,6 @@ def test_two_pairs_collide_on_the_unit_circle_where_one_index_has_crossed_1_by_t
 
 
 def test_collisions_of_one_type_within_two_members_are_one_collision_and_collisions_of_two_types_are_two():
-    # one member with two real indices lies between two complex pairs
     for nu, kinds in (
         ([[-8.7 + 0.3j, -8.7 - 0.3j], [-8.8, -8.6], [-8.7 + 0.3j, -8.7 - 0.3j]], ["hyperbolic"]),
         ([[-1.3 + 0.05j, -1.3 - 0.05j], [-1.2, -0.8], [-0.7 + 0.05j, -0.7 - 0.05j]], ["hyperbolic", "krein"]),
@@ -1088,13 +1066,10 @@ def test_a_born_family_lies_on_the_bifurcating_orbit_with_the_multiple_of_its_pe
         "longer": branch(0.0, 6.0 * 1.01),
     }
     assert bifurcations.born(_ORBIT, 3.0, 2, candidates) == ["near"]
-    # a tangent bifurcation is matched more loosely in the state, as the first member of a born family can lie far from the crossing
     assert bifurcations.born(_ORBIT, 6.0, 1, candidates) == ["near", "farther"]
 
 
 def _branch(index, vertical, z: float = 0.0, planar: bool = True, turn: bool = False) -> dict:
-    """A branch of 12 members on ``_ORBIT``, raised by ``z``, with the stability indices 3 and ``index`` and the out-of-plane index
-    ``vertical``. With ``turn``, its Jacobi constant turns at member 5.5."""
     k = np.arange(12.0)
     state = _ORBIT[30 * np.arange(12)].copy()
     state[:, 2] = z
@@ -1104,8 +1079,6 @@ def _branch(index, vertical, z: float = 0.0, planar: bool = True, turn: bool = F
 
 
 def _found(branches: dict[str, dict], mirrors: dict[str, str]) -> dict[str, list[dict]]:
-    """The bifurcations that ``find`` gives to ``branches``, with the indices of each branch taken from its ``nu``, and the orbit of
-    each member taken as ``_ORBIT`` raised to the member."""
 
     def given(function, states, *_):
         if function is bifurcations.indices:
@@ -1123,8 +1096,6 @@ def test_a_planar_family_bifurcates_into_planar_families_in_its_plane_and_into_s
 
 
 def test_both_indices_of_a_planar_member_that_cross_between_the_same_two_members_are_two_bifurcations():
-    # the in-plane index, 3 + index - vertical, crosses -1/2 at member 5.5 and the out-of-plane index at member 5.225, where the product
-    # of their differences from -1/2 keeps its sign
     vertical = np.linspace(-0.31, -0.71, 12)
     branches = {
         "parent": _branch(np.linspace(-0.3, -0.7, 12) - 3 + vertical, vertical),
@@ -1136,7 +1107,6 @@ def test_both_indices_of_a_planar_member_that_cross_between_the_same_two_members
 
 
 def test_the_indices_of_a_planar_member_are_the_indices_of_the_two_blocks_of_its_monodromy_matrix():
-    # where the in-plane and the out-of-plane index are near each other, the errors of the integration can make them a complex pair
     pair = (np.linspace(0.95, 1.05, 12) + 1.06) / 2
     branch = _branch(pair + 0.05j, 1.06)
     branch["nu"][:, 0] = pair - 0.05j
@@ -1146,7 +1116,6 @@ def test_the_indices_of_a_planar_member_are_the_indices_of_the_two_blocks_of_its
 
 
 def test_the_in_plane_and_the_out_of_plane_index_of_a_planar_member_cross_without_a_collision():
-    # the two indices cross at member 5.5, where the errors of the integration make them a complex pair, which a spatial member can be
     vertical = np.linspace(0.3, 0.5, 12)
     half = np.where(np.abs(np.arange(12) - 5.5) < 2, 0.01j, 0.4 - vertical)
     for planar, kinds in ((True, []), (False, ["krein", "krein"])):

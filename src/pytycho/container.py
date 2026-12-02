@@ -31,7 +31,6 @@ import numpy as np
 MAGIC = b"TYCD"
 VERSION = 2
 
-#: The stored dtypes of rule `array-dtype`, all little endian.
 DTYPES = {
     "int8": "<i1",
     "uint8": "<u1",

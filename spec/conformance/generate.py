@@ -2275,7 +2275,6 @@ def timeline():
             out["panels"][pid]["camera"] = name
         return out
 
-    # the camera switch: a camera of another name than the declared one does not have keyframes, hence the panel does not have a window
     cases.append(
         {
             "name": "camera-switch: a shown panel that shows another camera than its declared one does not have a window",

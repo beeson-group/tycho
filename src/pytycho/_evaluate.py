@@ -11,7 +11,6 @@ from ._complex import conformal_exp, eval_rational_s, eval_rational_z, impulse_i
 from .container import Container
 
 INDEX = "@index"
-# the names of the cameras of the camera switch (rule `camera-switch`)
 CAMERA_NAMES = ("3d", "xy", "xz", "yz")
 
 
@@ -554,7 +553,6 @@ class _Evaluator:
                     raise EvaluationError(f"points-2d: input {iid!r} has invalid max_points {max_p!r}")
                 if not _fits_input(spec, spec["default"]):
                     raise EvaluationError(f"points-2d: input {iid!r} default does not fit point bounds")
-        # every declared panel is checked, also one that the state does not show
         for pid, panel in document["panels"].items() if isinstance(document["panels"], Mapping) else ():
             switch = panel.get("camera_switch", True) if isinstance(panel, Mapping) else True
             if not isinstance(switch, bool):
@@ -844,7 +842,6 @@ class _Panel:
         out: dict[str, Any] = {"frame": frame, "layers": layers}
         camera = self.declared.get("camera") or {"kind": "2d"}
         keyed = isinstance(camera, Mapping) and camera.get("kind", "2d") == "2d" and "keyframes" in camera
-        # a camera that was chosen with the camera switch does not have keyframes (rule `camera-switch`)
         if keyed and self.shown.get("camera", camera.get("plane", "xy")) == camera.get("plane", "xy"):
             out["camera"] = self.camera(camera)
         return out

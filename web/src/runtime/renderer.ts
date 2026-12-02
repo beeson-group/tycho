@@ -2802,7 +2802,7 @@ class PanelRender {
   view: PlaneView | null = null;
   /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
   board = false;
-  /** Where the viewer left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again. */
+  /** Where the user left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again. */
   readonly keptViews = new Map<string, KeptView>();
   /** The transition of the camera switch that is running, or null. */
   transition: Transition | null = null;
@@ -2819,7 +2819,7 @@ class PanelRender {
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
 
-/** A camera that the viewer moved, as it is kept while the panel shows another camera of the camera switch. */
+/** A camera that the user moved, as it is kept while the panel shows another camera of the camera switch. */
 interface KeptView {
   camera: AnyCamera;
   target: THREE.Vector3;
@@ -3273,7 +3273,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   /**
    * Gives a panel the camera `spec`. With `switched`, the camera was chosen with the camera switch: the camera shown so far is kept
-   * where the viewer left it, the new camera returns to where the viewer left it before, and the transition between the two starts.
+   * where the user left it, the new camera returns to where the user left it before, and the transition between the two starts.
    */
   private setCamera(p: PanelRender, spec: Camera, switched = false): void {
     this.dropControls(p);

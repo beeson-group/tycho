@@ -1663,13 +1663,14 @@ export class TrajectoryDraw implements Draw {
    * Sets the pixels per unit of the display frame across and up the screen, which a dash is measured in. Under a free aspect the two
    * differ, and the arclengths are computed again, and the passes built again, when their ratio changes. The arclengths of a free aspect
    * are kept in arrays of this layer alone. They are written again into the same arrays, so that three uploads them into the same buffers.
+   * Returns whether the passes were removed, which update builds again.
    */
-  setPixels(across: number, up: number): void {
+  setPixels(across: number, up: number): boolean {
     const s = this.src;
-    if (this.uniforms.uPixels === undefined || s.dist === null) return;
+    if (this.uniforms.uPixels === undefined || s.dist === null) return false;
     this.uniforms.uPixels.value = across;
     const ratio = up / Math.max(across, 1e-12);
-    if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return;
+    if (!(Math.abs(ratio / this.dashRatio - 1) > 0.01)) return false;
     this.dashRatio = ratio;
     if (s.distPairs === null) {
       s.dist = arclengths(this.set, this.geo.positions, this.planeAxes[1], ratio);
@@ -1684,6 +1685,7 @@ export class TrajectoryDraw implements Draw {
     }
     this.passes.clear();
     this.filled = false;
+    return true;
   }
 
   /** The color of a vertex of trajectory `t`, which is the layer's color or a blend of the colors of two samples. */
@@ -3550,7 +3552,12 @@ export class PanelAreaRenderer implements ContextHolder {
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
       const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
       const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);
-      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.setPixels(across, up);
+      for (const lp of p.plan?.layers ?? []) {
+        const d = p.draws.get(lp.index);
+        if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
+        // the passes of a new aspect are filled in this frame, since a paused viewer is not drawn again
+        if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
+      }
       // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.camera, p.rect, w, h, 1 / pixelRatio);
     }

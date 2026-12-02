@@ -21,7 +21,7 @@ Hard invariants are never traded away for other goals. When a change would break
 - The built runtime, `src/pytycho/_static/tycho.js`, is gitignored and shipped in the wheel. pytycho cannot write pages until you build it. Rebuild it after every change in `web/`.
 - `web/src/scene.gen.ts` is generated from `spec/scene.schema.json`. Never edit it by hand. A test fails when it differs from the generated types.
 - The format rules, the JSON Schema, and the conformance corpus are kept in `spec/`. Each corpus scene is stored with the answers that both evaluators must give. The evaluators are `src/pytycho/_evaluate.py` and `web/src/evaluate/`.
-- The inputs of the Broucke and manifolds examples are gitignored and attached to each GitHub Release. How to download them is described in the docstring of each `build.py`. Example tests are skipped while their inputs are missing. Hence the examples may be broken even when `uv run pytest` is green.
+- The inputs of the Broucke and manifolds examples are gitignored and attached to each GitHub Release. How to download them is described in the `README.md` of each example. Example tests are skipped while their inputs are missing. Hence the examples may be broken even when `uv run pytest` is green.
 - The skill in `skills/tycho/` is written for pytycho users. It is shipped through the plugin manifests in `.claude-plugin/`. Skills for work on this repository are kept in `.agents/skills/`.
 
 ## Commands
@@ -36,9 +36,10 @@ uvx nox -s docs                                     # the site, into docs/_build
 uvx nox -s build                                    # the sdist and the wheel, into dist/
 python3 .github/check_versions.py                   # the four version fields agree
 node web/scripts/frame-profile.mjs <page.html>      # the cost of playback, in headless Chrome
+npm --prefix web run build:dev                      # web/dist/tycho.dev.js, for web/dev/index.html served from the root of the checkout
 ```
 
-Start Chrome only with `Chrome.launch` of `web/test/chrome-driver.ts` or with the scripts in `web/scripts/`, and never end it with `kill` or `pkill`. On macOS, a Chrome that is started without the arguments of `chromeArgs` in `web/scripts/chrome.mjs` copies its app into a temp folder, and this copy is left behind when Chrome is ended by a signal.
+Start Chrome only with `Chrome.launch` of `web/test/chrome-driver.ts` or with the scripts in `web/scripts/`, and never end it with `kill` or `pkill`. On macOS, a Chrome that is started without the arguments of `chromeArgs` in `web/scripts/chrome.mjs` copies its app into a temp folder, and this copy is left behind when Chrome is ended by a signal. Chrome reads only the last `--disable-features` of its arguments, hence a further feature is added after a comma to the one in `chromeArgs`.
 
 ## Before you hand work over
 
@@ -112,10 +113,10 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 - Write each fact in one place, and link to it from the others.
 - In `spec/` and `docs/`, put each sentence on its own line.
 - `README.md` is hand-written for human readers by the maintainers, in their voice. If you have to edit it, keep this voice, and do not restyle it to the rules below.
-- In docs, docstrings, and comments, write for readers who have only the text. Name each thing at its first mention.
+- In docs and docstrings, write for readers who have only the text. Name each thing at its first mention.
 - Write complete sentences with one claim each. Do not use semicolons or em dashes. Use American spelling and the serial comma.
 - Describe the current state. Leave its history to the commits and the changelog.
-- Keep comments short. Write them only for what the code cannot show.
+- Do not write code comments. A test in `web/test/comments.test.ts` fails on any comment in a tracked file. It allows only the docstrings of the public names of pytycho, the TSDoc of the symbols that `web/src/index.ts` exports, license notices, and the pragmas of zizmor. Put a reason into a name, a test name, `spec/`, `docs/`, or this file instead. Fix a workaround rather than explain it.
 
 ## Terms
 

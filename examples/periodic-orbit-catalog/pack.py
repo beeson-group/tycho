@@ -430,7 +430,14 @@ def find_bifurcations(branches: dict[str, dict], systems: dict[str, dict], map: 
             source = branches[branch.get("mirror_of", key)]
             rows = source["rows"]
             state = mirror(rows[:, :6], branch["mirror"]) if "mirror_of" in branch else rows[:, :6]
-            members[key] = {"state": state, "period": rows[:, 7], "jacobi": rows[:, 6], "stability": rows[:, 8], "pieces": source["pieces"]}
+            members[key] = {
+                "state": state,
+                "period": rows[:, 7],
+                "jacobi": rows[:, 6],
+                "stability": rows[:, 8],
+                "pieces": source["pieces"],
+                "planar": branch["family"] in PLANAR_FAMILIES,
+            }
             if "mirror_of" in branch:
                 mirrors[key] = branch["mirror_of"]
         of_system = bifurcations.find(members, system["mass_ratio"], mirrors, map)

@@ -8,27 +8,44 @@ three-body problem (CR3BP), with the 5(4) pair of Dormand and Prince in adaptive
 together, each with its own steps, in the time divided by the period. The state transition matrix after one period is the monodromy
 matrix.
 
-Stability indices: the eigenvalues of the monodromy matrix are 1 twice and two pairs of a value and its reciprocal. Each pair gives
-one stability index, half the sum of its two values. Both indices are computed from the traces of the matrix and of its square, as in
-the stability diagram of `Broucke 1969 <https://doi.org/10.2514/3.5267>`_, without eigenvalues.
+Stability indices: the eigenvalues of the monodromy matrix are a trivial pair, 1 twice, and two pairs of a value and its reciprocal.
+Each of the two nontrivial pairs gives one stability index, half the sum of its two values. The right eigenvector of the trivial pair
+is the vector field at the initial state, and its left eigenvector is the gradient of the Jacobi constant. The errors of the
+integration move the trivial pair off 1 along both, and most of all along a near-Keplerian family. The monodromy matrix is therefore
+projected off both, which leaves its nontrivial eigenvalues and two zeros. Both indices are computed from the traces of the projected
+matrix and of its square, as in the stability diagram of `Broucke 1969 <https://doi.org/10.2514/3.5267>`_, without eigenvalues. Of a
+member of a planar family, the monodromy matrix has two decoupled blocks, in the plane and out of it. Where the two indices are near
+each other, the errors of the integration can turn them into a complex pair. The indices of a planar member are therefore taken from
+the two blocks (see ``indices``).
 
 Crossings: a bifurcation is found where one of the two indices crosses one of the critical values of ``CRITICAL`` along a branch. The
 product of the differences of both indices from the critical value changes its sign there, and it is followed in place of the two
 indices. Along a near-Keplerian family, an index stays on 1 within the error of the integration, and the sign of the product is
 noise. A member is therefore on a side of the critical value only when its product is farther from zero than ``NOISE`` times the
-scatter of the product along the branch (see ``scatter``). A crossing is found between two members on opposite sides with no member
-on a side between them, so a crossing that is shallower than the noise is not found. The place of the crossing is a fractional index
-along the branch, interpolated linearly in the product between the two neighboring members where its sign changes. A tangent
-bifurcation where the Jacobi constant turns along the family is a fold. Crossings over a gap between two pieces of a branch are left
-out. Of a run of crossings of one type, each within ``MERGE`` members of the one before, only the first is kept. The catalog gives
-one stability index for every member (see ``catalog_index``). A member for which the same index, computed from its monodromy
-matrix, differs from the catalog by more than ``AGREEMENT`` is left out, since its monodromy matrix is not accurate.
+scatter of the product along the branch (see ``scatter``). The error of such an index also drifts slowly along the family, which the
+scatter does not show. A member is therefore on a side only when its index nearer to the critical value is also farther than
+``DEPTH`` from it. An index that reaches the critical value and turns back, as where a family passes through the family it is born
+from, then stays on one side. A crossing is found between two members on opposite sides with no member on a side between them, so a
+crossing that is shallower than the noise or than ``DEPTH`` is not found. The place of the crossing is a fractional index along the
+branch, interpolated linearly in the product between the two neighboring members where its sign changes. A crossing of a critical
+value other than 1 is left out where the index that crosses changes by more than ``COARSE`` between these two members (see ``step``),
+since the members are too far apart to place it. A tangent bifurcation where the Jacobi constant turns along the family is a fold.
+Crossings over a gap between two pieces of a branch are left out. Of a run of crossings of one type, each within ``MERGE`` members of
+the one before, only the first is kept. The catalog gives one stability index for every member (see ``catalog_index``). A member for
+which the same index, computed from its monodromy matrix, differs from the catalog by more than ``AGREEMENT`` is left out, since its
+monodromy matrix is not accurate.
 
-Families: the families born at a bifurcation of period multiple n are the other branches of the same system with a member that lies on
-the bifurcating orbit within ``MATCH``, and whose period is n times its period within the relative ``PERIOD``. The bifurcating orbit
-is the orbit of the member nearest to the crossing. The distance of a state from the orbit is taken in the position and in the
-velocity, each divided by its largest range over the orbit. A branch that is the mirror image of another one is tested with its
-mirrored states. A fold where a family is born is a tangent bifurcation.
+Families: at a period-multiplying bifurcation of multiple n, a family with about n times the period starts, and the followed family
+keeps its period. The families born at a bifurcation of multiple n are the other branches of the same system with a member that lies
+on the bifurcating orbit within ``MATCH[n]``, and whose period is n times its period within the relative ``PERIOD``. Near the
+bifurcation, the members of a born family differ from the bifurcating orbit more in their state than in their period, so ``PERIOD``
+is tighter than the bound in the state of a tangent bifurcation. The bounds in the state of the multiples 2 to 4 are tighter, since
+many families of the catalog have a period near a multiple of another one. The bifurcating orbit is the orbit of the member nearest to
+the crossing. The distance of a state from the orbit is taken in the position and in the velocity, each divided by its largest range
+over the orbit. Where a planar member crosses with its out-of-plane index (see ``indices``), the born family leaves the plane, and
+only spatial branches are born there. Where it crosses with its other index, only planar branches are born. A branch that is the
+mirror image of another one is tested with its mirrored states, and it is not born at the bifurcations of this other branch. A fold
+where a family is born is a tangent bifurcation.
 """
 
 from __future__ import annotations
@@ -39,20 +56,24 @@ from collections.abc import Callable
 
 import numpy as np
 
-TOLERANCE = 1e-10
+TOLERANCE = 1e-12
 # each type maps to the stability index at which it takes place, and to the multiple of the period of the families born there
 CRITICAL = {"tangent": (1.0, 1), "doubling": (-1.0, 2), "tripling": (-0.5, 3), "quadrupling": (0.0, 4)}
 MULTIPLE = {"fold": 1, **{kind: n for kind, (_, n) in CRITICAL.items()}}
-PERIOD = 0.02
+# a family is born at a bifurcation of each multiple when it has a member whose period differs from the multiple of the period by
+# at most PERIOD relative to it, and which lies on the bifurcating orbit within MATCH
+PERIOD = 0.005
+MATCH = {1: 0.05, 2: 0.005, 3: 0.005, 4: 0.005}
 AGREEMENT = 0.01
 # a member is on one side of a critical value when it is NOISE times the scatter away from it. the scatter is estimated from the
 # differences of order ORDER, over WINDOW members on each side
 NOISE = 8.0
+DEPTH = 1e-5
 ORDER = 6
 WINDOW = 32
 MERGE = 2
-MATCH = 0.05
-MAX_STEPS = 100_000
+COARSE = 0.5
+MAX_STEPS = 1_000_000
 CHUNK = 64
 
 _A = [
@@ -139,25 +160,38 @@ def monodromy(state: np.ndarray, period: np.ndarray, mu: float, tol: float = TOL
     return integrate(y, period, mu, tol)[0][:, 6:].reshape(-1, 6, 6)
 
 
-def stability_indices(m: np.ndarray) -> np.ndarray:
+def trivial(state: np.ndarray, mu: float) -> tuple[np.ndarray, np.ndarray]:
+    """The vector field and half the gradient of the Jacobi constant at every state, n by 6 each, for ``stability_indices``."""
+    flow = derivative(state, mu)
+    # the gradient of the effective potential is the acceleration without the Coriolis terms
+    gradient = np.column_stack([flow[:, 3] - 2 * state[:, 4], flow[:, 4] + 2 * state[:, 3], flow[:, 5], -state[:, 3:]])
+    return flow, gradient
+
+
+def stability_indices(m: np.ndarray, flow: np.ndarray, gradient: np.ndarray) -> np.ndarray:
     """The two nontrivial stability indices of every monodromy matrix, n by 2 and complex, the larger in size first.
 
-    A matrix with NaN, of a member whose integration failed, gives NaN indices.
+    ``flow`` is the right eigenvector of the trivial pair, i.e. the vector field at the initial state, and ``gradient`` is its left
+    eigenvector, i.e. the gradient of the Jacobi constant. A matrix with NaN, of a member whose integration failed, gives NaN indices.
     """
     with np.errstate(all="ignore"):
-        return _indices(m)
+        return _indices(m, flow, gradient)
 
 
-def _indices(m: np.ndarray) -> np.ndarray:
-    trace = np.trace(m, axis1=-2, axis2=-1)
-    square = np.einsum("...ij,...ji->...", m, m)
-    alpha = 2 - trace
-    beta = (alpha**2 + 2 - square) / 2
-    # the sums of the two pairs are the roots s of s * s + alpha * s + beta - 2. the larger in size is taken without cancellation,
-    # and the smaller from their product
-    root = np.sqrt((alpha**2 - 4 * (beta - 2)).astype(complex))
-    large = (-alpha - np.where(alpha >= 0, 1, -1) * root) / 2
-    small = np.divide(beta - 2, large, out=np.zeros_like(large), where=large != 0)
+def _indices(m: np.ndarray, flow: np.ndarray, gradient: np.ndarray) -> np.ndarray:
+    # the vector field and the gradient are orthogonal, since the Jacobi constant is constant along the flow. the matrix projected
+    # off both has the nontrivial eigenvalues of m and two zeros
+    e = flow / np.linalg.norm(flow, axis=-1, keepdims=True)
+    h = gradient - (gradient * e).sum(-1, keepdims=True) * e
+    h /= np.linalg.norm(h, axis=-1, keepdims=True)
+    projected = m - (m @ e[..., None]) * e[..., None, :] - (m @ h[..., None]) * h[..., None, :]
+    # the sums of the two pairs are the roots of s * s - total * s + product. the larger in size is taken without cancellation, and
+    # the smaller from their product
+    total = np.trace(projected, axis1=-2, axis2=-1)
+    product = (total**2 - np.einsum("...ij,...ji->...", projected, projected)) / 2 - 2
+    root = np.sqrt((total**2 - 4 * product).astype(complex))
+    large = (total + np.where(total >= 0, 1, -1) * root) / 2
+    small = np.divide(product, large, out=np.zeros_like(large), where=large != 0)
     return np.stack([large, small], axis=-1) / 2
 
 
@@ -207,8 +241,10 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
         # the product is real also for a complex pair of indices, and its sign changes where one index crosses the critical value
         value = ((nu[:, 0] - critical) * (nu[:, 1] - critical)).real
         above = value >= 0
-        # a member with the product within NOISE times its scatter of zero is on neither side
-        sided = np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)))
+        # a member with the product within NOISE times its scatter of zero, or with an index within DEPTH of the critical value, is on
+        # neither side
+        depth = np.abs(nu - critical).min(1)
+        sided = np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)) & (depth > DEPTH))
         last = -np.inf
         for i, j in itertools.pairwise(sided):
             if above[i] == above[j] or blocked[i] != blocked[j] or any(k in breaks for k in range(i + 1, j + 1)):
@@ -216,6 +252,8 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
             # between the two members the sign changes an odd number of times, and the place is taken from the middle change
             changes = i + np.flatnonzero(above[i:j] != above[i + 1 : j + 1])
             k = changes[len(changes) // 2]
+            if kind != "tangent" and step(nu[k], nu[k + 1], critical) > COARSE:
+                continue
             at = round(float(k + value[k] / (value[k] - value[k + 1])), 3)
             # a run of crossings, each within MERGE members of the one before, is kept as its first crossing
             last, previous = int(at), last
@@ -225,6 +263,19 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
             fold = kind == "tangent" and (near > 0).any() and (near < 0).any()
             found.append((at, "fold" if fold else kind))
     return sorted(found)
+
+
+def step(before: np.ndarray, after: np.ndarray, critical: float) -> float:
+    """The change of the index that crosses ``critical`` between two neighboring members, whose two indices are ``before`` and ``after``.
+
+    The order of the two indices is not kept along a branch. They are therefore paired in both ways, and the smaller change is returned.
+    """
+    changes = [np.inf]
+    for paired in (after, after[::-1]):
+        crossed = (np.real(before) - critical) * (np.real(paired) - critical) <= 0
+        if crossed.any():
+            changes.append(np.abs(paired - before)[crossed].max())
+    return float(min(changes))
 
 
 def distance(points: np.ndarray, orbit: np.ndarray) -> np.ndarray:
@@ -244,8 +295,26 @@ def distance(points: np.ndarray, orbit: np.ndarray) -> np.ndarray:
 
 
 def indices(state: np.ndarray, period: np.ndarray, mu: float) -> np.ndarray:
-    """The two nontrivial stability indices of every member, n by 2 and complex."""
-    return stability_indices(monodromy(state, period, mu))
+    """The two nontrivial stability indices of every member and its out-of-plane index, n by 3 and complex.
+
+    The out-of-plane index is half the sum of the diagonal entries of the monodromy matrix in z and in its velocity. Of a planar member,
+    it is one of the two indices, and ``find`` takes the other one as their sum less the out-of-plane index.
+    """
+    m = monodromy(state, period, mu)
+    return np.column_stack([stability_indices(m, *trivial(state, mu)), (m[:, 2, 2] + m[:, 5, 5]) / 2])
+
+
+def born(samples: np.ndarray, period: float, multiple: int, branches: dict[str, dict]) -> list[str]:
+    """The keys of the branches that are born on the orbit of the states ``samples``, of period ``period``, at a bifurcation of the
+    multiple ``multiple``, as ``PERIOD`` and ``MATCH`` define it."""
+    into = []
+    for key, branch in branches.items():
+        if len(samples) <= 2:
+            continue
+        near = np.flatnonzero(np.abs(branch["period"] / (multiple * period) - 1) <= PERIOD)
+        if len(near) and distance(branch["state"][near], samples).min() <= MATCH[multiple]:
+            into.append(key)
+    return into
 
 
 def orbit(state: np.ndarray, period: float, mu: float) -> np.ndarray:
@@ -256,7 +325,8 @@ def orbit(state: np.ndarray, period: float, mu: float) -> np.ndarray:
 def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Callable = map) -> dict[str, list[dict]]:
     """The bifurcations of every branch of one system, each with ``at``, ``type``, and ``into``, the keys of the families born there.
 
-    Each key of ``branches`` maps to the ``state``, ``period``, ``jacobi``, ``stability``, and ``pieces`` of its branch. Each key of
+    Each key of ``branches`` maps to the ``state``, ``period``, ``jacobi``, ``stability``, and ``pieces`` of its branch, and to
+    ``planar``, which is true for a family in the plane of the primaries. Each key of
     ``mirrors`` is a branch that is the mirror image of the branch it maps to, and its crossings are taken from this branch. The
     integrations are run with ``map``, in chunks of at most ``CHUNK`` members, and ``pack.py`` passes the ``map`` of a process pool.
     """
@@ -267,13 +337,14 @@ def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Cal
         [branches[key]["period"][start : start + CHUNK] for key, start in chunks],
         [mu] * len(chunks),
     )
-    nu: dict[str, list[np.ndarray]] = {}
+    split: dict[str, list[np.ndarray]] = {}
     for (key, _), part in zip(chunks, parts, strict=True):
-        nu.setdefault(key, []).append(part)
-    found = {
-        key: crossings(np.concatenate(parts), branches[key]["jacobi"], branches[key]["pieces"], branches[key].get("stability"))
-        for key, parts in nu.items()
-    }
+        split.setdefault(key, []).append(part)
+    nu = {key: np.concatenate(parts) for key, parts in split.items()}
+    for key, value in nu.items():
+        if branches[key]["planar"]:
+            value[:, 0], value[:, 1] = np.real(value[:, 0] + value[:, 1] - value[:, 2]), value[:, 2]
+    found = {key: crossings(nu[key][:, :2], branches[key]["jacobi"], branches[key]["pieces"], branches[key].get("stability")) for key in nu}
     places = [(key, at, kind, round(at)) for key in branches for at, kind in found.get(mirrors.get(key, key), [])]
     orbits = map(
         orbit,
@@ -283,11 +354,16 @@ def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Cal
     )
     out: dict[str, list[dict]] = {key: [] for key in branches}
     for (key, at, kind, member), samples in zip(places, orbits, strict=True):
-        period = MULTIPLE[kind] * branches[key]["period"][member]
-        into = []
-        for other, candidate in branches.items():
-            near = np.flatnonzero(np.abs(candidate["period"] / period - 1) <= PERIOD)
-            if other != key and len(near) and len(samples) > 2 and distance(candidate["state"][near], samples).min() <= MATCH:
-                into.append(other)
+        large, small, vertical = nu[mirrors.get(key, key)][member].real
+        critical = CRITICAL["tangent" if kind == "fold" else kind][0]
+        # the index that crosses is the one nearer to the critical value at the member nearest to the crossing
+        out_of_plane = abs(vertical - critical) <= abs(large + small - vertical - critical)
+        source, planar = mirrors.get(key, key), branches[key]["planar"]
+        others = {
+            other: branch
+            for other, branch in branches.items()
+            if mirrors.get(other, other) != source and not (planar and branch["planar"] == out_of_plane)
+        }
+        into = born(samples, branches[key]["period"][member], MULTIPLE[kind], others)
         out[key].append({"at": at, "type": "tangent" if kind == "fold" and into else kind, "into": into})
     return out

@@ -365,9 +365,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
-.exportbar { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
+.exportbar { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
-.exportbar .info { flex: 1 1 12em; color: var(--dim); font-variant-numeric: tabular-nums; }
+.exportbar .info { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim);
+  font-variant-numeric: tabular-nums; }
 .exportbar progress { width: 160px; accent-color: var(--accent); }
 .status { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--dim); white-space: pre-wrap; z-index: 5; }
 .status.error { color: var(--error); }
@@ -2157,11 +2158,12 @@ export class TychoViewerElement extends Base {
     const info = el('span', 'info');
     const start = el('button', 'btn primary', 'Start');
     start.type = 'button';
-    const progress = el('progress');
-    progress.hidden = true;
-    const cancel = el('button', 'btn', 'Cancel');
+    // the progress and the Cancel button, which takes the place of Start, keep their places while idle (hard invariant 7, #131)
+    const progress = el('progress', 'out');
+    const cancel = el('button', 'btn out', 'Cancel');
     cancel.type = 'button';
-    cancel.hidden = true;
+    const run = el('span', 'slot');
+    run.append(start, cancel);
     const close = iconButton('x', 'Close export options', 'Close (Esc)');
     close.addEventListener('click', () => {
       setOpen(false);
@@ -2177,13 +2179,13 @@ export class TychoViewerElement extends Base {
     };
     const refresh = () => {
       if (running !== null) return;
-      const panelsOption = size.options[2]!;
       const st = panelsSize();
-      panelsOption.textContent = `panels, ${st.width}×${st.height}`;
       const clock = this.scene!.clock;
       const sch = frameSchedule(clock.frame_count, Number(fps.value), Number(loops.value), this.speed, 0, loopSeconds(clock));
       const refused = checkExport(sch.count, Number(fps.value));
-      info.textContent = refused ?? `${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.speed}× speed`;
+      const panels = size.value === 'panels' ? `${st.width}×${st.height}, ` : '';
+      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.speed}× speed`;
+      info.title = info.textContent;
       start.disabled = refused !== null;
     };
     for (const s of [size, fps, loops]) s.addEventListener('change', refresh);
@@ -2196,8 +2198,9 @@ export class TychoViewerElement extends Base {
       const controller = new AbortController();
       running = controller;
       start.disabled = true;
-      cancel.hidden = false;
-      progress.hidden = false;
+      start.classList.add('out');
+      cancel.classList.remove('out');
+      progress.classList.remove('out');
       progress.value = 0;
       meter.hidden = false;
       meter.style.width = '0%';
@@ -2240,14 +2243,15 @@ export class TychoViewerElement extends Base {
         .finally(() => {
           running = null;
           start.disabled = false;
-          cancel.hidden = true;
-          progress.hidden = true;
+          start.classList.remove('out');
+          cancel.classList.add('out');
+          progress.classList.add('out');
           meter.hidden = true;
         });
     });
     this.cancelExport = () => running?.abort();
     cancel.addEventListener('click', this.cancelExport);
-    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, start, progress, cancel, close);
+    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, run, progress, close);
     this.footer.append(bar);
     this.exportParts.push(bar);
   }

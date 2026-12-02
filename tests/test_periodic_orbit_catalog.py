@@ -470,6 +470,36 @@ def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sa
     assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
 
 
+def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():
+    page = (HERE / "page.js").read_text(encoding="utf-8")
+    slot = re.search(
+        r"new Slot\(catalog, \{\s*system: [^\n]*'([\w-]+)' :[^\n]*\n\s*family: '(\w+)',\s*libr: (\d+),\s*branch: '(\w+)',", page
+    )
+    assert slot is not None
+    assert {"system": slot[1], "family": slot[2], "libr": int(slot[3]), "branch": slot[4]} == build.SLIDE
+    assert re.search(rf"^const view = \{{.*?^  count: {build.SLIDE_MEMBERS},$", page, re.MULTILINE | re.DOTALL)
+
+
+def test_the_slide_keeps_the_members_that_the_page_built_with_the_same_flags_keeps(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, members=12, rule="every", runtime="")
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    source = Container.read(sample_input)
+    key = "earth-moon/halo/L1/N"
+    keep = build.kept(source, key, 12, "every")
+    jacobi = source.array(f"{key}/jacobi")
+    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
+    assert len(shown) == len(keep) < build.SLIDE_MEMBERS
+    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
+    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
+
+
+def test_a_member_of_the_slide_is_not_sampled_at_an_absolute_tolerance_that_the_integrator_cannot_take():
+    with pytest.raises(SystemExit, match="atol"):
+        build.sampled(np.array([0.8, 0, 0, 0, 0.1, 0]), 3.0, 0.01215, {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160})
+
+
 def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():
     answer = json.loads((SAMPLE / "earth-moon_halo_L1_N.json").read_text(encoding="utf-8"))
     mu = float(answer["system"]["mass_ratio"])

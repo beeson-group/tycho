@@ -39,6 +39,7 @@ Its ``<tycho-viewer minimal="slide">`` is written in its HTML, so that a host pa
 The page does not hold the catalog, the side panel, or ``page.js``.
 The viewer shows the branch ``SLIDE`` as the dark page shows it at first, in the rotating frame.
 The ``SLIDE_MEMBERS`` members that the page previews are drawn faint.
+They are taken from the members that the page built with the same ``--members`` and ``--rule`` keeps.
 The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock.
 The script integrates these members with the integrator of ``bifurcations.py`` and samples them as the page does.
 It reads the colors, the clock, the tolerances, and the numbers of samples from ``page.js`` and ``catalog.js``.
@@ -301,6 +302,8 @@ def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple
     ``maxSamples``. The samples lie at equal fractions of the steps, as on the page. Between the ends of a step, they are
     interpolated by the cubic Hermite polynomial of the positions and the velocities at these ends, in place of the dense output.
     """
+    if options.get("atol", options["rtol"]) != options["rtol"]:
+        raise SystemExit(f"the integrator of bifurcations.py takes one tolerance, but rtol is {options['rtol']} and atol {options['atol']}")
     steps = load("bifurcations").integrate(state[None], np.array([period]), mu, options["rtol"], record=True)[1]
     n = max(2, min(max(len(steps), options["minSamples"]), options["maxSamples"]))
     at = np.linspace(0, len(steps) - 1, n)
@@ -316,14 +319,15 @@ def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple
     return positions, (steps[k, 0] + f[:, 0] * (steps[k + 1, 0] - steps[k, 0])) * period
 
 
-def slide_scene(source: ty.Container, members: int = SLIDE_MEMBERS) -> ty.Scene:
+def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc") -> ty.Scene:
     """The scene of the slide variant, i.e. the branch ``SLIDE`` as the dark page shows it at first, without the side panel.
 
-    The faint family is the ``members`` members that the page spreads evenly over the branch after the thinning. The bold orbit is
-    the current member of the page, the middle one of the kept members, and its head goes around it once in each loop of the clock.
-    Both are integrated over one period and sampled as on the page, by :func:`sampled` with the options ``FAINT`` and ``BOLD`` of
-    ``page.js``. The colors, the clock, and the layers are the ones of ``page.js``, and the positions are in the nondimensional
-    rotating frame, as on the page in its first units.
+    The faint family is the ``SLIDE_MEMBERS`` members that the page spreads evenly over the members kept by the thinning with
+    ``members`` and ``rule``. The bold orbit is the current member of the page, the middle one of the kept members, and its head
+    goes around it once in each loop of the clock. Both are integrated over one period and sampled as on the page, by
+    :func:`sampled` with the options ``FAINT`` and ``BOLD`` of ``page.js``. The colors and the clock are read from ``page.js``,
+    the layers are styled as in ``page.js``, and the positions are in the nondimensional rotating frame, as on the page in its
+    first units.
     """
     catalog = source.meta["catalog"]
     entry = next(b for b in catalog["branches"] if all(b[k] == v for k, v in SLIDE.items()))
@@ -335,8 +339,8 @@ def slide_scene(source: ty.Container, members: int = SLIDE_MEMBERS) -> ty.Scene:
     mu = system["mass_ratio"]
     key = entry["key"]
     state, period, jacobi = source.array(f"{key}/state"), source.array(f"{key}/period"), source.array(f"{key}/jacobi")
-    keep = kept(source, key, MEMBERS, "arc")
-    shown = keep[np.unique(np.round(np.linspace(0, len(keep) - 1, min(members, len(keep)))).astype(int))]
+    keep = kept(source, key, members, rule)
+    shown = keep[np.unique(np.round(np.linspace(0, len(keep) - 1, min(SLIDE_MEMBERS, len(keep)))).astype(int))]
     current = keep[len(keep) >> 1]
 
     colormap, body_color, palette = literal("COLORMAP"), literal("BODY_COLOR"), literal("PALETTE")["dark"]
@@ -392,9 +396,9 @@ def slide_scene(source: ty.Container, members: int = SLIDE_MEMBERS) -> ty.Scene:
     return scene
 
 
-def build_slide(input_path: Path, out_dir: Path, runtime: str | None = None) -> Path:
+def build_slide(input_path: Path, out_dir: Path, members: int = MEMBERS, rule: str = "arc", runtime: str | None = None) -> Path:
     """Writes the slide variant into ``out_dir``, and returns its path."""
-    scene = slide_scene(read_input(input_path))
+    scene = slide_scene(read_input(input_path), members, rule)
     out_dir.mkdir(parents=True, exist_ok=True)
     page = out_dir / f"{NAME}-slide.html"
     sizes = scene.write_html(page, title=TITLE, minimal="slide", runtime=runtime)
@@ -417,7 +421,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.sample:
         build_sample(args.sample)
     elif args.slide:
-        build_slide(args.input, args.out)
+        build_slide(args.input, args.out, args.members, args.rule)
     elif args.compare:
         print(json.dumps(compare(read_input(args.input), args.compare, args.members)))
     else:

@@ -21,7 +21,9 @@ function fences(markdown: string, lang: string): string[] {
 
 const truncatedBase64 = /\.\.\.<\/script>/;
 const jsSnippets = fences(guide, 'js');
-const htmlSnippets = [...fences(guide, 'html'), ...fences(pageGuide, 'html')].filter((s) => !truncatedBase64.test(s));
+const allHtmlSnippets = [...fences(guide, 'html'), ...fences(pageGuide, 'html')];
+const htmlSnippets = allHtmlSnippets.filter((s) => !truncatedBase64.test(s));
+const truncatedSnippets = allHtmlSnippets.filter((s) => truncatedBase64.test(s));
 
 function asScript(snippet: string): string {
   const imports = [...snippet.matchAll(/^import \{([^}]*)\} from '@beeson-group\/tycho';$/gm)].map((m) => `const {${m[1]}} = tycho;`);
@@ -154,6 +156,12 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
   it('found the snippets', () => {
     expect(jsSnippets.length).toBeGreaterThan(5);
     expect(htmlSnippets.length).toBeGreaterThan(2);
+  });
+
+  it('skips only the snippet of embedded blocks, whose base64 is cut short', () => {
+    expect(truncatedSnippets.map((s) => s.split('\n').slice(0, 2).join('\n'))).toEqual([
+      '<tycho-viewer>\n<script type="application/octet-stream" data-tycho="scene" data-encoding="base64">eyJmb3JtYXQiOi...</script>',
+    ]);
   });
 
   it.each(jsSnippets.map((s, i) => [i, s.split('\n').find((l) => l.trim() !== '' && !l.startsWith('import')) ?? s] as const))(

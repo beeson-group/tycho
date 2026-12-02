@@ -341,7 +341,7 @@ def build_slide(input_path: Path, out_dir: Path, members: int = MEMBERS, rule: s
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, default=INPUT, help="the input container from the GitHub Release")
     parser.add_argument("--out", type=Path, default=HERE, help="the directory to write the page and the thinned catalog into")
     parser.add_argument("--members", type=int, default=MEMBERS, help="the most members kept per branch")

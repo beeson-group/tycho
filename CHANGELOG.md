@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.
+
 ### Added
 
 - `pytycho` supports Python 3.15, with CI coverage on Ubuntu and macOS (#68).
@@ -180,7 +184,8 @@ Version 0.2.0 introduces the scene grammar, i.e. a general vocabulary from which
 - The npm package bundles three.js and mp4-muxer, and it does not have any runtime dependencies, hence installing it does not install any other package.
 - Both packages declare the license `Apache-2.0 AND MIT`, since the bundle carries MIT-licensed code, and they ship `NOTICE` and `THIRD_PARTY_NOTICES.md`. Every bundle starts with a comment listing the bundled packages. Every page that pytycho writes inlines the bundle, and thus carries the same comment.
 
-[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/beeson-group/tycho/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/beeson-group/tycho/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/beeson-group/tycho/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/beeson-group/tycho/releases/tag/v0.2.0

@@ -708,6 +708,68 @@
   }
  },
  {
+  "name": "morph: a sample of a zeta morph whose sum is not finite, s = 0.5 + 4e307 j and 400 terms",
+  "rule": "morph",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "scene": {
+   "panels": {
+    "zeta": {
+     "layers": [
+      {
+       "kind": "morph",
+       "map": "zeta",
+       "alpha": {
+        "keyframes": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          5.0,
+          0.5
+         ],
+         [
+          9.0,
+          1.0
+         ]
+        ]
+       },
+       "terms": 400,
+       "items": [
+        {
+         "kind": "line",
+         "from": [
+          0.5,
+          4e+307
+         ],
+         "to": [
+          0.6,
+          4e+307
+         ],
+         "samples": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "name": "morph: a sample of a zeta morph where M is above 1e12, s = -100 + 3j and 400 terms",
   "rule": "morph",
   "state": {

@@ -2962,6 +2962,12 @@ def complex_domains():
             terms=400,
             items=[line([-2000.0, 0.0], [-1999.0, 0.0])],
         )
+        # the phase |Im(s)| ln(k) of a term overflows float64, hence the sum is not finite while M is
+        yield reject(
+            "morph: a sample of a zeta morph whose sum is not finite, s = 0.5 + 4e307 j and 400 terms",
+            terms=400,
+            items=[line([0.5, 4e307], [0.6, 4e307])],
+        )
         yield reject(
             "morph: a sample of a zeta morph where M is above 1e12, s = -100 + 3j and 400 terms",
             terms=400,

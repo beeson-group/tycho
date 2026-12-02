@@ -492,7 +492,7 @@ export function morphImage(layer: MorphLayer, alpha: number, period: number, u: 
   if (z === null)
     fail(
       'morph',
-      `a sample of a zeta morph is at s = ${u} + j ${v}, where the sum has no value, i.e. at or near a pole of the sum, where 1 - 2^(1 - s) is 0, or where M(s) is not finite or is above 1e12`,
+      `a sample of a zeta morph is at s = ${u} + j ${v}, where the sum has no value, i.e. at or near a pole of the sum, where 1 - 2^(1 - s) is 0, where the sum or M(s) is not finite, or where M(s) is above 1e12`,
     );
   return [(1.0 - alpha) * u + alpha * z[0], (1.0 - alpha) * v + alpha * z[1]];
 }

@@ -431,11 +431,13 @@ The rules for declared panels and layers follow.
   For `"zeta"`, a reader rejects `terms` that is not an integer from 1 to 400, a `period`, a Nyquist coordinate, and a sample at which `|1 - exp((1 - s) * ln(2))|` is less than `1e-4`.
   This denominator is 0 at every `s = 1 + 2 * pi * j * k / ln(2)` for a whole number `k`, and the sample is rejected within about `1.5e-4` of each of these points.
   The point of `k = 0` is the pole `s = 1` of the function, and at the others the sum is 0 divided by 0.
-  A reader also rejects a sample at which the denominator `|1 - exp((1 - s) * ln(2))|` or `M(s)` is not finite, or at which `M(s)` is above `1e12`, whatever `alpha` is.
+  A reader also rejects a sample at which the denominator `|1 - exp((1 - s) * ln(2))|`, `M(s)`, or the sum is not finite, or at which `M(s)` is above `1e12`, whatever `alpha` is.
   Here `M(s) = (w_0 * exp(-Re(s) * ln(1)) + w_1 * exp(-Re(s) * ln(2)) + ... + w_(n-1) * exp(-Re(s) * ln(n))) / |1 - exp((1 - s) * ln(2))|`, whose `n` terms are summed in the order of their indices.
-  The weights are not negative, hence `M(s)` bounds `|zeta_n(s)|` without any cancellation, and the rounding error of the alternating sum is about `1e-16` times `M(s)`.
-  Above `1e12` this error can be seen in the image, and two readers no longer agree on the sample, so it is rejected.
-  Where `Re(s)` is very negative, `M(s)` grows with the greatest power `k^(-Re(s))` of the sum, e.g. on the real axis it passes `1e12` near `Re(s) = -10.1` for `n = 40`, `-7.3` for `n = 100`, and `-4.9` for `n = 400`.
+  The weights are not negative, hence `M(s)` bounds `|zeta_n(s)|` without any cancellation.
+  Near the real axis, the rounding error of the alternating sum is about `1e-16` times `M(s)`, and it grows about in proportion to `|Im(s)| * ln(n)`, e.g. to about `1e-13` times `M(s)` at `|Im(s)|` of 700.
+  Above `1e12` this error can be seen in the image, so the sample is rejected.
+  The sum is not finite while `M(s)` is where `|Im(s)| * ln(n)` overflows float64, since the phases of the terms then have no value.
+  Where `Re(s)` is very negative and `n` is at least 3, `M(s)` grows with the greatest power `k^(-Re(s))` of the sum, e.g. on the real axis it passes `1e12` near `Re(s) = -10.1` for `n = 40`, `-7.3` for `n = 100`, and `-4.9` for `n = 400`.
   A reader checks every item of a `"zeta"` layer for these rules, including an item whose `visible` toggle is false.
   A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
   Any item whose `visible` toggle is false is omitted from the evaluated items list.

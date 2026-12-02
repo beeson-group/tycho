@@ -63,7 +63,7 @@ export const ZETA_MAX_TERMS = 400;
 /** The sum of a zeta morph is not evaluated where |1 - 2^(1 - s)| is below this bound (rule `morph`). */
 export const ZETA_POLE_RADIUS = 1e-4;
 
-/** The sum of a zeta morph has no value where M(s), its bound without the cancellation of its signs, is not finite or is above this (rule `morph`). */
+/** The sum of a zeta morph has no value where M(s), its bound without the cancellation of its signs, is above this (rule `morph`). */
 export const ZETA_MAX_SUM = 1e12;
 
 interface ZetaTable {
@@ -98,8 +98,8 @@ function zetaTable(terms: number): ZetaTable {
 
 /**
  * The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series (rule `morph`), or null where
- * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. near each point s = 1 + 2 pi j k / ln 2, the pole s = 1 included, or where M(s) is not
- * finite or is above `ZETA_MAX_SUM`, e.g. at a real part below about -10 for 40 terms and below about -5 for 400 terms.
+ * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. near each point s = 1 + 2 pi j k / ln 2, the pole s = 1 included, where the sum or M(s)
+ * is not finite, or where M(s) is above `ZETA_MAX_SUM`, e.g. at a real part below about -10 for 40 terms and below about -5 for 400 terms.
  * Throws a RangeError for `terms` that is not an integer from 1 to `ZETA_MAX_TERMS`.
  */
 export function zeta(u: number, v: number, terms: number): [number, number] | null {
@@ -121,7 +121,8 @@ export function zeta(u: number, v: number, terms: number): [number, number] | nu
   }
   if (!(top / size <= ZETA_MAX_SUM)) return null;
   const q = cDiv(cpx(re, im), denom);
-  return [q.re, q.im];
+  // where |v| ln(k + 1) overflows, the cosine and the sine of the phase of a term are NaN
+  return Number.isFinite(q.re) && Number.isFinite(q.im) ? [q.re, q.im] : null;
 }
 
 /** Monic polynomial prod_k (s - roots[k]) in ascending power order s^0 ... s^n. */

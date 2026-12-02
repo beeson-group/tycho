@@ -626,14 +626,28 @@ Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
 The `<svg>` does not have a size.
 Set its `width` and `height` in the stylesheet of the page, as below, since the stylesheet of the viewer is not applied outside the viewer.
 The icon is drawn in the text color of the element around it, and it thus follows the `color` of its button.
+In the example below, the cog is placed at the right end of the header of the page, and the settings are opened below it, aligned to its right edge.
 
 ```html
 <style>
+  header { position: relative; display: flex; align-items: center; }
+  header h1 { margin-right: auto; }
   .cog svg { width: 16px; height: 16px; }
+  #settings { position: absolute; top: 100%; right: 0; }
 </style>
-<button class="cog" type="button" aria-label="Display settings"></button>
+<header>
+  <h1>Halo orbits</h1>
+  <button class="cog" type="button" aria-label="Display settings" aria-controls="settings" aria-expanded="false"></button>
+  <div id="settings" hidden><!-- the units, the coloring, ... --></div>
+</header>
 <script>
-  document.querySelector('.cog').append(tycho.icon('settings'));
+  const cog = document.querySelector('.cog');
+  const settings = document.getElementById('settings');
+  cog.append(tycho.icon('settings'));
+  cog.addEventListener('click', () => {
+    settings.hidden = !settings.hidden;
+    cog.setAttribute('aria-expanded', String(!settings.hidden));
+  });
 </script>
 ```
 

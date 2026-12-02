@@ -452,10 +452,7 @@ test('a JSON file named by data-trajectories is wrapped into a script file next 
     ['<div data-trajectories="orbits/missing.json"></div>'],
     ['<div data-trajectories="../outside.json"></div>'],
     ['<div data-trajectories="orbits/../../outside.json"></div>'],
-    ['<div data-trajectories="https://example.com/orbits/a.json"></div>'],
     ['<div data-trajectories="/t/orbits/a.json"></div>'],
-    ['<div data-trajectories="http:orbits/a.json"></div>'],
-    ['<div data-trajectories="//talk.invalid/t/orbits/a.json"></div>'],
     ['<div data-trajectories="orbits/k.json"></div>', '<div data-trajectories="orbits/k.json-2.js"></div>'],
     ['<div data-trajectories="orbits/Case.json"></div>', '<div data-trajectories="orbits/Case.json-2.js"></div>'],
     ['<div data-trajectories="orbits/dir.json"></div>', '<div data-trajectories="orbits/dir.json-2.js"></div>'],
@@ -515,6 +512,15 @@ test('a JSON file named by data-trajectories is wrapped into a script file next 
   assert.equal(got.get('orbits/\u00e9.json-2.js')?.bytes.toString('utf8'), `Beeson.trajectories(${readFileSync(join(talk, 'orbits', '\u00e9.json'))});\n`);
   assert.equal(got.has('orbits/\u00e9.json.js'), false);
   for (const n of ['orbits/js.js.js', 'orbits/missing.json.js', 'outside.json.js', 'orbits/m1.json.js', 'orbits/m2.json.js', 'orbits/m3.json.js', 'orbits/out.json.js', 'orbits/out.json']) assert.equal(got.has(n), false, n);
+});
+
+test('the edit command refuses the zip of a deck that loads trajectories from the network, also by a scheme without slashes or by a path from the network root, and names their addresses', { timeout: 60_000 }, async (t) => {
+  const { root, talk } = talkFolder(t, DECK.replace('</body>', '<section><div data-trajectories="https://example.com/orbits/a.json"></div><div data-trajectories="http:orbits/b.json"></div><div data-trajectories="//talk.invalid/t/orbits/c.json"></div></section>\n</body>'));
+  const running = await inProcess(t, root, talk);
+  const token = await hello(t, running.port, running.key, 'Ann');
+  const made = await makeZip(running.port, running.key, token);
+  assert.equal(made.status, 422, made.text);
+  assert.deepEqual(made.json().external, ['https://example.com/orbits/a.json', 'http:orbits/b.json', '//talk.invalid/t/orbits/c.json']);
 });
 
 test('a path of data-trajectories is read from the base element of the deck, and a deck whose base leaves the talk folder is not changed', { timeout: 60_000 }, async (t) => {

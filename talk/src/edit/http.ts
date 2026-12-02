@@ -75,18 +75,14 @@ export type Overlays = Record<string, string>;
 export const sameName = (name: string) => name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD');
 export const looseName = (name: string) => sameName(name).replace(/\p{M}/gu, '');
 
-export function mountOf(overlays: Overlays | undefined, segment: string): string | null {
-  if (!overlays) return null;
-  const folded = looseName(segment);
-  for (const [mount, dir] of Object.entries(overlays)) if (looseName(mount) === folded) return dir;
-  return null;
-}
+export const mountOf = (overlays: Overlays | undefined, segment: string): string | null => (overlays && Object.hasOwn(overlays, segment) ? overlays[segment] : null);
 
-async function resolveInside(root: string, segments: string[], kind: 'file' | 'dir' = 'file'): Promise<string | null> {
+async function resolveInside(root: string, segments: string[], kind: 'file' | 'dir' = 'file', mounted?: Overlays): Promise<string | null> {
   try {
     const base = await realpath(root);
     const real = await realpath(join(base, ...segments));
-    if (!real.startsWith(base + sep) || relative(base, real).split(sep).some(hiddenSegment)) return null;
+    const parts = relative(base, real).split(sep);
+    if (!real.startsWith(base + sep) || parts.some(hiddenSegment) || mountOf(mounted, parts[0])) return null;
     const info = await stat(real);
     return (kind === 'file' ? info.isFile() : info.isDirectory()) ? real : null;
   } catch {
@@ -96,13 +92,13 @@ async function resolveInside(root: string, segments: string[], kind: 'file' | 'd
 
 export async function fileInside(root: string, segments: string[], overlays?: Overlays): Promise<string | null> {
   const mount = segments.length >= 2 ? mountOf(overlays, segments[0]) : null;
-  return mount ? resolveInside(mount, segments.slice(1)) : resolveInside(root, segments);
+  return mount ? resolveInside(mount, segments.slice(1)) : resolveInside(root, segments, 'file', overlays);
 }
 
 export async function dirInside(root: string, segments: string[], overlays?: Overlays): Promise<string | null> {
   const mount = segments.length >= 1 ? mountOf(overlays, segments[0]) : null;
   if (mount) return segments.length === 1 ? realpath(mount).catch(() => null) : resolveInside(mount, segments.slice(1), 'dir');
-  return segments.length ? resolveInside(root, segments, 'dir') : null;
+  return segments.length ? resolveInside(root, segments, 'dir', overlays) : null;
 }
 
 export function rangeOf(header: string | undefined, size: number): { start: number; end: number } | null | 'bad' {

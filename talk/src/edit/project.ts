@@ -371,6 +371,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const query = new URLSearchParams(request.query);
     const client = clientFor(query.get('token'), caller);
     if (client === null || !people.present(client)) return error(404, 'say hello first');
+    if (request.method === 'POST' && (route === 'zip' || route === 'single')) {
+      const external = await externalOf(root, authority.text, overlays);
+      if (external.length) return json(422, { error: `The deck needs the network at show time, for ${external.join(', ')}.`, external });
+    }
     if (route === 'zip') {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
@@ -394,7 +398,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (!zip || zipsFull(zip.held)) return error(503, 'The edit command is busy with other downloads of the talk folder. Try again in a minute.');
       const id = randomBytes(8).toString('hex');
       zips.set(client, { id, zip, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
-      return json(200, { id, size: zip.size, name: `${zipName}.zip`, external: await externalOf(root, deck.html, overlays) });
+      return json(200, { id, size: zip.size, name: `${zipName}.zip`, external: [] });
     }
     if (route === 'single') {
       if (request.method !== 'POST') return error(405, 'POST');
@@ -404,7 +408,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       let built;
       let reserved = 0;
       try {
-        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (most) => !zipsFull(most) && ((building += reserved = most), true));
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true));
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);

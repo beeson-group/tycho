@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, gzip } from 'node:zlib';
 import { decodeAttr, REFERENCE_IN_ATTR, tokenize } from '../editor/tokens.ts';
-import { fileInside, hiddenSegment, looseName, sameName, segmentsOf, servedSegment, type Overlays } from './http.ts';
+import { fileInside, hiddenSegment, looseName, mountOf, sameName, segmentsOf, servedSegment, type Overlays } from './http.ts';
 
 const OUTPUTS = new Set(['check', 'slides.pdf', 'slides.pptx']);
 export const MOST_FILES = 0xffff;
@@ -52,13 +52,13 @@ const nameOf = (name: string) => (process.platform === 'darwin' ? name.normalize
 const same = sameName;
 const loose = looseName;
 
-async function walk(root: string, dir: string[], above: string[], out: Source[], prefix: string[] = [], skip: Set<string> = new Set()): Promise<void> {
+async function walk(root: string, dir: string[], above: string[], out: Source[], prefix: string[] = [], skip: (name: string) => boolean = () => false): Promise<void> {
   const realRoot = await realpath(root).catch(() => null);
   if (realRoot === null) return;
   const real = dir.length ? await realpath(join(realRoot, ...dir)).catch(() => null) : realRoot;
   if (real === null || above.includes(real) || (dir.length > 0 && !real.startsWith(realRoot + sep))) return;
   const shown = !relative(realRoot, real).split(sep).some(hiddenSegment);
-  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html' || skip.has(loose(name)))));
+  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html' || skip(name))));
   const links = await Promise.all(names.map((name) => lstat(join(real, name)).catch(() => null)));
   for (const [i, name] of names.entries()) {
     const path = [...dir, name];
@@ -84,7 +84,7 @@ function inFolder(value: string, bases: string[]): URL[] | null {
   }
 }
 
-async function wrapped(root: string, html: string, found: Source[], overlays?: Overlays): Promise<{ html: string; files: Map<string, string> }> {
+async function wrapped(root: string, html: string, found: Source[], overlays: Overlays | undefined, excluded: (name: string) => boolean): Promise<{ html: string; files: Map<string, string> }> {
   const files = new Map<string, string>();
   const suffixes = new Map<string, string>();
   if ([...html.matchAll(NAMED)].every((m) => SCRIPT.test(m[1] ?? m[2] ?? m[3]))) return { html, files };
@@ -108,7 +108,7 @@ async function wrapped(root: string, html: string, found: Source[], overlays?: O
       const url = inFolder(raw, bases)?.[0];
       if (!url || /\.js$/i.test(url.pathname)) continue;
       const segments = segmentsOf(url.pathname.slice('/t/'.length));
-      const file = segments && (await fileInside(root, segments, overlays));
+      const file = segments && !(segments.length === 1 && excluded(segments[0])) && (await fileInside(root, segments, overlays));
       if (!segments || !file) continue;
       const name = segments.join('/');
       let suffix = suffixes.get(name);
@@ -300,17 +300,18 @@ export class Zip {
 
 export async function zipOf(root: string, top: string, { html, bom, tex }: Deck, limit: number, admit: (most: number) => boolean, overlays?: Overlays, exclude: string[] = []): Promise<Zip | null> {
   const found: Source[] = [];
-  const skip = new Set([...exclude, ...Object.keys(overlays ?? {}).filter(servedSegment)].map(loose));
-  await walk(root, [], [], found, [], skip);
+  const excluded = new Set(exclude.map(loose));
+  const skipped = (name: string) => excluded.has(loose(name));
+  await walk(root, [], [], found, [], (name) => skipped(name) || !!mountOf(overlays, name));
   if (overlays) {
-    const seen = new Set(found.map((f) => loose(f.name)));
+    const seen = new Set(found.map((f) => f.name));
     for (const [mount, dir] of Object.entries(overlays).sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (!servedSegment(mount)) continue;
       const extra: Source[] = [];
       await walk(dir, [], [], extra, [mount]);
       for (const item of extra) {
-        if (seen.has(loose(item.name))) continue;
-        seen.add(loose(item.name));
+        if (seen.has(item.name)) continue;
+        seen.add(item.name);
         found.push(item);
         if (found.length > MOST_FILES) throw new TooLarge(0, found.length);
       }
@@ -328,7 +329,7 @@ export async function zipOf(root: string, top: string, { html, bom, tex }: Deck,
     if (texFile) Object.assign(texFile, { content, size: content.length });
     else if (!found.some((f) => same(f.name).startsWith(same('tex.js/')))) found.push({ name: 'tex.js', file: '', size: content.length, mtime: now, run: false, content });
   }
-  const made = await wrapped(root, html, found, overlays);
+  const made = await wrapped(root, html, found, overlays, skipped);
   const index = Buffer.from(bom ? `﻿${made.html}` : made.html, 'utf8');
   const wraps: Source[] = [];
   for (const [name, file] of made.files) {

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
+import { singleOf } from '../src/edit/single.ts';
 
 const DECK = `<!doctype html>
 <html>
@@ -306,7 +307,6 @@ test('pinned overlays win over stale theme files of the project in live serving,
   writeFileSync(join(projectDir, 'theme', 'beeson.js'), 'window.Beeson = "stale";\n');
   writeFileSync(join(projectDir, 'theme', 'beeson.css'), 'body { color: red; }\n');
   writeFileSync(join(projectDir, 'theme', 'old.js'), 'window.old = 1;\n');
-  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<p>Hello world</p>', '<p>Hello world</p><img src="https://example.com/far.png">'));
   const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
@@ -323,7 +323,7 @@ test('pinned overlays win over stale theme files of the project in live serving,
   const { token } = await hello(project, owner);
   const single = await download(project, 'single', token, owner);
   assert.deepEqual(single.meta.missing, []);
-  assert.deepEqual(single.meta.external, ['https://example.com/far.png']);
+  assert.deepEqual(single.meta.external, []);
   const page = single.bytes.toString('utf8');
   assert.equal(dataOf(page, /<script src="data:text\/javascript;base64,([^"]+)"/), OVERLAY_JS);
   assert.equal(dataOf(page, /<link rel="stylesheet" href="data:text\/css;base64,([^"]+)"/), OVERLAY_CSS);
@@ -335,6 +335,30 @@ test('pinned overlays win over stale theme files of the project in live serving,
   assert.ok(!zip.has('orbital-talk/theme/old.js'));
   assert.ok(!zip.has('orbital-talk/project.json'));
   assert.ok(zip.has('orbital-talk/index.html'));
+});
+
+test('live serving, the single web page, and the zip take mount names and their case and accent variants by exact spelling', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const accented = 'Th\u00e8me';
+  mkdirSync(join(projectDir, accented));
+  writeFileSync(join(projectDir, accented, 'note.txt'), 'project file\n');
+  writeFileSync(join(projectDir, 'index.html'), DECK.replace('</head>', '<link rel="stylesheet" href="Theme/beeson.css">\n</head>'));
+  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+  assert.equal((await project.handle(req('GET', '/p/1/Theme/beeson.css'), 'Theme/beeson.css', owner)).status, 404);
+  const note = await project.handle(req('GET', `/p/1/${encodeURIComponent(accented)}/note.txt`), `${encodeURIComponent(accented)}/note.txt`, owner);
+  assert.equal(note.status, 200);
+  assert.equal(readFileSync(note.body.file, 'utf8'), 'project file\n');
+  const { token } = await hello(project, owner);
+  assert.deepEqual((await download(project, 'single', token, owner)).meta.missing, ['link Theme/beeson.css']);
+  const zip = unzip((await download(project, 'zip', token, owner)).bytes);
+  assert.equal(zip.get(`orbital-talk/${accented}/note.txt`)?.toString('utf8'), 'project file\n');
+  assert.ok(zip.has('orbital-talk/theme/beeson.css'));
+  assert.ok(![...zip.keys()].some((name) => name.startsWith('orbital-talk/Theme/')));
 });
 
 test('a show link reads the deck and its published files only', async (t) => {
@@ -539,28 +563,66 @@ test('a managed project writes no linked source and reads no linked metadata or 
   assert.equal(readFileSync(outsidePeople, 'utf8'), JSON.stringify(record));
 });
 
-test('both exports report network dependencies of srcset, @import, and trajectories', async (t) => {
+test('both exports refuse a deck that needs the network, and list the addresses of srcset, nested @import, data-src, and trajectories', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
-  writeFileSync(join(projectDir, 'local.css'), '@import "https://fonts.example.com/a.css";\nbody { background: url(https://cdn.example.com/b.png); }\n');
+  mkdirSync(join(projectDir, 'styles'));
+  writeFileSync(join(projectDir, 'styles', 'nested.css'), '@import url(https://nested.example.com/f.css);\n');
+  writeFileSync(join(projectDir, 'local.css'), '@import "https://fonts.example.com/a.css";\n@import "styles/nested.css";\nbody { background: url(https://cdn.example.com/b.png); }\n');
   const deck = DECK.replace(
     '</head>',
     '<link rel="stylesheet" href="local.css"><style>@import url("https://cdn.example.com/c.css");</style>\n</head>',
-  ).replace('<p>Hello world</p>', '<img srcset="media/a.png 1x, https://cdn.example.com/d.png 2x"><div data-backdrop="tubes" data-trajectories="https://cdn.example.com/e.json"></div>');
+  ).replace('<p>Hello world</p>', '<img srcset="media/a.png 1x, https://cdn.example.com/d.png 2x"><div data-backdrop="tubes" data-trajectories="https://cdn.example.com/e.json"></div><img data-src="https://cdn.example.com/g.png">');
   writeFileSync(join(projectDir, 'index.html'), deck);
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
     rmSync(base, { recursive: true, force: true });
   });
-  assert.deepEqual(externalUrlsOf(deck).sort(), ['https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json']);
+  assert.deepEqual(externalUrlsOf(deck).sort(), ['https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json', 'https://cdn.example.com/g.png']);
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   const o = await hello(project, owner);
-  const all = ['https://cdn.example.com/b.png', 'https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json', 'https://fonts.example.com/a.css'];
+  const all = ['https://cdn.example.com/b.png', 'https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json', 'https://cdn.example.com/g.png', 'https://fonts.example.com/a.css', 'https://nested.example.com/f.css'];
   for (const kind of ['single', 'zip']) {
     const made = await project.handle(req('POST', `/p/1/.session/${kind}`, { query: `token=${encodeURIComponent(o.token)}` }), `.session/${kind}`, owner);
-    assert.equal(made.status, 200, made.body);
-    assert.deepEqual(JSON.parse(made.body).external.sort(), all, kind);
+    assert.equal(made.status, 422, made.body);
+    const answer = JSON.parse(made.body);
+    assert.deepEqual(answer.external.sort(), all, kind);
+    assert.match(answer.error, /^The deck needs the network at show time, for .*https:\/\/nested\.example\.com\/f\.css/);
   }
+});
+
+test('the single web page inlines local srcset candidates, and the zip wraps no managed metadata named by data-trajectories', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  mkdirSync(join(projectDir, 'media'));
+  writeFileSync(join(projectDir, 'media', 'a.png'), 'one');
+  writeFileSync(join(projectDir, 'media', 'b.png'), 'two');
+  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<p>Hello world</p>', '<img src="media/a.png" srcset="media/a.png 1x, media/b.png 2x"><div data-trajectories="project.json"></div>'));
+  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+  const { token } = await hello(project, owner);
+  const page = (await download(project, 'single', token, owner)).bytes.toString('utf8');
+  const one = Buffer.from('one').toString('base64');
+  const two = Buffer.from('two').toString('base64');
+  assert.ok(page.includes(`srcset="data:image/png;base64,${one} 1x, data:image/png;base64,${two} 2x"`), page.slice(page.indexOf('<img'), page.indexOf('<img') + 200));
+  const zip = unzip((await download(project, 'zip', token, owner)).bytes);
+  assert.ok(![...zip.keys()].some((name) => /project\.json/.test(name)), [...zip.keys()].join(' '));
+});
+
+test('the single web page reserves memory for each inlined file before it reads it', async (t) => {
+  const { base, projectDir, themeDir } = makeFixture();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  writeFileSync(join(projectDir, 'local.css'), 'body { color: red; }\n'.repeat(1000));
+  const html = DECK.replace('</head>', '<link rel="stylesheet" href="local.css">\n</head>');
+  const css = 4 * Math.ceil(21000 / 3);
+  const asked = [];
+  const built = await singleOf(projectDir, html, null, 64 * 1024 * 1024, { theme: themeDir }, (more) => (asked.push(more), more !== css));
+  assert.equal(built, null);
+  assert.equal(asked.at(-1), css);
+  assert.ok(asked[0] >= Buffer.byteLength(html));
 });
 
 test('the single web page refuses an oversized stylesheet before it reads it', async (t) => {
@@ -658,4 +720,20 @@ test('a managed figure stages no oversized input or output and leaves no staging
   const input = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
   assert.match(input.errors?.[0]?.message ?? '', /figures\/big\.csv is larger than 16 MB/);
   assert.deepEqual(readdirSync(temp), []);
+});
+
+test('a managed figure bounds the files that TeX writes and does not read an oversized log', { skip: !canConfine() }, async (t) => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-written-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'bin'));
+  const latex = join(base, 'bin', 'latex');
+  writeFileSync(latex, '#!/bin/sh\n/usr/bin/yes a | /usr/bin/head -c 100000000 > beeson-figure.dvi\nprintf "! wrote %s\\n" "$(/usr/bin/wc -c < beeson-figure.dvi | /usr/bin/tr -d \' \')"\nexit 1\n');
+  chmodSync(latex, 0o755);
+  const written = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm: latex }, isolated: true });
+  const bytes = Number(/wrote (\d+)/.exec(written.errors?.[0]?.message ?? '')?.[1]);
+  assert.ok(bytes > 0 && bytes <= 64 * 1024 * 1024, written.errors?.[0]?.message);
+  writeFileSync(latex, '#!/bin/sh\n{ echo "beeson-figure-source.tex:1: from the log"; /usr/bin/yes a | /usr/bin/head -c 20000000; } > beeson-figure.log\necho "! from stdout"\nexit 1\n');
+  const log = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm: latex }, isolated: true });
+  assert.equal(log.errors?.[0]?.message, 'from stdout');
 });

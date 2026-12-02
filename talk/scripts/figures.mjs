@@ -154,7 +154,7 @@ function run(command, args, options, signal) {
     let child;
     try {
       const { confine, project, timeout, ...spawnOptions } = options;
-      const [file, argv] = confine ? [SANDBOX, ['-p', sandboxProfile(confine, [command], project), command, ...args]] : [command, args];
+      const [file, argv] = confine ? ['/bin/sh', ['-c', `ulimit -f ${STAGED_MAX / 256} && exec "$@"`, 'sh', SANDBOX, '-p', sandboxProfile(confine, [command], project), command, ...args]] : [command, args];
       child = spawn(file, argv, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       done({ error });
@@ -389,13 +389,16 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   const base = isolated ? temporary : dir;
   const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, timeout: CONFINED_PASS_TIME } : { cwd: dir, env };
   let passes = 0;
+  const bounded = (file) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file));
+  const tooLarge = (what) => ({ errors: [{ file: `figures/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
   const pass = async (mode, fit) => {
     passes += 1;
     const wrapper = wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
     const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
-    const fls = read(join(temporary, `${WRAPPER}.fls`));
+    const fls = bounded(join(temporary, `${WRAPPER}.fls`));
+    if (fls === false) return tooLarge(`${WRAPPER}.fls`);
     const inputs = new Set();
     for (const [, path] of (fls ?? '').matchAll(/^INPUT (.+)$/gm)) {
       const local = relative(base, resolve(base, path.trim()));
@@ -403,10 +406,11 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       const named = local.split('\\').join('/');
       if (!copied || copied.has(named)) inputs.add(named);
     }
-    if (latex.status !== 0) return { errors: errorsOf(read(join(temporary, `${WRAPPER}.log`)) ?? latex.stdout ?? '', { name, dir: base, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
+    if (latex.status !== 0) return { errors: errorsOf(bounded(join(temporary, `${WRAPPER}.log`)) || latex.stdout || '', { name, dir: base, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
     const file = join(temporary, `${WRAPPER}.svg`);
     const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], spawned, signal);
-    const text = read(file);
+    const text = bounded(file);
+    if (text === false) return tooLarge(`figures/${name}.js`);
     if (svg.error || svg.status !== 0 || text === null) {
       return { errors: [{ file: `figures/${name}.tex`, line: null, message: `dvisvgm failed: ${(svg.error?.message ?? svg.stderr ?? '').trim().split(/\r?\n/).pop()}` }] };
     }
@@ -473,7 +477,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       light: light.svg,
     };
     const text = figureScript(name, figure);
-    if (isolated && Buffer.byteLength(text) > STAGED_MAX) return { errors: [{ file: `figures/${name}.tex`, line: null, message: `figures/${name}.js would be larger than ${STAGED_MAX / 1024 / 1024} MB` }], inputs: out.inputs };
+    if (isolated && Buffer.byteLength(text) > STAGED_MAX) return { ...tooLarge(`figures/${name}.js`), inputs: out.inputs };
     return { figure, text, passes, seconds: (Date.now() - started) / 1000 };
   };
   try {

@@ -55,6 +55,44 @@ export function conformalExp(u: number, v: number, alpha: number, period: number
   return [alpha + (ez.re - 1.0) / cAlpha, ez.im / cAlpha];
 }
 
+const LN2 = Math.log(2);
+const zetaWeightCache = new Map<number, Float64Array>();
+
+/** The weights 1 - d_k / d_n of the first `terms` terms of Borwein's algorithm, where d_k is the partial sum of its series a_i (rule `morph`). */
+function zetaWeights(terms: number): Float64Array {
+  const cached = zetaWeightCache.get(terms);
+  if (cached !== undefined) return cached;
+  const partial = new Float64Array(terms + 1);
+  let a = 1.0;
+  partial[0] = a;
+  for (let i = 0; i < terms; i++) {
+    a *= (4.0 * (terms + i) * (terms - i)) / ((2.0 * i + 1.0) * (2.0 * i + 2.0));
+    partial[i + 1] = partial[i]! + a;
+  }
+  const weights = new Float64Array(terms);
+  for (let k = 0; k < terms; k++) weights[k] = 1.0 - partial[k]! / partial[terms]!;
+  zetaWeightCache.set(terms, weights);
+  return weights;
+}
+
+/** The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series, or null at the pole s = 1. */
+export function zeta(u: number, v: number, terms: number): [number, number] | null {
+  const e = Math.exp((1.0 - u) * LN2);
+  const denom = cpx(1.0 - e * Math.cos(v * LN2), e * Math.sin(v * LN2));
+  if (denom.re === 0 && denom.im === 0) return null;
+  const weights = zetaWeights(terms);
+  let re = 0;
+  let im = 0;
+  for (let k = 0; k < terms; k++) {
+    const ln = Math.log(k + 1.0);
+    const mag = (k % 2 === 0 ? weights[k]! : -weights[k]!) * Math.exp(-u * ln);
+    re += mag * Math.cos(v * ln);
+    im -= mag * Math.sin(v * ln);
+  }
+  const q = cDiv(cpx(re, im), denom);
+  return [q.re, q.im];
+}
+
 /** Monic polynomial prod_k (s - roots[k]) in ascending power order s^0 ... s^n. */
 export function polyFromRoots(roots: readonly Cpx[]): Cpx[] {
   let coeffs: Cpx[] = [cpx(1, 0)];

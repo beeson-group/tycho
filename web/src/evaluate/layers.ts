@@ -16,7 +16,7 @@ import {
   type TrajectoriesLayer,
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
-import { conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight } from './complex.js';
+import { conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
 import { scalarValue, type Context, type Frames } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
@@ -460,22 +460,45 @@ export function resolvePoints2d(scope: PanelScope, spec: { input: string }, rule
   return val as Points2dValue;
 }
 
+/** The coordinate of a morph item, where `period` is NaN for the map zeta, whose items do not take a Nyquist multiple. */
 export function resolveMorphCoord(coord: MorphCoord, period: number): number {
   if (typeof coord === 'number') {
     if (!Number.isFinite(coord)) fail('morph', `a morph coordinate is ${String(coord)}, not finite`);
     return coord;
   }
+  if (Number.isNaN(period)) fail('morph', 'a Nyquist multiple needs the period of a conformal_exp morph');
   if (!Number.isFinite(coord.nyquist)) fail('morph', `a morph Nyquist multiple is ${String(coord.nyquist)}, not finite`);
   return (coord.nyquist * Math.PI) / period;
 }
 
+/** The sampling period of a conformal_exp morph layer, or NaN for a zeta layer, whose terms must be an integer of at least 1 and which has no period. */
+export function morphPeriod(env: LayerEnv, layer: MorphLayer): number {
+  if (layer.map === 'zeta') {
+    const terms = layer.terms;
+    if (typeof terms !== 'number' || !Number.isInteger(terms) || terms < 1 || layer.period !== undefined) {
+      fail('morph', `a zeta morph has terms ${JSON.stringify(terms)}, not an integer >= 1, or a period`);
+    }
+    return Number.NaN;
+  }
+  if (layer.map !== 'conformal_exp') fail('morph', `a morph layer's map is ${JSON.stringify(layer.map)}, not conformal_exp or zeta`);
+  if (layer.terms !== undefined || layer.period === undefined) fail('morph', 'a conformal_exp morph has terms or lacks a period');
+  return resolveNumber(env.scope, layer.period, 'morph', true, 'a morph period');
+}
+
+/** The image of u + j v at progress `alpha` under the homotopy of a morph layer whose period is `period` (NaN for a zeta layer). */
+export function morphImage(layer: MorphLayer, alpha: number, period: number, u: number, v: number): [number, number] {
+  if (layer.map !== 'zeta') return conformalExp(u, v, alpha, period);
+  const z = zeta(u, v, layer.terms!);
+  if (z === null) fail('morph', `a sample of a zeta morph is at the pole s = ${u} + j ${v}`);
+  return [(1.0 - alpha) * u + alpha * z[0], (1.0 - alpha) * v + alpha * z[1]];
+}
+
 /** The deformed curves and regions of a morph layer at the timeline time (rule `morph`). */
 export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
-  if (layer.map !== 'conformal_exp') fail('morph', `a morph layer's map is ${JSON.stringify(layer.map)}, not conformal_exp`);
+  const period = morphPeriod(env, layer);
   checkKeyframed(layer.alpha, "a morph layer's alpha", isOpacity, 'morph');
   const s = timeAt(env.clock, env.q);
   const alpha = opacityAt(layer.alpha, s, 0);
-  const period = resolveNumber(env.scope, layer.period, 'morph', true, 'a morph period');
   const items: (MorphLineResult | MorphRegionResult)[] = [];
   for (const item of layer.items) {
     if (item.visible !== undefined) {
@@ -493,7 +516,7 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
       const points: Vec3[] = [];
       for (let i = 0; i < samples; i++) {
         const t = i / (samples - 1);
-        const [x, y] = conformalExp(u0 + t * (u1 - u0), v0 + t * (v1 - v0), alpha, period);
+        const [x, y] = morphImage(layer, alpha, period, u0 + t * (u1 - u0), v0 + t * (v1 - v0));
         points.push([x, y, 0]);
       }
       items.push({ kind: 'line', points });
@@ -512,7 +535,7 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
         const v = v0 + (j / nv) * (v1 - v0);
         for (let i = 0; i <= nu; i++) {
           const u = u0 + (i / nu) * (u1 - u0);
-          const [x, y] = conformalExp(u, v, alpha, period);
+          const [x, y] = morphImage(layer, alpha, period, u, v);
           points.push([x, y, 0]);
         }
       }

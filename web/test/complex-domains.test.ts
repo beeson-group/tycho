@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { companionSystem, conformalExp, evalRationalS, evalRationalZ, evalTimeResponse, impulseInvariantZ, mapHeight } from '../src/evaluate/complex.js';
+import { companionSystem, conformalExp, evalRationalS, evalRationalZ, evalTimeResponse, impulseInvariantZ, mapHeight, zeta } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
 import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
@@ -82,6 +82,22 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
     expect(x).toBeCloseTo(Math.exp(-0.4) * Math.cos(0.96), 12);
     expect(y).toBeCloseTo(Math.exp(-0.4) * Math.sin(0.96), 12);
+  });
+
+  it('sums the Riemann zeta function from a finite number of terms and matches its known values', () => {
+    const terms = 40;
+    const at = (re: number, im: number): [number, number] => zeta(re, im, terms)!;
+    expect(at(2, 0)[0]).toBeCloseTo(Math.PI ** 2 / 6, 12);
+    expect(at(0, 0)[0]).toBeCloseTo(-0.5, 12);
+    expect(at(-1, 0)[0]).toBeCloseTo(-1 / 12, 12);
+    expect(Math.abs(at(-2, 0)[0])).toBeLessThan(1e-12);
+    expect(Math.hypot(...at(0.5, 14.134725141734693))).toBeLessThan(1e-9);
+    expect(Math.hypot(...at(0.5, 21.022039638771555))).toBeLessThan(1e-9);
+    expect(zeta(1, 0, terms)).toBeNull();
+    const error = (n: number): number => Math.hypot(...(zeta(-0.5, 6, n)!.map((x, i) => x - zeta(-0.5, 6, 80)![i]!) as [number, number]));
+    const errors = [4, 8, 16, 32].map(error);
+    expect(errors).toEqual([...errors].sort((a, b) => b - a));
+    expect(errors[3]).toBeLessThan(1e-9);
   });
 
   it('matches HLT Z-transform formulas including repeated poles', () => {
@@ -174,6 +190,22 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       },
     ];
     expect(() => validate(withIrisAndClip, data)).not.toThrow();
+
+    const zetaScene = (change: Record<string, unknown>) => {
+      const scene = structuredClone(withIrisAndClip);
+      const layer = scene.panels.main!.layers[0] as unknown as Record<string, unknown>;
+      delete layer.period;
+      Object.assign(layer, { map: 'zeta', terms: 24 }, change);
+      return () => validate(scene, data);
+    };
+    expect(zetaScene({})).not.toThrow();
+    expect(zetaScene({ terms: 0 })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ terms: 2.5 })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ terms: undefined })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ period: 1 })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ items: [{ kind: 'line', from: [0, { nyquist: 1 }], to: [1, 2] }] })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ map: 'conformal_exp', period: undefined })).toThrow(/^\[morph\]/);
+    expect(zetaScene({ map: 'conformal_exp', period: 1 })).toThrow(/^\[morph\]/);
 
     const badOrigin = structuredClone(withIrisAndClip);
     (badOrigin.panels.main!.layers[0] as { items: Array<Record<string, unknown>> }).items[0]!.reveal_origin = [0];

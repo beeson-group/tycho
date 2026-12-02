@@ -641,17 +641,21 @@ export type Layer =
        */
       kind: 'morph';
       /**
-       * The conformal rolling-ribbon homotopy is "conformal_exp". (rule `morph`)
+       * The homotopy is the conformal rolling-ribbon homotopy "conformal_exp", which needs a period, or the linear homotopy to the truncated Riemann zeta function "zeta", which needs terms. (rule `morph`)
        */
-      map: 'conformal_exp';
+      map: 'conformal_exp' | 'zeta';
       /**
        * The normalized morph parameter in [0, 1], given as a number or keyframes. (rule `morph`)
        */
       alpha: Opacity;
       /**
-       * The sampling period T > 0 is given as a positive number or by an input of kind number. (rule `morph`)
+       * The sampling period T > 0 of the map "conformal_exp" is given as a positive number or by an input of kind number. (rule `morph`)
        */
-      period: number | InputRef;
+      period?: number | InputRef;
+      /**
+       * The number of terms of the sum that gives the map "zeta" is an integer of at least 1. (rule `morph`)
+       */
+      terms?: number;
       /**
        * The lines and regions deformed by the homotopy.
        */

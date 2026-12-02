@@ -1,11 +1,5 @@
 name: CD
 
-# On a published release, this workflow uploads pytycho to PyPI and @beeson-group/tycho to npm, both through
-# trusted publishing with OpenID Connect, hence it does not store any token. The runtime is built once, thus
-# both packages carry the same bundle, and neither is published unless both build and pass their tests. A
-# manual run uploads pytycho to TestPyPI as a release candidate and does not publish to npm, which lacks a
-# test registry. Trusted publishing to npm needs an existing package, and @beeson-group/tycho exists there.
-
 on:
   workflow_dispatch:
   release:
@@ -16,7 +10,7 @@ permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false  # never cancel a publish halfway
+  cancel-in-progress: false
 
 env:
   FORCE_COLOR: 3
@@ -28,26 +22,26 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: The versions agree and match the tag on a release
         env:
           TAG: ${{ github.event_name == 'release' && github.ref_name || '' }}
         run: python3 .github/check_versions.py ${TAG:+"$TAG"}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
-          package-manager-cache: false  # a release workflow does not use a cache
+          package-manager-cache: false
       - name: Test, then pack, which checks the notices and builds the bundles and the types
         working-directory: web
         run: npm ci && npm run typecheck && npm test && npm pack
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: npm-package
           path: web/beeson-group-tycho-*.tgz
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: runtime
           path: src/pytycho/_static/tycho.js
@@ -60,17 +54,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: runtime
           path: src/pytycho/_static
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           python-version: "3.14"
-          enable-cache: false  # a release workflow does not use a cache
+          enable-cache: false
       - run: uv run pytest
       - run: uv build
       - run: uvx twine check --strict dist/*
@@ -80,7 +74,7 @@ jobs:
           for f in pytycho/_static/tycho.js licenses/LICENSE licenses/NOTICE licenses/THIRD_PARTY_NOTICES.md; do
             grep -q "$f" wheel.txt || { echo "::error::the wheel has no $f"; exit 1; }
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Packages
           path: dist/*
@@ -95,19 +89,19 @@ jobs:
       name: pypi
       url: https://pypi.org/p/pytycho
     permissions:
-      id-token: write  # trusted publishing and the attestations need it
-      attestations: write  # actions/attest writes the attestations
+      id-token: write
+      attestations: write
       contents: read
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: Packages
           path: dist
       - name: Generate artifact attestations for the sdist and the wheel
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: "dist/*"
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
 
   publish-testpypi:
     name: Publish to TestPyPI
@@ -118,14 +112,14 @@ jobs:
       name: testpypi
       url: https://test.pypi.org/p/pytycho
     permissions:
-      id-token: write  # trusted publishing needs it
+      id-token: write
       contents: read
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: Packages
           path: dist
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           repository-url: https://test.pypi.org/legacy/
 
@@ -139,14 +133,14 @@ jobs:
       url: https://www.npmjs.com/package/@beeson-group/tycho
     permissions:
       contents: read
-      id-token: write  # trusted publishing and provenance need it
+      id-token: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: npm-package
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 24  # trusted publishing needs npm 11.5.1 or later, and Node 24.21 bundles npm 11.19
+          node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm publish ./beeson-group-tycho-*.tgz --access public

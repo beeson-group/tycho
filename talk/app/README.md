@@ -45,7 +45,7 @@ Prepare a content-only project folder outside `SLIDES_DATA_DIR/projects` from an
 node app/ops/migrate-talks.mjs --source /path/to/talk --dest /path/to/migrated-talk --theme-version 0.9.0-beta.2 --commit
 ```
 
-Push the migrated branch to GitHub, create a project in the web app, link the repository in the Git drawer, and pull.
+Push the migrated branch to GitHub, create a project in the web app, link the repository in the Git drawer, and pull. Pull before you edit the new project, since its files are replaced with the remote branch only while they are unchanged since the project was created. Otherwise, the files are saved on a conflict branch, and the remote branch is not taken.
 
 ## Laptop CLI for coding agents
 

@@ -97,9 +97,26 @@ def compare(source: ty.Container, key: str, members: int) -> dict[str, list[int]
     return {rule: kept(source, key, members, rule).tolist() for rule in RULES}
 
 
+def spheres(names: list[str]) -> tuple[dict[str, dict], ty.Container]:
+    scene = ty.Scene()
+    surface = scene.frame("surface")
+    for name in names:
+        scene.body(name, frame=surface, position=(0, 0, 0), radius=1.0, texture=name.lower(), rings="saturn" if name == "Saturn" else None)
+    unused = scene.trajectory_set("unused", frame=surface)
+    unused.add(np.zeros((2, 3)))
+    scene.clock("fraction", channels=["@index"], frame_count=2)
+    scene.panel("unused", frame=surface, reference=ty.reference(unused, 0), layers=[])
+    kept = ("texture", "portrait", "rings")
+    bodies = {name: {k: v for k, v in body.items() if k in kept} for name, body in scene.to_document()["bodies"].items()}
+    return bodies, ty.Container(scene.to_container())
+
+
 def page_container(source: ty.Container, members: int, rule: str) -> ty.ContainerWriter:
     catalog = copy.deepcopy(source.meta["catalog"])
     writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, examples/periodic-orbit-catalog/build.py", meta={"catalog": catalog})
+    catalog["bodies"], maps = spheres(sorted({s[k] for s in catalog["systems"] for k in ("primary", "secondary")}))
+    for name in maps.names:
+        writer.add_array(name, maps.array(name), "uint8")
     stored, keeps = {}, {}
     for entry in catalog["branches"]:
         if entry["mirror_of"]:
@@ -268,9 +285,12 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
     faint, bold = literal("FAINT"), {"rtol": literal("TOLERANCE", "catalog.js"), **literal("BOLD")}
     scene = ty.Scene(theme={"background": "#050505", "foreground": palette["ink"], "grid": "#232320"})
     rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
-    primary, secondary = system["primary"], system["secondary"]
-    scene.body("primary", frame=rotating, position=(-mu, 0, 0), label=primary, color=body_color[primary][0])
-    scene.body("secondary", frame=rotating, position=(1 - mu, 0, 0), label=secondary, color=body_color[secondary][0])
+    turned = ty.rotation("z", np.pi)
+    fixed = scene.frame("secondary-fixed", label=f"{system['secondary']}-fixed", parent=rotating, origin=(1 - mu, 0, 0), rotation=turned)
+    for key, frame, position in (("primary", rotating, (-mu, 0, 0)), ("secondary", fixed, (0, 0, 0))):
+        name, radius = system[key], system[f"radius_{key}"] / system["lunit"]
+        sphere = {"radius": radius, "texture": name.lower(), "rings": "saturn" if name == "Saturn" else None}
+        scene.body(key, frame=frame, position=position, label=name, color=body_color[name][0], **sphere)
     for k, point in enumerate(system["L"]):
         scene.body(f"L{k + 1}", frame=rotating, position=point, label=f"L{k + 1}", color=palette["dim"])
 
@@ -286,15 +306,6 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
     orbit.add(positions, channels={"time": time}, parameters={"jacobi": float(jacobi[current])})
     drawn.append(positions)
     orbit.describe("jacobi", label="C")
-    surfaces = scene.trajectory_set("surfaces", frame=rotating)
-    circle = np.linspace(0, 2 * np.pi, 49)
-    for center, radius in ((-mu, system["radius_primary"]), (1 - mu, system["radius_secondary"])):
-        for u, v in ((0, 1), (0, 2), (1, 2)):
-            points = np.zeros((len(circle), 3))
-            points[:, 0] = center
-            points[:, u] += radius / system["lunit"] * np.cos(circle)
-            points[:, v] += radius / system["lunit"] * np.sin(circle)
-            surfaces.add(points)
 
     color = {
         "parameter": "jacobi",
@@ -306,9 +317,8 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
         ty.trajectories(family, color=color, opacity=0.35, width=1),
         ty.trajectories(orbit, color=color, width=2.5, head={"size": 7, "edge": palette["ink"], "edge_width": 1}),
         ty.trajectories(orbit, trail={"fraction": 0.06}, color=palette["ink"], width=2),
-        ty.trajectories(surfaces, read_from="reference", fit=False, color=palette["ink"], opacity=0.3, width=1),
-        ty.body("primary", size=8),
-        ty.body("secondary", size=6),
+        ty.body("primary", size=8, true_size=True),
+        ty.body("secondary", size=6, true_size=True),
         *(ty.body(f"L{k + 1}", size=4) for k in range(len(system["L"]))),
         ty.axes(),
         ty.grid(),

@@ -2,7 +2,8 @@ import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { bound, clockRevolutions, revolutionOf, TrajectoryClock } from '../evaluate/clock.js';
 import { Frames } from '../evaluate/frames.js';
-import { hasHead, point, type Vertex } from '../evaluate/layers.js';
+import { hasHead, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
+import type { Vec3 } from '../evaluate/types.js';
 import { SetCache, type SetData } from '../evaluate/sets.js';
 import type { Clock, Scene, TrajectoriesLayer } from '../scene.js';
 import { INDEX_CHANNEL } from '../scene.js';
@@ -471,6 +472,16 @@ export class BodyTrailTable {
     const a = 3 * v.k;
     const w = v.w;
     for (let c = 0; c < 3; c++) out[o + c] = (1 - w) * buf[a + c]! + w * buf[a + 3 + c]!;
+  }
+
+  axes(v: Vertex, radius: number): [Vec3, Vec3, Vec3] {
+    const { frames, body, display, set, trajectory } = this;
+    const p = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx));
+    const axis = (j: number): Vec3 => {
+      const q = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx, j, radius));
+      return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    };
+    return [axis(0), axis(1), axis(2)];
   }
 
   polyline(tc: TrajectoryClock, ua: number, ub: number, revolutions: number, out: Float32Array): number {

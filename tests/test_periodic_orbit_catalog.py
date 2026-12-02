@@ -453,6 +453,18 @@ def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
     assert data.array("earth-moon/halo/L1/N/state").shape == (41, 6)
 
 
+def test_the_page_holds_the_map_of_each_body_with_its_portrait_from_pytycho(tmp_path):
+    build.build_sample(tmp_path, runtime="")
+    data = Container.read(tmp_path / "periodic-orbit-catalog.tyd")
+    maps = ROOT / "src" / "pytycho" / "_maps"
+    assert sorted(n for n in data.names if n.startswith("maps/")) == ["maps/earth", "maps/moon"]
+    assert data.array("maps/earth").tobytes() == (maps / "earth.webp").read_bytes()
+    assert data.meta["catalog"]["bodies"] == {
+        "Earth": {"texture": "maps/earth", "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
+        "Moon": {"texture": "maps/moon"},
+    }
+
+
 def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sample_input):
     page = build.build_slide(sample_input, tmp_path, runtime="")
     assert page == tmp_path / "periodic-orbit-catalog-slide.html"
@@ -462,8 +474,14 @@ def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sa
     blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', html))
     scene = json.loads(base64.b64decode(blocks["scene"]))
     data = Container(base64.b64decode(blocks["data"]))
-    assert set(scene["trajectory_sets"]) == {"family", "orbit", "surfaces"}
-    assert scene["frames"].keys() == {"rotating"}
+    assert set(scene["trajectory_sets"]) == {"family", "orbit"}
+    assert scene["frames"].keys() == {"rotating", "secondary-fixed"}
+    assert scene["frames"]["secondary-fixed"]["rotation"] == {"axis": "z", "angle": np.pi}
+    system = Container.read(sample_input).meta["catalog"]["systems"][0]
+    assert scene["bodies"]["primary"]["radius"] == pytest.approx(system["radius_primary"] / system["lunit"], rel=1e-12)
+    assert scene["bodies"]["secondary"]["texture"] == "maps/moon"
+    assert sorted(n for n in data.names if n.startswith("maps/")) == ["maps/earth", "maps/moon"]
+    assert [layer["body"] for layer in scene["panels"]["rotating"]["layers"] if layer.get("true_size")] == ["primary", "secondary"]
     source = Container.read(sample_input)
     key = "earth-moon/halo/L1/N"
     keep = build.kept(source, key, build.MEMBERS, "arc")

@@ -19,6 +19,7 @@ import math
 import os
 import re
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -52,6 +53,30 @@ def _check_id(value: Any, what: str) -> str:
     if not isinstance(value, str) or not ID.fullmatch(value):
         raise SceneError(f"identifier: {what} {value!r} does not match [A-Za-z0-9_.-]+")
     return value
+
+
+_MAPS = Path(__file__).parent / "_maps"
+_SHIPPED_MAPS = ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", "titan")
+_PORTRAITS = {
+    "earth": {"longitude": -math.pi / 2, "latitude": 0.0},
+    "mars": {"longitude": math.radians(-70.0), "latitude": 0.0},
+    "jupiter": {"longitude": math.radians(-48.7), "latitude": 0.0},
+    "saturn": {"longitude": 0.0, "latitude": math.radians(27.0)},
+}
+_SATURN_RADIUS_KM = 60268.0
+_SATURN_RINGS_KM = (74658.0, 136775.0)
+
+
+def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True) -> bytes:
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+    else:
+        with open(value, "rb") as fh:
+            raw = fh.read()
+    png, webp = raw.startswith(b"\x89PNG\r\n\x1a\n"), raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+    if not (png or webp or (jpeg and raw.startswith(b"\xff\xd8\xff"))):
+        raise SceneError(f"{rule}: {what} is not a {'PNG, JPEG, or WebP' if jpeg else 'PNG or WebP'} file")
+    return raw
 
 
 def _finite(value: Any, what: str) -> float:
@@ -1026,9 +1051,13 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if out["min_size"] < 0.0:
                 raise SceneError(f"inset-box: an inset box layer's min_size is {out['min_size']}, not a nonnegative length")
     elif kind == "body":
-        allowed |= {"body", "trail", "size", "opacity"}
+        allowed |= {"body", "trail", "size", "true_size", "opacity"}
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a body layer's opacity")
+        if "true_size" in layer:
+            if not isinstance(layer["true_size"], bool):
+                raise SceneError(f"true-size: a body layer's true_size is {layer['true_size']!r}, not a boolean")
+            out["true_size"] = layer["true_size"]
         out["body"] = _check_id(_id(layer.get("body")), "body-layer: a body layer's body")
         if "trail" in layer:
             out["trail"] = _trail(layer["trail"], "a body trail")
@@ -1587,10 +1616,22 @@ def inset_box(
     return _check_layer(layer)
 
 
-def body(body: Any, *, trail: float | None = None, size: float | None = None, visible: Any = None, opacity: Any = None) -> dict[str, Any]:
-    """A body layer, with an optional trail fraction. A body with an image draws it ``size`` CSS pixels across."""
+def body(
+    body: Any,
+    *,
+    trail: float | None = None,
+    size: float | None = None,
+    true_size: bool | None = None,
+    visible: Any = None,
+    opacity: Any = None,
+) -> dict[str, Any]:
+    """A body layer, with an optional trail fraction. A body with an image draws it ``size`` CSS pixels across.
+
+    With ``true_size=True``, a body with a radius is drawn at its radius, as its sphere under a 3d camera and as its portrait under a
+    2d camera. The dot of ``size`` is drawn while the sphere is smaller than the dot on the screen.
+    """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
-    for key, value in (("trail", trail), ("size", size), ("visible", visible), ("opacity", opacity)):
+    for key, value in (("trail", trail), ("size", size), ("true_size", true_size), ("visible", visible), ("opacity", opacity)):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
@@ -2443,11 +2484,26 @@ class Scene:
         label: str | None = None,
         color: str | None = None,
         image: str | os.PathLike[str] | bytes | None = None,
+        radius: float | None = None,
+        texture: str | os.PathLike[str] | bytes | None = None,
+        rings: str | Mapping[str, Any] | None = None,
+        portrait: Sequence[float] | None = None,
     ) -> Body:
         """Declares a body, a point at three numbers or attributes in ``frame``.
 
         ``image`` is the path or the bytes of a PNG, JPEG, or WebP file, e.g. a photograph of the Earth, stored in the data container
         and drawn in place of the body's disc.
+
+        With a ``radius``, in the length unit of ``frame``, the body is also a sphere, which a body layer with ``true_size`` draws.
+        Its surface is fixed in ``frame``, with the north pole on +z and longitude 0 on +x.
+        ``texture`` is the equirectangular map of the surface, with longitude 0 at its center and north at its top. It is the name
+        of a map that TyCHO ships ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", or
+        "titan"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is shaded in ``color``.
+        ``rings`` are "saturn", the shipped rings of Saturn scaled to ``radius``, or a dict with ``inner`` and ``outer`` radii and a
+        ``texture``, the path or the bytes of a PNG or WebP strip from the inner edge on the left to the outer edge on the right, whose
+        alpha is the opacity of the rings. The rings lie in the xy plane of ``frame``.
+        ``portrait``, a longitude and a latitude in radians, is the point of the surface at the center of the body under a 2d camera.
+        A shipped map sets it, e.g. Jupiter at its Great Red Spot, and it is (0, 0) otherwise.
         """
         self._new(self._bodies, id, "body")
         if _id(frame) not in self._frames:
@@ -2458,18 +2514,56 @@ class Scene:
         if color is not None:
             out["color"] = _color(color, f"the color of body {id!r}")
         if image is not None:
-            if isinstance(image, (bytes, bytearray, memoryview)):
-                raw = bytes(image)
-            else:
-                with open(image, "rb") as fh:
-                    raw = fh.read()
-            if not (raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")) or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")):
-                raise SceneError(f"timeline: the image of body {id!r} is not a PNG, JPEG, or WebP file")
             name = f"bodies/{id}/image"
-            self._images[name] = raw
+            self._images[name] = _image_bytes(image, f"the image of body {id!r}", "timeline")
             out["image"] = name
+        if radius is None:
+            if texture is not None or rings is not None or portrait is not None:
+                raise SceneError(f"body-radius: body {id!r} has a texture, rings, or a portrait but not a radius")
+        else:
+            out.update(self._sphere(id, radius, texture, rings, portrait))
         self._bodies[id] = out
         return Body(id)
+
+    def _shipped(self, name: str) -> str:
+        key = f"maps/{name}"
+        if key not in self._images:
+            self._images[key] = (_MAPS / f"{name}.webp").read_bytes()
+        return key
+
+    def _sphere(self, id: str, radius: float, texture: Any, rings: Any, portrait: Sequence[float] | None) -> dict[str, Any]:
+        r = _finite(radius, f"the radius of body {id!r}")
+        if r <= 0.0:
+            raise SceneError(f"body-radius: body {id!r} has radius {r}, which is not positive")
+        out: dict[str, Any] = {"radius": r}
+        if isinstance(texture, str) and texture in _SHIPPED_MAPS:
+            out["texture"] = self._shipped(texture)
+            if texture in _PORTRAITS:
+                out["portrait"] = dict(_PORTRAITS[texture])
+        elif texture is not None:
+            name = f"bodies/{id}/texture"
+            self._images[name] = _image_bytes(texture, f"the texture of body {id!r}", "body-radius")
+            out["texture"] = name
+        if rings == "saturn":
+            inner, outer = (r * km / _SATURN_RADIUS_KM for km in _SATURN_RINGS_KM)
+            out["rings"] = {"inner": inner, "outer": outer, "texture": self._shipped("saturn-rings")}
+        elif rings is not None:
+            if not isinstance(rings, Mapping) or set(rings) != {"inner", "outer", "texture"}:
+                raise SceneError(f'body-radius: the rings of body {id!r} are "saturn" or a dict with inner, outer, and texture')
+            inner, outer = _finite(rings["inner"], "the inner radius of rings"), _finite(rings["outer"], "the outer radius of rings")
+            if not 0.0 < inner < outer:
+                raise SceneError(f"body-radius: the rings of body {id!r} go from {inner} to {outer}, not from a positive inner radius out")
+            name = f"bodies/{id}/rings"
+            self._images[name] = _image_bytes(rings["texture"], f"the texture of the rings of body {id!r}", "body-radius", jpeg=False)
+            out["rings"] = {"inner": inner, "outer": outer, "texture": name}
+        if portrait is not None:
+            if isinstance(portrait, (str, bytes)) or len(portrait) != 2:
+                raise SceneError(f"body-radius: the portrait of body {id!r} is a longitude and a latitude, not {portrait!r}")
+            out["portrait"] = {
+                "longitude": _finite(portrait[0], "a portrait longitude"),
+                "latitude": _finite(portrait[1], "a portrait latitude"),
+            }
+        return out
 
     def trajectory_set(
         self,
@@ -3059,6 +3153,7 @@ class Scene:
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
+                ("bodies.radius", any("radius" in b for b in self._bodies.values())),
             )
             if used
         ]
@@ -3295,6 +3390,8 @@ class Scene:
                     out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, whose camera is not a 2d camera")
             elif layer["kind"] == "body" and layer["body"] not in self._bodies:
                 out.append(f"body-layer: {where} draws {layer['body']!r}, which is not a body")
+            elif layer["kind"] == "body" and layer.get("true_size") and "radius" not in self._bodies[layer["body"]]:
+                out.append(f"true-size: a true_size layer of {where} draws {layer['body']!r}, which does not have a radius")
             elif layer["kind"] == "points":
                 out += self._check_query(layer["sets"], f"set-query: a points layer of {where}")
                 if isinstance(layer["members"], Mapping) and "input" in layer["members"]:

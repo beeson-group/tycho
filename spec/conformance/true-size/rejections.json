@@ -1,0 +1,133 @@
+[
+ {
+  "name": "body-radius: a radius that is not positive",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "radius": 0
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: a texture on a body without a radius",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b3": {
+     "texture": "b1/texture"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: a portrait on a body without a radius",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b3": {
+     "portrait": {
+      "longitude": 1.0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: rings whose inner radius is not smaller than the outer radius",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "rings": {
+      "inner": 0.3,
+      "outer": 0.3
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: rings whose inner radius is not positive",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "rings": {
+      "inner": 0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: a texture that the data container does not hold",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "texture": "b1/missing"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: a texture that is not an array of uint8 bytes",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "texture": "loop/not-bytes"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-radius: a texture of the rings that is not an array of uint8 bytes",
+  "rule": "body-radius",
+  "scene": {
+   "bodies": {
+    "b1": {
+     "rings": {
+      "texture": "loop/not-bytes"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "true-size: a true_size layer whose body does not have a radius",
+  "rule": "true-size",
+  "scene": {
+   "panels": {
+    "v": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b3",
+       "true_size": true
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "true-size: a true_size that is not a boolean",
+  "rule": "true-size",
+  "scene": {
+   "panels": {
+    "v": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "true_size": 1
+      }
+     ]
+    }
+   }
+  }
+ }
+]

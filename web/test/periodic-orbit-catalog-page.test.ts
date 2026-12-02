@@ -205,11 +205,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(at.fetched).toBe(0);
         expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
-        expect(at.sets).toEqual(['family', 'orbit', 'surfaces']);
+        expect(at.sets).toEqual(['family', 'orbit']);
         expect(at.shown).toEqual(['rotating']);
         expect(at.declared).toEqual({ rotating: 'rotating', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
         expect(at.cameras).toEqual(['3d']);
-        expect(at.frames).toEqual(['rotating', 'inertial', 'inertial, Earth', 'inertial, Moon']);
+        expect(at.frames).toEqual(['rotating', 'inertial', 'inertial, Earth', 'inertial, Moon', 'Moon-fixed']);
         expect(at.overflow).toBeLessThanOrEqual(0);
       });
 
@@ -1586,8 +1586,71 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations'],
+          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations', 'Bodies'],
         });
+      });
+
+      it('draws the Earth and the Moon at their true size with their maps, and the near side of the Moon toward the Earth, until a switch in the settings turns them off, which moves nothing', async () => {
+        const seen = await run<{
+          checked: boolean[];
+          trueSize: string[][];
+          spheres: number[];
+          moved: string[][];
+          label: string;
+          maps: string[];
+          primary: (string | number)[];
+          secondary: (string | number)[];
+          fixed: { parent: string; origin: number[]; rotation: { axis: string; angle: number } };
+          radii: number[];
+        }>(`
+          scrollTo(0, 0);
+          const v = document.querySelector('tycho-viewer');
+          control('settings').click();
+          await settle();
+          const bodies = control('bodies');
+          const row = bodies.closest('label');
+          const trueSize = () => v.scene.panels.rotating.layers.filter((l) => l.true_size).map((l) => l.body);
+          const spheres = async () => {
+            const draws = [...v.renderer.panels.values()].flatMap((p) => [...p.draws.values()].filter((d) => d.trueSize));
+            await Promise.all(draws.map((d) => d.ready));
+            return draws.filter((d) => d.sphere.uniforms.textured.value === 1).length;
+          };
+          const before = places();
+          const out = { checked: [bodies.checked], trueSize: [trueSize()], spheres: [await spheres()], moved: [] };
+          for (let k = 0; k < 2; k++) {
+            row.click();
+            await settle();
+            out.checked.push(bodies.checked);
+            out.trueSize.push(trueSize());
+            out.spheres.push(await spheres());
+            out.moved.push(moved(before));
+          }
+          out.label = row.textContent;
+          out.maps = Object.keys(__calls.filter((c) => c.name === 'loadArrays').at(-1).arrays).filter((n) => n.startsWith('maps/')).sort();
+          const { primary, secondary } = v.scene.bodies;
+          out.primary = [primary.frame, primary.texture, primary.portrait.longitude];
+          out.secondary = [secondary.frame, secondary.texture, ...secondary.position];
+          out.fixed = v.scene.frames[secondary.frame];
+          const s = catalogPage.catalog.system(catalogPage.slot.record.system);
+          out.radii = [primary.radius * s.lunit / s.radius_primary, secondary.radius * s.lunit / s.radius_secondary, s.mass_ratio];
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.checked).toEqual([true, false, true]);
+        expect(seen.trueSize).toEqual([['primary', 'secondary'], [], ['primary', 'secondary']]);
+        expect(seen.spheres).toEqual([2, 0, 2]);
+        expect(seen.moved).toEqual([[], []]);
+        expect(seen.label).toBe('Show bodies');
+        expect(seen.maps).toEqual(['maps/earth', 'maps/moon']);
+        expect(seen.primary).toEqual(['rotating', 'maps/earth', -Math.PI / 2]);
+        expect(seen.secondary).toEqual(['secondary-fixed', 'maps/moon', 0, 0, 0]);
+        const mu = seen.radii[2]!;
+        expect(seen.fixed.parent).toBe('rotating');
+        expect(seen.fixed.origin[0]).toBeCloseTo(1 - mu, 12);
+        expect(seen.fixed.rotation).toEqual({ axis: 'z', angle: Math.PI });
+        expect(seen.radii[0]).toBeCloseTo(1, 12);
+        expect(seen.radii[1]).toBeCloseTo(1, 12);
       });
 
       it('marks the period-triplings and -quadruplings from a switch in the settings, which fits beside its label and moves nothing', async () => {
@@ -1765,17 +1828,21 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.expanded).toEqual(['false', 'true']);
         expect(seen.turns).toEqual([Array(3).fill('none'), Array(3).fill('matrix(0, 1, -1, 0, 0, 0)')]);
         expect(seen.sizes).toEqual([true, true, true]);
-        expect(seen.credits).toHaveLength(3);
+        expect(seen.credits).toHaveLength(4);
         expect(seen.credits[0]).toBe('The data are taken from the Three-Body Periodic Orbit Catalog of NASA/JPL Solar System Dynamics.');
         const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
         const added = seen.credits[1]!.endsWith(continued);
         expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
           /^The data of JPL are changed in this page\. Each branch of a family is thinned to at most \d+ members\.$/,
         );
-        expect(seen.credits[2]).toBe('NASA, Caltech, and JPL do not endorse this page.');
+        expect(seen.credits[2]).toBe(
+          'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the third-party notices of TyCHO.',
+        );
+        expect(seen.credits[3]).toBe('NASA, Caltech, and JPL do not endorse this page.');
         expect(seen.links).toEqual([
           ['Three-Body Periodic Orbit Catalog', 'https://ssd.jpl.nasa.gov/tools/periodic_orbits.html'],
           ...(added ? [['pydylan', 'https://github.com/beeson-group/pydylan']] : []),
+          ['third-party notices of TyCHO', 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies'],
         ]);
       });
 

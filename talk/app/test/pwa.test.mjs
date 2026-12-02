@@ -432,6 +432,32 @@ test('an asset answered before a denial of its project is not cached after the d
   assert.ok((await sw.get('/p/p1/slow.js')).response instanceof Error);
 });
 
+test('a denial or a 404 of the metadata of a project, and a denial met by a prefetch, evict its saved files and its place in the saved list', async () => {
+  const noStore = { 'Cache-Control': 'no-store' };
+  const sw = serviceWorker({ '/p/p1/media/secret.png': { body: 'secret' } });
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
+  const saved = async () => (await cache.match('/__beeson-saved-projects')).json();
+  const save = (...files) => sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: files.map((f) => `/p/p1/media/${f}`) });
+
+  for (const status of [403, 404]) {
+    assert.deepEqual(await save('secret.png'), { ok: true, count: 1 });
+    sw.routes['/api/projects/p1'] = { status, body: '{}', headers: noStore };
+    assert.equal((await sw.get('/api/projects/p1')).response.status, status);
+    assert.equal(await cache.match('/p/p1/media/secret.png'), undefined, `after a ${status}`);
+    assert.deepEqual(await saved(), []);
+  }
+
+  sw.routes['/p/p1/media/b.png'] = { status: 403, body: '{}', headers: noStore };
+  assert.equal((await save('secret.png', 'b.png')).ok, false);
+  assert.equal(await cache.match('/p/p1/media/secret.png'), undefined);
+  assert.deepEqual(await saved(), []);
+  assert.equal((await save('b.png')).ok, false);
+
+  sw.routes['/p/p1/media/gone.png'] = { status: 404, body: '{}', headers: noStore };
+  assert.equal((await save('secret.png', 'gone.png')).ok, false);
+});
+
 test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {
   const siblings = '<section><h2>original</h2></section><section><h2>two</h2></section>';
   const mine = siblings.replace('original', 'origami');

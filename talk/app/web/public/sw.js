@@ -12,6 +12,7 @@ const storable = (res) => res.ok && res.type === 'basic' && !noStore(res);
 const projectPrefix = (id) => `/p/${encodeURIComponent(id)}/`;
 const denials = new Map();
 const deniedCount = (id) => denials.get(id) || 0;
+const deny = (id) => denials.set(id, deniedCount(id) + 1);
 
 async function putUnlessDenied(cache, req, res, id, mark) {
   await cache.put(req, res);
@@ -21,7 +22,7 @@ async function putUnlessDenied(cache, req, res, id, mark) {
 }
 
 function projectOf(pathname) {
-  const m = /^\/p\/([^/]+)\//.exec(pathname);
+  const m = /^\/p\/([^/]+)\//.exec(pathname) || /^\/api\/projects\/([^/]+)$/.exec(pathname);
   return m ? decodeURIComponent(m[1]) : null;
 }
 
@@ -110,10 +111,15 @@ async function prefetch(id, urls) {
   for (const path of wanted) {
     try {
       const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+      if (res.status === 401 || res.status === 403) {
+        deny(id);
+        await forgetProject(cache, id);
+        return { ok: false, count: 0, error: 'The server refused this project, so its offline copy was removed.' };
+      }
       if (storable(res)) {
         if (await putUnlessDenied(cache, path, res, id, mark)) count++;
         else failed++;
-      } else if (!noStore(res)) failed++;
+      } else if (!res.ok || !noStore(res)) failed++;
     } catch {
       failed++;
     }
@@ -183,19 +189,21 @@ self.addEventListener('message', (event) => {
 
 async function networkFirst(event, cacheFor) {
   const req = event.request;
-  const project = projectOf(new URL(req.url).pathname);
+  const path = new URL(req.url).pathname;
+  const project = projectOf(path);
   const mark = deniedCount(project);
   try {
     const res = await fetch(req);
     const denied = res.status === 401 || res.status === 403;
-    if (denied && project !== null) denials.set(project, deniedCount(project) + 1);
+    const gone = project !== null && (denied || (res.status === 404 && path.startsWith('/api/')));
+    if (gone) deny(project);
     const cache = await cacheFor();
     if (cache) {
       const copy = res.clone();
       const write = storable(copy)
         ? putUnlessDenied(cache, req, copy, project, mark)
-        : denied && project !== null
-          ? deleteProjectEntries(cache, project)
+        : gone
+          ? forgetProject(cache, project)
           : denied || res.status === 404 || noStore(copy)
             ? cache.delete(req)
             : Promise.resolve();

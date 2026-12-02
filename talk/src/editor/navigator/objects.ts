@@ -205,6 +205,7 @@ export function install(app: App): void {
     b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     b.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      if (app.commands.refused(all ? 'arrange.unlock' : 'arrange.lock')) return;
       const targets = els.filter((el) => locked(el) === all);
       void app.history.transact(all ? 'Unlock' : 'Lock', () => {
         for (const el of targets) app.doc.setTag(el, { attrs: { 'data-locked': all ? null : '' } }, all ? 'unlock' : 'lock');
@@ -345,7 +346,7 @@ export function install(app: App): void {
   const rowAt = (key: Key) => rows.find((r) => keyOf(r.item) === key)?.row;
   const movable = (item: Item) => {
     const els = membersOf(item);
-    return els.length > 0 && !els.some(locked) && els.some((el) => canStep(app, el, true) || canStep(app, el, false));
+    return !app.readOnly && els.length > 0 && !els.some(locked) && els.some((el) => canStep(app, el, true) || canStep(app, el, false));
   };
 
   list.addEventListener('pointerdown', (ev) => {

@@ -1,5 +1,5 @@
 import type { Entry, Handover } from './handover.ts';
-import type { Role } from '../protocol.ts';
+import { canEdit, type Role } from '../protocol.ts';
 import type { Dialog } from '../../editor/ui/dialog.ts';
 import { install as activity } from './activity.ts';
 import { Client, RETRY } from './client.ts';
@@ -86,17 +86,18 @@ async function start(given: Handover): Promise<boolean> {
     return false;
   }
   const text = await response.text();
+  const managed = response.headers.get('x-slides-managed') === '1';
+  const header = response.headers.get('x-slides-role') as Role | null;
+  const role = header === 'admin' || header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
+  const readOnly = managed && role !== null && !canEdit(role);
+  if (readOnly) port.viewOnly();
   port.begin();
   app.files.open(text);
   const client = new Client(handover);
-  if (response.headers.get('x-slides-managed') === '1') client.managed = true;
-  const role = response.headers.get('x-slides-role') as Role | null;
-  if (role === 'admin' || role === 'owner' || role === 'editor' || role === 'viewer' || role === 'show') client.role = role;
-  if (client.readOnly) {
+  client.managed = managed;
+  client.role = role;
+  if (readOnly) {
     document.documentElement.classList.add('beeson-viewer');
-    const run = app.commands.run.bind(app.commands);
-    const ALLOWED = /^(?:view\.|play\.|nav\.|comments\.|file\.(?:history|save|export|single|zip)|slide\.(?:next|prev))/;
-    app.commands.run = (id, arg, ev) => (ALLOWED.test(id) ? run(id, arg, ev) : Promise.resolve());
     const refuse = (ev: Event) => {
       const target = ev.target instanceof Element ? ev.target : null;
       if (target?.closest('.beeson-session-comments, dialog, input, textarea')) return;

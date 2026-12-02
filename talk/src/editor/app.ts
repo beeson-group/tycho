@@ -147,6 +147,7 @@ export class App {
   note: { text: string; warn: boolean } | null = null;
   session: { status: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
   autosave = false;
+  readOnly = false;
   overflow = 0;
   overFigure = 0;
   line: Line = { text: '', warn: false, title: '' };

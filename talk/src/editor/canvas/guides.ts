@@ -142,7 +142,7 @@ export function install(app: App): void {
   };
 
   window.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0 || press || ev.defaultPrevented || app.state !== 'loaded' || !app.current()) return;
+    if (ev.button !== 0 || press || ev.defaultPrevented || app.state !== 'loaded' || app.readOnly || !app.current()) return;
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target) return;
     const ruler = target.closest<HTMLElement>('.beeson-ruler');

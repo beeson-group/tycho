@@ -342,7 +342,7 @@ export function install(app: App): void {
     const p = press;
     if (!p) return;
     ev.stopPropagation();
-    if (!p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < CLICK) return;
+    if (app.readOnly || (!p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < CLICK)) return;
     p.moved = true;
     ev.preventDefault();
     const f = frameOf(app);

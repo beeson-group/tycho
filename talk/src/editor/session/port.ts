@@ -34,6 +34,7 @@ export type Port = {
   elementsAt(): Map<number, Element>;
   begin(): void;
   served(on: boolean): void;
+  viewOnly(): void;
   end(): void;
   setStatus(text: string | null): void;
   onSave(fn: () => Promise<void> | void): void;
@@ -135,6 +136,10 @@ export function install(app: App): Port {
       return s && s.source === app.source && s.open ? s.open.start : null;
     },
     served: setServed,
+    viewOnly() {
+      app.readOnly = true;
+      app.report();
+    },
     begin() {
       if (active) return;
       active = true;

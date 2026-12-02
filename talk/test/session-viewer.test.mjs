@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { launch } from '../scripts/chrome.mjs';
+import { openProject } from '../theme/edit.mjs';
+import { clean, open, TALK } from './helpers/client.mjs';
+import { center, click, drag, typeKeys } from './helpers/editor.mjs';
+
+const MATHJAX = '<script src="theme/mathjax-config.js"></script>\n<script src="theme/vendor/mathjax/tex-svg.js"></script>\n</head>';
+const DECK = TALK.replace('</head>', MATHJAX).replace('<p>First slide</p>', '<p>First slide</p>\n  <p class="formula">A square \\(x^2\\) in a line</p>\n  <img src="brand/favicon-32x32.png" alt="" style="width: 120px">\n  <div class="shape rounded" style="width: 300px; height: 150px; translate: 1300px 300px"></div>\n  <svg class="line" width="320" height="1" style="translate: 1200px 800px"><line x1="0" y1="0" x2="320" y2="0"></line></svg>\n  <div class="figure-box" style="width: 300px; height: 200px; translate: 200px 700px"></div>');
+const APP = 'window.BeesonSession.client().app';
+
+async function project(t, role) {
+  const root = mkdtempSync(join(tmpdir(), 'slides-viewer-'));
+  writeFileSync(join(root, 'index.html'), DECK);
+  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') } });
+  const caller = { userId: `gh-${role}-1`, name: 'Jannik', role };
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const at = req.url.indexOf('?');
+    const path = at < 0 ? req.url : req.url.slice(0, at);
+    const request = { method: req.method, path, query: at < 0 ? '' : req.url.slice(at + 1), headers: req.headers, body: Buffer.concat(chunks), direct: true };
+    const answer = await session.handle(request, path.replace(/^\/p\/1\//, ''), caller);
+    const b = answer.body;
+    res.writeHead(answer.status, answer.headers);
+    res.end(b === undefined ? undefined : typeof b === 'object' && !Buffer.isBuffer(b) ? readFileSync(b.file).subarray(b.start, b.end + 1) : b);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+    await session.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return `http://127.0.0.1:${server.address().port}/p/1/index.html?edit&session`;
+}
+
+test('a viewer of a managed project gets no editable text, no Format panel, and no placeholders, moves and writes nothing, and has every edit command off as view only', { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, await project(t, 'viewer'), { name: 'Jannik' });
+  const first = `document.querySelector('.reveal .slides > section')`;
+  await page.waitFor(`!!${first}.querySelector('p.formula mjx-container')`, 60_000);
+
+  const editable = `document.querySelectorAll('.reveal .slides [contenteditable="true"]').length`;
+  assert.equal(await page.evaluate(editable), 0);
+  await page.evaluate(`${APP}.commands.run('view.notes').then(() => true)`);
+  assert.equal(await page.evaluate(editable), 0);
+  await page.evaluate(`${APP}.commands.run('view.notes').then(() => true)`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const tab = document.getElementById('beeson-edit-tab-format');
+    return { disabled: tab.disabled, title: tab.title, hidden: document.getElementById('beeson-edit-panel-format').hidden, format: document.documentElement.classList.contains('beeson-format') };
+  })()`), { disabled: true, title: 'View only', hidden: true, format: false });
+  assert.deepEqual(await page.evaluate(`(() => {
+    const c = ${APP}.commands;
+    const of = (id) => { const s = c.state(id); return [s.enabled, s.why ?? null]; };
+    return Object.fromEntries(['element.delete', 'insert.text', 'shell.format', 'view.steps', 'edit.undo', 'navigate.next', 'file.present', 'view.comments', 'insert.comment'].map((id) => [id, of(id)]));
+  })()`), {
+    'element.delete': [false, 'View only'],
+    'insert.text': [false, 'View only'],
+    'shell.format': [false, 'View only'],
+    'view.steps': [false, 'View only'],
+    'edit.undo': [false, 'View only'],
+    'navigate.next': [true, null],
+    'file.present': [true, null],
+    'view.comments': [true, null],
+    'insert.comment': [true, null],
+  });
+
+  await click(page, `.reveal .slides > section h2`);
+  await typeKeys(page, 'Xy');
+  assert.equal(await page.evaluate(`${first}.querySelector('h2').textContent`), 'One');
+
+  await click(page, `.reveal .slides > section p.formula mjx-container`, { count: 2 });
+  assert.equal(await page.evaluate(`${APP}.math.isOpen()`), false);
+
+  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-placeholder').length`), 0);
+
+  const img = `${first}.querySelector('img').getAttribute('style')`;
+  await drag(page, await center(page, '.reveal .slides > section img'), { dx: 160, dy: 90 });
+  assert.equal(await page.evaluate(img), 'width: 120px');
+
+  const shape = `${first}.querySelector('.shape').innerHTML`;
+  await click(page, '.reveal .slides > section .shape', { count: 2 });
+  assert.equal(await page.evaluate(shape), '');
+  await click(page, '.reveal .slides > section h2');
+  await click(page, '.reveal .slides > section .shape');
+  await typeKeys(page, 'Z');
+  assert.equal(await page.evaluate(shape), '');
+
+  const line = `${first}.querySelector('svg.line').getAttribute('style')`;
+  await click(page, '.reveal .slides > section h2');
+  const stroke = await page.evaluate(`(() => { const r = ${first}.querySelector('svg.line line').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top }; })()`);
+  await drag(page, stroke, { dx: 100, dy: -120 });
+  assert.equal(await page.evaluate(line), 'translate: 1200px 800px');
+
+  const order = `[...document.querySelectorAll('.reveal .slides > section h2')].map((h) => h.textContent).join()`;
+  const row = await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[0].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
+  await drag(page, row, { dy: row.h * 2.5 });
+  assert.equal(await page.evaluate(order), 'One,Two');
+  await page.evaluate(`${APP}.commands.run('view.lightTable').then(() => true)`);
+  await page.waitFor(`document.querySelectorAll('.beeson-edit-sorter .tile').length === 2`);
+  const tile = await center(page, '.beeson-edit-sorter .tile');
+  const end = await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-sorter .tile')[1].getBoundingClientRect(); return { x: r.right - 4, y: r.top + r.height / 2 }; })()`);
+  await drag(page, tile, { dx: end.x - tile.x, dy: end.y - tile.y, steps: 20 });
+  assert.equal(await page.evaluate(order), 'One,Two');
+
+  assert.equal(await page.evaluate(`${APP}.history.canUndo`), false);
+  clean(page);
+});

@@ -48,7 +48,7 @@ function placeholder(): HTMLElement {
 }
 
 export function syncPlaceholders(app: App): void {
-  const ready = !!app.pairing?.root;
+  const ready = !!app.pairing?.root && !app.readOnly;
   for (const slot of document.querySelectorAll(SLOTS)) {
     const own = slot.querySelector(':scope > .beeson-placeholder');
     const empty = ready && isEmptySlot(app, slot);

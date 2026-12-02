@@ -303,6 +303,15 @@ export function install(app: App): void {
 
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
+  app.listen('report', () => {
+    ids.forEach((id, i) => {
+      const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
+      buttons[i].disabled = !!s && !s.enabled;
+      buttons[i].title = s?.why ?? '';
+    });
+    if (format && formatTab.disabled) setFormat(false);
+    if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
+  });
   app.listen('slide', () => format && fillFormat());
   app.onRefresh(['selection', 'content', 'structure'], () => format && fillFormat());
   new MutationObserver(() => format && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });

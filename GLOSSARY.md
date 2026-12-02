@@ -122,7 +122,7 @@ Avoid "animation frame", "step", and "tick".
 
 ## Ghost
 
-The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the family that bifurcates. A ghost does not change the axes of the panel.
+The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the catalog page while the family that bifurcates is shown. A ghost does not change the axes of the panel.
 
 ## Hard invariant
 
@@ -196,7 +196,7 @@ Avoid "selector".
 
 ## Parameter panel
 
-A declared panel in which one parameter is plotted against another, with one point for each member of its trajectory sets. A click or a drag on it makes the nearest member the current member, i.e. it sets an input of kind parameter. A parameter panel does not have a display frame, a camera, or a reference trajectory.
+A panel in which one parameter is plotted against another, with one point for each member. A click or a drag on it makes the nearest member the current member. In a scene, it is a declared panel of kind `parameters`, in which the members of its trajectory sets are plotted and an input of kind parameter is set. Such a declared panel does not have a display frame, a camera, or a reference trajectory. The parameter panel of the catalog page is drawn by the page itself beside the viewer, and it is not a declared panel of the scene.
 
 Avoid "chart", "scatter plot", and "family plot".
 

@@ -197,6 +197,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .icon { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
   background: none; color: var(--dim); cursor: pointer; }
 .icon:hover { background: var(--raised); color: var(--fg); }
+.icon:disabled { opacity: 0.45; cursor: default; background: none; color: var(--dim); }
 .icon svg { width: 16px; height: 16px; }
 .icon.play { color: var(--fg); }
 .icon.play.on { color: var(--accent); }
@@ -849,8 +850,15 @@ export class TychoViewerElement extends Base {
   /** The colors in use, or null before a scene loads. */
   private theme: Theme | null = null;
   private kiosk = false;
-  /** The declared panel of the attribute `board`, whose shown panels have a pencil, or null without the attribute. */
+  /** The value of the attribute `board`, or null without the attribute. */
   private boardPanel: string | null = null;
+
+  /** The declared panel whose shown panels have a pencil, i.e. the one of the attribute `board` when its camera is a 2d camera, or null. */
+  private get pencilPanel(): string | null {
+    const id = this.boardPanel;
+    const panels = this.scene?.panels;
+    return id === null || panels === undefined || !Object.hasOwn(panels, id) || panels[id]!.camera?.kind === '3d' ? null : id;
+  }
   /**
    * What a twin made by `exportVideo` shows, or null for a viewer on the page. A twin is hidden, is drawn only by the export, and
    * does not save its state. As `kiosk` it is the picture of a kiosk viewer, and as `picture` the panel area over its caption readouts.
@@ -1411,13 +1419,15 @@ export class TychoViewerElement extends Base {
     try {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
       // a viewer without the attribute `board` leaves alone what a viewer with it stored for the same scene
-      if (this.boardPanel === null) return;
-      const boards: Record<string, { panel: string; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
+      const panel = this.pencilPanel;
+      if (panel === null) return;
+      const boards: Record<string, { panel: string; axes: [number, number]; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
       for (const [pid, sketches] of Object.entries(this.board.sketches)) {
-        if (this.shownPanel(pid)!.declared !== this.boardPanel) continue;
+        const shown = this.shownPanel(pid)!;
+        if (shown.declared !== panel || shown.axes === null) continue;
         const pencil = this.board.mode(pid) === 'sketch';
         if (sketches.length === 0 && !pencil) continue;
-        boards[pid] = { panel: this.boardPanel, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
+        boards[pid] = { panel, axes: shown.axes, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
       }
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
@@ -1427,16 +1437,21 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  /** Shows on every pencil whether its panel is in the mode `sketch`. */
+  /** Shows on every pencil whether its panel is in the mode `sketch`. A pencil stays in its place and is disabled while its panel shows a 3d camera. */
   private syncPencils(): void {
-    for (const [pid, dom] of this.panelDom) dom.pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+    for (const [pid, dom] of this.panelDom) {
+      if (dom.pencil === null) continue;
+      dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
+      dom.pencil.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+    }
   }
 
   /**
    * Gives the shown panels with a pencil the sketches that were stored for the scene, from their control points, and presses the pencils
-   * that were pressed. A panel takes what was stored under its key, unless a load kept its board. A board without a pencil is left to the
-   * page that switched it on, which would otherwise find the sketches that it adds at its start doubled. The page is told of the sketches
-   * once all of them are added. What a viewer did not write is left out, from the first sketch that the board refuses.
+   * that were pressed. A panel takes what was stored under its key while it shows the plane of the stored sketches, unless a load kept its
+   * board. A board without a pencil is left to the page that switched it on, which would otherwise find the sketches that it adds at its
+   * start doubled. The page is told of the sketches once all of them are added. What a viewer did not write is left out, from the first
+   * sketch that the board refuses.
    */
   private recallBoards(): void {
     if (this.kiosk) return;
@@ -1453,7 +1468,8 @@ export class TychoViewerElement extends Base {
       for (const [pid, b] of Object.entries(stored)) {
         try {
           const shown = this.shownPanel(pid);
-          if (shown?.axes == null || shown.declared !== this.boardPanel || b.panel !== shown.declared) continue;
+          if (shown?.axes == null || shown.declared !== this.pencilPanel || b.panel !== shown.declared) continue;
+          if (b.axes?.[0] !== shown.axes[0] || b.axes[1] !== shown.axes[1]) continue;
           if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
           if (b.pencil === true) this.board.setMode(pid, 'sketch');
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
@@ -1483,7 +1499,7 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
-        if (this.shownPanel(pid)!.declared === this.boardPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
+        if (this.shownPanel(pid)!.declared === this.pencilPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
       }
       store.set(structuredClone(scene.initial));
     });
@@ -2875,6 +2891,8 @@ export class TychoViewerElement extends Base {
       if (dom !== undefined) this.removePanelDom(pid);
       this.createPanelDom(pid, st.panels[pid]!);
     }
+    // a camera that the camera switch chose drops the board of its panel, and a 3d camera does not have a board
+    this.syncPencils();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
@@ -2936,8 +2954,7 @@ export class TychoViewerElement extends Base {
         pc.appendChild(w.el);
       }
     }
-    const flat = scene.panels[panel.panel]?.camera?.kind !== '3d';
-    const pencil = flat && panel.panel === this.boardPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
+    const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
     pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
     const home = iconButton('house', 'Reset view', 'Reset view: fit to what this panel draws (F resets every panel)');

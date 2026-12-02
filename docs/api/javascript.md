@@ -279,6 +279,8 @@ The attribute holds the id of a declared panel with a 2d camera.
 Every panel that shows this declared panel has a pencil button in its header, before the house icon.
 A press of the pencil sets the mode `'sketch'` on the board of its panel, and a second press sets the mode `'off'`.
 The pencil is shown as pressed while its board is in the mode `'sketch'`, also when the page set this mode with `setBoardMode`.
+While its panel shows a 3d camera that was chosen with the camera switch, the pencil stays in its place and is disabled.
+The pencil is released when another camera is chosen, since the board is then dropped.
 The pencil stays under the attribute `minimal`.
 On a viewer with the attribute `kiosk` and in a video export, it is hidden with the header of its panel.
 pytycho writes the attribute with the argument `board` of `write_html`, as described under [Using the page](../guide/html.md#using-the-page).
@@ -405,7 +407,7 @@ It sends the event `tycho-sketch` with the change `'add'` for each of these sket
 A page that listens from its start thus gets the stored sketches as it gets drawn ones.
 A page that gives a board with a pencil sketches of its own at its start calls `clearSketches` first.
 The stored sketches are on the board by then, and the sketches of the page would otherwise be added to them at every reload.
-A panel gets its stored sketches only while it shows the declared panel of the attribute `board`, as it did when they were stored.
+A panel gets its stored sketches only while it shows the declared panel of the attribute `board` and the plane of the sketches, as it did when they were stored.
 
 A board without a pencil, i.e. one that the page switched on with `setBoardMode` on a panel that does not show the declared panel of the attribute, is left to the page.
 Neither its sketches nor its mode are stored, hence the page sets the mode and adds its sketches again after a reload, e.g. with `addSketch` and `controlPoints: true`.

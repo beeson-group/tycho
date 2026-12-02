@@ -1911,9 +1911,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await settle();
     const [key] = await boardKeys();
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p2: { panel: 'w', pencil: false, sketches: [{ closed: false, points: square }] },
+      p2: { panel: 'w', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: square }] },
     });
-    const record = (panel: string) => ({ panel, pencil: true, sketches: [{ closed: false, points: square }] });
+    const record = (panel: string) => ({ panel, axes: [0, 1], pencil: true, sketches: [{ closed: false, points: square }] });
     await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify({ p1: record('v'), p2: record('w') }))}); })()`);
     await open('pencil-two.html', false, true);
     expect([(await kept('p1')).length, await boarded('p1'), await pressed('p1')]).toEqual([0, false, null]);
@@ -1961,7 +1961,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await call(`v.clearSketches('p1')`);
     await settle();
     const [key] = await boardKeys();
-    const stale = { p1: { panel: 'v', pencil: true, sketches: [{ closed: false, points: square }] } };
+    const stale = { p1: { panel: 'v', axes: [0, 1], pencil: true, sketches: [{ closed: false, points: square }] } };
     await call(`localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify(stale))})`);
     await events();
     await chrome.evaluate(again);
@@ -1977,7 +1977,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const key = await call<string>(`Object.keys(localStorage).find((k) => k.startsWith('tycho:boards:'))`);
     expect(key).toMatch(/^tycho:boards:[0-9a-f]{8}:\d+$/);
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p1: { panel: 'v', pencil: false, sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
+      p1: { panel: 'v', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
     });
     const good = { closed: true, points: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0] };
     const stored: unknown[] = [
@@ -1987,12 +1987,17 @@ ${head}</script><script src="tycho.js"></script></head><body>
       '{"p1": 5, "p2": {"panel": "v"}}',
       // p1 has a sketch of three control points after a sketch that can be read, p2 is stored for another declared panel, and p9 is not shown
       JSON.stringify({
-        p1: { panel: 'v', pencil: true, sketches: [good, { closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0] }, good] },
-        p2: { panel: 'w', pencil: true, sketches: [good] },
-        p9: { panel: 'v', pencil: true, sketches: [good] },
+        p1: { panel: 'v', axes: [0, 1], pencil: true, sketches: [good, { closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0] }, good] },
+        p2: { panel: 'w', axes: [0, 1], pencil: true, sketches: [good] },
+        p9: { panel: 'v', axes: [0, 1], pencil: true, sketches: [good] },
       }),
       JSON.stringify({
-        p1: { panel: 'v', pencil: 'yes', sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, null, 0] }, { points: 'abcdefghijkl' }] },
+        p1: {
+          panel: 'v',
+          axes: [0, 1],
+          pencil: 'yes',
+          sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, null, 0] }, { points: 'abcdefghijkl' }],
+        },
       }),
     ];
     const found: unknown[] = [];

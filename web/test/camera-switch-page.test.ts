@@ -386,6 +386,78 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await call<{ change: string }[]>(`sketches.splice(0)`)).map((e) => e.change)).toEqual(['clear']);
   }, 60000);
 
+  const pencilOf = (pid = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${pid}"] .pencil')`;
+  const pencil = (pid = 'p1'): Promise<{ pressed: string | null; disabled: boolean } | null> =>
+    call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf(pid)})`);
+
+  it('keeps the pencil of a board in its place under a 3d camera, where it is disabled, and releases it when the camera is switched', async () => {
+    await open('pencil.html');
+    await call(`${pencilOf()}.click()`);
+    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
+    const before = await header();
+    // another plane drops the board, hence its pencil is released
+    await choose('p1', 'xz');
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
+    expect(await call(`board('p1')`)).toEqual([false, 0]);
+    await call(`${pencilOf()}.click()`);
+    expect(await call(`board('p1')`)).toEqual([true, 0]);
+    // a board needs a 2d camera, hence the pencil is disabled under a 3d camera, where it stays in its place
+    await choose('p1', '3d');
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
+    expect((await header()).parts.map((p) => [p.name, p.box])).toEqual(before.parts.map((p) => [p.name, p.box]));
+    await call(`${pencilOf()}.click()`);
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
+    expect(await pencil('p2')).toEqual({ pressed: 'false', disabled: false });
+    await choose('p1', 'xy');
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
+  }, 60000);
+
+  it('adds the stored sketches of a board with a pencil again only on the plane in which they were drawn', async () => {
+    await open('pencil.html');
+    await choose('p1', 'xz');
+    await call(`${pencilOf()}.click()`);
+    const p = (await view())!;
+    await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
+    expect(await call(`board('p1')`)).toEqual([true, 1]);
+    // the state and the boards are stored after a pause
+    const stored = `new Promise((r) => setTimeout(r, 600))`;
+    await chrome.evaluate(stored);
+    await open('pencil.html', { keep: true });
+    expect((await state()).panels.p1).toMatchObject({ camera: 'xz' });
+    expect(await call(`board('p1')`)).toEqual([true, 1]);
+    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
+    // a stored state with another plane, as a viewer without the attribute \`board\` stores it for the same scene
+    await chrome.evaluate(stored);
+    await call(`(() => {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        const s = JSON.parse(localStorage.getItem(key));
+        if (s.layout === undefined || s.panels?.p1?.camera !== 'xz') continue;
+        delete s.panels.p1.camera;
+        localStorage.setItem(key, JSON.stringify(s));
+      }
+    })()`);
+    await open('pencil.html', { keep: true });
+    expect((await state()).panels.p1).not.toHaveProperty('camera');
+    expect(await call(`board('p1')`)).toEqual([false, 0]);
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
+  }, 60000);
+
+  it('leaves a board to the page on a declared panel with a 3d camera, which does not have a pencil on a plane either', async () => {
+    await open('pencil-3d.html');
+    await choose('p1', 'xy');
+    expect(await call(`v.shadowRoot.querySelectorAll('.pencil').length`)).toBe(0);
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = (await view())!;
+    await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
+    expect(await call(`board('p1')`)).toEqual([true, 1]);
+    // neither the mode nor the sketches of a board without a pencil are stored
+    await chrome.evaluate(`new Promise((r) => setTimeout(r, 600))`);
+    await open('pencil-3d.html', { keep: true });
+    expect((await state()).panels.p1).toMatchObject({ camera: 'xy' });
+    expect(await call(`board('p1')`)).toEqual([false, 0]);
+  }, 60000);
+
   it('is left out of the header of a panel whose declared panel leaves it out, and of a viewer whose headers do not show their icons', async () => {
     await open('out.html');
     expect(await call(`[cam('p1'), cam('p2')]`)).toEqual([null, null]);

@@ -1143,6 +1143,19 @@ def test_a_planar_family_bifurcates_into_planar_families_in_its_plane_and_into_s
         assert [b["into"] for b in _found(branches, {})["parent"]] == [into]
 
 
+def test_both_indices_of_a_planar_member_that_cross_between_the_same_two_members_are_two_bifurcations():
+    # the in-plane index, 3 + index - vertical, crosses -1/2 at member 5.5 and the out-of-plane index at member 5.225, where the product
+    # of their differences from -1/2 keeps its sign
+    vertical = np.linspace(-0.31, -0.71, 12)
+    branches = {
+        "parent": _branch(np.linspace(-0.3, -0.7, 12) - 3 + vertical, vertical),
+        "planar": {**_branch(0.2, 3.0), "period": np.full(12, 18.0)},
+        "spatial": {**_branch(0.2, 3.0, z=1e-3, planar=False), "period": np.full(12, 18.0)},
+    }
+    found = _found(branches, {})["parent"]
+    assert [(b["at"], b["type"], b["into"]) for b in found] == [(5.225, "tripling", ["spatial"]), (5.5, "tripling", ["planar"])]
+
+
 def test_the_indices_of_a_planar_member_are_the_indices_of_the_two_blocks_of_its_monodromy_matrix():
     # where the in-plane and the out-of-plane index are near each other, the errors of the integration can make them a complex pair
     pair = (np.linspace(0.95, 1.05, 12) + 1.06) / 2
@@ -1183,14 +1196,10 @@ def test_a_bifurcation_is_placed_among_the_kept_members_of_its_piece():
     assert [b["at"] for b in build.on_kept(found, np.arange(31), [15])] == [b["at"] for b in found]
 
 
-def test_a_run_of_bifurcations_of_one_type_within_two_kept_members_is_one_bifurcation():
-    keep = np.arange(0, 101, 10)
-    places = {"tangent": (12.0, 18.0, 27.0, 41.0, 95.0), "doubling": (13.0, 55.0), "fold": (52.0,)}
-    found = sorted(({"at": at, "type": kind, "into": []} for kind, ats in places.items() for at in ats), key=lambda b: b["at"])
-    kept = [(b["at"], b["type"]) for b in build.on_kept(found, keep, [])]
-    # the tangent bifurcations at 18 and 27 and the fold at 52 each follow a tangent one within two kept members
-    assert kept == [(1.2, "tangent"), (1.3, "doubling"), (4.1, "tangent"), (5.5, "doubling"), (9.5, "tangent")]
-    assert len(build.on_kept(found, np.arange(101), [])) == len(found)
+def test_bifurcations_of_one_type_within_two_kept_members_are_all_kept():
+    # the in-plane and the out-of-plane index of a planar family can cross -1/2 between the same two members
+    found = [{"at": at, "type": "tripling", "into": []} for at in (12.0, 12.0, 18.0, 27.0)]
+    assert [b["at"] for b in build.on_kept(found, np.arange(0, 101, 10), [])] == [1.2, 1.2, 1.8, 2.7]
 
 
 def test_the_page_takes_its_bifurcations_from_the_input(tmp_path, monkeypatch, sample_input):

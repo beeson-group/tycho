@@ -28,7 +28,7 @@ Destructuring declarations are outside this check.
 Bifurcations: the bifurcations and collisions of every branch are read from its entry in the meta of the input, where ``pack.py``
 stores them. The build of the page DOES NOT integrate. The place ``at`` of a bifurcation is a fractional index among all members of
 the branch in the input, and among the kept members in the thinned catalog. ``on_kept`` describes how one is turned into the other,
-and which bifurcations are left out because the members between them are not kept.
+and which bifurcations are left out.
 
 Sample: the folder ``sample`` holds a few of JPL's answers of the Earth-Moon system, trimmed to about 40 members each,
 whose origin is recorded in ``sample/manifest.json``. With ``--sample OUT``, the script packs them with ``pack.py``,
@@ -69,12 +69,10 @@ HERE = Path(__file__).resolve().parent
 INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 # the SHA-256 of the released periodic-orbit-catalog-input.tyd, set in each release as described in
 # .agents/skills/release/SKILL.md. read_input() checks the file against it if set
-INPUT_SHA256: str | None = "1a7faa1d22bca9ee35957cd27ec06094450539679d14d7f05185acaa3a810698"
+INPUT_SHA256: str | None = "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"
 NAME = "periodic-orbit-catalog"
 TITLE = "Periodic orbit catalog"
 MEMBERS = 1000
-# the least number of kept members between two bifurcations of one type, as MERGE of bifurcations.py among all members
-MERGE = 2
 RULES = ("arc", "every")
 # the branch that the page shows at first, which the slide variant shows alone, and the number of members that the page previews at
 # first, i.e. `count` of `view` in page.js
@@ -195,22 +193,14 @@ def on_kept(bifurcations: list[dict], keep: np.ndarray, pieces: list[int]) -> li
     between two kept members of its piece is interpolated linearly between them. Any other place is moved to the nearest kept
     member of its piece, since the page draws a bifurcation between the two kept members around its place. A bifurcation in a
     piece without a kept member is left out.
-
-    Of a run of bifurcations of one type, each within ``MERGE`` kept members of the one before, only the first is kept, as
-    ``bifurcations.py`` does among all members. A fold is a tangent bifurcation in this rule.
     """
     bounds = [0, *pieces, int(keep[-1]) + 1]
-    out, last = [], {}
+    out = []
     for bifurcation in bifurcations:
         piece = int(np.searchsorted(bounds, int(bifurcation["at"]), side="right")) - 1
         inside = np.flatnonzero((keep >= bounds[piece]) & (keep < bounds[piece + 1]))
-        if len(inside) == 0:
-            continue
-        at = round(float(np.interp(bifurcation["at"], keep[inside], inside)), 3)
-        kind = "tangent" if bifurcation["type"] == "fold" else bifurcation["type"]
-        previous, last[kind] = last.get(kind, -np.inf), int(at)
-        if int(at) - previous >= MERGE:
-            out.append({**bifurcation, "at": at})
+        if len(inside):
+            out.append({**bifurcation, "at": round(float(np.interp(bifurcation["at"], keep[inside], inside)), 3)})
     return out
 
 

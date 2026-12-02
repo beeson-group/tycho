@@ -20,18 +20,20 @@ the two blocks (see ``indices``).
 
 Crossings: a bifurcation is found where one of the two indices crosses one of the critical values of ``CRITICAL`` along a branch. The
 product of the differences of both indices from the critical value changes its sign there, and it is followed in place of the two
-indices. Along a near-Keplerian family, an index can stay on 1 within the error of the integration, and the sign of the product is
-then noise. A member is therefore on a side of the critical value only when its product is farther from zero than ``NOISE`` times the
-scatter of the product along the branch (see ``scatter``). The error of such an index also drifts slowly along the family, which the
-scatter does not show. A member is therefore on a side only when its index nearer to the critical value is also farther than
-``DEPTH`` from it. An index that reaches the critical value and turns back, as where a family passes through the family it is born
-from, then stays on one side. A crossing is found between two members on opposite sides with no member on a side between them, so a
-crossing that is shallower than the noise or than ``DEPTH`` is not found. The place of the crossing is a fractional index along the
-branch, interpolated linearly in the product between the two neighboring members where its sign changes. A crossing of a critical
-value other than 1 is left out where the index that crosses changes by more than ``COARSE`` between these two members (see ``step``),
-since the members are too far apart to place it. A tangent bifurcation where the Jacobi constant turns along the family is a fold.
-Crossings over a gap between two pieces of a branch are left out. Of a run of crossings of one type, each within ``MERGE`` members of
-the one before, only the first is kept. The catalog gives one stability index for every member (see ``catalog_index``). A member for
+indices. The two indices of a planar member are real, and along a near-Keplerian family both can cross a critical value between the same
+two members, where the product keeps its sign. Each index of a planar member is therefore followed on its own, with its difference from
+the critical value in place of the product. Along a near-Keplerian family, an index can stay on 1 within the error of the integration,
+and the sign of the product is then noise. A member is therefore on a side of the critical value only when its product is farther from
+zero than ``NOISE`` times the scatter of the product along the branch (see ``scatter``). The error of such an index also drifts slowly
+along the family, which the scatter does not show. A member is therefore on a side only when its index nearer to the critical value is
+also farther than ``DEPTH`` from it. An index that reaches the critical value and turns back, as where a family passes through the
+family it is born from, then stays on one side. A crossing is found between two members on opposite sides with no member on a side
+between them, so a crossing that is shallower than the noise or than ``DEPTH`` is not found. The place of the crossing is a fractional
+index along the branch, interpolated linearly in the product between the two neighboring members where its sign changes. A crossing of a
+critical value other than 1 is left out where the index that crosses changes by more than ``COARSE`` between these two members (see
+``step``), since the members are too far apart to place it. A tangent bifurcation where the Jacobi constant turns along the family is a
+fold. Crossings over a gap between two pieces of a branch are left out. Of a run of crossings of one type, each within ``MERGE`` members
+of the one before, only the first is kept. The catalog gives one stability index for every member (see ``catalog_index``). A member for
 which the same index, computed from its monodromy matrix, differs from the catalog by more than ``AGREEMENT`` is left out, since its
 monodromy matrix is not accurate.
 
@@ -237,13 +239,16 @@ def scatter(value: np.ndarray) -> np.ndarray:
     return np.median(windows, axis=1) / (0.6745 * math.sqrt(math.comb(2 * ORDER, ORDER)))
 
 
-def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray | None = None) -> list[tuple[float, str]]:
+def crossings(
+    nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray | None = None, index: int | None = None
+) -> list[tuple[float, str]]:
     """The bifurcations and collisions along an ordered branch, as the fractional index and the type of each, in their order along the
     branch.
 
     ``nu`` holds the indices of ``stability_indices``, and ``pieces`` the members that start a new piece of the branch. With
     ``stability``, the index of each member in the catalog, a member whose ``catalog_index`` differs from it by more than the relative
-    ``AGREEMENT`` is left out, together with the crossings and collisions on both sides of it.
+    ``AGREEMENT`` is left out, together with the crossings and collisions on both sides of it. With ``index``, 0 or 1, only the crossings
+    of this index of the two are found, and no collisions.
     """
     breaks = {int(i) for i in pieces}
     turn = np.diff(jacobi)
@@ -265,15 +270,16 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
             yield i, j, k, round(float(k + value[k] / (value[k] - value[k + 1])), 3)
 
     found = []
+    followed = nu if index is None else nu[:, [index]]
     for kind, (critical, _) in CRITICAL.items():
         # the product is real also for a complex pair of indices, and its sign changes where one index crosses the critical value
-        value = ((nu[:, 0] - critical) * (nu[:, 1] - critical)).real
+        value = np.prod(followed - critical, axis=1).real
         # a member with the product within NOISE times its scatter of zero, or with an index within DEPTH of the critical value, is on
         # neither side
-        depth = np.abs(nu - critical).min(1)
+        depth = np.abs(followed - critical).min(1)
         last = -np.inf
         for i, j, k, at in changes(value, np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)) & (depth > DEPTH))):
-            if kind != "tangent" and step(nu[k], nu[k + 1], critical) > COARSE:
+            if kind != "tangent" and step(followed[k], followed[k + 1], critical) > COARSE:
                 continue
             # a run of crossings, each within MERGE members of the one before, is kept as its first crossing
             last, previous = int(at), last
@@ -282,6 +288,8 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
             near = turn[max(i - 1, 0) : j + 1]
             fold = kind == "tangent" and (near > 0).any() and (near < 0).any()
             found.append((at, "fold" if fold else kind))
+    if index is not None:
+        return sorted(found)
     gap = (((nu[:, 0] - nu[:, 1]) / 2) ** 2).real
     half = ((nu[:, 0] + nu[:, 1]) / 2).real
     last = {}
@@ -370,30 +378,33 @@ def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Cal
     for (key, _), part in zip(chunks, parts, strict=True):
         split.setdefault(key, []).append(part)
     nu = {key: np.concatenate(parts) for key, parts in split.items()}
+    # each crossing is found with whether the index that crosses is the out-of-plane index of a planar member
+    found: dict[str, list[tuple[float, str, bool]]] = {}
     for key, value in nu.items():
+        given = (branches[key]["jacobi"], branches[key]["pieces"], branches[key].get("stability"))
         if branches[key]["planar"]:
             value[:, 0], value[:, 1] = np.real(value[:, 0] + value[:, 1] - value[:, 2]), value[:, 2]
-    found = {key: crossings(nu[key][:, :2], branches[key]["jacobi"], branches[key]["pieces"], branches[key].get("stability")) for key in nu}
-    places = [(key, at, kind, round(at)) for key in branches for at, kind in found.get(mirrors.get(key, key), [])]
+            found[key] = sorted((at, kind, index == 1) for index in (0, 1) for at, kind in crossings(value[:, :2], *given, index=index))
+        else:
+            found[key] = [(at, kind, False) for at, kind in crossings(value[:, :2], *given)]
+    places = [
+        (key, at, kind, round(at), out_of_plane) for key in branches for at, kind, out_of_plane in found.get(mirrors.get(key, key), [])
+    ]
     births = [place for place in places if place[2] in MULTIPLE]
     orbits = iter(
         map(
             orbit,
-            [branches[key]["state"][member] for key, _, _, member in births],
-            [branches[key]["period"][member] for key, _, _, member in births],
+            [branches[key]["state"][member] for key, _, _, member, _ in births],
+            [branches[key]["period"][member] for key, _, _, member, _ in births],
             [mu] * len(births),
         )
     )
     out: dict[str, list[dict]] = {key: [] for key in branches}
-    for key, at, kind, member in places:
+    for key, at, kind, member, out_of_plane in places:
         if kind not in MULTIPLE:
             out[key].append({"at": at, "type": kind, "into": []})
             continue
         samples = next(orbits)
-        large, small, vertical = nu[mirrors.get(key, key)][member].real
-        critical = CRITICAL["tangent" if kind == "fold" else kind][0]
-        # the index that crosses is the one nearer to the critical value at the member nearest to the crossing
-        out_of_plane = abs(vertical - critical) <= abs(large + small - vertical - critical)
         source, planar = mirrors.get(key, key), branches[key]["planar"]
         others = {
             other: branch

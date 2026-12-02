@@ -674,7 +674,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const out = { off: read(), ghosts: [] };
           // the sample has no family born at a period-multiplying bifurcation, hence one is put between two members here
           const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 12.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          slot.record.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
           const tripling = control('tripling');
@@ -686,10 +686,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.ghosts.push([...ui.ghosts]);
           tripling.click();
           await settle();
-          slot.record.bifurcations = [...stored, { at: 12.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          slot.record.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
-          out.matched = read().at(-1).tip;
+          out.matched = read().flatMap((m) => m.tip.split('\\n')).find((tip) => tip.includes('Vertical L4'));
           slot.record.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
@@ -702,14 +702,16 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
-        // markers closer than a few pixels are one, whose tooltip lists theirs, one per line
-        expect(seen.on.flatMap((m) => m.tip.split('\n'))).toEqual([
-          doubling,
-          tripling,
-          quadrupling,
-          ...tangents,
-          'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
-        ]);
+        // markers whose buttons would overlap are one, whose tooltip lists theirs, one per line
+        expect(seen.on.flatMap((m) => m.tip.split('\n')).sort()).toEqual(
+          [
+            doubling,
+            tripling,
+            quadrupling,
+            ...tangents,
+            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+          ].sort(),
+        );
         expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
         // the switch redraws the parameter panel alone, and draws the ghost of the family born at a period-tripling
         expect(seen.calls).toBe(0);
@@ -743,7 +745,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-x'), 'jacobi');
           // the sample has no collision in this family, hence one of each type is put between two members here
           const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 3.5, type: 'krein', into: [] }, { at: 6.5, type: 'hyperbolic', into: [] }];
+          slot.record.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
@@ -995,7 +997,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.icon).toEqual([1, '', 'Reset view']);
         expect(seen.first.home).toBe(true);
-        expect(seen.first.marks[1]).toBe(0);
         expect(seen.scrolls).toBe(true);
         expect(seen.caught).toBe(true);
         expect(seen.zoomed.home).toBe(false);
@@ -1111,15 +1112,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           scrollTo(0, 0);
           return out;`);
         expect(await errors()).toEqual([]);
-        // a marker that a zoom moves out of the plot is hidden
-        expect(after.deep.marks[1]).toBeGreaterThan(0);
+        // a marker that a zoom moves out of the plot is left out, and is put back at home
+        expect(after.deep.marks[0]).toBeLessThan(seen.first.marks[0]!);
         expect(after.deep.outside).toBe(0);
         expect(after.keys[0]!.width / after.deep.width).toBeCloseTo(2 / 3, 3);
         expect(after.keys[1]!.width / after.keys[0]!.width).toBeCloseTo(3 / 2, 3);
         expect(after.home.home).toBe(true);
         expect(after.home.width).toBeCloseTo(seen.first.width, 6);
         expect(after.home.spot[0]).toBeCloseTo(seen.first.spot[0]!, 6);
-        expect(after.home.marks[1]).toBe(0);
+        expect(after.home.marks[0]).toBe(seen.first.marks[0]);
         expect(after.twice).toBe(true);
         expect(after.family).toEqual([false, true, true]);
       });

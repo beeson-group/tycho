@@ -63,8 +63,6 @@ const DEEPEST = 1 / 2000;
 const ROUNDOFF = 1e-3;
 // the repository of pydylan, with which the members past the ends of JPL's families were computed
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
-// two markers of the parameter panel closer than this, in CSS pixels, are drawn as one, so that neither is hidden under the other
-const MERGE = 9;
 // the zoom of a drag with the right button, as the logarithm of its factor per pixel. as in a panel of the viewer, 100 px zoom by two
 const ZOOM_DRAG = Math.LN2 / 100;
 
@@ -1420,28 +1418,27 @@ function drawChart() {
 }
 
 /**
- * Joins the markers closer than MERGE into one, whose tooltip lists the tooltips of all, one per line. The joined marker has the shape of
- * its first diamond, or else of its first hollow circle, or else of its first cross, and is `crossed` when a cross is hidden under this shape.
+ * Joins the markers whose buttons would overlap into one, at the place of the first, so that no marker is hidden under another. The
+ * diamonds come first, then the hollow circles, then the crosses. A joined marker has the shape of its first marker, and is `crossed` when
+ * a cross is joined to a diamond or a hollow circle. Its tooltip lists the tooltips of all, one per line.
  */
 function mergeMarks(marks) {
+  const size = parseFloat(getComputedStyle(ui.marks).getPropertyValue('--mark'));
+  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
   const groups = [];
-  for (const mark of marks) {
-    const group = groups.find(([first]) => Math.hypot(mark.x - first.x, mark.y - first.y) < MERGE);
+  for (const mark of marks.filter((m) => m.shown).sort((a, b) => rank(a) - rank(b))) {
+    const group = groups.find(([first]) => Math.max(Math.abs(mark.x - first.x), Math.abs(mark.y - first.y)) < size);
     if (group) group.push(mark);
     else groups.push([mark]);
   }
-  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
-  return groups.map((group) => {
-    const shape = group.reduce((best, mark) => (rank(mark) < rank(best) ? mark : best));
-    const crossed = !shape.collision && group.some((mark) => mark.collision);
-    return { ...shape, tip: group.map((mark) => mark.tip).join('\n'), crossed };
-  });
+  return groups.map(([first, ...rest]) => ({
+    ...first,
+    tip: [first, ...rest].map((mark) => mark.tip).join('\n'),
+    crossed: !first.collision && rest.some((mark) => mark.collision),
+  }));
 }
 
-/**
- * Puts one marker on the parameter panel for each bifurcation and collision, and hides the markers outside the plot. On a touch screen a tap opens
- * the tooltip of a marker, and closes it.
- */
+/** Puts the markers on the parameter panel. On a touch screen a tap opens the tooltip of a marker, and closes it. */
 function placeMarks(marks) {
   const nodes = [...ui.marks.children];
   while (nodes.length < marks.length) {
@@ -1455,8 +1452,8 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip, hollow, collision, crossed, shown }, k) => {
-    nodes[k].hidden = !shown;
+  const explaining = explained?.dataset.tip;
+  marks.forEach(({ x, y, tip, hollow, collision, crossed }, k) => {
     nodes[k].classList.toggle('hollow', hollow);
     nodes[k].classList.toggle('collision', collision);
     nodes[k].classList.toggle('crossed', crossed);
@@ -1466,7 +1463,7 @@ function placeMarks(marks) {
     nodes[k].setAttribute('aria-label', tip);
   });
   if (explained?.classList.contains('mark')) {
-    if (explained.isConnected && !explained.hidden) showTip(explained);
+    if (explained.isConnected && explained.dataset.tip === explaining) showTip(explained);
     else hideTip();
   }
 }

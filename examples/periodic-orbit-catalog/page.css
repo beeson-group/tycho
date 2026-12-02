@@ -669,6 +669,7 @@ button[name='home'] {
    touch screen. */
 
 .marks {
+  --mark: 18px;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -677,10 +678,10 @@ button[name='home'] {
 
 .mark {
   position: absolute;
-  width: 18px;
-  height: 18px;
+  width: var(--mark);
+  height: var(--mark);
   min-height: 0;
-  margin: -9px 0 0 -9px;
+  margin: calc(var(--mark) / -2) 0 0 calc(var(--mark) / -2);
   padding: 0;
   border: 0;
   background: none;
@@ -722,10 +723,8 @@ button[name='home'] {
 }
 
 @media (pointer: coarse) {
-  .mark {
-    width: var(--control);
-    height: var(--control);
-    margin: calc(var(--control) / -2) 0 0 calc(var(--control) / -2);
+  .marks {
+    --mark: var(--control);
   }
 }
 

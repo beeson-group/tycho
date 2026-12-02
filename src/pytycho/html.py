@@ -65,6 +65,15 @@ def _viewer(scene_b64: str, data_b64: str, attributes: str) -> str:
     return f"<tycho-viewer{attributes}>\n{block.format('scene', scene_b64)}\n{block.format('data', data_b64)}\n</tycho-viewer>"
 
 
+def _check_board(document: dict[str, Any] | str, board: Any) -> None:
+    """Raises :class:`ValueError` unless ``board`` is the id of a declared panel of the scene whose camera is not a 3d camera."""
+    panels = (json.loads(document) if isinstance(document, str) else document).get("panels", {})
+    if not isinstance(board, str) or board not in panels:
+        raise ValueError(f"the board is the id of a declared panel, and {board!r} is not one of {sorted(panels)}")
+    if (panels[board].get("camera") or {}).get("kind") == "3d":
+        raise ValueError(f"a board needs a 2d camera, and the panel {board!r} has a 3d camera")
+
+
 def build_html(
     document: dict[str, Any] | str,
     container: bytes,
@@ -73,14 +82,18 @@ def build_html(
     runtime: str | None = None,
     kiosk: bool = False,
     minimal: bool | str = False,
+    board: str | None = None,
 ) -> str:
     """Renders the page as a string.
 
     ``document`` is the scene as a dict or as the text of ``scene.tys``. ``title`` defaults to the
     scene's title. ``kiosk`` hides the controls and autoplays, for slides. ``minimal`` applies the
     viewer's ``minimal`` attribute, either as a flag or a token string such as ``"slide"``.
+    ``board`` is the id of a declared panel with a 2d camera. Every panel that shows it gets a pencil button,
+    with which the person at the page draws sketches on the panel, and the page reads them from JavaScript.
     ``runtime`` overrides the bundled runtime, for development. Raises :class:`ValueError` when
-    the base64 of the scene or of the data is longer than :data:`MAX_STRING`.
+    the base64 of the scene or of the data is longer than :data:`MAX_STRING`, and for a ``board`` that is
+    not a declared panel or that has a 3d camera.
     """
     if title is None:
         title = (json.loads(document) if isinstance(document, str) else document).get("title") or "TyCHO"
@@ -96,6 +109,9 @@ def build_html(
         attrs += " minimal"
     elif isinstance(minimal, str) and minimal:
         attrs += f' minimal="{html_escape.escape(minimal)}"'
+    if board is not None:
+        _check_board(document, board)
+        attrs += f' board="{html_escape.escape(board)}"'
     for key, value in (
         ("{{TITLE}}", html_escape.escape(str(title))),
         ("{{VIEWER}}", _viewer(scene_b64, data_b64, attrs)),
@@ -112,8 +128,9 @@ def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any)
     ``theme="dark"`` or ``autoplay=True``, with an underscore written as a hyphen and a trailing underscore dropped, as in
     ``class_="wide"``. ``True`` gives an attribute without a value, and ``False`` and ``None`` leave it out. The output DOES NOT hold
     the runtime, which the page loads once for all its viewers from :func:`runtime_js`. Raises :class:`ValueError` for a ``theme``
-    other than ``dark`` and ``light``, for a ``scene`` or ``data`` attribute, which the two blocks would override, for a name
-    that is not an attribute name, and when the base64 of the scene or of the data is longer than :data:`MAX_STRING`.
+    other than ``dark`` and ``light``, for a ``board`` that :func:`build_html` refuses, for a ``scene`` or ``data`` attribute,
+    which the two blocks would override, for a name that is not an attribute name, and when the base64 of the scene or of the
+    data is longer than :data:`MAX_STRING`.
     """
     attributes = ""
     for key, value in kwargs.items():
@@ -122,6 +139,8 @@ def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any)
             raise ValueError(f"{key!r} cannot be an attribute of an embedded viewer")
         if name == "theme" and value not in ("dark", "light", None):
             raise ValueError(f'the theme is "dark" or "light", not {value!r}')
+        if name == "board" and value is not False and value is not None:
+            _check_board(document, value)
         if value is True:
             attributes += f" {name}"
         elif value is not False and value is not None:

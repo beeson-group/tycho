@@ -58,6 +58,10 @@ Each panel has a header along its top.
 The frame handle at the left of the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
 A chevron of the page points right while its list or menu is closed, and down while it is open.
 The header also holds the controls of the other per-panel inputs, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
+A page written with `write_html(path, board="plane")` also shows a pencil icon in the header of every panel that shows the declared panel `plane`, whose camera must be a 2d camera.
+While the pencil is pressed, a drag on the panel draws a sketch, i.e. a smooth curve fitted to the path of the pointer, in place of moving the camera.
+A script of the page reads the sketches from the viewer, as described under [The board](../api/javascript.md#the-board).
+What a reload of the page and the Reset scene button do with the sketches is described under [Sketches over a reload](../api/javascript.md#sketches-over-a-reload).
 
 - A drag of a panel by its header onto another panel moves it to the side that the drop marker shows, or swaps the two on a drop at the center.
 - A drag of the gutter, i.e. the gap between two panels, resizes them.

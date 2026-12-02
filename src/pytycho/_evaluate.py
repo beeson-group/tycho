@@ -21,7 +21,17 @@ from typing import Any
 
 import numpy as np
 
-from ._complex import ZETA_MAX_TERMS, conformal_exp, eval_rational_s, eval_rational_z, impulse_invariant_z, map_height, zeta
+from ._complex import (
+    ZETA_MAX_TERMS,
+    conformal_exp,
+    eval_rational_s,
+    eval_rational_z,
+    impulse_invariant_z,
+    line_samples,
+    map_height,
+    region_samples,
+    zeta,
+)
 from .container import Container
 
 INDEX = "@index"
@@ -1343,12 +1353,7 @@ class _Panel:
                     raise EvaluationError(f"morph: a morph line's samples is {samples!r}, not an integer >= 2")
                 u0, v0 = coord(item["from"][0]), coord(item["from"][1])
                 u1, v1 = coord(item["to"][0]), coord(item["to"][1])
-                pts = []
-                for i in range(samples):
-                    t = i / (samples - 1)
-                    x, y = image(u0 + t * (u1 - u0), v0 + t * (v1 - v0))
-                    pts.append([x, y, 0.0])
-                return {"kind": "line", "points": pts}
+                return {"kind": "line", "points": [[*image(u, v), 0.0] for u, v in line_samples(u0, v0, u1, v1, samples)]}
             if ikind == "region":
                 grid_spec = item.get("samples", [24, 24])
                 if (
@@ -1360,14 +1365,11 @@ class _Panel:
                 nu, nv = grid_spec
                 u0, u1 = coord(item["u"][0]), coord(item["u"][1])
                 v0, v1 = coord(item["v"][0]), coord(item["v"][1])
-                pts = []
-                for j in range(nv + 1):
-                    v = v0 + (j / nv) * (v1 - v0)
-                    for i in range(nu + 1):
-                        u = u0 + (i / nu) * (u1 - u0)
-                        x, y = image(u, v)
-                        pts.append([x, y, 0.0])
-                return {"kind": "region", "grid": [nu, nv], "points": pts}
+                return {
+                    "kind": "region",
+                    "grid": [nu, nv],
+                    "points": [[*image(u, v), 0.0] for u, v in region_samples(u0, u1, v0, v1, nu, nv)],
+                }
             raise EvaluationError(f"morph: unknown item kind {ikind!r}")
 
         out_items: list[dict[str, Any]] = []

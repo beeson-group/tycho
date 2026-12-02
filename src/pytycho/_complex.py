@@ -17,6 +17,7 @@ _LN2 = math.log(2.0)
 
 ZETA_MAX_TERMS = 400
 ZETA_POLE_RADIUS = 1e-4
+ZETA_MAX_VALUE = 1e30
 
 # Pade [6/6] weights (12 - k)! * 6! / (12! * k! * (6 - k)!) for k in 0..6
 _PADE6 = (
@@ -61,17 +62,38 @@ def zeta_weights(terms: int) -> tuple[float, ...]:
 
 
 def zeta(s: complex, terms: int) -> complex:
-    """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights."""
+    """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights.
+
+    Raises :class:`ValueError` for ``terms`` outside 1 to :data:`ZETA_MAX_TERMS`, and where the sum has no value. This is at or near a
+    pole of the sum, and where a part of it is not finite or is above :data:`ZETA_MAX_VALUE` in absolute value, e.g. at a very negative
+    real part.
+    """
     if not 1 <= terms <= ZETA_MAX_TERMS:
         raise ValueError(f"zeta has terms {terms}, not from 1 to {ZETA_MAX_TERMS}")
     s = complex(s)
-    denom = 1.0 - cmath.exp((1.0 - s) * _LN2)
-    if abs(denom) < ZETA_POLE_RADIUS:
-        raise ValueError(f"zeta has no value at s = {s}, which is at or near a pole of the sum, where 1 - 2^(1 - s) is 0")
-    acc = 0.0 + 0.0j
-    for k, w in enumerate(zeta_weights(terms)):
-        acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * math.log(k + 1.0))
-    return acc / denom
+    try:
+        denom = 1.0 - cmath.exp((1.0 - s) * _LN2)
+        if abs(denom) < ZETA_POLE_RADIUS:
+            raise ValueError(f"zeta has no value at s = {s}, which is at or near a pole of the sum, where 1 - 2^(1 - s) is 0")
+        acc = 0.0 + 0.0j
+        for k, w in enumerate(zeta_weights(terms)):
+            acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * math.log(k + 1.0))
+        value = acc / denom
+    except OverflowError:
+        value = complex(math.inf, math.inf)
+    if not (math.isfinite(value.real) and math.isfinite(value.imag)) or max(abs(value.real), abs(value.imag)) > ZETA_MAX_VALUE:
+        raise ValueError(f"zeta has no value at s = {s}, where the sum is not finite or is above {ZETA_MAX_VALUE:g}")
+    return value
+
+
+def line_samples(u0: float, v0: float, u1: float, v1: float, samples: int) -> list[tuple[float, float]]:
+    """The points of a morph line, ``samples`` of them uniformly from ``(u0, v0)`` to ``(u1, v1)`` (rule `morph`)."""
+    return [(u0 + t * (u1 - u0), v0 + t * (v1 - v0)) for t in (i / (samples - 1) for i in range(samples))]
+
+
+def region_samples(u0: float, u1: float, v0: float, v1: float, nu: int, nv: int) -> list[tuple[float, float]]:
+    """The ``(nu + 1) * (nv + 1)`` grid points of a morph region, in rows of constant ``v`` (rule `morph`)."""
+    return [(u0 + (i / nu) * (u1 - u0), v0 + (j / nv) * (v1 - v0)) for j in range(nv + 1) for i in range(nu + 1)]
 
 
 def poly_from_roots(roots: Sequence[complex]) -> np.ndarray:

@@ -21,7 +21,7 @@ from pytycho._complex import (
     map_height,
     zeta,
 )
-from pytycho._evaluate import EvaluationError, evaluate
+from pytycho._evaluate import evaluate
 
 
 def _eval_poly(coeffs: list[complex], z: complex) -> complex:
@@ -358,7 +358,8 @@ def test_a_zeta_morph_reads_the_terms_and_has_no_period():
 
 
 def test_a_zeta_morph_rejects_a_sample_at_the_pole():
-    with pytest.raises(EvaluationError, match="pole"):
+    # the writer rejects it, and the evaluators do too, which the corpus tests with scenes that the writer would not write
+    with pytest.raises(ty.SceneError, match="pole"):
         _zeta_scene(1.0, [ty.morph_line((0.0, 0.0), (2.0, 0.0), samples=3)])
 
 
@@ -407,3 +408,35 @@ def test_the_schema_ties_the_keys_of_a_morph_layer_to_its_map(change, valid):
         del layer[key]
     errors = list(jsonschema.Draft202012Validator(schema).iter_errors(doc))
     assert (errors == []) is valid
+
+
+@pytest.mark.parametrize(
+    ("terms", "start", "end"),
+    [
+        (30, (0.0, 0.0), (2.0, 0.0)),
+        (30, (1.0, 2.0 * math.pi / math.log(2.0)), (2.0, 2.0 * math.pi / math.log(2.0))),
+        (30, (1.0 + 5e-5, 2.0 * math.pi / math.log(2.0)), (2.0, 2.0 * math.pi / math.log(2.0))),
+        (400, (-800.0, 0.0), (-799.0, 0.0)),
+        (400, (-2000.0, 0.0), (-1999.0, 0.0)),
+        (400, (-100.0, 3.0), (-99.0, 3.0)),
+    ],
+)
+def test_the_writer_rejects_a_zeta_sample_that_the_evaluators_reject(terms, start, end):
+    line = ty.morph_line(start, end, samples=3)
+    with pytest.raises(ty.SceneError, match=r"^morph: .*no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[line])
+    # a toggle that hides the item does not let it through, and a region is checked at each of its vertices
+    scene = ty.Scene("hidden")
+    toggle = scene.toggle("extra", default=False)
+    with pytest.raises(ty.SceneError, match="no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[ty.morph_line(start, end, samples=3, visible=toggle)])
+    with pytest.raises(ty.SceneError, match="no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[ty.morph_region((start[0], end[0]), (start[1], end[1] + 1.0), samples=(2, 2))])
+
+
+def test_the_truncated_zeta_has_no_value_where_its_sum_overflows_or_exceeds_1e30():
+    for s, terms in ((complex(-800.0, 0.0), 400), (complex(-2000.0, 0.0), 400), (complex(-150.0, 3.0), 400), (complex(-100.0, 3.0), 400)):
+        with pytest.raises(ValueError, match="no value"):
+            zeta(s, terms)
+    # a sum of 1e25 is still a value
+    assert abs(zeta(complex(-30.0, 3.0), 40)) > 1e25

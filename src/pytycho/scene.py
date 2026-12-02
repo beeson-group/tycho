@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from . import __version__
-from ._complex import ZETA_MAX_TERMS
+from ._complex import ZETA_MAX_TERMS, line_samples, region_samples, zeta
 from ._evaluate import Context, FrameTree
 from ._thin import select
 from .container import ContainerWriter
@@ -1176,6 +1176,8 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         if isinstance(raw_items, (str, bytes, Mapping)) or not isinstance(raw_items, Sequence):
             raise SceneError("morph: a morph layer's items must be a list")
         out["items"] = [_check_morph_item(it, nyquist=out["map"] == "conformal_exp") for it in raw_items]
+        if out["map"] == "zeta":
+            _check_zeta_samples(out["items"], out["terms"])
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a morph layer's opacity")
     else:
@@ -1253,6 +1255,23 @@ def _morph_coord(value: Any, *, nyquist: bool = True) -> Any:
             raise SceneError("morph: a Nyquist multiple needs the period of a conformal_exp morph")
         return {"nyquist": _finite(value["nyquist"], "morph: Nyquist multiple")}
     return _finite(value, "morph: coordinate")
+
+
+def _check_zeta_samples(items: Sequence[Mapping[str, Any]], terms: int) -> None:
+    """Rejects a zeta morph with a sample at which the sum has no value, as the evaluators do, also in an item that a toggle hides."""
+    for item in items:
+        if item["kind"] == "line":
+            (u0, v0), (u1, v1) = item["from"], item["to"]
+            points = line_samples(u0, v0, u1, v1, item.get("samples", 64))
+        else:
+            nu, nv = item.get("samples", [24, 24])
+            (u0, u1), (v0, v1) = item["u"], item["v"]
+            points = region_samples(u0, u1, v0, v1, nu, nv)
+        for u, v in points:
+            try:
+                zeta(complex(u, v), terms)
+            except ValueError as err:
+                raise SceneError(f"morph: {err}") from None
 
 
 def _check_morph_item(item: Any, *, nyquist: bool = True) -> dict[str, Any]:

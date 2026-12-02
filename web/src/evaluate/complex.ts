@@ -63,6 +63,9 @@ export const ZETA_MAX_TERMS = 400;
 /** The sum of a zeta morph is not evaluated where |1 - 2^(1 - s)| is below this bound (rule `morph`). */
 export const ZETA_POLE_RADIUS = 1e-4;
 
+/** The sum of a zeta morph has no value where a part of it is not finite or is above this bound in absolute value (rule `morph`). */
+export const ZETA_MAX_VALUE = 1e30;
+
 interface ZetaTable {
   /** The weights 1 - d_k / d_n of the first n terms of Borwein's algorithm, where d_k is the partial sum of its series a_i. */
   weights: Float64Array;
@@ -95,7 +98,8 @@ function zetaTable(terms: number): ZetaTable {
 
 /**
  * The Riemann zeta function of u + j v summed from `terms` terms of the alternating Dirichlet series (rule `morph`), or null where
- * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. at the pole s = 1 and near each point s = 1 + 2 pi j k / ln 2.
+ * |1 - 2^(1 - s)| is below `ZETA_POLE_RADIUS`, i.e. at the pole s = 1 and near each point s = 1 + 2 pi j k / ln 2, or where a part of the sum is not
+ * finite or is above `ZETA_MAX_VALUE`, e.g. at a very negative real part.
  * Throws a RangeError for `terms` that is not an integer from 1 to `ZETA_MAX_TERMS`.
  */
 export function zeta(u: number, v: number, terms: number): [number, number] | null {
@@ -113,6 +117,7 @@ export function zeta(u: number, v: number, terms: number): [number, number] | nu
     im -= mag * Math.sin(v * ln);
   }
   const q = cDiv(cpx(re, im), denom);
+  if (!Number.isFinite(q.re) || !Number.isFinite(q.im) || Math.abs(q.re) > ZETA_MAX_VALUE || Math.abs(q.im) > ZETA_MAX_VALUE) return null;
   return [q.re, q.im];
 }
 

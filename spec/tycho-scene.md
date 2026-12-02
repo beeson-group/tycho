@@ -409,6 +409,7 @@ The rules for declared panels and layers follow.
 
 - `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under a homotopy `h_alpha(s)`, which is given by the `map` of the layer, `"conformal_exp"` or `"zeta"`.
   The `alpha` of the layer is a number or a keyframed value (rule `keyframes`).
+  A sample at the coordinates `u` and `v` is the complex number `s = u + j * v`, where `j` is the imaginary unit.
   The map `"conformal_exp"` is the conformal rolling-ribbon homotopy.
   For `alpha` in `[0, 1]` and positive period `T`, write `c(alpha) = alpha * ((1 - alpha) * T + alpha)` and `w = alpha * s * T`.
   When `alpha < 1e-5` or `|w| < 1e-4`, evaluate `h_alpha(s) = alpha + (s * T / ((1 - alpha) * T + alpha)) * (1 + w / 2 + w^2 / 6 + w^3 / 24)`, and otherwise evaluate `h_alpha(s) = alpha + (exp(w) - 1) / c(alpha)`.
@@ -428,7 +429,9 @@ The rules for declared panels and layers follow.
   A reader rejects a `map` other than `"conformal_exp"` or `"zeta"`, an `alpha` outside `[0, 1]`, and `samples` below these minimums.
   For `"conformal_exp"`, a reader rejects a `period` that is not positive or that refers to an input of another kind, a missing `period`, and `terms`.
   For `"zeta"`, a reader rejects `terms` that is not an integer from 1 to 400, a `period`, a Nyquist coordinate, and a sample at which `|1 - exp((1 - s) * ln(2))|` is less than `1e-4`.
-  This denominator is 0 at `s = 1`, where the function has its pole, and at every `s = 1 + 2 * pi * j * k / ln(2)`, where the sum is 0 divided by 0, and the sample is rejected within about `1.5e-4` of each of these points.
+  This denominator is 0 at `s = 1`, where the function has its pole, and at every `s = 1 + 2 * pi * j * k / ln(2)` for a nonzero whole number `k`, where the sum is 0 divided by 0, and the sample is rejected within about `1.5e-4` of each of these points.
+  A reader also rejects a sample at which the real part or the imaginary part of `zeta_n(s)` is not finite or has an absolute value above `1e30`, whatever `alpha` is.
+  This happens where `Re(s)` is very negative, e.g. at `s = -800` for `n = 400`, since a term `exp(-s * ln(k))` overflows float64 there.
   A reader checks every item of a `"zeta"` layer for these rules, including an item whose `visible` toggle is false.
   A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
   Any item whose `visible` toggle is false is omitted from the evaluated items list.

@@ -2901,6 +2901,21 @@ def complex_domains():
             state=hidden,
             items=[line([0.0, 0.0], [2.0, 0.0], visible={"input": "extra"})],
         )
+        # the sum overflows float64 at a very negative real part, and it exceeds 1e30 well before that
+        yield reject("morph: a sample of a zeta morph whose sum overflows", terms=400, items=[line([-800.0, 0.0], [-799.0, 0.0])])
+        yield reject(
+            "morph: a sample of a zeta morph whose denominator overflows",
+            terms=400,
+            items=[line([-2000.0, 0.0], [-1999.0, 0.0])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph whose sum is finite and above 1e30", terms=400, items=[line([-100.0, 3.0], [-99.0, 3.0])]
+        )
+        yield reject(
+            "morph: a hidden item of a zeta morph whose sum overflows",
+            state=hidden,
+            items=[line([-800.0, 0.0], [-799.0, 0.0], visible={"input": "extra"})],
+        )
         yield reject("morph: a zeta morph with terms 0", terms=0)
         yield reject("morph: a zeta morph with terms 401, one past the greatest", terms=401)
         yield reject("morph: a zeta morph with terms 2.5", terms=2.5)

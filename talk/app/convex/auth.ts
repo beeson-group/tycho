@@ -25,10 +25,11 @@ export const authenticateOAuth = mutation({
       .withIndex('by_provider_external', (q) => q.eq('provider', args.provider).eq('externalId', args.externalId))
       .first();
     if (!user) {
-      user = await ctx.db
+      const byLogin = await ctx.db
         .query('users')
         .withIndex('by_login', (q) => q.eq('login', login))
-        .first();
+        .collect();
+      user = byLogin.find((u) => u.provider === args.provider) ?? null;
     }
     if (user) {
       if (user.status !== 'active') throw new Error('account disabled');

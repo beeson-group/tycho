@@ -116,10 +116,10 @@ export const updateProject = mutation({
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (args.title !== undefined) patch.title = args.title.trim() || 'Untitled Talk';
     if (args.themeVersion !== undefined) patch.themeVersion = args.themeVersion;
-    if (args.githubRepo !== undefined) {
+    if (args.githubRepo !== undefined || args.githubBranch !== undefined || args.autoBackupMinutes !== undefined) {
       if (!canManageProject(role)) throw new Error('owner permission required');
-      patch.githubRepo = args.githubRepo || undefined;
     }
+    if (args.githubRepo !== undefined) patch.githubRepo = args.githubRepo || undefined;
     if (args.githubBranch !== undefined) patch.githubBranch = args.githubBranch || undefined;
     if (args.autoBackupMinutes !== undefined) patch.autoBackupMinutes = args.autoBackupMinutes;
     if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;

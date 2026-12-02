@@ -220,8 +220,10 @@ export class FileStore implements AppStore {
     if (cli) {
       const user = this.state.users.find((u) => u.id === cli.userId);
       if (!user || user.status !== 'active') throw new Error('account disabled');
-      cli.lastUsedAt = now;
-      this.save();
+      if (now - (cli.lastUsedAt ?? 0) >= 60_000) {
+        cli.lastUsedAt = now;
+        this.save();
+      }
       return user;
     }
     throw new Error('sign in required');
@@ -247,7 +249,7 @@ export class FileStore implements AppStore {
     const now = Date.now();
     let user =
       this.state.users.find((u) => u.provider === input.provider && u.externalId === input.externalId) ??
-      this.state.users.find((u) => u.login === login);
+      this.state.users.find((u) => u.provider === input.provider && u.login === login);
     if (user) {
       if (user.status !== 'active') throw new Error('account disabled');
       user.name = input.name.trim() || user.name;
@@ -400,10 +402,10 @@ export class FileStore implements AppStore {
     if (!project) throw new Error('project not found');
     if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
-    if (patch.githubRepo !== undefined) {
+    if (patch.githubRepo !== undefined || patch.githubBranch !== undefined || patch.autoBackupMinutes !== undefined) {
       if (role !== 'admin' && role !== 'owner') throw new Error('owner permission required');
-      project.githubRepo = patch.githubRepo || undefined;
     }
+    if (patch.githubRepo !== undefined) project.githubRepo = patch.githubRepo || undefined;
     if (patch.githubBranch !== undefined) project.githubBranch = patch.githubBranch || undefined;
     if (patch.autoBackupMinutes !== undefined) project.autoBackupMinutes = patch.autoBackupMinutes;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;

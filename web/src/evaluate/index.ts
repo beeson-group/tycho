@@ -27,9 +27,9 @@ import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './t
 export type * from './types.js';
 
 /**
- * The pure evaluator of the spec, which evaluates `state` at the frame index `frameIndex` and returns what each panel draws. Its result
- * depends only on its arguments, and it is the same answer as the one of `pytycho.evaluate`, which is checked case by case through the
- * conformance corpus. It throws a TychoError that gives the broken rule. The function does not require a DOM.
+ * The pure evaluator, which evaluates `state` at the frame index `frameIndex` and returns what each panel draws. Its result depends
+ * only on its arguments, and it is checked case by case against the conformance corpus. It throws a TychoError that gives the broken rule.
+ * The function does not require a DOM.
  */
 export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex: number): EvaluateResult {
   const sets = new SetCache(scene, data);

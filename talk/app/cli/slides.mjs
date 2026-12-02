@@ -35,6 +35,16 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 const encodePath = (rel) => rel.split('/').map(encodeURIComponent).join('/');
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+const withOtherBom = (bytes) => (bytes.subarray(0, 3).equals(BOM) ? bytes.subarray(3) : Buffer.concat([BOM, bytes]));
+
+function savedSha(answer) {
+  try {
+    return JSON.parse(answer.toString('utf8')).sha256 ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function configPath(env = process.env) {
   if (env.SLIDES_CLI_CONFIG) return resolve(env.SLIDES_CLI_CONFIG);
@@ -438,13 +448,23 @@ async function syncLocked(root, origin, token, agent) {
       if (!bytes) return;
       const sentHash = sha256(bytes);
       try {
-        await request(origin, token, `${project}/files/${encodePath(rel)}`, {
+        const { bytes: answer } = await request(origin, token, `${project}/files/${encodePath(rel)}`, {
           method: 'PUT',
           body: bytes,
           headers: { 'x-slides-expected-sha256': remoteSha ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
         });
         result.uploaded.push(rel);
-        record(rel, sentHash, null);
+        const otherBom = rel === 'index.html' ? withOtherBom(bytes) : null;
+        if (otherBom && sha256(otherBom) === savedSha(answer)) {
+          const now = readContained(root, rel);
+          if (now && sha256(now) === sentHash) {
+            writeContained(root, rel, otherBom);
+            result.downloaded.push(rel);
+          }
+          record(rel, sha256(otherBom), null);
+        } else {
+          record(rel, sentHash, null);
+        }
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 409)) throw e;
         keepConflict(rel, bytes);

@@ -210,6 +210,42 @@ test('a deck changed in the browser and in the folder keeps the local copy as a 
   assert.match((await stale.json()).sha256, /^[0-9a-f]{64}$/);
 });
 
+test('a deck saved with a byte-order mark the server does not keep syncs without a conflict, and keeps an edit made during the upload', async (t) => {
+  const { srv, token, project, env, session } = lab;
+  await loginCommand({ serverUrl: srv.url, token }, env);
+  const dir = join(root, 'bom-talk');
+  await openProjectCommand(project.slug, dir, env);
+  const deck = join(dir, 'index.html');
+  const local = readFileSync(deck, 'utf8');
+  const saved = (words) => `\ufeff${local.replace('</h1>', ` ${words}</h1>`)}`;
+  assert.equal(session.disk.bom, false);
+
+  writeFileSync(deck, saved('first BOM edit'));
+  assert.deepEqual((await syncProjectCommand(dir, env)).uploaded, ['index.html']);
+  writeFileSync(deck, saved('second BOM edit'));
+  const realFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  globalThis.fetch = async (url, init) => {
+    const res = await realFetch(url, init);
+    if (init?.method === 'PUT') writeFileSync(deck, saved('third BOM edit'));
+    return res;
+  };
+  const second = await syncProjectCommand(dir, env);
+  globalThis.fetch = realFetch;
+  assert.deepEqual(second.conflicts, []);
+  assert.match(session.authority.text, /second BOM edit/);
+  assert.equal(readFileSync(deck, 'utf8'), saved('third BOM edit'));
+
+  const third = await syncProjectCommand(dir, env);
+  assert.deepEqual([third.uploaded, third.conflicts], [['index.html'], []]);
+  assert.match(session.authority.text, /third BOM edit/);
+  assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
+  const fourth = await syncProjectCommand(dir, env);
+  assert.deepEqual([fourth.uploaded, fourth.downloaded, fourth.conflicts], [[], [], []]);
+});
+
 test('raw files keep their exact bytes, symlinks and unsafe paths are refused, and a copied folder never sends the token elsewhere', async (t) => {
   const { srv, token, project, env } = lab;
   await loginCommand({ serverUrl: srv.url, token }, env);

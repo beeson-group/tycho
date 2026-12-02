@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser } from './lib.ts';
+import { assertInternal, canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser } from './lib.ts';
 
 export const listDashboard = query({
   args: { tokenHash: v.string() },
@@ -54,6 +54,19 @@ export const getAccess = query({
   },
 });
 
+export const getAccessForUser = query({
+  args: { secret: v.string(), userId: v.id('users'), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const user = await ctx.db.get(args.userId);
+    if (!user || user.status !== 'active') return null;
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!role) return null;
+    const project = await ctx.db.get(args.projectId);
+    return project ? { project: { ...project, id: project._id }, role, user } : null;
+  },
+});
+
 export const getByShowToken = query({
   args: { showToken: v.string() },
   handler: async (ctx, args) => {
@@ -62,7 +75,7 @@ export const getByShowToken = query({
       .withIndex('by_show_token', (q) => q.eq('showLinkToken', args.showToken))
       .first();
     if (!project || project.archived || !project.showLinkEnabled) return null;
-    return { ...project, id: project._id };
+    return { id: project._id, slug: project.slug, title: project.title, kind: project.kind, themeVersion: project.themeVersion, showLinkEnabled: project.showLinkEnabled };
   },
 });
 
@@ -151,11 +164,15 @@ export const shareProject = mutation({
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const callerRole = await effectiveRole(ctx.db, user, args.projectId);
     if (!canManageProject(callerRole)) throw new Error('owner permission required');
-    const target = await ctx.db
-      .query('users')
-      .withIndex('by_login', (q) => q.eq('login', args.targetLogin.trim().toLowerCase()))
-      .first();
-    if (!target || target.status !== 'active') throw new Error('member not found');
+    const target = (
+      await ctx.db
+        .query('users')
+        .withIndex('by_login', (q) => q.eq('login', args.targetLogin.trim().toLowerCase()))
+        .collect()
+    )
+      .filter((u) => u.status === 'active')
+      .sort((a, b) => b.lastLoginAt - a.lastLoginAt)[0];
+    if (!target) throw new Error('member not found');
     const project = await ctx.db.get(args.projectId);
     if (!project || project.ownerId === target._id) throw new Error('user is already owner');
     const existing = await ctx.db
@@ -164,9 +181,9 @@ export const shareProject = mutation({
       .first();
     if (existing) {
       await ctx.db.patch(existing._id, { role: args.role });
-      return { membershipId: existing._id, status: existing.status, targetUserId: target._id };
+      return { status: existing.status, targetUserId: target._id };
     }
-    const id = await ctx.db.insert('memberships', {
+    await ctx.db.insert('memberships', {
       projectId: args.projectId,
       userId: target._id,
       role: args.role,
@@ -174,7 +191,7 @@ export const shareProject = mutation({
       invitedBy: user._id,
       createdAt: Date.now(),
     });
-    return { membershipId: id, status: 'pending', targetUserId: target._id };
+    return { status: 'pending', targetUserId: target._id };
   },
 });
 

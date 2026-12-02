@@ -17,6 +17,9 @@ export type ServerConfig = {
   githubClientSecret: string;
   githubOrg: string;
   adminLogins: string[];
+  adminExternalIds: string[];
+  deckPort: number | null;
+  deckOrigin: string | null;
   devAuth: boolean;
   secureCookies: boolean;
   idleEvictMs: number;
@@ -49,6 +52,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   const host = overrides.host ?? env.SLIDES_HOST ?? '127.0.0.1';
   const publicUrl = (overrides.publicUrl ?? env.SLIDES_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/+$/, '');
   const adminLogins = (overrides.adminLogins ?? (env.SLIDES_ADMIN_LOGINS ?? '').split(',')).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const adminExternalIds = (overrides.adminExternalIds ?? (env.SLIDES_ADMIN_EXTERNAL_IDS ?? '').split(','))
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => (s.includes(':') ? s : `github:${s}`));
+  const deckPort = overrides.deckPort !== undefined ? overrides.deckPort : env.SLIDES_DECK_PORT?.trim() ? positiveInt(env.SLIDES_DECK_PORT, 0) : null;
+  const deckOrigin = (overrides.deckOrigin !== undefined ? overrides.deckOrigin : env.SLIDES_DECK_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null;
+  if (deckOrigin && deckPort === null) throw new Error('SLIDES_DECK_ORIGIN needs SLIDES_DECK_PORT, the port that serves it');
   return {
     port,
     host,
@@ -64,6 +74,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     githubClientSecret: overrides.githubClientSecret ?? env.SLIDES_GITHUB_CLIENT_SECRET ?? '',
     githubOrg: overrides.githubOrg ?? env.SLIDES_GITHUB_ORG ?? '',
     adminLogins,
+    adminExternalIds,
+    deckPort,
+    deckOrigin,
     devAuth: overrides.devAuth ?? env.SLIDES_DEV_AUTH === '1',
     secureCookies: overrides.secureCookies ?? publicUrl.startsWith('https://'),
     idleEvictMs: overrides.idleEvictMs ?? positiveInt(env.SLIDES_IDLE_EVICT_MS, 15 * 60 * 1000),

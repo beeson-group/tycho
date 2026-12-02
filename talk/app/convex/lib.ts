@@ -38,6 +38,17 @@ export async function requireActiveUser(db: DbReader, tokenHash: string) {
   throw new Error('sign in required');
 }
 
+export async function requireSessionUser(db: DbReader, tokenHash: string) {
+  const session = await db
+    .query('sessions')
+    .withIndex('by_token_hash', (q) => q.eq('tokenHash', tokenHash))
+    .first();
+  if (!session || session.expiresAt <= Date.now()) throw new Error('creating a CLI token needs a browser session');
+  const user = await db.get(session.userId);
+  if (!user || user.status !== 'active') throw new Error('account disabled');
+  return user;
+}
+
 export async function requireAdmin(db: DbReader, tokenHash: string) {
   const user = await requireActiveUser(db, tokenHash);
   if (user.role !== 'admin') throw new Error('admin permission required');

@@ -38,6 +38,10 @@ export type ProjectRecord = {
   updatedAt: number;
 };
 
+export type ShownProject = Pick<ProjectRecord, 'id' | 'slug' | 'title' | 'kind' | 'themeVersion' | 'showLinkEnabled'>;
+
+export type ProjectAccess = { project: ProjectRecord; role: Exclude<Role, 'show'>; user: UserRecord };
+
 export type ProjectWithRole = ProjectRecord & { role: Exclude<Role, 'show'> };
 
 export type PendingInvite = {
@@ -124,8 +128,9 @@ export interface AppStore {
   revokeCliToken(tokenHash: string, id: string): Promise<void>;
 
   listDashboard(tokenHash: string): Promise<{ projects: ProjectWithRole[]; pendingInvites: PendingInvite[] }>;
-  getAccess(tokenHash: string, projectId: string): Promise<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: UserRecord } | null>;
-  getByShowToken(showToken: string): Promise<ProjectRecord | null>;
+  getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null>;
+  getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null>;
+  getByShowToken(showToken: string): Promise<ShownProject | null>;
   createProject(tokenHash: string, input: { slug: string; title: string; kind: ProjectKind; themeVersion: string; githubRepo?: string; githubBranch?: string }): Promise<ProjectRecord>;
   updateProject(
     tokenHash: string,
@@ -158,6 +163,10 @@ export interface AppStore {
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`;
+
+const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, title: p.title, kind: p.kind, themeVersion: p.themeVersion, showLinkEnabled: p.showLinkEnabled });
+
+const CLI_TOUCH_MS = 60_000;
 
 type SessionRow = { tokenHash: string; userId: string; expiresAt: number; createdAt: number };
 type CliTokenRow = CliTokenSummary & { tokenHash: string; userId: string };
@@ -220,7 +229,7 @@ export class FileStore implements AppStore {
     if (cli) {
       const user = this.state.users.find((u) => u.id === cli.userId);
       if (!user || user.status !== 'active') throw new Error('account disabled');
-      if (now - (cli.lastUsedAt ?? 0) >= 60_000) {
+      if (now - (cli.lastUsedAt ?? 0) >= CLI_TOUCH_MS) {
         cli.lastUsedAt = now;
         this.save();
       }
@@ -247,11 +256,10 @@ export class FileStore implements AppStore {
   async authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }> {
     const login = input.login.trim().toLowerCase();
     const now = Date.now();
-    let user =
-      this.state.users.find((u) => u.provider === input.provider && u.externalId === input.externalId) ??
-      this.state.users.find((u) => u.provider === input.provider && u.login === login);
+    let user = this.state.users.find((u) => u.provider === input.provider && u.externalId === input.externalId);
     if (user) {
       if (user.status !== 'active') throw new Error('account disabled');
+      user.login = login;
       user.name = input.name.trim() || user.name;
       if (input.email) user.email = input.email;
       if (input.avatarUrl) user.avatarUrl = input.avatarUrl;
@@ -300,6 +308,7 @@ export class FileStore implements AppStore {
   }
 
   async createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }> {
+    if (!this.state.sessions.some((s) => s.tokenHash === sessionTokenHash && s.expiresAt > Date.now())) throw new Error('creating a CLI token needs a browser session');
     const user = this.activeUser(sessionTokenHash);
     const id = newId('cli');
     this.state.cliTokens.push({ id, tokenHash: cliTokenHash, userId: user.id, name: name.trim() || 'Laptop CLI', revoked: false, createdAt: Date.now() });
@@ -351,17 +360,25 @@ export class FileStore implements AppStore {
     return { projects: [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), pendingInvites };
   }
 
-  async getAccess(tokenHash: string, projectId: string): Promise<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: UserRecord } | null> {
-    const user = this.activeUser(tokenHash);
+  async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
+    return this.accessOf(this.activeUser(tokenHash), projectId);
+  }
+
+  async getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null> {
+    const user = this.state.users.find((u) => u.id === userId && u.status === 'active');
+    return user ? this.accessOf(user, projectId) : null;
+  }
+
+  private accessOf(user: UserRecord, projectId: string): ProjectAccess | null {
     const role = this.roleOf(user, projectId);
     if (!role) return null;
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     return project ? { project: { ...project }, role, user: { ...user } } : null;
   }
 
-  async getByShowToken(showToken: string): Promise<ProjectRecord | null> {
+  async getByShowToken(showToken: string): Promise<ShownProject | null> {
     const project = this.state.projects.find((p) => !p.archived && p.showLinkEnabled && p.showLinkToken === showToken);
-    return project ? { ...project } : null;
+    return project ? shown(project) : null;
   }
 
   async createProject(
@@ -400,11 +417,12 @@ export class FileStore implements AppStore {
     if (role !== 'admin' && role !== 'owner' && role !== 'editor') throw new Error('editor permission required');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
-    if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
-    if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.githubRepo !== undefined || patch.githubBranch !== undefined || patch.autoBackupMinutes !== undefined) {
       if (role !== 'admin' && role !== 'owner') throw new Error('owner permission required');
     }
+    if (patch.autoBackupMinutes !== undefined && !(Number.isFinite(patch.autoBackupMinutes) && patch.autoBackupMinutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
+    if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
+    if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.githubRepo !== undefined) project.githubRepo = patch.githubRepo || undefined;
     if (patch.githubBranch !== undefined) project.githubBranch = patch.githubBranch || undefined;
     if (patch.autoBackupMinutes !== undefined) project.autoBackupMinutes = patch.autoBackupMinutes;
@@ -430,7 +448,9 @@ export class FileStore implements AppStore {
     const user = this.activeUser(tokenHash);
     const callerRole = this.roleOf(user, projectId);
     if (callerRole !== 'admin' && callerRole !== 'owner') throw new Error('owner permission required');
-    const target = this.state.users.find((u) => u.login === targetLogin.trim().toLowerCase() && u.status === 'active');
+    const target = this.state.users
+      .filter((u) => u.login === targetLogin.trim().toLowerCase() && u.status === 'active')
+      .sort((a, b) => b.lastLoginAt - a.lastLoginAt)[0];
     if (!target) throw new Error('member not found');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project || project.ownerId === target.id) throw new Error('user is already owner');
@@ -624,6 +644,7 @@ export class FileStore implements AppStore {
 export class ConvexStore implements AppStore {
   private client: ConvexHttpClient;
   private secret: string;
+  private touched = new Map<string, number>();
 
   constructor(url: string, internalSecret: string) {
     this.client = new ConvexHttpClient(url);
@@ -649,7 +670,14 @@ export class ConvexStore implements AppStore {
 
   async whoami(tokenHash: string): Promise<UserRecord | null> {
     const raw = await this.q<Record<string, unknown> | null>('auth:whoami', { tokenHash });
-    return raw ? this.normalizeUser(raw) : null;
+    if (!raw) return null;
+    const now = Date.now();
+    if (now - (this.touched.get(tokenHash) ?? 0) >= CLI_TOUCH_MS) {
+      this.touched.set(tokenHash, now);
+      if (this.touched.size > 10_000) this.touched.delete(this.touched.keys().next().value!);
+      void this.m('auth:touchCliToken', { tokenHash }).catch(() => {});
+    }
+    return this.normalizeUser(raw);
   }
 
   async signOut(tokenHash: string): Promise<void> {
@@ -672,12 +700,17 @@ export class ConvexStore implements AppStore {
     return this.q('projects:listDashboard', { tokenHash });
   }
 
-  async getAccess(tokenHash: string, projectId: string): Promise<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: UserRecord } | null> {
+  async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
     const res = await this.q<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: Record<string, unknown> } | null>('projects:getAccess', { tokenHash, projectId });
     return res ? { ...res, user: this.normalizeUser(res.user) } : null;
   }
 
-  getByShowToken(showToken: string): Promise<ProjectRecord | null> {
+  async getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null> {
+    const res = await this.q<{ project: ProjectRecord; role: Exclude<Role, 'show'>; user: Record<string, unknown> } | null>('projects:getAccessForUser', { secret: this.secret, userId, projectId });
+    return res ? { ...res, user: this.normalizeUser(res.user) } : null;
+  }
+
+  getByShowToken(showToken: string): Promise<ShownProject | null> {
     return this.q('projects:getByShowToken', { showToken });
   }
 

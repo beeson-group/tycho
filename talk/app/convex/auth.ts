@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { assertInternal, mutation, query, requireActiveUser } from './lib.ts';
+import { assertInternal, mutation, query, requireActiveUser, requireSessionUser } from './lib.ts';
 
 export const authenticateOAuth = mutation({
   args: {
@@ -20,25 +20,18 @@ export const authenticateOAuth = mutation({
     assertInternal(args.secret);
     const login = args.login.trim().toLowerCase();
     const now = Date.now();
-    let user = await ctx.db
+    const user = await ctx.db
       .query('users')
       .withIndex('by_provider_external', (q) => q.eq('provider', args.provider).eq('externalId', args.externalId))
       .first();
-    if (!user) {
-      const byLogin = await ctx.db
-        .query('users')
-        .withIndex('by_login', (q) => q.eq('login', login))
-        .collect();
-      user = byLogin.find((u) => u.provider === args.provider) ?? null;
-    }
     if (user) {
       if (user.status !== 'active') throw new Error('account disabled');
-      const role = args.isBootstrapAdmin ? 'admin' : user.role;
       await ctx.db.patch(user._id, {
+        login,
         name: args.name.trim() || user.name,
         email: args.email ?? user.email,
         avatarUrl: args.avatarUrl ?? user.avatarUrl,
-        role,
+        role: args.isBootstrapAdmin ? 'admin' : user.role,
         lastLoginAt: now,
       });
       await ctx.db.insert('sessions', {
@@ -47,7 +40,7 @@ export const authenticateOAuth = mutation({
         expiresAt: args.sessionExpiresAt,
         createdAt: now,
       });
-      return { user: { ...user, name: args.name.trim() || user.name, role } };
+      return { user: await ctx.db.get(user._id) };
     }
     const allowedEntry = await ctx.db
       .query('allowlist')
@@ -122,7 +115,7 @@ export const createCliToken = mutation({
     name: v.string(),
   },
   handler: async (ctx, args) => {
-    const user = await requireActiveUser(ctx.db, args.sessionTokenHash);
+    const user = await requireSessionUser(ctx.db, args.sessionTokenHash);
     const id = await ctx.db.insert('cliTokens', {
       tokenHash: args.cliTokenHash,
       userId: user._id,
@@ -131,6 +124,19 @@ export const createCliToken = mutation({
       createdAt: Date.now(),
     });
     return { id };
+  },
+});
+
+export const touchCliToken = mutation({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, args) => {
+    const cli = await ctx.db
+      .query('cliTokens')
+      .withIndex('by_token_hash', (q) => q.eq('tokenHash', args.tokenHash))
+      .first();
+    const now = Date.now();
+    if (cli && !cli.revoked && now - (cli.lastUsedAt ?? 0) >= 60_000) await ctx.db.patch(cli._id, { lastUsedAt: now });
+    return { ok: true };
   },
 });
 

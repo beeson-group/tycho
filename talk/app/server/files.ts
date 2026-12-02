@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
-import { hiddenSegment, servedSegment } from '../../src/edit/http.ts';
+import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { dirname, extname, join, sep } from 'node:path';
+import { servedSegment } from '../../src/edit/http.ts';
 import type { ProjectKind, ProjectSession } from '../../src/edit/project.ts';
 import { diff } from '../../src/session/patch.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -13,9 +13,90 @@ export type ProjectFileEntry = {
   kind: 'deck' | 'tex' | 'bib' | 'figure' | 'media' | 'other';
 };
 
+type Failure = { ok: false; status: number; error: string };
+
 const EDITABLE_ROOT = new Set(['index.html', 'preamble.tex', 'references.bib']);
 const EDITABLE_DIRS = new Set(['figures', 'media']);
 const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.txt', '.json', '.svg', '.sty', '.cls', '.md']);
+const RESERVED = new Set(['.session', '.git', '.slides-sync']);
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+const FILE_CLIENT = 'file-tree';
+let nextFileSeq = 1;
+
+export class ProjectPathError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const failure = (e: unknown): Failure => {
+  if (e instanceof ProjectPathError) return { ok: false, status: e.status, error: e.message };
+  throw e;
+};
+
+export function normalizeRelPath(relPath: string): string | null {
+  if (typeof relPath !== 'string' || relPath.includes('\0')) return null;
+  const parts = relPath.replace(/\\/g, '/').split('/').filter((p) => p !== '' && p !== '.');
+  if (!parts.length || parts.includes('..')) return null;
+  return parts.join('/');
+}
+
+export function assertSafeProjectPath(
+  root: string,
+  relPath: string,
+  options: { allowCreate?: boolean; allowHidden?: boolean; allowMeta?: boolean } = {},
+): { full: string; rel: string; parts: string[]; exists: boolean } {
+  const rel = normalizeRelPath(relPath);
+  if (!rel) throw new ProjectPathError(400, 'invalid file path');
+  const parts = rel.split('/');
+  for (const part of parts) {
+    if (RESERVED.has(part.toLowerCase())) throw new ProjectPathError(403, `${part} is reserved for the server`);
+    if (!options.allowHidden && !servedSegment(part)) throw new ProjectPathError(400, 'invalid file path');
+  }
+  if (!options.allowMeta && parts.length === 1 && parts[0].toLowerCase() === 'project.json') throw new ProjectPathError(403, 'project.json is written by the server only');
+  const realRoot = realpathSync.native(root);
+  let current = realRoot;
+  let exists = true;
+  for (let i = 0; i < parts.length; i++) {
+    const next = join(current, parts[i]);
+    let info;
+    try {
+      info = lstatSync(next);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new ProjectPathError(400, 'invalid file path');
+      if (!options.allowCreate) throw new ProjectPathError(404, 'file not found');
+      exists = false;
+      break;
+    }
+    if (info.isSymbolicLink()) throw new ProjectPathError(403, 'links are not followed in a project folder');
+    if (i < parts.length - 1 && !info.isDirectory()) throw new ProjectPathError(400, 'a folder of the path is a file');
+    current = next;
+  }
+  const real = realpathSync.native(current);
+  if (real !== realRoot && !real.startsWith(realRoot + sep)) throw new ProjectPathError(403, 'path escapes the project folder');
+  return { full: join(realRoot, ...parts), rel, parts, exists };
+}
+
+async function writeNoFollow(full: string, bytes: Buffer | string): Promise<void> {
+  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
+  try {
+    await handle.writeFile(bytes);
+  } finally {
+    await handle.close();
+  }
+}
+
+export function writeSafeProjectFileSync(root: string, relPath: string, text: string, options: { allowMeta?: boolean } = {}): void {
+  const { full } = assertSafeProjectPath(root, relPath, { allowCreate: true, ...options });
+  const fd = openSync(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
+  try {
+    writeFileSync(fd, text, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function escapeHtml(raw: string): string {
   return raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -26,33 +107,49 @@ export function blankDeckHtml(title: string): string {
   return `<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${safe}</title>
-  <link rel="stylesheet" href="theme/vendor/reveal/reveal.css">
-  <link rel="stylesheet" href="theme/beeson.css">
-  <script src="theme/mathjax-config.js"></script>
-  <script src="tex.js"></script>
-  <script defer src="theme/vendor/mathjax/tex-svg.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${safe}</title>
+<link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="brand/favicon-192x192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon-180x180.png">
+<link rel="stylesheet" href="theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="theme/beeson.css">
+<script>
+try {
+  const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('beeson-theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+} catch (e) {}
+</script>
+<script src="tex.js"></script>
+<script src="theme/mathjax-config.js"></script>
+<script src="theme/vendor/mathjax/tex-svg.js"></script>
 </head>
 <body>
-  <div class="reveal">
-    <div class="slides">
-      <section class="title">
-        <div class="backdrop" data-backdrop="tubes"></div>
-        <div class="title-text">
-          <h1>${safe}</h1>
-          <p class="sub">Beeson Group</p>
-        </div>
-      </section>
-      <section>
-        <h2>First slide</h2>
-        <p>Start editing here.</p>
-      </section>
-    </div>
+<div class="reveal">
+<div class="slides">
+<section class="title">
+  <div class="backdrop" data-backdrop="tubes"></div>
+  <div class="title-text">
+    <h1>${safe}</h1>
+    <p class="sub">Beeson Group</p>
   </div>
-  <script src="theme/vendor/reveal/reveal.js"></script>
-  <script src="theme/beeson.js"></script>
+</section>
+<section>
+  <h2>First slide</h2>
+  <p>Start editing here.</p>
+</section>
+</div>
+</div>
+<script src="theme/vendor/reveal/reveal.js"></script>
+<script src="theme/vendor/reveal/notes.js"></script>
+<script src="theme/vendor/reveal/highlight.js"></script>
+<script src="theme/vendor/tycho/tycho.js"></script>
+<script src="theme/vendor/three/three.js"></script>
+<script src="theme/beeson.js"></script>
+<script>Beeson.start({});</script>
 </body>
 </html>
 `;
@@ -74,7 +171,7 @@ export function initProjectFolder(
     }
     for (const dir of ['figures', 'demo']) {
       const src = join(options.repoRoot, dir);
-      if (existsSync(src)) cpSync(src, join(targetDir, dir), { recursive: true });
+      if (existsSync(src)) cpSync(src, join(targetDir, dir), { recursive: true, filter: (from) => !lstatSync(from).isSymbolicLink() });
     }
   } else {
     writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title), 'utf8');
@@ -85,29 +182,41 @@ export function initProjectFolder(
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
 }
 
+const SKIPPED_IN_COPY = new Set(['project.json', 'check', 'slides.pdf', 'slides.pptx']);
+
 export function duplicateProjectFolder(
   sourceDir: string,
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string },
+  options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer },
 ): void {
   mkdirSync(targetDir, { recursive: true });
-  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
-    if (hiddenSegment(entry.name) || entry.name === 'project.json' || entry.name === 'check' || entry.name === 'slides.pdf' || entry.name === 'slides.pptx') continue;
-    cpSync(join(sourceDir, entry.name), join(targetDir, entry.name), { recursive: true });
+  for (const name of readdirSyncSafe(sourceDir)) {
+    if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;
+    const from = join(sourceDir, name);
+    if (lstatSync(from).isSymbolicLink()) continue;
+    cpSync(from, join(targetDir, name), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
   }
-  if (!existsSync(join(targetDir, 'media'))) mkdirSync(join(targetDir, 'media'), { recursive: true });
-  if (!existsSync(join(targetDir, 'figures'))) mkdirSync(join(targetDir, 'figures'), { recursive: true });
+  if (options.deck) writeFileSync(join(targetDir, 'index.html'), options.deck);
+  mkdirSync(join(targetDir, 'media'), { recursive: true });
+  mkdirSync(join(targetDir, 'figures'), { recursive: true });
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
 }
 
-function validateRelativePath(relPath: string): string[] | null {
-  const clean = relPath.replace(/^\/+/, '');
-  if (!clean) return null;
-  const parts = clean.split('/');
+function readdirSyncSafe(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function editablePath(relPath: string): string | null {
+  const rel = normalizeRelPath(relPath);
+  if (!rel) return null;
+  const parts = rel.split('/');
   if (!parts.every(servedSegment)) return null;
-  if (parts.length === 1) return EDITABLE_ROOT.has(parts[0]) ? parts : null;
-  if (EDITABLE_DIRS.has(parts[0])) return parts;
-  return null;
+  if (parts.length === 1) return EDITABLE_ROOT.has(parts[0]) ? rel : null;
+  return EDITABLE_DIRS.has(parts[0]) ? rel : null;
 }
 
 function kindOf(relPath: string): ProjectFileEntry['kind'] {
@@ -120,20 +229,16 @@ function kindOf(relPath: string): ProjectFileEntry['kind'] {
 }
 
 export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]> {
-  const realRoot = await realpath(root);
+  const realRoot = realpathSync.native(root);
   const out: ProjectFileEntry[] = [];
   const walk = async (rel: string[]) => {
-    const dir = rel.length ? join(realRoot, ...rel) : realRoot;
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir(join(realRoot, ...rel), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
-      if (!servedSegment(entry.name)) continue;
+      if (!servedSegment(entry.name) || entry.isSymbolicLink()) continue;
       if (rel.length === 0 && !EDITABLE_ROOT.has(entry.name) && !EDITABLE_DIRS.has(entry.name)) continue;
       const next = [...rel, entry.name];
-      const full = join(realRoot, ...next);
-      const real = await realpath(full).catch(() => null);
-      if (!real || !real.startsWith(realRoot + sep) || relative(realRoot, real).split(sep).some(hiddenSegment)) continue;
-      const info = await stat(real).catch(() => null);
-      if (!info) continue;
+      const info = await lstat(join(realRoot, ...next)).catch(() => null);
+      if (!info || info.isSymbolicLink()) continue;
       if (info.isDirectory()) await walk(next);
       else if (info.isFile()) {
         const path = next.join('/');
@@ -150,9 +255,9 @@ export async function projectSizeBytes(root: string): Promise<number> {
   const walk = async (dir: string) => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
-      if (entry.name === '.git' || entry.name === 'node_modules') continue;
+      if (entry.name === '.git' || entry.name === 'node_modules' || entry.isSymbolicLink()) continue;
       const full = join(dir, entry.name);
-      const info = await stat(full).catch(() => null);
+      const info = await lstat(full).catch(() => null);
       if (!info) continue;
       if (info.isDirectory()) await walk(full);
       else if (info.isFile()) total += info.size;
@@ -162,17 +267,39 @@ export async function projectSizeBytes(root: string): Promise<number> {
   return total;
 }
 
+export async function statProjectFile(root: string, relPath: string): Promise<{ full: string; rel: string; size: number; isText: boolean } | null> {
+  const rel = editablePath(relPath);
+  if (!rel) return null;
+  try {
+    const { full } = assertSafeProjectPath(root, rel);
+    const info = lstatSync(full);
+    if (!info.isFile()) return null;
+    return { full, rel, size: info.size, isText: TEXT_EXTS.has(extname(rel).toLowerCase()) };
+  } catch (e) {
+    if (e instanceof ProjectPathError) return null;
+    throw e;
+  }
+}
+
 export async function readProjectFile(root: string, relPath: string): Promise<{ bytes: Buffer; isText: boolean } | null> {
-  const parts = validateRelativePath(relPath);
-  if (!parts) return null;
-  const realRoot = await realpath(root);
-  const full = join(realRoot, ...parts);
-  const real = await realpath(full).catch(() => null);
-  if (!real || !real.startsWith(realRoot + sep)) return null;
-  const info = await stat(real).catch(() => null);
-  if (!info || !info.isFile()) return null;
-  const bytes = await readFile(real);
-  return { bytes, isText: TEXT_EXTS.has(extname(relPath).toLowerCase()) };
+  const found = await statProjectFile(root, relPath);
+  if (!found) return null;
+  const handle = await open(found.full, constants.O_RDONLY | NOFOLLOW);
+  try {
+    return { bytes: await handle.readFile(), isText: found.isText };
+  } finally {
+    await handle.close();
+  }
+}
+
+export const readOnlyNoFollow = constants.O_RDONLY | NOFOLLOW;
+
+async function creatable(root: string, rel: string): Promise<string> {
+  const first = assertSafeProjectPath(root, rel, { allowCreate: true });
+  await mkdir(dirname(first.full), { recursive: true });
+  const checked = assertSafeProjectPath(root, rel, { allowCreate: true });
+  if (checked.exists && !lstatSync(checked.full).isFile()) throw new ProjectPathError(409, 'a folder has this name');
+  return checked.full;
 }
 
 export async function writeProjectFile(
@@ -182,33 +309,29 @@ export async function writeProjectFile(
   maxBytes: number,
   session?: ProjectSession,
   personId?: string,
-): Promise<{ ok: true; path: string; size: number } | { ok: false; status: number; error: string }> {
-  const parts = validateRelativePath(relPath);
-  if (!parts) return { ok: false, status: 400, error: 'file path is outside the editable project tree' };
+): Promise<{ ok: true; path: string; size: number } | Failure> {
+  const rel = editablePath(relPath);
+  if (!rel) return { ok: false, status: 400, error: 'file path is outside the editable project tree' };
   if (bytes.length > maxBytes) return { ok: false, status: 413, error: `file exceeds limit of ${Math.round(maxBytes / (1024 * 1024))} MB` };
-  const normalized = parts.join('/');
-  if (normalized === 'index.html' && session) {
-    const next = bytes.toString('utf8');
+  if (rel === 'index.html' && session) {
+    const next = bytes.toString('utf8').replace(/^\ufeff/, '');
     const before = session.authority.text;
     if (next !== before) {
-      const patches = diff(before, next);
-      session.authority.submit({ client: 'file-tree', seq: Date.now(), base: session.authority.version, patches }, personId ?? 'file');
+      const { answer } = session.authority.submit({ client: FILE_CLIENT, seq: nextFileSeq++, base: session.authority.version, patches: diff(before, next) }, personId ?? 'file');
+      if (!answer.ok) return { ok: false, status: 409, error: `the deck was not saved: ${answer.reason}` };
     }
-    return { ok: true, path: normalized, size: bytes.length };
+    return { ok: true, path: rel, size: bytes.length };
   }
-  const realRoot = await realpath(root);
-  const target = join(realRoot, ...parts);
-  await mkdir(dirname(target), { recursive: true });
-  const parentReal = await realpath(dirname(target));
-  if (parentReal !== realRoot && !parentReal.startsWith(realRoot + sep)) {
-    return { ok: false, status: 403, error: 'path escapes project folder' };
+  try {
+    await writeNoFollow(await creatable(root, rel), bytes);
+  } catch (e) {
+    return failure(e);
   }
-  await writeFile(target, bytes);
   if (session) {
-    if (normalized === 'preamble.tex' || normalized === 'references.bib') session.tex.sourceWritten();
-    if (normalized.startsWith('figures/')) session.figures.changed();
+    if (rel === 'preamble.tex' || rel === 'references.bib') session.tex.sourceWritten();
+    if (rel.startsWith('figures/')) session.figures.changed();
   }
-  return { ok: true, path: normalized, size: bytes.length };
+  return { ok: true, path: rel, size: bytes.length };
 }
 
 export async function renameProjectFile(
@@ -216,58 +339,41 @@ export async function renameProjectFile(
   fromPath: string,
   toPath: string,
   session?: ProjectSession,
-): Promise<{ ok: true; from: string; to: string } | { ok: false; status: number; error: string }> {
-  const fromParts = validateRelativePath(fromPath);
-  const toParts = validateRelativePath(toPath);
-  if (!fromParts || !toParts) return { ok: false, status: 400, error: 'invalid file path' };
-  if (fromParts.length === 1 || toParts.length === 1) return { ok: false, status: 400, error: 'root deck files cannot be renamed' };
-  const realRoot = await realpath(root);
-  const fromFull = await realpath(join(realRoot, ...fromParts)).catch(() => null);
-  if (!fromFull || !fromFull.startsWith(realRoot + sep)) return { ok: false, status: 404, error: 'source file not found' };
-  const toFull = join(realRoot, ...toParts);
-  await mkdir(dirname(toFull), { recursive: true });
-  const toParent = await realpath(dirname(toFull));
-  if (!toParent.startsWith(realRoot + sep)) return { ok: false, status: 403, error: 'destination escapes project folder' };
-  if (existsSync(toFull)) return { ok: false, status: 409, error: 'destination file already exists' };
-  await rename(fromFull, toFull);
-  if (session && (fromParts[0] === 'figures' || toParts[0] === 'figures')) session.figures.changed();
-  return { ok: true, from: fromParts.join('/'), to: toParts.join('/') };
+): Promise<{ ok: true; from: string; to: string } | Failure> {
+  const from = editablePath(fromPath);
+  const to = editablePath(toPath);
+  if (!from || !to) return { ok: false, status: 400, error: 'invalid file path' };
+  if (!from.includes('/') || !to.includes('/')) return { ok: false, status: 400, error: 'root deck files cannot be renamed' };
+  try {
+    const source = assertSafeProjectPath(root, from);
+    if (!lstatSync(source.full).isFile()) return { ok: false, status: 404, error: 'source file not found' };
+    const target = assertSafeProjectPath(root, to, { allowCreate: true });
+    if (target.exists) return { ok: false, status: 409, error: 'destination file already exists' };
+    const full = await creatable(root, to);
+    if (existsSync(full)) return { ok: false, status: 409, error: 'destination file already exists' };
+    await rename(source.full, full);
+  } catch (e) {
+    return failure(e);
+  }
+  if (session && (from.startsWith('figures/') || to.startsWith('figures/'))) session.figures.changed();
+  return { ok: true, from, to };
 }
 
-export async function deleteProjectFile(
-  root: string,
-  relPath: string,
-  session?: ProjectSession,
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const parts = validateRelativePath(relPath);
-  if (!parts) return { ok: false, status: 400, error: 'invalid file path' };
-  if (parts.length === 1) return { ok: false, status: 400, error: 'root deck files cannot be deleted' };
-  const realRoot = await realpath(root);
-  const full = await realpath(join(realRoot, ...parts)).catch(() => null);
-  if (!full || !full.startsWith(realRoot + sep)) return { ok: false, status: 404, error: 'file not found' };
-  const info = await stat(full).catch(() => null);
-  if (!info || !info.isFile()) return { ok: false, status: 404, error: 'file not found' };
-  await unlink(full);
-  if (session && parts[0] === 'figures') session.figures.changed();
+export async function deleteProjectFile(root: string, relPath: string, session?: ProjectSession): Promise<{ ok: true } | Failure> {
+  const rel = editablePath(relPath);
+  if (!rel) return { ok: false, status: 400, error: 'invalid file path' };
+  if (!rel.includes('/')) return { ok: false, status: 400, error: 'root deck files cannot be deleted' };
+  try {
+    const { full } = assertSafeProjectPath(root, rel);
+    if (!lstatSync(full).isFile()) return { ok: false, status: 404, error: 'file not found' };
+    await unlink(full);
+  } catch (e) {
+    return failure(e);
+  }
+  if (session && rel.startsWith('figures/')) session.figures.changed();
   return { ok: true };
 }
 
 export function deleteProjectFolder(dir: string): void {
   if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
-}
-
-export function ensureDir(dir: string): void {
-  mkdirSync(dir, { recursive: true });
-}
-
-export function moveProjectFileSync(from: string, to: string): void {
-  renameSync(from, to);
-}
-
-export async function removeDir(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
-}
-
-export function statProjectFileSync(path: string) {
-  return statSync(path);
 }

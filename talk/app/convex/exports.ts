@@ -40,6 +40,7 @@ export const updateJob = mutation({
   },
   handler: async (ctx, args) => {
     assertInternal(args.secret);
+    if (!(await ctx.db.get(args.jobId))) return { ok: true };
     await ctx.db.patch(args.jobId, {
       status: args.status,
       progress: args.progress,

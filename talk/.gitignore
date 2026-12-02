@@ -10,3 +10,4 @@ app/web/dist/
 app/convex/_generated/
 app/.convex/
 app/.env.local
+app/.data/

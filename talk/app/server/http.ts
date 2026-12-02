@@ -1,4 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
@@ -6,24 +7,60 @@ import { error, MIME, type Request, type Response } from '../../src/edit/http.ts
 import { personIdOf } from '../../src/edit/people.ts';
 import { cleanStem, type Caller, type ProjectKind } from '../../src/edit/project.ts';
 import { canEdit } from '../../src/session/protocol.ts';
-import { buildGithubAuthUrl, cookieHeader, currentUser, devSignIn, finishGithubOAuth, generateCliToken, sameOriginAllowed, SESSION_COOKIE } from './auth.ts';
+import {
+  apiWriteAllowed,
+  buildGithubAuthUrl,
+  cookieHeader,
+  currentUser,
+  devSignIn,
+  finishGithubOAuth,
+  generateCliToken,
+  mintProjectTicket,
+  parseCookies,
+  projectCookieName,
+  projectCookiePath,
+  SESSION_COOKIE,
+  verifyProjectTicket,
+} from './auth.ts';
 import type { ServerConfig } from './config.ts';
-import { deleteProjectFile, deleteProjectFolder, duplicateProjectFolder, initProjectFolder, listProjectFiles, projectSizeBytes, readProjectFile, renameProjectFile, writeProjectFile } from './files.ts';
+import {
+  deleteProjectFolder,
+  deleteProjectFile,
+  duplicateProjectFolder,
+  initProjectFolder,
+  listProjectFiles,
+  normalizeRelPath,
+  ProjectPathError,
+  projectSizeBytes,
+  readOnlyNoFollow,
+  readProjectFile,
+  renameProjectFile,
+  statProjectFile,
+  writeProjectFile,
+} from './files.ts';
 import { ProjectPool } from './pool.ts';
-import { createStore, type AppStore } from './store.ts';
-import { listThemeVersions, previewThemeMigration, upgradeProjectTheme } from './themes.ts';
+import { createStore, type AppStore, type ProjectAccess } from './store.ts';
+import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 
 export type RunningAppServer = {
   server: Server;
   url: string;
   port: number;
+  deckServer: Server | null;
+  deckPort: number | null;
+  deckOrigin: string | null;
   store: AppStore;
   pool: ProjectPool;
   close: () => Promise<void>;
 };
 
 const JSON_MAX = 16 * 1024 * 1024;
+const TICKET_TTL_MS = 60_000;
+const PROJECT_COOKIE_TTL_MS = 12 * 60 * 60 * 1000;
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
+const RAW_CSP = "default-src 'none'; sandbox";
 
 function writeJson(res: ServerResponse, status: number, data: unknown, extraHeaders: Record<string, string | string[]> = {}): void {
   const body = Buffer.from(JSON.stringify(data), 'utf8');
@@ -83,7 +120,9 @@ function toProjectRequest(req: IncomingMessage, pathname: string, query: string,
 
 function statusFromError(message: string): number {
   if (/sign in|unauthorized/i.test(message)) return 401;
-  if (/permission|disabled|denied|membership|cannot disable|already owner/i.test(message)) return 403;
+  if (/shutting down/i.test(message)) return 503;
+  if (/changed during/i.test(message)) return 409;
+  if (/permission|disabled|denied|membership|cannot disable|already owner|browser session/i.test(message)) return 403;
   if (/not found/i.test(message)) return 404;
   if (/too large/i.test(message)) return 413;
   return 400;
@@ -124,12 +163,30 @@ export async function startAppServer(
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const pool = new ProjectPool(config, log);
+  const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
+  const usedTickets = new Map<string, number>();
+  let closing = false;
+  let publicUrl = config.publicUrl;
+  let dashboardOrigin = '';
+  let deckOrigin: string | null = null;
+
+  const ticketFor = (access: ProjectAccess, ttl: number) =>
+    mintProjectTicket(ticketSecret, { uid: access.user.id, pid: access.project.id, role: access.role, name: access.user.name, exp: Date.now() + ttl });
+
+  async function recheck(tokenHash: string, projectId: string, allowed: (role: ProjectAccess['role']) => boolean): Promise<ProjectAccess | null> {
+    const again = await store.getAccess(tokenHash, projectId).catch(() => null);
+    return again && allowed(again.role) ? again : null;
+  }
+
+  const anyRole = () => true;
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? 'GET';
     const path = url.pathname;
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
-    if (method !== 'GET' && method !== 'HEAD' && !sameOriginAllowed(req, config)) {
+    if (!SAFE_METHODS.has(method) && !apiWriteAllowed(req, dashboardOrigin)) {
       writeJson(res, 403, { error: 'cross-origin write rejected' });
       return;
     }
@@ -145,6 +202,7 @@ export async function startAppServer(
         devAuth: config.devAuth,
         currentThemeVersion: config.currentThemeVersion,
         availableThemeVersions: listThemeVersions(config),
+        deckOrigin,
         limits: {
           idleEvictMs: config.idleEvictMs,
           exportConcurrency: config.exportConcurrency,
@@ -162,7 +220,7 @@ export async function startAppServer(
         return;
       }
       const invite = url.searchParams.get('invite') ?? undefined;
-      const { url: redirect, stateCookie } = buildGithubAuthUrl(config, invite);
+      const { url: redirect, stateCookie } = buildGithubAuthUrl({ ...config, publicUrl }, invite);
       res.writeHead(302, { Location: redirect, 'Set-Cookie': stateCookie, 'Cache-Control': 'no-store' });
       res.end();
       return;
@@ -172,7 +230,7 @@ export async function startAppServer(
       const code = url.searchParams.get('code') ?? '';
       const state = url.searchParams.get('state') ?? '';
       try {
-        const { sessionCookie, clearStateCookie } = await finishGithubOAuth(req, code, state, config, store);
+        const { sessionCookie, clearStateCookie } = await finishGithubOAuth(req, code, state, { ...config, publicUrl }, store);
         res.writeHead(302, { Location: '/', 'Set-Cookie': [sessionCookie, clearStateCookie], 'Cache-Control': 'no-store' });
         res.end();
       } catch (e) {
@@ -195,6 +253,7 @@ export async function startAppServer(
           name: typeof body.name === 'string' ? body.name : undefined,
           inviteToken: typeof body.inviteToken === 'string' ? body.inviteToken : undefined,
           isOrgMember: body.isOrgMember === true,
+          externalId: typeof body.externalId === 'string' ? body.externalId : undefined,
         },
         config,
         store,
@@ -270,7 +329,15 @@ export async function startAppServer(
           themeVersion: config.currentThemeVersion,
         });
         const dir = pool.projectDir(project.id);
-        initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot });
+        try {
+          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot });
+        } catch (e) {
+          log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
+          await store.deleteProject(auth.tokenHash, project.id).catch(() => {});
+          deleteProjectFolder(dir);
+          writeJson(res, 500, { error: 'the project folder could not be created' });
+          return;
+        }
         const sizeBytes = await projectSizeBytes(dir);
         const updated = await store.updateProject(auth.tokenHash, project.id, { sizeBytes });
         writeJson(res, 201, { project: { ...updated, role: 'owner' } });
@@ -312,6 +379,10 @@ export async function startAppServer(
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
+          if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
+            writeJson(res, 403, { error: 'editor permission required' });
+            return;
+          }
           const updated = await store.updateProject(auth.tokenHash, project.id, {
             ...(typeof body.title === 'string' ? { title: body.title } : {}),
             ...(typeof body.githubRepo === 'string' ? { githubRepo: body.githubRepo } : {}),
@@ -323,15 +394,24 @@ export async function startAppServer(
         }
         if (method === 'DELETE') {
           await store.deleteProject(auth.tokenHash, project.id);
-          await pool.evict(project.id);
-          deleteProjectFolder(dir);
+          await pool.remove(project.id);
           writeJson(res, 200, { ok: true });
           return;
         }
       }
 
+      if (sub === 'ticket' && method === 'POST') {
+        const ticket = ticketFor(access, TICKET_TTL_MS);
+        writeJson(res, 200, { ticket, launchUrl: `${deckOrigin ?? dashboardOrigin}/p/${encodeURIComponent(project.id)}/.auth?ticket=${encodeURIComponent(ticket)}` });
+        return;
+      }
+
       if (sub === 'duplicate' && method === 'POST') {
         const body = await readJsonBody(req);
+        if (!(await recheck(auth.tokenHash, project.id, anyRole))) {
+          writeJson(res, 404, { error: 'project not found' });
+          return;
+        }
         const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : `${project.title} (Copy)`;
         const slug = `${cleanStem(title, 'talk')}-${randomBytes(3).toString('hex')}`;
         const copy = await store.createProject(auth.tokenHash, {
@@ -341,7 +421,17 @@ export async function startAppServer(
           themeVersion: project.themeVersion,
         });
         const copyDir = pool.projectDir(copy.id);
-        duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion });
+        try {
+          const source = await pool.loaded(project.id, project.slug, project.themeVersion);
+          const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
+          duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck });
+        } catch (e) {
+          log(`could not duplicate ${project.id}: ${(e as Error).message}`);
+          await store.deleteProject(auth.tokenHash, copy.id).catch(() => {});
+          deleteProjectFolder(copyDir);
+          writeJson(res, 500, { error: 'the project could not be duplicated' });
+          return;
+        }
         const sizeBytes = await projectSizeBytes(copyDir);
         const updated = await store.updateProject(auth.tokenHash, copy.id, { sizeBytes });
         writeJson(res, 201, { project: { ...updated, role: 'owner' } });
@@ -379,14 +469,14 @@ export async function startAppServer(
         const result = await store.setShowLink(auth.tokenHash, project.id, enabled, token);
         writeJson(res, 200, {
           ...result,
-          url: result.showLinkEnabled && result.showLinkToken ? `${config.publicUrl}/s/${result.showLinkToken}/` : null,
+          url: result.showLinkEnabled && result.showLinkToken ? `${deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
         });
         return;
       }
 
       if (sub === 'theme-upgrade') {
-        const session = pool.get(project.id, project.slug, project.themeVersion);
         if (method === 'GET') {
+          const session = await pool.get(project.id, project.slug, project.themeVersion);
           const preview = previewThemeMigration(session.authority.text);
           writeJson(res, 200, {
             currentVersion: project.themeVersion,
@@ -401,7 +491,16 @@ export async function startAppServer(
             return;
           }
           const body = await readJsonBody(req);
-          const targetVersion = typeof body.targetVersion === 'string' && body.targetVersion.trim() ? body.targetVersion.trim() : config.currentThemeVersion;
+          const targetVersion = themeVersionOf(config, body.targetVersion);
+          if (!targetVersion) {
+            writeJson(res, 400, { error: 'this theme version is not installed on the server' });
+            return;
+          }
+          if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
+            writeJson(res, 403, { error: 'editor permission required' });
+            return;
+          }
+          const session = await pool.get(project.id, project.slug, project.themeVersion);
           const result = await upgradeProjectTheme(session, targetVersion, personIdOf(auth.user.id));
           await store.updateProject(auth.tokenHash, project.id, { themeVersion: targetVersion });
           await pool.evict(project.id);
@@ -423,7 +522,11 @@ export async function startAppServer(
           return;
         }
         const body = await readJsonBody(req);
-        const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+        if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const session = await pool.loaded(project.id, project.slug, project.themeVersion);
         const result = await renameProjectFile(dir, String(body.from ?? ''), String(body.to ?? ''), session);
         if (!result.ok) {
           writeJson(res, result.status, { error: result.error });
@@ -439,15 +542,33 @@ export async function startAppServer(
           .split('/')
           .map((s) => decodeURIComponent(s))
           .join('/');
+        if (method === 'GET' && url.searchParams.get('raw') === '1') {
+          const file = await statProjectFile(dir, relPath);
+          if (!file) {
+            writeJson(res, 404, { error: 'file not found' });
+            return;
+          }
+          const handle = await open(file.full, readOnlyNoFollow).catch(() => null);
+          if (!handle) {
+            writeJson(res, 404, { error: 'file not found' });
+            return;
+          }
+          const stream = handle.createReadStream();
+          stream.on('error', () => res.destroy());
+          res.writeHead(200, {
+            'Content-Type': MIME[extname(file.rel).toLowerCase()] ?? 'application/octet-stream',
+            'Content-Length': String(file.size),
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': RAW_CSP,
+          });
+          stream.pipe(res);
+          res.on('close', () => stream.destroy());
+          return;
+        }
         if (method === 'GET') {
           const found = await readProjectFile(dir, relPath);
           if (!found) {
             writeJson(res, 404, { error: 'file not found' });
-            return;
-          }
-          if (url.searchParams.get('raw') === '1') {
-            res.writeHead(200, { 'Content-Type': MIME[extname(relPath).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': String(found.bytes.length), 'Cache-Control': 'no-store' });
-            res.end(found.bytes);
             return;
           }
           writeJson(res, 200, {
@@ -464,7 +585,11 @@ export async function startAppServer(
             return;
           }
           const bytes = await readBody(req, config.uploadMaxBytes);
-          const session = pool.isLoaded(project.id) || relPath === 'index.html' ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+          if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
+            writeJson(res, 403, { error: 'editor permission required' });
+            return;
+          }
+          const session = normalizeRelPath(relPath) === 'index.html' ? await pool.get(project.id, project.slug, project.themeVersion) : await pool.loaded(project.id, project.slug, project.themeVersion);
           const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
           if (!result.ok) {
             writeJson(res, result.status, { error: result.error });
@@ -478,7 +603,7 @@ export async function startAppServer(
             writeJson(res, 403, { error: 'editor permission required' });
             return;
           }
-          const session = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+          const session = await pool.loaded(project.id, project.slug, project.themeVersion);
           const result = await deleteProjectFile(dir, relPath, session);
           if (!result.ok) {
             writeJson(res, result.status, { error: result.error });
@@ -501,12 +626,16 @@ export async function startAppServer(
           writeJson(res, 400, { error: 'sourceProjectId and slideHtml are required' });
           return;
         }
+        if (!(await recheck(auth.tokenHash, project.id, canEdit))) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
         const sourceAccess = await store.getAccess(auth.tokenHash, sourceProjectId);
         if (!sourceAccess) {
           writeJson(res, 403, { error: 'no read access to source project' });
           return;
         }
-        const targetSession = pool.isLoaded(project.id) ? pool.get(project.id, project.slug, project.themeVersion) : undefined;
+        const targetSession = await pool.loaded(project.id, project.slug, project.themeVersion);
         const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession);
         writeJson(res, 200, transferred);
         return;
@@ -572,7 +701,7 @@ export async function startAppServer(
           const maxUses = Number.isInteger(body.maxUses) ? Number(body.maxUses) : 1;
           const expiresAt = typeof body.expiresInDays === 'number' && body.expiresInDays > 0 ? Date.now() + body.expiresInDays * 86400 * 1000 : undefined;
           const created = await store.createInvite(auth.tokenHash, token, maxUses, expiresAt);
-          writeJson(res, 201, { ...created, url: `${config.publicUrl}/login?invite=${encodeURIComponent(created.token)}` });
+          writeJson(res, 201, { ...created, url: `${publicUrl}/login?invite=${encodeURIComponent(created.token)}` });
           return;
         }
       }
@@ -587,31 +716,61 @@ export async function startAppServer(
     writeJson(res, 404, { error: 'not found' });
   }
 
-  async function onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const rawUrl = req.url ?? '/';
-    const url = new URL(rawUrl, `http://${req.headers.host || '127.0.0.1'}`);
-    const pathname = url.pathname;
-    const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+  function rawQueryWithout(search: string, name: string): string {
+    const kept = search
+      .replace(/^\?/, '')
+      .split('&')
+      .filter((part) => part && part.split('=')[0] !== name);
+    return kept.length ? `?${kept.join('&')}` : '';
+  }
 
-    if (pathname.startsWith('/api/')) {
-      try {
-        await handleApi(req, res, url);
-      } catch (e) {
-        const message = (e as Error).message || 'request failed';
-        writeJson(res, statusFromError(message), { error: message });
-      }
+  async function projectCaller(req: IncomingMessage, projectId: string, deck: boolean): Promise<ProjectAccess | 'none' | null> {
+    const bearer = await currentUser(req, store, deck);
+    if (bearer) return store.getAccess(bearer.tokenHash, projectId);
+    const raw = parseCookies(req.headers.cookie)[projectCookieName(projectId)];
+    const claims = raw ? verifyProjectTicket(ticketSecret, raw, projectId) : null;
+    if (claims) return store.getAccessForUser(claims.uid, projectId);
+    return 'none';
+  }
+
+  async function serveProjectRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, deck: boolean): Promise<void> {
+    const projectId = decodeURIComponent(match[1]);
+    const base = `/p/${encodeURIComponent(projectId)}`;
+    if (!match[2]) {
+      res.writeHead(302, { Location: `${base}/${url.search}` });
+      res.end();
       return;
     }
-
-    const projectRoute = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
-    if (projectRoute) {
-      const projectId = decodeURIComponent(projectRoute[1]);
-      if (!projectRoute[2]) {
-        res.writeHead(302, { Location: `/p/${encodeURIComponent(projectId)}/${url.search}` });
-        res.end();
+    const rest = match[2].slice(1);
+    if (rest === '.auth') {
+      const claims = verifyProjectTicket(ticketSecret, url.searchParams.get('ticket') ?? '', projectId);
+      const now = Date.now();
+      for (const [nonce, exp] of usedTickets) if (exp <= now) usedTickets.delete(nonce);
+      if (!claims || usedTickets.has(claims.n)) {
+        sendResponse(req, res, error(401, 'this link has expired, open the deck again from the dashboard'));
         return;
       }
-      const rest = projectRoute[2].slice(1);
+      usedTickets.set(claims.n, claims.exp);
+      const access = await store.getAccessForUser(claims.uid, projectId);
+      if (!access) {
+        sendResponse(req, res, error(403, 'access denied'));
+        return;
+      }
+      const secure = (deckOrigin ?? publicUrl).startsWith('https://') || config.secureCookies;
+      res.writeHead(302, {
+        Location: `${base}/index.html${rawQueryWithout(url.search, 'ticket')}`,
+        'Set-Cookie': cookieHeader(projectCookieName(projectId), ticketFor(access, PROJECT_COOKIE_TTL_MS), {
+          maxAge: Math.floor(PROJECT_COOKIE_TTL_MS / 1000),
+          secure,
+          path: projectCookiePath(projectId),
+        }),
+        'Referrer-Policy': 'no-referrer',
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
+    if (!deck && deckOrigin) {
       const auth = await currentUser(req, store);
       if (!auth) {
         sendResponse(req, res, error(401, 'sign in required'));
@@ -622,79 +781,155 @@ export async function startAppServer(
         sendResponse(req, res, error(403, 'access denied'));
         return;
       }
-      const limit = req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
-      let body: Buffer;
+      const query = rawQueryWithout(url.search, 'ticket').replace(/^\?/, '&');
+      res.writeHead(302, { Location: `${deckOrigin}${base}/.auth?ticket=${encodeURIComponent(ticketFor(access, TICKET_TTL_MS))}${query}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      res.end();
+      return;
+    }
+    const access = await projectCaller(req, projectId, deck);
+    if (access === 'none') {
+      sendResponse(req, res, error(401, 'sign in required'));
+      return;
+    }
+    if (!access) {
+      sendResponse(req, res, error(403, 'access denied'));
+      return;
+    }
+    const limit = req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
+    let body: Buffer;
+    try {
+      body = await readBody(req, limit);
+    } catch {
+      sendResponse(req, res, error(413, 'the body is too large'));
+      return;
+    }
+    const again = await projectCaller(req, projectId, deck);
+    if (!again || again === 'none' || again.role !== access.role) {
+      sendResponse(req, res, error(403, 'access denied'));
+      return;
+    }
+    const session = await pool.get(again.project.id, again.project.slug, again.project.themeVersion);
+    const caller: Caller = { userId: again.user.id, name: again.user.name, role: again.role, direct: true };
+    const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+    const response = await session.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
+    sendResponse(req, res, { ...response, headers: { ...protect(response.headers), 'x-edit-command': '1' } });
+  }
+
+  function protect(headers: Record<string, string>): Record<string, string> {
+    if (deckOrigin || Object.keys(headers).some((k) => k.toLowerCase() === 'content-security-policy')) return headers;
+    return { ...headers, 'Content-Security-Policy': SHARED_ORIGIN_CSP };
+  }
+
+  async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, deck: boolean): Promise<void> {
+    if (!deck && deckOrigin) {
+      res.writeHead(302, { Location: `${deckOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    const showToken = decodeURIComponent(match[1]);
+    if (!match[2]) {
+      res.writeHead(302, { Location: `/s/${encodeURIComponent(showToken)}/${url.search}` });
+      res.end();
+      return;
+    }
+    const project = await store.getByShowToken(showToken);
+    if (!project) {
+      sendResponse(req, res, error(404, 'show link not found'));
+      return;
+    }
+    const session = await pool.get(project.id, project.slug, project.themeVersion);
+    const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
+    const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+    const response = await session.handle(toProjectRequest(req, url.pathname, query, Buffer.alloc(0)), match[2].slice(1), caller);
+    sendResponse(req, res, { ...response, headers: protect(response.headers) });
+  }
+
+  async function onRequest(req: IncomingMessage, res: ServerResponse, deck: boolean): Promise<void> {
+    if (closing) {
+      writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
+      return;
+    }
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const pathname = url.pathname;
+
+    if (!deck && pathname.startsWith('/api/')) {
       try {
-        body = await readBody(req, limit);
-      } catch {
-        sendResponse(req, res, error(413, 'the body is too large'));
-        return;
+        await handleApi(req, res, url);
+      } catch (e) {
+        const message = (e as Error).message || 'request failed';
+        writeJson(res, e instanceof ProjectPathError ? e.status : statusFromError(message), { error: message });
       }
-      const session = pool.get(access.project.id, access.project.slug, access.project.themeVersion);
-      const caller: Caller = { userId: auth.user.id, name: auth.user.name, role: access.role, direct: true };
-      const response = await session.handle(toProjectRequest(req, pathname, query, body), rest, caller);
-      sendResponse(req, res, { ...response, headers: { ...response.headers, 'x-edit-command': '1' } });
+      return;
+    }
+
+    const projectRoute = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
+    if (projectRoute) {
+      try {
+        await serveProjectRoute(req, res, url, projectRoute, deck);
+      } catch (e) {
+        const message = (e as Error).message || 'request failed';
+        sendResponse(req, res, error(statusFromError(message), message));
+      }
       return;
     }
 
     const showRoute = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
     if (showRoute) {
-      const showToken = decodeURIComponent(showRoute[1]);
-      if (!showRoute[2]) {
-        res.writeHead(302, { Location: `/s/${encodeURIComponent(showToken)}/${url.search}` });
-        res.end();
-        return;
-      }
-      const rest = showRoute[2].slice(1);
-      const project = await store.getByShowToken(showToken);
-      if (!project) {
-        sendResponse(req, res, error(404, 'show link not found'));
-        return;
-      }
-      const session = pool.get(project.id, project.slug, project.themeVersion);
-      const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
-      const response = await session.handle(toProjectRequest(req, pathname, query, Buffer.alloc(0)), rest, caller);
-      sendResponse(req, res, response);
+      await serveShowRoute(req, res, url, showRoute, deck);
       return;
     }
 
-    if (serveStaticSpa(req, res, config.webDistDir, pathname)) return;
+    if (!deck && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
 
     writeJson(res, 404, { error: 'not found' });
   }
 
-  const server = createServer((req, res) => {
-    void onRequest(req, res).catch((e) => {
-      log(`request failed: ${(e as Error).message}`);
-      if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
-      else res.destroy();
+  const listen = async (port: number, deck: boolean): Promise<{ server: Server; port: number }> => {
+    const server = createServer((req, res) => {
+      void onRequest(req, res, deck).catch((e) => {
+        log(`request failed: ${(e as Error).message}`);
+        if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
+        else res.destroy();
+      });
     });
-  });
-  server.headersTimeout = 20_000;
-  server.requestTimeout = 120_000;
+    server.headersTimeout = 20_000;
+    server.requestTimeout = 120_000;
+    await new Promise<void>((done, fail) => {
+      server.once('error', fail);
+      server.listen(port, config.host, () => {
+        server.removeListener('error', fail);
+        done();
+      });
+    });
+    return { server, port: (server.address() as { port: number }).port };
+  };
 
-  await new Promise<void>((done, fail) => {
-    server.once('error', fail);
-    server.listen(config.port, config.host, () => {
-      server.removeListener('error', fail);
-      done();
-    });
-  });
-  const addr = server.address() as { port: number };
-  const url = `http://${config.host}:${addr.port}`;
+  const main = await listen(config.port, false);
+  const url = `http://${config.host}:${main.port}`;
+  if (config.port === 0 && /:0$/.test(publicUrl)) publicUrl = url;
+  dashboardOrigin = new URL(publicUrl).origin;
+  const deckListener = config.deckPort === null ? null : await listen(config.deckPort, true);
+  if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
+  else log('decks are served from the origin of the dashboard; set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN to isolate them on their own origin');
+  const servers = [main.server, ...(deckListener ? [deckListener.server] : [])];
 
   return {
-    server,
+    server: main.server,
     url,
-    port: addr.port,
+    port: main.port,
+    deckServer: deckListener?.server ?? null,
+    deckPort: deckListener?.port ?? null,
+    deckOrigin,
     store,
     pool,
     close: async () => {
+      closing = true;
+      const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
+      const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
+      force.unref();
       await pool.closeAll();
-      await new Promise<void>((done) => {
-        server.close(() => done());
-        setTimeout(() => server.closeAllConnections(), 300).unref();
-      });
+      await stopped;
+      clearTimeout(force);
     },
   };
 }

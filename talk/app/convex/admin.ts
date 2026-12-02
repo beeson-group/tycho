@@ -61,6 +61,8 @@ export const reassignProjectOwner = mutation({
     await requireAdmin(ctx.db, args.tokenHash);
     const target = await ctx.db.get(args.newOwnerId);
     if (!target || target.status !== 'active') throw new Error('new owner must be active');
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.archived) throw new Error('project not found');
     const existing = await ctx.db
       .query('memberships')
       .withIndex('by_project_user', (q) => q.eq('projectId', args.projectId).eq('userId', args.newOwnerId))

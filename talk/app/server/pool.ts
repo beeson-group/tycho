@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
+import { deleteProjectFolder } from './files.ts';
 import { resolveTheme } from './themes.ts';
 
 type Entry = {
@@ -13,7 +14,10 @@ export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
   private readonly active = new Map<string, Entry>();
+  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly deleting = new Set<string>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
+  private closed = false;
 
   constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`)) {
     this.config = config;
@@ -39,33 +43,64 @@ export class ProjectPool {
     return this.active.has(projectId);
   }
 
-  get(projectId: string, name: string, themeVersion: string): ProjectSession {
-    const existing = this.active.get(projectId);
-    if (existing && existing.themeVersion === themeVersion) return existing.session;
-    if (existing) void existing.session.close();
-    const resolved = resolveTheme(this.config, themeVersion);
-    const session = openProject({
-      root: this.projectDir(projectId),
-      name,
-      overlays: resolved.overlays,
-      managed: true,
-      limits: {
-        mediaMax: this.config.uploadMaxBytes,
-      },
-      history: {
-        maxBytes: this.config.historyMaxBytes,
-      },
-      log: (m) => this.log(`[${projectId}] ${m}`),
+  private serial<T>(projectId: string, work: () => T | Promise<T>): Promise<T> {
+    const run = (this.inFlight.get(projectId) ?? Promise.resolve()).then(work);
+    const settled = run.then(
+      () => {},
+      () => {},
+    );
+    this.inFlight.set(projectId, settled);
+    void settled.then(() => {
+      if (this.inFlight.get(projectId) === settled) this.inFlight.delete(projectId);
     });
-    this.active.set(projectId, { projectId, themeVersion, session });
-    return session;
+    return run;
   }
 
-  async evict(projectId: string): Promise<void> {
-    const entry = this.active.get(projectId);
-    if (!entry) return;
-    this.active.delete(projectId);
-    await entry.session.close();
+  async get(projectId: string, name: string, themeVersion: string): Promise<ProjectSession> {
+    const existing = this.active.get(projectId);
+    if (existing && existing.themeVersion === themeVersion && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return existing.session;
+    return this.serial(projectId, async () => {
+      if (this.closed) throw new Error('the server is shutting down');
+      if (this.deleting.has(projectId)) throw new Error('project not found');
+      const current = this.active.get(projectId);
+      if (current && current.themeVersion === themeVersion) return current.session;
+      if (current) {
+        await current.session.close();
+        this.active.delete(projectId);
+      }
+      const resolved = resolveTheme(this.config, themeVersion);
+      const session = openProject({
+        root: this.projectDir(projectId),
+        name,
+        overlays: resolved.overlays,
+        managed: true,
+        limits: { mediaMax: this.config.uploadMaxBytes },
+        history: { maxBytes: this.config.historyMaxBytes },
+        comments: { maxThreads: this.config.commentThreadsMax },
+        log: (m) => this.log(`[${projectId}] ${m}`),
+      });
+      this.active.set(projectId, { projectId, themeVersion, session });
+      return session;
+    });
+  }
+
+  async loaded(projectId: string, name: string, themeVersion: string): Promise<ProjectSession | undefined> {
+    return this.isLoaded(projectId) ? this.get(projectId, name, themeVersion) : undefined;
+  }
+
+  evict(projectId: string): Promise<void> {
+    return this.serial(projectId, async () => {
+      const entry = this.active.get(projectId);
+      if (!entry) return;
+      await entry.session.close();
+      if (this.active.get(projectId) === entry) this.active.delete(projectId);
+    });
+  }
+
+  async remove(projectId: string): Promise<void> {
+    this.deleting.add(projectId);
+    await this.evict(projectId);
+    await this.serial(projectId, () => deleteProjectFolder(this.projectDir(projectId)));
   }
 
   async disconnectUser(projectId: string, userId: string, by: string | null = null): Promise<void> {
@@ -80,21 +115,25 @@ export class ProjectPool {
 
   async sweepIdle(now = Date.now()): Promise<string[]> {
     if (this.config.idleEvictMs <= 0) return [];
+    const idle = (entry: Entry) => entry.session.activeClients() === 0 && now - entry.session.lastActiveAt() >= this.config.idleEvictMs;
     const evicted: string[] = [];
     for (const [id, entry] of [...this.active.entries()]) {
-      if (entry.session.activeClients() > 0) continue;
-      if (now - entry.session.lastActiveAt() < this.config.idleEvictMs) continue;
-      this.active.delete(id);
-      await entry.session.close();
-      evicted.push(id);
+      if (!idle(entry)) continue;
+      const done = await this.serial(id, async () => {
+        if (this.active.get(id) !== entry || !idle(entry)) return false;
+        await entry.session.close();
+        if (this.active.get(id) === entry) this.active.delete(id);
+        return true;
+      });
+      if (done) evicted.push(id);
     }
     return evicted;
   }
 
   async closeAll(): Promise<void> {
+    this.closed = true;
     if (this.sweeper) clearInterval(this.sweeper);
-    const entries = [...this.active.values()];
-    this.active.clear();
-    await Promise.all(entries.map((e) => e.session.close()));
+    const ids = new Set([...this.active.keys(), ...this.inFlight.keys()]);
+    await Promise.all([...ids].map((id) => this.evict(id)));
   }
 }

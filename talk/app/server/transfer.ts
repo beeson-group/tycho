@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, sep } from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { constants, lstatSync } from 'node:fs';
+import { mkdir, open } from 'node:fs/promises';
+import { dirname, extname } from 'node:path';
+import { figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
-import { fileInside, segmentsOf } from '../../src/edit/http.ts';
+import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
+import { assertSafeProjectPath, ProjectPathError } from './files.ts';
 
 export type TransferResult = {
   slideHtml: string;
@@ -22,24 +24,56 @@ const ASSET_ATTRS: Record<string, string[]> = {
   track: ['src'],
 };
 
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+const TABLE = /(table(?:\[[^\]]*\])?\s*\{)([^}]+)(\})/g;
 
-async function copyUniqueFile(sourceFile: string, targetRoot: string, relTarget: string): Promise<string> {
-  const bytes = readFileSync(sourceFile);
+const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+
+async function readInside(root: string, rel: string): Promise<Buffer | null> {
+  try {
+    const { full } = assertSafeProjectPath(root, rel);
+    if (!lstatSync(full).isFile()) return null;
+    const handle = await open(full, constants.O_RDONLY | NOFOLLOW);
+    try {
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  } catch (e) {
+    if (e instanceof ProjectPathError) return null;
+    throw e;
+  }
+}
+
+async function writeInside(root: string, rel: string, bytes: Buffer | string, exclusive: boolean): Promise<void> {
+  const first = assertSafeProjectPath(root, rel, { allowCreate: true });
+  await mkdir(dirname(first.full), { recursive: true });
+  const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
+  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NOFOLLOW, 0o644);
+  try {
+    await handle.writeFile(bytes);
+  } finally {
+    await handle.close();
+  }
+}
+
+const candidateOf = (rel: string, i: number) => {
+  if (i === 0) return rel;
+  const ext = extname(rel);
+  return `${ext ? rel.slice(0, -ext.length) : rel}-${i + 1}${ext}`;
+};
+
+async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string): Promise<string> {
   const hash = sha256(bytes);
-  const ext = extname(relTarget);
-  const stem = ext ? relTarget.slice(0, -ext.length) : relTarget;
-  const realTarget = await realpath(targetRoot);
   for (let i = 0; i < 1000; i++) {
-    const candidate = i === 0 ? relTarget : `${stem}-${i + 1}${ext}`;
-    const full = join(realTarget, ...candidate.split('/'));
-    if (!full.startsWith(realTarget + sep)) throw new Error('target path escapes folder');
-    if (existsSync(full)) {
-      if (sha256(readFileSync(full)) === hash) return candidate;
+    const candidate = candidateOf(relTarget, i);
+    const existing = await readInside(targetRoot, candidate);
+    if (existing) {
+      if (sha256(existing) === hash) return candidate;
       continue;
     }
-    mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, bytes);
+    if (assertSafeProjectPath(targetRoot, candidate, { allowCreate: true }).exists) continue;
+    await writeInside(targetRoot, candidate, bytes, true);
     return candidate;
   }
   throw new Error(`too many colliding files for ${relTarget}`);
@@ -104,17 +138,12 @@ export async function transferSlideAssets(
       if ((attrs.includes(a.name) || a.name === 'data-trajectories') && decoded && !/^(?:https?:|data:|blob:|theme\/|brand\/)/i.test(decoded)) {
         const cleanRel = decoded.replace(/[?#].*$/, '');
         const segments = segmentsOf(cleanRel);
-        if (segments) {
-          const sourceFile = await fileInside(sourceRoot, segments);
-          if (sourceFile) {
-            const relNorm = segments.join('/');
-            const copied = await copyUniqueFile(sourceFile, targetRoot, relNorm);
-            copiedMedia.push({ from: relNorm, to: copied });
-            if (copied !== relNorm) {
-              const suffix = decoded.slice(cleanRel.length);
-              edits.push({ start: a.start, end: a.end, text: `${a.name}="${copied}${suffix}"` });
-            }
-          }
+        const bytes = segments ? await readInside(sourceRoot, segments.join('/')) : null;
+        if (segments && bytes) {
+          const relNorm = segments.join('/');
+          const copied = await copyUnique(bytes, targetRoot, relNorm);
+          copiedMedia.push({ from: relNorm, to: copied });
+          if (copied !== relNorm) edits.push({ start: a.start, end: a.end, text: `${a.name}="${copied}${decoded.slice(cleanRel.length)}"` });
         }
       }
       if (t.name === 'cite' && a.name === 'data-key' && decoded) {
@@ -129,29 +158,46 @@ export async function transferSlideAssets(
 
   const renamedFigures = new Map<string, string>();
   for (const figName of figureNames) {
-    const texFile = await fileInside(sourceRoot, ['figures', `${figName}.tex`]);
-    const jsFile = await fileInside(sourceRoot, ['figures', `${figName}.js`]);
-    let targetName = figName;
-    if (texFile) {
-      const copiedTex = await copyUniqueFile(texFile, targetRoot, `figures/${figName}.tex`);
-      targetName = copiedTex.replace(/^figures\//, '').replace(/\.tex$/, '');
-      copiedFigures.push({ from: `figures/${figName}.tex`, to: copiedTex });
-      const texBody = readFileSync(texFile, 'utf8');
-      for (const m of texBody.matchAll(/table(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)) {
-        const csvRel = m[1].trim();
+    const texBytes = await readInside(sourceRoot, `figures/${figName}.tex`);
+    const jsBytes = await readInside(sourceRoot, `figures/${figName}.js`);
+    if (!texBytes && !jsBytes) continue;
+    let tex = texBytes?.toString('utf8') ?? null;
+    if (tex !== null) {
+      const csvRenames = new Map<string, string>();
+      for (const m of tex.matchAll(TABLE)) {
+        const csvRel = m[2].trim();
         const csvSegs = segmentsOf(csvRel);
-        if (!csvSegs) continue;
-        const csvSrc = await fileInside(sourceRoot, csvSegs);
-        if (csvSrc) {
-          const copiedCsv = await copyUniqueFile(csvSrc, targetRoot, csvSegs.join('/'));
-          copiedMedia.push({ from: csvSegs.join('/'), to: copiedCsv });
-        }
+        if (!csvSegs || csvRenames.has(csvRel)) continue;
+        const csvBytes = await readInside(sourceRoot, csvSegs.join('/'));
+        if (!csvBytes) continue;
+        const copiedCsv = await copyUnique(csvBytes, targetRoot, csvSegs.join('/'));
+        copiedMedia.push({ from: csvSegs.join('/'), to: copiedCsv });
+        if (copiedCsv !== csvRel) csvRenames.set(csvRel, copiedCsv);
+      }
+      if (csvRenames.size) tex = tex.replace(TABLE, (all, open: string, path: string, close: string) => (csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}${close}` : all));
+    }
+    const figure = jsBytes ? parseFigure(jsBytes.toString('utf8'), figName) : null;
+    let targetName: string | null = null;
+    for (let i = 0; i < 1000 && targetName === null; i++) {
+      const candidate = candidateOf(figName, i);
+      const wanted: [string, string | null][] = [
+        [`figures/${candidate}.tex`, tex],
+        [`figures/${candidate}.js`, figure ? figureScript(candidate, figure) : null],
+      ];
+      let free = true;
+      for (const [rel, text] of wanted) {
+        const existing = await readInside(targetRoot, rel);
+        if (existing ? text === null || sha256(existing) !== sha256(text) : assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists) free = false;
+      }
+      if (!free) continue;
+      targetName = candidate;
+      for (const [rel, text] of wanted) {
+        if (text === null || (await readInside(targetRoot, rel))) continue;
+        await writeInside(targetRoot, rel, text, true);
+        copiedFigures.push({ from: `figures/${figName}${extname(rel)}`, to: rel });
       }
     }
-    if (jsFile) {
-      const copiedJs = await copyUniqueFile(jsFile, targetRoot, `figures/${targetName}.js`);
-      copiedFigures.push({ from: `figures/${figName}.js`, to: copiedJs });
-    }
+    if (targetName === null) throw new Error(`too many colliding figures for ${figName}`);
     if (targetName !== figName) renamedFigures.set(figName, targetName);
   }
 
@@ -160,8 +206,7 @@ export async function transferSlideAssets(
       if (t.type !== 'start') continue;
       for (const a of t.attrs) {
         if (a.name === 'data-figure' && a.value !== null) {
-          const decoded = decodeAttr(a.value).trim();
-          const renamed = renamedFigures.get(decoded);
+          const renamed = renamedFigures.get(decodeAttr(a.value).trim());
           if (renamed) edits.push({ start: a.start, end: a.end, text: `data-figure="${renamed}"` });
         }
       }
@@ -175,11 +220,10 @@ export async function transferSlideAssets(
 
   const addedCitations: string[] = [];
   if (citeKeys.size) {
-    const srcBibPath = join(sourceRoot, 'references.bib');
-    const dstBibPath = join(targetRoot, 'references.bib');
-    if (existsSync(srcBibPath)) {
-      const srcEntries = extractBibEntries(readFileSync(srcBibPath, 'utf8'));
-      const dstRaw = existsSync(dstBibPath) ? readFileSync(dstBibPath, 'utf8') : '';
+    const srcBib = await readInside(sourceRoot, 'references.bib');
+    if (srcBib) {
+      const srcEntries = extractBibEntries(srcBib.toString('utf8'));
+      const dstRaw = (await readInside(targetRoot, 'references.bib'))?.toString('utf8') ?? '';
       const dstEntries = extractBibEntries(dstRaw);
       const additions: string[] = [];
       for (const key of citeKeys) {
@@ -190,22 +234,20 @@ export async function transferSlideAssets(
       }
       if (additions.length) {
         const sepStr = dstRaw.trim().length ? '\n\n' : '';
-        writeFileSync(dstBibPath, `${dstRaw.trimEnd()}${sepStr}${additions.join('\n\n')}\n`, 'utf8');
+        await writeInside(targetRoot, 'references.bib', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n\n')}\n`, false);
       }
     }
   }
 
   const addedMacros: string[] = [];
-  const srcPreamblePath = join(sourceRoot, 'preamble.tex');
-  const dstPreamblePath = join(targetRoot, 'preamble.tex');
-  if (existsSync(srcPreamblePath)) {
-    const srcDefs = extractMacroDefinitions(readFileSync(srcPreamblePath, 'utf8'));
+  const srcPreamble = await readInside(sourceRoot, 'preamble.tex');
+  if (srcPreamble) {
+    const srcDefs = extractMacroDefinitions(srcPreamble.toString('utf8'));
     if (srcDefs.size) {
-      const dstRaw = existsSync(dstPreamblePath) ? readFileSync(dstPreamblePath, 'utf8') : '';
+      const dstRaw = (await readInside(targetRoot, 'preamble.tex'))?.toString('utf8') ?? '';
       const dstDefs = extractMacroDefinitions(dstRaw);
-      const used = findUsedMacros(outHtml);
       const additions: string[] = [];
-      for (const macro of used) {
+      for (const macro of findUsedMacros(outHtml)) {
         if (srcDefs.has(macro) && !dstDefs.has(macro)) {
           additions.push(srcDefs.get(macro)!);
           addedMacros.push(macro);
@@ -213,14 +255,14 @@ export async function transferSlideAssets(
       }
       if (additions.length) {
         const sepStr = dstRaw.trim().length ? '\n' : '';
-        writeFileSync(dstPreamblePath, `${dstRaw.trimEnd()}${sepStr}${additions.join('\n')}\n`, 'utf8');
+        await writeInside(targetRoot, 'preamble.tex', `${dstRaw.trimEnd()}${sepStr}${additions.join('\n')}\n`, false);
       }
     }
   }
 
   if (targetSession) {
     if (addedCitations.length || addedMacros.length) targetSession.tex.sourceWritten();
-    if (copiedFigures.length) targetSession.figures.changed();
+    if (copiedFigures.length || copiedMedia.some((c) => c.to.startsWith('figures/'))) targetSession.figures.changed();
   }
 
   return { slideHtml: outHtml, copiedMedia, copiedFigures, addedCitations, addedMacros };

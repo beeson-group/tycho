@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { ServerConfig } from './config.ts';
 import { hashToken, type AppStore, type UserRecord } from './store.ts';
@@ -26,8 +26,8 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-export function cookieHeader(name: string, value: string, options: { maxAge?: number; secure?: boolean; httpOnly?: boolean; sameSite?: 'Lax' | 'Strict' } = {}): string {
-  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/'];
+export function cookieHeader(name: string, value: string, options: { maxAge?: number; secure?: boolean; httpOnly?: boolean; sameSite?: 'Lax' | 'Strict'; path?: string } = {}): string {
+  const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${options.path ?? '/'}`];
   if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
   if (options.httpOnly !== false) parts.push('HttpOnly');
   parts.push(`SameSite=${options.sameSite ?? 'Lax'}`);
@@ -36,28 +36,60 @@ export function cookieHeader(name: string, value: string, options: { maxAge?: nu
 }
 
 export function extractToken(req: IncomingMessage): { raw: string; hash: string; via: 'cookie' | 'bearer' } | null {
-  const auth = req.headers.authorization;
-  if (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')) {
-    const raw = auth.slice(7).trim();
-    if (raw) return { raw, hash: hashToken(raw), via: 'bearer' };
-  }
+  const bearer = bearerOf(req);
+  if (bearer) return bearer;
   const cookies = parseCookies(req.headers.cookie);
   const raw = cookies[SESSION_COOKIE];
   if (raw) return { raw, hash: hashToken(raw), via: 'cookie' };
   return null;
 }
 
-export function sameOriginAllowed(req: IncomingMessage, config: ServerConfig): boolean {
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  const host = req.headers.host;
-  if (host && (origin === `http://${host}` || origin === `https://${host}`)) return true;
-  if (origin === config.publicUrl) return true;
-  return false;
+export function bearerOf(req: IncomingMessage): { raw: string; hash: string; via: 'bearer' } | null {
+  const auth = req.headers.authorization;
+  if (typeof auth !== 'string' || !auth.toLowerCase().startsWith('bearer ')) return null;
+  const raw = auth.slice(7).trim();
+  return raw ? { raw, hash: hashToken(raw), via: 'bearer' } : null;
 }
 
-export async function currentUser(req: IncomingMessage, store: AppStore): Promise<{ user: UserRecord; tokenHash: string; via: 'cookie' | 'bearer' } | null> {
-  const token = extractToken(req);
+export function apiWriteAllowed(req: IncomingMessage, dashboardOrigin: string): boolean {
+  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
+  if (bearerOf(req)) return true;
+  if (req.headers.origin !== dashboardOrigin) return false;
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  return req.headers['x-slides-app'] === '1' || type === 'application/json';
+}
+
+export type ProjectTicket = { uid: string; pid: string; role: string; name: string; exp: number; n: string };
+
+const sign = (secret: string, payload: string) => createHmac('sha256', secret).update(payload).digest('base64url');
+
+export function mintProjectTicket(secret: string, claims: Omit<ProjectTicket, 'n'>): string {
+  const payload = Buffer.from(JSON.stringify({ ...claims, n: randomBytes(9).toString('base64url') }), 'utf8').toString('base64url');
+  return `${payload}.${sign(secret, payload)}`;
+}
+
+export function verifyProjectTicket(secret: string, ticket: string, projectId: string, now = Date.now()): ProjectTicket | null {
+  const dot = ticket.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = ticket.slice(0, dot);
+  const given = Buffer.from(ticket.slice(dot + 1), 'utf8');
+  const expected = Buffer.from(sign(secret, payload), 'utf8');
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as ProjectTicket;
+    if (typeof claims.uid !== 'string' || claims.pid !== projectId || typeof claims.exp !== 'number' || claims.exp <= now || typeof claims.n !== 'string') return null;
+    return claims;
+  } catch {
+    return null;
+  }
+}
+
+export const projectCookieName = (projectId: string) => `slides_proj_${projectId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+export const projectCookiePath = (projectId: string) => `/p/${encodeURIComponent(projectId)}`;
+
+export async function currentUser(req: IncomingMessage, store: AppStore, bearerOnly = false): Promise<{ user: UserRecord; tokenHash: string; via: 'cookie' | 'bearer' } | null> {
+  const token = bearerOnly ? bearerOf(req) : extractToken(req);
   if (!token) return null;
   const user = await store.whoami(token.hash);
   return user ? { user, tokenHash: token.hash, via: token.via } : null;
@@ -121,7 +153,7 @@ export async function finishGithubOAuth(
   }
 
   const login = profile.login.toLowerCase();
-  const isBootstrapAdmin = config.adminLogins.includes(login);
+  const isBootstrapAdmin = config.adminExternalIds.includes(`github:${profile.id}`) || config.adminLogins.includes(login);
   const rawSession = randomBytes(32).toString('base64url');
   const { user } = await store.authenticateOAuth({
     provider: 'github',
@@ -145,20 +177,21 @@ export async function finishGithubOAuth(
 }
 
 export async function devSignIn(
-  input: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean },
+  input: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean; externalId?: string },
   config: ServerConfig,
   store: AppStore,
 ): Promise<{ user: UserRecord; sessionCookie: string }> {
   const login = input.login.trim().toLowerCase();
   if (!login) throw new Error('login is required');
+  const externalId = input.externalId?.trim() || login;
   const rawSession = randomBytes(32).toString('base64url');
   const { user } = await store.authenticateOAuth({
     provider: 'local',
-    externalId: login,
+    externalId,
     login,
     name: input.name?.trim() || login,
     isOrgMember: input.isOrgMember ?? false,
-    isBootstrapAdmin: config.adminLogins.includes(login),
+    isBootstrapAdmin: config.adminExternalIds.includes(`local:${externalId}`) || config.adminLogins.includes(login),
     inviteToken: input.inviteToken || undefined,
     sessionTokenHash: hashToken(rawSession),
     sessionExpiresAt: Date.now() + SESSION_TTL_MS,

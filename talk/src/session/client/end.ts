@@ -25,6 +25,24 @@ export function install(client: Client): void {
     void dialog.open('reload');
   });
 
+  const viewing = client.readOnly;
+  let changed = false;
+  client.on('hello', () => {
+    if (changed || client.readOnly === viewing) return;
+    changed = true;
+    const lost = client.readOnly && !client.acked();
+    const text = copyOf(client);
+    const dialog = client.shell.dialog({
+      title: client.readOnly ? 'You can now only view this deck' : 'You can now edit this deck',
+      text: `Your role in this project was changed.${lost ? ' Your last changes did not reach the deck.' : ''} Load the page again to ${client.readOnly ? 'view' : 'edit'} it.`,
+      buttons: [...(lost ? [{ label: 'Download a copy', value: 'download' }] : []), { label: 'Load again', value: 'reload', primary: true }],
+      dismissable: false,
+      stay: ['download'],
+      onButton: (value) => (value === 'download' ? client.shell.download(text) : client.loadAgain()),
+    });
+    void dialog.open('reload');
+  });
+
   client.on('ended', (ended: Ended) => {
     if (client.left) return;
     const acked = client.acked();

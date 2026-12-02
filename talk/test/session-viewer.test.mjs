@@ -5,19 +5,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
+import { caretAtEnd } from './helpers/apply.mjs';
 import { openProject } from '../theme/edit.mjs';
-import { clean, open, TALK } from './helpers/client.mjs';
-import { center, click, drag, typeKeys } from './helpers/editor.mjs';
+import { C, clean, loads, ONLINE, open, TALK } from './helpers/client.mjs';
+import { center, click, drag, type, typeKeys } from './helpers/editor.mjs';
+import { until } from './helpers/session.mjs';
 
 const MATHJAX = '<script src="theme/mathjax-config.js"></script>\n<script src="theme/vendor/mathjax/tex-svg.js"></script>\n</head>';
 const DECK = TALK.replace('</head>', MATHJAX).replace('<p>First slide</p>', '<p>First slide</p>\n  <p class="formula">A square \\(x^2\\) in a line</p>\n  <img src="brand/favicon-32x32.png" alt="" style="width: 120px">\n  <div class="shape rounded" style="width: 300px; height: 150px; translate: 1300px 300px"></div>\n  <svg class="line" width="320" height="1" style="translate: 1200px 800px"><line x1="0" y1="0" x2="320" y2="0"></line></svg>\n  <div class="figure-box" style="width: 300px; height: 200px; translate: 200px 700px"></div>');
 const APP = 'window.BeesonSession.client().app';
 
-async function project(t, role) {
+async function project(t, caller) {
   const root = mkdtempSync(join(tmpdir(), 'slides-viewer-'));
   writeFileSync(join(root, 'index.html'), DECK);
   const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') } });
-  const caller = { userId: `gh-${role}-1`, name: 'Jannik', role };
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -42,7 +43,7 @@ async function project(t, role) {
 test('a viewer of a managed project gets no editable text, no Format panel, and no placeholders, moves and writes nothing, and has every edit command off as view only', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const page = await open(browser, await project(t, 'viewer'), { name: 'Jannik' });
+  const page = await open(browser, await project(t, { userId: 'gh-viewer-1', name: 'Jannik', role: 'viewer' }), { name: 'Jannik' });
   const first = `document.querySelector('.reveal .slides > section')`;
   await page.waitFor(`!!${first}.querySelector('p.formula mjx-container')`, 60_000);
 
@@ -111,4 +112,40 @@ test('a viewer of a managed project gets no editable text, no Format panel, and 
 
   assert.equal(await page.evaluate(`${APP}.history.canUndo`), false);
   clean(page);
+});
+
+test('a person whose role changes between editor and viewer during a session is told so, and the page loads again in the new role', { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const ann = { userId: 'gh-ann-1', name: 'Ann', role: 'editor' };
+  const page = await open(browser, await project(t, ann), { name: 'Ann' });
+  const editable = `document.querySelectorAll('.reveal .slides [contenteditable="true"]').length > 0`;
+  const told = (title) => page.waitFor(`document.querySelector('dialog[open] h3')?.textContent === ${JSON.stringify(title)}`, 30_000);
+  const loadAgain = async () => {
+    const count = await loads(page);
+    const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Load again').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await click(page, at).catch((e) => {
+      if (!/Inspected target navigated or closed/.test(e.message)) throw e;
+    });
+    await until(async () => (await loads(page).catch(() => 0)) > count, 'the page to load again');
+    await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`, 60_000);
+  };
+  assert.equal(await page.evaluate(editable), true);
+
+  ann.role = 'viewer';
+  await caretAtEnd(page, `document.querySelector('.reveal .slides > section h2')`);
+  await type(page, ' refused');
+  await told('You can now only view this deck');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('dialog[open] button')].map((b) => b.textContent)`), ['Download a copy', 'Load again']);
+  await loadAgain();
+  assert.equal(await page.evaluate(editable), false);
+  assert.equal(await page.evaluate(`${C}.readOnly`), true);
+
+  ann.role = 'editor';
+  await page.evaluate(`${C}.rejoin().then(() => true)`);
+  await told('You can now edit this deck');
+  await loadAgain();
+  await page.waitFor(editable);
+  assert.equal(await page.evaluate(`${C}.readOnly`), false);
+  clean(page, [/status of 403/]);
 });

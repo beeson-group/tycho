@@ -3,10 +3,11 @@
  * paints them onto a canvas over the panel area, and a video export onto each of its frames, with the same functions, so that a frame of a
  * video shows what the page shows. Every text is canvas text, never markup (rule `plain-text`).
  */
-import type { Box, LabelLayer, Layout, Marker, Overlay, Readout, Scene, State, StaticText } from '../scene.js';
+import type { Box, LabelLayer, Marker, Overlay, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt, sizeAt } from '../evaluate/timeline.js';
 import { hexRgb, mixHex, themed, themedMarker, type Theme } from './colors.js';
+import { captionPanel } from './readouts.js';
 import type { Rect } from './tiles.js';
 
 export const FONT = '"Helvetica Neue", Arial, sans-serif';
@@ -579,9 +580,7 @@ export function paintPanelArea(
   text: (pid: string, parts: Readout['parts']) => string[],
 ): void {
   const s = q * loopSeconds(scene.clock);
-  let first: string | null = null;
-  const walk = (n: Layout): string => (n.kind === 'panel' ? n.id : walk(n.a));
-  first = walk(state.layout);
+  const first = captionPanel(scene, state);
   for (const pid of Object.keys(state.panels)) {
     const info = renderer.paintInfo(pid);
     if (info === null || info.outer.w < 1 || info.outer.h < 1) continue;

@@ -76,7 +76,7 @@ import type {
   TrajectoriesLayer,
   Panel,
 } from '../scene.js';
-import { INDEX_CHANNEL } from '../scene.js';
+import { INDEX_CHANNEL, isParameterPanel } from '../scene.js';
 import {
   colorScale,
   coloring,
@@ -626,6 +626,7 @@ export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): Co
 export function planPanel(scene: Scene, geometry: GeometryCache, state: State, pid: string): PanelPlan {
   const panel = state.panels[pid]!;
   const declared = scene.panels[panel.panel]!;
+  if (isParameterPanel(declared)) fail('parameter-panel', `panel ${panel.panel} is a parameter panel, which is drawn without a camera`);
   const scope: PanelScope = { scene, state, panel };
   const display = displayFrame(scope, declared);
   const revolutions = clockRevolutions(scene.clock);
@@ -3495,7 +3496,9 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const s = timeAt(this.ctx.scene.clock, q);
     const tiles = tile(layoutAt(state.layout, s), { x: 0, y: 0, w, h }, GUTTER);
-    for (const p of [...this.panels.values()]) if (!Object.hasOwn(state.panels, p.id)) this.disposePanel(p);
+    // a parameter panel (rule `parameter-panel`) is drawn by the viewer on a canvas of its own
+    const drawn = [...tiles.panels].filter(([pid]) => !isParameterPanel(this.ctx.scene.panels[state.panels[pid]!.panel]!));
+    for (const p of [...this.panels.values()]) if (!drawn.some(([pid]) => pid === p.id)) this.disposePanel(p);
     const replan = state !== this.lastState;
     this.lastState = state;
     const errors = new Map<string, string>();
@@ -3505,7 +3508,7 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.clear();
     gl.setScissorTest(true);
     // every camera is moved before any panel is drawn, since an outline on one panel shows what another panel's camera shows at this frame
-    for (const [pid, outer] of tiles.panels) {
+    for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
       const replanned = replan || p.plan === null;
       // a camera kept across setScene is not fitted at a resize either, e.g. when the new scene changes the margin of its panel
@@ -3531,7 +3534,7 @@ export class PanelAreaRenderer implements ContextHolder {
       // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.camera, p.rect, w, h, 1 / pixelRatio);
     }
-    for (const [pid] of tiles.panels) {
+    for (const [pid] of drawn) {
       const p = this.panel(pid);
       const rect = p.rect;
       if (p.error !== null) {

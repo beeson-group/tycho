@@ -8,7 +8,7 @@ import { fail } from '../errors.js';
 import { resolveNumber, resolvePoints2d } from '../evaluate/layers.js';
 import { referenceMember, oneSet, querySets, inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { SetCache } from '../evaluate/sets.js';
-import type { Control, Panel, Scene, SetQuery, State, TextPart } from '../scene.js';
+import { isParameterPanel, type Control, type Panel, type Scene, type SetQuery, type State, type TextPart } from '../scene.js';
 import { clockValue, timeAt, keyframesValue, type Keyframe } from '../evaluate/timeline.js';
 import { channelAtReading, type GeometryCache } from './geometry.js';
 import { colorbarLabel } from './overlay.js';
@@ -101,6 +101,17 @@ export function positionProgress(x: number, frameCount: number): number {
   return q < 1 ? q : 0;
 }
 
+/** The first shown panel in layout order that does not show a parameter panel, through which the caption reads (section 2.9), or null. */
+export function captionPanel(scene: Scene, state: State): string | null {
+  const walk = (n: State['layout']): string | null => {
+    if (n.kind !== 'panel') return walk(n.a) ?? walk(n.b);
+    const shown = Object.hasOwn(state.panels, n.id) ? state.panels[n.id] : undefined;
+    const declared = shown === undefined ? undefined : scene.panels[shown.panel];
+    return declared !== undefined && isParameterPanel(declared) ? null : n.id;
+  };
+  return walk(state.layout);
+}
+
 /** The panel, the state, and the frame index through which a readout reads. A caption without a panel does not read anything. */
 export interface ReadoutContext {
   scene: Scene;
@@ -127,6 +138,8 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
   if (panel === undefined || !Object.hasOwn(state.panels, ctx.panel)) return [];
   const scope: PanelScope = { scene, state, panel };
   const declared = scene.panels[panel.panel]!;
+  // a parameter panel does not have a reference trajectory, hence a readout does not read through it
+  if (isParameterPanel(declared)) return [];
   const frameCount = scene.clock.frame_count;
   const i = ((ctx.frameIndex % frameCount) + frameCount) % frameCount;
   const q = ctx.progress ?? i / frameCount;

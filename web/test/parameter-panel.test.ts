@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import { SetCache } from '../src/evaluate/sets';
+import { PALETTES } from '../src/runtime/colors';
+import { axisScale, axisTicks, nearestHit, parameterTitle, plotBox, plotData, steppedValue, zoomWindow, type PlotData } from '../src/runtime/parameters';
+import { isParameterPanel, type Scene, type State } from '../src/scene';
+import { loadCorpus } from './corpus';
+
+describe('axisScale', () => {
+  it('maps the values of a linear axis onto [0, 1], and back', () => {
+    const s = axisScale(false, 2, 6);
+    expect([2, 4, 6].map(s.to)).toEqual([0, 0.5, 1]);
+    expect([0, 0.25, 1].map(s.from)).toEqual([2, 3, 6]);
+  });
+  it('maps the values of a logarithmic axis by their logarithm', () => {
+    const s = axisScale(true, 1, 100);
+    expect(s.to(10)).toBeCloseTo(0.5, 12);
+    expect(s.from(0.5)).toBeCloseTo(10, 12);
+  });
+  it('puts a single value in the middle of an axis as wide as this value', () => {
+    const s = axisScale(false, 3, 3);
+    expect(s.to(3)).toBe(0.5);
+    expect([s.from(0), s.from(1)]).toEqual([1.5, 4.5]);
+    expect(axisScale(false, 0, 0).from(1)).toBe(0.5);
+  });
+});
+
+describe('axisTicks', () => {
+  it('steps a linear axis by 1, 2, or 5 times a power of ten', () => {
+    const t = axisTicks(false, 0, 1, 10);
+    expect(t.values.map(t.text)).toEqual(['0.0', '0.2', '0.4', '0.6', '0.8', '1.0']);
+    const u = axisTicks(false, -1, 1, 8);
+    expect(u.values.map(u.text)).toEqual(['−1.0', '−0.5', '0.0', '0.5', '1.0']);
+  });
+  it('writes two or more ticks on a short axis', () => {
+    expect(axisTicks(false, 0.5, 6.6, 3).values).toEqual([2, 4, 6]);
+    expect(axisTicks(false, 0.2, 0.9, 2).values.map((v) => Number(v.toFixed(1)))).toEqual([0.2, 0.4, 0.6, 0.8]);
+  });
+  it('writes the powers of ten on a logarithmic axis that shows two or more of them', () => {
+    const t = axisTicks(true, 0.5, 2000, 5);
+    expect(t.values).toEqual([1, 10, 100, 1000]);
+    expect(t.values.map(t.text)).toEqual(['1', '10', '100', '1,000']);
+  });
+  it('steps a logarithmic axis within one decade as a linear one', () => {
+    expect(axisTicks(true, 2, 4, 4).values).toEqual([2, 3, 4]);
+  });
+});
+
+describe('zoomWindow', () => {
+  const whole = { x: [0, 1] as [number, number], y: [0, 1] as [number, number] };
+  it('zooms about a place, which keeps its value', () => {
+    const w = zoomWindow(whole, 0.5, [0.25, 0.75]);
+    expect(w.x).toEqual([0.125, 0.625]);
+    expect(w.y).toEqual([0.375, 0.875]);
+  });
+  it('keeps an axis whose place is null', () => {
+    const w = zoomWindow(whole, 0.5, [null, 0.5]);
+    expect(w.x).toEqual([0, 1]);
+    expect(w.y).toEqual([0.25, 0.75]);
+  });
+  it('stays inside the whole axes, and does not zoom deeper than one part in 2000', () => {
+    expect(zoomWindow(whole, 4, [0.5, 0.5])).toEqual(whole);
+    const deep = zoomWindow(whole, 1e-9, [0.5, 0.5]);
+    expect(deep.x[1] - deep.x[0]).toBeCloseTo(1 / 2000, 12);
+    const moved = zoomWindow({ x: [0, 0.5], y: [0, 0.5] }, 1, [0.5, 0.5], [2, -2]);
+    expect(moved.x).toEqual([0, 0.5]);
+    expect(moved.y).toEqual([0.5, 1]);
+  });
+});
+
+describe('nearestHit', () => {
+  const box = plotBox(400, 300, 30);
+  it('leaves room for the header, the numbers of the ticks, and the titles of the axes', () => {
+    expect(box).toEqual({ left: 64, top: 42, right: 384, bottom: 260 });
+  });
+  it('gives the member nearest to a place, when one is within reach', () => {
+    const px = Float32Array.of(100, 200, 300);
+    const py = Float32Array.of(100, 100, 100);
+    expect(nearestHit(px, py, 210, 110, box)).toBe(1);
+    expect(nearestHit(px, py, 140, 100, box)).toBe(0);
+    expect(nearestHit(px, py, 200, 200, box)).toBe(-1);
+  });
+  it('leaves out a member outside the plot', () => {
+    expect(nearestHit(Float32Array.of(60, 100), Float32Array.of(100, 100), 70, 100, box)).toBe(1);
+    expect(nearestHit(Float32Array.of(60), Float32Array.of(100), 70, 100, box)).toBe(-1);
+  });
+});
+
+describe('plotData', () => {
+  const c = loadCorpus('parameter-panel');
+  const scene: Scene = structuredClone(c.scene);
+  const sets = scene.trajectory_sets;
+  sets['fam-a']!.parameters!.period = { ...sets['fam-a']!.parameters!.period!, label: 'Period, T', unit: 'TU' };
+  sets['fam-a']!.parameters!.ecc = { ...sets['fam-a']!.parameters!.ecc!, label: 'Eccentricity, e' };
+  const cache = new SetCache(scene, c.data);
+  const data = (pid: string, state: State = scene.initial): PlotData => {
+    const panel = state.panels[pid]!;
+    const declared = scene.panels[panel.panel]!;
+    if (!isParameterPanel(declared)) throw new Error(`${pid} is not a parameter panel`);
+    return plotData({ scene, state, panel }, declared, cache, PALETTES.dark);
+  };
+
+  it('titles each axis with the label of its parameter and the unit in brackets', () => {
+    const d = data('chart');
+    expect([d.x.title, d.y.title]).toEqual(['Period, T [TU]', 'Eccentricity, e']);
+    expect(parameterTitle(scene, 'energy')).toBe('energy');
+    expect(parameterTitle(scene, '@index')).toBe('Index');
+  });
+  it('spans each axis over the members of every layer', () => {
+    const d = data('chart');
+    expect([d.x.log, d.x.lo, d.x.hi]).toEqual([true, 1, 8]);
+    expect([d.y.log, d.y.lo, d.y.hi]).toEqual([false, 0.125, 0.5]);
+  });
+  it('gives the members, the current member, and the values that a pick writes for each layer', () => {
+    const d = data('chart');
+    expect(d.layers.map((l) => [l.input, l.line, l.sets.map((s) => s.id)])).toEqual([
+      ['e', true, ['fam-a']],
+      [null, false, ['fam-b']],
+    ]);
+    const a = d.layers[0]!.sets[0]!;
+    expect([Array.from(a.x), Array.from(a.y), a.current]).toEqual([[1, 2, 4, 8], [0.125, 0.25, 0.375, 0.5], 1]);
+    expect(Array.from(a.values!)).toEqual([0.125, 0.25, 0.375, 0.5]);
+    expect(d.layers[1]!.sets[0]!.values).toBeNull();
+  });
+  it('colors a layer by its colormap over a parameter, by its fixed color, or in the foreground', () => {
+    const d = data('chart');
+    const a = d.layers[0]!.sets[0]!;
+    expect(d.layers[0]!.colors.length).toBeGreaterThan(8);
+    expect(Array.from(a.shade!)).toEqual([0, 21, 42, 63]);
+    expect([d.layers[1]!.colors, d.layers[1]!.sets[0]!.shade]).toEqual([['#aa3300'], null]);
+    const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
+    expect(data('chart', state).layers[0]!.colors).toEqual([PALETTES.dark.foreground]);
+  });
+  it('writes the index of a member into an input over @index', () => {
+    const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
+    const k = data('chart', state).layers[2]!;
+    expect([k.input, Array.from(k.sets[0]!.values!), k.sets[0]!.current]).toEqual(['k', [0, 1, 2, 3], 1]);
+  });
+});
+
+describe('steppedValue', () => {
+  it('gives the value of the member beside the current one of the first layer with an input, and stops at the ends', () => {
+    const c = loadCorpus('parameter-panel');
+    const panel = c.scene.initial.panels.chart!;
+    const declared = c.scene.panels.chart!;
+    if (!isParameterPanel(declared)) throw new Error('chart is not a parameter panel');
+    const d = plotData({ scene: c.scene, state: c.scene.initial, panel }, declared, new SetCache(c.scene, c.data), PALETTES.dark);
+    expect(steppedValue(d, 1)).toEqual({ input: 'e', value: 0.375 });
+    expect(steppedValue(d, -1)).toEqual({ input: 'e', value: 0.125 });
+    expect(steppedValue(d, -5)).toEqual({ input: 'e', value: 0.125 });
+    expect(steppedValue({ ...d, layers: [d.layers[1]!] }, 1)).toBeNull();
+  });
+});

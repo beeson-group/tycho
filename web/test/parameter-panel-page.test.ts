@@ -584,6 +584,20 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await chrome.evaluate<number>(`log.length`)).toBe(0);
   });
 
+  it('zooms with a finger and the right button of a mouse as with two fingers', async () => {
+    await open(SIZES[1]);
+    const [first, last] = [await member(0), await member(39)];
+    const c = { x: last.x - 90, y: first.y - 4 };
+    await touch('touchStart', [{ x: c.x - 20, y: c.y }]);
+    await mouse('mousePressed', { x: c.x + 20, y: c.y }, 2, 'right');
+    for (const d of [30, 45, 60, 80]) await mouse('mouseMoved', { x: c.x + d, y: c.y }, 2, 'right');
+    await mouse('mouseReleased', { x: c.x + 80, y: c.y }, 0, 'right');
+    await touch('touchEnd', []);
+    await settle();
+    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
+    expect(await chrome.evaluate<number>(`log.length`)).toBe(0);
+  });
+
   it('ends a quick drag at the member under the pointer, whose pick is made before the pointer is let go', async () => {
     await open(SIZES[0]);
     const [from, to] = [await member(5), await member(25)];

@@ -474,7 +474,8 @@ export class ParameterPlot {
       if (e.button > 2) return;
       c.setPointerCapture(e.pointerId);
       held.set(e.pointerId, place(e));
-      zooming = e.button === 2 ? fractions(place(e)) : null;
+      // the right button zooms by the drag of its pointer alone, and with another pointer the two zoom as two fingers do
+      zooming = e.button === 2 && held.size === 1 ? fractions(place(e)) : null;
       if (held.size > 1) {
         // a second pointer takes the press of the first back, e.g. the second finger of a pinch, and the two then zoom the view
         if (selecting !== null && selecting.value !== null) this.host.pick(selecting.input, selecting.value);

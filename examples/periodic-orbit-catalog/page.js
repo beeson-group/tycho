@@ -45,6 +45,7 @@ const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
+const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 const ZOOM_DRAG = Math.LN2 / 100;
 
 const BIFURCATION = {
@@ -152,6 +153,7 @@ const view = {
   window: { x: [0, 1], y: [0, 1] },
   sort: { key: 'member', down: false },
   tripling: false,
+  bodies: true,
   theme: darkScheme.matches ? 'dark' : 'light',
 };
 
@@ -252,34 +254,20 @@ function orbitArrays(length) {
   return { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
 }
 
-function surfaceArrays(length) {
-  const { mass_ratio: mu, lunit, radius_primary: r1, radius_secondary: r2 } = system();
-  const circles = [];
-  const n = 48;
-  for (const [center, radius] of [
-    [-mu, r1 / lunit],
-    [1 - mu, r2 / lunit],
-  ])
-    for (const [u, v] of [
-      [0, 1],
-      [0, 2],
-      [1, 2],
-    ]) {
-      const states = new Float64Array(6 * (n + 1));
-      for (let k = 0; k <= n; k++) {
-        states[6 * k] = center;
-        states[6 * k + u] += radius * Math.cos((2 * Math.PI * k) / n);
-        states[6 * k + v] += radius * Math.sin((2 * Math.PI * k) / n);
-      }
-      circles.push({ time: new Float64Array(n + 1), states });
-    }
-  const { 'surfaces/time': unused, ...arrays } = packSet('surfaces', circles, length);
-  return arrays;
+function sphere(name, radius) {
+  const { rings, ...rest } = catalog.meta.bodies[name];
+  return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
+}
+
+function mapArrays() {
+  const { primary, secondary } = system();
+  const names = [primary, secondary].flatMap((name) => [catalog.meta.bodies[name].texture, catalog.meta.bodies[name].rings?.texture]);
+  return Object.fromEntries(names.filter(Boolean).map((name) => [name, container.array(name).data]));
 }
 
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), surfaceArrays(length), familyArrays(length));
+  return Object.assign(orbitArrays(length), mapArrays(), familyArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -316,7 +304,7 @@ function camerasAbove(arrays, length) {
 }
 
 function sceneOf(arrays) {
-  const { mass_ratio: mu, primary, secondary, L } = system();
+  const { mass_ratio: mu, primary, secondary, L, lunit, radius_primary, radius_secondary } = system();
   const u = unit();
   const palette = PALETTE[view.theme];
   const set = (id, trajectories) => ({
@@ -333,7 +321,6 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     ...(drawn.selected.size > 0 ? { selected: set('selected', drawn.selected.size) } : {}),
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
-    surfaces: { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' },
   };
   const layers = (inertial) => [
     {
@@ -355,9 +342,8 @@ function sceneOf(arrays) {
       head: { size: 7, edge: palette.ink, edge_width: 1 },
     },
     { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, reveal: 'trail', trail: { fraction: 0.06 }, color: palette.ink, width: 2 },
-    { kind: 'trajectories', sets: { set: 'surfaces' }, members: 'all', read_from: 'reference', fit: false, color: palette.ink, opacity: 0.3, width: 1 },
-    { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8 },
-    { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6 },
+    { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
+    { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
     ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),
     { kind: 'axes' },
     { kind: 'grid' },
@@ -370,16 +356,29 @@ function sceneOf(arrays) {
   return {
     format: 'tycho-scene',
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
-    requires: above ? ['layers.read_from', 'camera.keyframes_3d'] : ['layers.read_from'],
+    requires: above ? ['layers.read_from', 'bodies.radius', 'camera.keyframes_3d'] : ['layers.read_from', 'bodies.radius'],
     frames: {
       rotating: frame('rotating'),
       inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
       'inertial-primary': frame(`inertial, ${primary}`, { parent: 'inertial', origin: { body: 'primary' } }),
       'inertial-secondary': frame(`inertial, ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
+      'secondary-fixed': frame(`${secondary}-fixed`, { parent: 'rotating', origin: [(1 - mu) * u.length, 0, 0], rotation: { axis: 'z', angle: Math.PI } }),
     },
     bodies: {
-      primary: { label: primary, frame: 'rotating', position: [-mu * u.length, 0, 0], color: bodyColor(primary, view.theme) },
-      secondary: { label: secondary, frame: 'rotating', position: [(1 - mu) * u.length, 0, 0], color: bodyColor(secondary, view.theme) },
+      primary: {
+        label: primary,
+        frame: 'rotating',
+        position: [-mu * u.length, 0, 0],
+        color: bodyColor(primary, view.theme),
+        ...sphere(primary, (radius_primary / lunit) * u.length),
+      },
+      secondary: {
+        label: secondary,
+        frame: 'secondary-fixed',
+        position: [0, 0, 0],
+        color: bodyColor(secondary, view.theme),
+        ...sphere(secondary, (radius_secondary / lunit) * u.length),
+      },
       ...Object.fromEntries(
         L.map((p, k) => [`L${k + 1}`, { label: `L${k + 1}`, frame: 'rotating', position: p.map((v) => v * u.length), color: palette.dim }]),
       ),
@@ -607,6 +606,15 @@ function buildSettings() {
       drawChart();
     },
   });
+  const bodies = el('input', {
+    type: 'checkbox',
+    name: 'bodies',
+    checked: view.bodies,
+    onchange: () => {
+      view.bodies = bodies.checked;
+      mark(SCENE);
+    },
+  });
   const switched = (id) => {
     view.dimensional = id === 'km';
     syncChoice();
@@ -629,6 +637,12 @@ function buildSettings() {
       { class: 'field switch', 'data-field': 'tripling' },
       el('span', { class: 'name' }, el('span', { text: 'Bifurcations' })),
       el('label', { class: 'check' }, tripling, el('span', { text: 'Period-tripling and -quadrupling' })),
+    ),
+    el(
+      'div',
+      { class: 'field switch', 'data-field': 'bodies' },
+      el('span', { class: 'name' }, el('span', { text: 'Bodies' })),
+      el('label', { class: 'check' }, bodies, el('span', { text: 'Show bodies' })),
     ),
   );
   const toggle = el(
@@ -1542,6 +1556,13 @@ function buildAbout() {
         added
           ? [' Some families were continued beyond the limits of the JPL database using ', el('a', { href: PYDYLAN, rel: 'noopener', text: 'pydylan' }), '.']
           : [],
+      ),
+      el(
+        'p',
+        {},
+        'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
+        el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
+        '.',
       ),
       el('p', { text: 'NASA, Caltech, and JPL do not endorse this page.' }),
     ),

@@ -143,4 +143,34 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 [`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)
 ```
 :::
+
+:::{grid-item-card} A board on the Earth–Moon rotating frame
+
+The page shows the plane of the rotating frame of the Earth–Moon circular restricted three-body problem in nondimensional units, with the primary, the secondary, and the five libration points.
+Its panel is a [board](api/javascript.md#the-board), i.e. a panel with a 2d camera on which the person at the page draws with a mouse, a finger, or a pen.
+The page is written with `write_html(path, board="plane")`, hence the header of the panel holds a pencil button.
+
+- While the pencil is pressed, a drag draws a sketch, e.g. the shape of an orbit about a libration point or of a transfer to the Moon.
+- A smooth curve is fitted to each stroke, and the circles on the curve are its control points, which can be dragged.
+- The sketches are kept over a reload of the page, and the Reset scene button removes them.
+
+A script in a host page reads the sketches from the viewer, e.g. as the first guess of a trajectory optimizer.
+
+```{only} board_page and board_poster
+<a href="examples/board.html"><img class="tycho-poster" src="examples/board.png" alt="A still of the board page"></a>
+```
+
+```{only} board_page
+[Open the board page](site:examples/board.html).
+The interactive page has a size of {{ board_size }}, about {{ board_transfer }} to download in compressed form, and it opens separately.
+```
+
+```{only} not board_page
+The page is not part of this build of the documentation.
+It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it directly from `examples/board/build.py` without extra input files.
+```
+```{card-footer}
+[`examples/board/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/board/build.py)
+```
+:::
 ::::

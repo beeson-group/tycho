@@ -189,6 +189,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await call(`v.renderer.orbitPanels()`)).toEqual(['p1']);
     // the keys of a 3d camera are listed only on a panel that shows one
     expect(await call(`['p1', 'p2'].map((pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .hint').hidden)`)).toEqual([false, true]);
+    // the frame is shown in 3d and in a plane, and the Add panel group lists its one declared panel once
+    expect(await call(`v.shadowRoot.querySelectorAll('.add .handle').length`)).toBe(1);
     await choose('p1', 'xy');
     expect((await state()).panels.p1).not.toHaveProperty('camera');
     expect(await view()).toEqual(Object.fromEntries(Object.entries(xy).map(([k, x]) => [k, expect.closeTo(x, 6)])));

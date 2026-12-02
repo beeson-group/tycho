@@ -98,6 +98,51 @@ test('a project that is gone or not shared says so, and offers only the way back
   assert.equal(await page.evaluate(`!!document.querySelector('iframe')`), false);
 });
 
+const pageSignIn = (page, login) =>
+  page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: '${login}', name: '${login}', isOrgMember: true }) }).then((r) => r.status)`);
+const SIGNED_IN = `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Sign out')`;
+const SIGNED_OUT = `!!document.querySelector('.login-box')`;
+const USER_CACHES = `caches.keys().then((keys) => keys.filter((k) => k.startsWith('beeson-slides-user-')).length)`;
+
+test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign-in brings them back', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const first = await browser.newPage({ width: 1280, height: 800 });
+  const second = await browser.newPage({ width: 1280, height: 800 });
+  await first.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(first, 'claudio'), 200);
+  await first.goto(`${running.url}/`);
+  await second.goto(`${running.url}/`);
+  await first.waitFor(SIGNED_IN);
+  await second.waitFor(SIGNED_IN);
+
+  await first.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out').click()`);
+  await first.waitFor(SIGNED_OUT);
+  await second.waitFor(SIGNED_OUT, 5000);
+
+  assert.equal(await pageSignIn(first, 'claudio'), 200);
+  await first.goto(`${running.url}/`);
+  await second.waitFor(SIGNED_IN, 10000);
+});
+
+test('a boot that finds no signed-in account clears the offline caches of the last one', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(SIGNED_IN);
+  await page.waitFor(`${USER_CACHES}.then((n) => n > 0)`);
+
+  assert.equal(await page.evaluate(`fetch('/api/auth/logout', { method: 'POST', headers: { 'x-slides-app': '1' } }).then((r) => r.status)`), 200);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(SIGNED_OUT);
+  await page.waitFor(`${USER_CACHES}.then((n) => n === 0)`, 10000);
+});
+
 test('file reads carry a version, and writes with a stale version are refused instead of overwriting', async (t) => {
   const running = await boot(t);
   const base = running.url;

@@ -6,6 +6,8 @@ import { LoginView } from './components/LoginView.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 import { bindAccountCache, clearAccountCaches } from './offline.ts';
 
+const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('beeson-slides-account') : null;
+
 type Route = { name: 'dashboard' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 
 function parseRoute(pathname: string): Route {
@@ -35,11 +37,17 @@ export function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const leave = () => {
+    void clearAccountCaches();
+    accounts?.postMessage(null);
+    setUser(null);
+  };
+
   useEffect(() => {
     setOffline(false);
     void api.config().then(setConfig, () => setOffline(true));
     void api.me().then(
-      (me) => setUser(me.user),
+      (me) => (me.user ? setUser(me.user) : leave()),
       (err: unknown) => {
         if (err instanceof HttpError) setUser(null);
         else setOffline(true);
@@ -47,27 +55,27 @@ export function App() {
     );
   }, [attempt]);
 
+  const userId = user?.id ?? null;
   useEffect(() => {
-    if (user) void bindAccountCache(user.id);
-  }, [user?.id]);
+    if (userId) {
+      void bindAccountCache(userId);
+      accounts?.postMessage(userId);
+    }
+    if (!accounts) return;
+    accounts.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (data === userId) return;
+      if (data === null) setUser(null);
+      else window.location.reload();
+    };
+  }, [userId]);
 
-  useEffect(
-    () =>
-      onUnauthorized(() => {
-        void clearAccountCaches();
-        setUser(null);
-      }),
-    [],
-  );
+  useEffect(() => onUnauthorized(leave), []);
 
   const signOut = () => {
     void api
       .logout()
       .catch(() => {})
-      .finally(() => {
-        void clearAccountCaches();
-        setUser(null);
-      });
+      .finally(leave);
   };
 
   const navigate = (path: string) => {

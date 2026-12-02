@@ -183,7 +183,7 @@ input[type='checkbox'] {
   outline-offset: 2px;
 }
 
-.icon {
+.i {
   flex: none;
   width: 14px;
   height: 14px;
@@ -307,7 +307,7 @@ tycho-viewer {
   font-weight: 600;
 }
 
-button[aria-expanded='true'] .icon-chevronDown {
+button[aria-expanded='true'] .i-chevronDown {
   transform: rotate(180deg);
 }
 
@@ -318,7 +318,7 @@ button[name='settings'] {
   padding: 0;
 }
 
-button[name='settings'] .icon {
+button[name='settings'] .i {
   width: 16px;
   height: 16px;
 }

@@ -68,30 +68,6 @@ const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1] 
 /** A number in subscript digits, as in L₁ and log₁₀. */
 const subscript = (n) => String(n).replace(/\d/g, (d) => '₀₁₂₃₄₅₆₇₈₉'[d]);
 
-// the icons of the viewer, from Lucide on its 24 px grid
-const ICONS = {
-  download: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'],
-  chevronDown: ['m6 9 6 6 6-6'],
-  info: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'],
-  settings: [
-    'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
-    'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
-  ],
-};
-
-function icon(name) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  const attrs = { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' };
-  for (const [k, v] of Object.entries({ ...attrs, 'stroke-linejoin': 'round', class: `icon icon-${name}` })) svg.setAttribute(k, v);
-  for (const d of ICONS[name]) {
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
-
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
 /** An element with its attributes, its listeners (keys that start with `on`), and its children. */
@@ -501,7 +477,7 @@ function info(text, name) {
       // a tap opens and closes the explanation. under a mouse it is already open
       onclick: (event) => (explained === node && event.pointerType !== 'mouse' ? hideTip() : showTip(node)),
     },
-    icon('info'),
+    tycho.icon('info'),
   );
   return node;
 }
@@ -583,7 +559,7 @@ function disclosure(name, label, panel, onchange) {
         onchange?.(!panel.hidden);
       },
     },
-    icon('chevronDown'),
+    tycho.icon('chevronDown'),
     el('span', { text: label }),
   );
   return toggle;
@@ -654,7 +630,7 @@ function buildSettings() {
       'aria-controls': 'settings',
       onclick: () => opened(panel.hidden),
     },
-    icon('settings'),
+    tycho.icon('settings'),
   );
   const opened = (open) => {
     panel.hidden = !open;
@@ -1049,7 +1025,12 @@ function buildTable() {
   };
   const stem = () => slot.record.key.replaceAll('/', '-');
   const button = (name, text, onclick, tip) =>
-    el('span', { class: 'action' }, el('button', { type: 'button', name, onclick }, icon('download'), el('span', { text })), tip ? info(tip, text) : null);
+    el(
+      'span',
+      { class: 'action' },
+      el('button', { type: 'button', name, onclick }, tycho.icon('download'), el('span', { text })),
+      tip ? info(tip, text) : null,
+    );
   // the table is closed at first, so that a scroll of the page is not caught by the scroll of its rows
   const title = el(
     'h2',

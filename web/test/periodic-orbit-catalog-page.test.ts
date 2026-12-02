@@ -283,7 +283,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
             elsewhere: document.querySelectorAll('[data-tip]:not(.info), [title]:not([name=settings])').length,
             first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
-            icons: infos.filter((i) => i.querySelector('svg.icon-info') && i.textContent === '').length - infos.length,
+            icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
         expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
@@ -806,7 +806,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             open: shown(),
             inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
             moved: moved(before),
-            cog: [toggle.querySelectorAll('svg.icon-settings').length, toggle.textContent, toggle.getAttribute('aria-label')],
+            cog: [toggle.querySelectorAll('svg.i-settings').length, toggle.textContent, toggle.getAttribute('aria-label')],
             labels: [...panel.querySelectorAll('.name')].map((e) => e.textContent),
           };
           expanded.push(toggle.getAttribute('aria-expanded'));
@@ -870,7 +870,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.open = rows();
           out.selected = document.querySelector('#table tr.selected')?.dataset.member;
           out.about.push(about());
-          out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.icon-download').length);
+          out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
           toggle.click();
           await settle();
           out.closed = rows();

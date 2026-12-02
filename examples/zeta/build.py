@@ -35,7 +35,7 @@ GRAY = "#8a8880"
 
 SIGMA_LINES = ((-2.0, BLUE), (-1.0, BLUE), (0.0, BLUE), (2.0, ORANGE), (3.0, ORANGE))
 OMEGA_LINES = (-16.0, -12.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 12.0, 16.0)
-STEPS = (("plane", 0.0, "\u03c3 + j\u03c9 plane"), ("morph", 3.5, "Morph under \u03b6"), ("image", 11.0, "Image under \u03b6"))
+STEPS = (("plane", 0.0, "\u03c3 + j\u03c9 plane"), ("morph", 3.5, "Morph under \u03b6"), ("image", 9.0, "Image under \u03b6"))
 SECONDS = 14.0
 
 
@@ -92,13 +92,13 @@ def build_scene() -> ty.Scene:
     for step_id, at, label in STEPS:
         scene.step(step_id, at, label=label)
 
-    alpha = ty.keyframes((0.0, 0.0), (3.5, 0.0), (11.0, 1.0, "smooth"))
+    alpha = ty.keyframes((0.0, 0.0), (3.5, 0.0), (9.0, 1.0, "smooth"))
     camera = {
         "kind": "2d",
         "keyframes": [
             ty.camera_keyframe(0.0, center=[0.5, 0.0], width=44.0),
             ty.camera_keyframe(3.5, center=[0.5, 0.0], width=44.0),
-            ty.camera_keyframe(11.0, center=[0.0, 0.0], width=13.0),
+            ty.camera_keyframe(9.0, center=[0.0, 0.0], width=13.0),
         ],
     }
     scene.panel(

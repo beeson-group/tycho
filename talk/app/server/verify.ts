@@ -106,6 +106,8 @@ function stageProject(root: string, html: string, tex: string | null, overlays: 
   return { deck, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+const CLOSE_WAIT_MS = 10_000;
+
 export class WarmVerifier {
   private readonly config: ServerConfig;
   private readonly pool: ProjectPool;
@@ -115,15 +117,19 @@ export class WarmVerifier {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private active = 0;
   private waiters: (() => void)[] = [];
+  private drained: (() => void)[] = [];
   private closed = false;
   private readonly lastSections = new Map<string, string[]>();
   private readonly fullCache = new Map<string, VerifyResult>();
   private readonly headingBaselines = new Map<string, { layout: string; heading: { left: number; top: number } | null; allow: string | null; name: string }[]>();
 
-  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}) {
+  private readonly closeWaitMs: number;
+
+  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}, closeWaitMs = CLOSE_WAIT_MS) {
     this.config = config;
     this.pool = pool;
     this.log = log;
+    this.closeWaitMs = closeWaitMs;
   }
 
   private async acquire(): Promise<void> {
@@ -144,6 +150,7 @@ export class WarmVerifier {
       next();
       return;
     }
+    if (this.active === 0) for (const done of this.drained.splice(0)) done();
     if (this.active === 0 && this.browser && !this.closed && this.config.warmChromeIdleMs > 0) {
       if (this.idleTimer) clearTimeout(this.idleTimer);
       this.idleTimer = setTimeout(() => {
@@ -188,7 +195,13 @@ export class WarmVerifier {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
-    while (this.active > 0) await new Promise((r) => setTimeout(r, 50));
+    if (this.active > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const drained = new Promise<void>((done) => this.drained.push(done));
+      const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(true), this.closeWaitMs)));
+      if (await Promise.race([drained.then(() => false), late])) this.log(`warm chrome closed with ${this.active} checks still running after ${this.closeWaitMs} ms`);
+      clearTimeout(timer);
+    }
     if (this.launching) {
       try {
         await this.launching;

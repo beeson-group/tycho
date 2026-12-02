@@ -96,6 +96,7 @@ async function start(given: Handover): Promise<boolean> {
   const client = new Client(handover);
   client.managed = managed;
   client.role = role;
+  port.managed(managed);
   if (readOnly) {
     document.documentElement.classList.add('beeson-viewer');
     const refuse = (ev: Event) => {

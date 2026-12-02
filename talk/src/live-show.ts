@@ -1,8 +1,11 @@
+import { bustUrl, mediaPathOf } from './media-bust.ts';
+
 type LivePayload = {
   v: string;
   mediaRev: number;
   media?: Record<string, string>;
   text?: string;
+  base?: string;
   unchanged?: boolean;
 };
 
@@ -45,12 +48,13 @@ function initLiveShow(): void {
   style.textContent = LIVE_CSS;
   document.head.append(style);
 
-  let version = '';
+  let version = document.querySelector<HTMLScriptElement>('script[src$="theme/live-show.js"][data-v]')?.dataset.v ?? '';
   let paused = false;
   let timer = 0;
   let pendingCurrent: { index: number; html: string } | null = null;
   let lastMedia = new Map<string, string>();
-  let latestSections: string[] = [];
+  let latestSections: string[] | null = null;
+  const sectionsOf = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll<HTMLElement>('.reveal .slides > section')].map((s) => s.outerHTML);
 
   const pill = document.createElement('div');
   pill.className = 'beeson-live-pill';
@@ -124,43 +128,35 @@ function initLiveShow(): void {
       if (prev !== undefined && prev !== hash) changed.set(path, hash);
     }
     if (!changed.size) return;
-    const strip = (s: string) => s.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : '')).replace(/^\.\//, '');
-    const bust = (raw: string, hash: string) => {
-      const clean = raw.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : ''));
-      return `${clean}${clean.includes('?') ? '&' : '?'}slides-v=${hash}`;
-    };
     for (const el of document.querySelectorAll('img, video, source')) {
       for (const attr of ['src', 'poster']) {
         const val = el.getAttribute(attr);
         if (!val || val.startsWith('data:') || val.startsWith('blob:')) continue;
-        const hash = changed.get(strip(val));
+        const hash = changed.get(mediaPathOf(val));
         if (!hash) continue;
-        el.setAttribute(attr, bust(val, hash));
+        el.setAttribute(attr, bustUrl(val, hash));
         if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
         else if (el instanceof HTMLVideoElement) el.load();
       }
     }
   };
 
-  const reconcileDeck = async (html: string) => {
+  const reconcileDeck = async (html: string, base?: string) => {
     const container = slidesContainer();
     if (!container) return;
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
     const incoming = [...parsed.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     const nextRaw = incoming.map((s) => s.outerHTML);
-    if (!latestSections.length) {
-      latestSections = nextRaw;
-      return;
-    }
+    const known = latestSections ?? (base === undefined ? null : sectionsOf(base));
     const existing = [...container.querySelectorAll<HTMLElement>(':scope > section')];
     const currentSlide = win.Reveal?.isReady() ? win.Reveal.getCurrentSlide() : null;
     const activeTop = currentSlide ? currentSlide.closest<HTMLElement>('.reveal .slides > section') : null;
     const activeIndex = activeTop ? existing.indexOf(activeTop) : -1;
 
-    if (incoming.length === existing.length) {
+    if (known && incoming.length === existing.length && known.length === existing.length) {
       for (let i = 0; i < incoming.length; i++) {
-        if (nextRaw[i] === latestSections[i]) continue;
+        if (nextRaw[i] === known[i]) continue;
         if (i === activeIndex) {
           pendingCurrent = { index: i, html: nextRaw[i] };
           renderPill();
@@ -188,13 +184,13 @@ function initLiveShow(): void {
   const poll = async () => {
     if (paused || document.visibilityState === 'hidden') return;
     try {
-      const res = await fetch(`.session/live?since=${encodeURIComponent(version)}`, { cache: 'no-store' });
+      const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${latestSections ? '' : '&base'}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as LivePayload;
       if (data.media) refreshMedia(data.media);
       if (data.v && data.v !== version) {
         version = data.v;
-        if (typeof data.text === 'string') await reconcileDeck(data.text);
+        if (typeof data.text === 'string') await reconcileDeck(data.text, data.base);
       }
     } catch {}
   };

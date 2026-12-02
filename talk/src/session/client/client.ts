@@ -299,7 +299,10 @@ export class Client {
     store(NAME, a.name);
     this.color = a.color;
     this.host = a.host;
-    if (a.managed) this.managed = true;
+    if (a.managed) {
+      this.managed = true;
+      this.port.managed(true);
+    }
     if (a.role) this.role = a.role;
     this.people = a.people;
     this.known = a.known;

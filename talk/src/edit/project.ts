@@ -732,7 +732,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
         if (since && since === authority.version) {
           return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true });
         }
-        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text: authority.text });
+        const at = since && query.has('base') ? authority.reach(since) : null;
+        const base = at === null ? null : authority.textAt(at);
+        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text: authority.text, ...(base === null ? {} : { base }) });
       }
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
@@ -853,7 +855,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       }
     }
     if (managed && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
-      const tag = '<script defer src="theme/live-show.js"></script>';
+      const tag = `<script defer src="theme/live-show.js" data-v="${version.replace(/[^A-Za-z0-9._-]/g, '')}"></script>`;
       const closeBody = html.lastIndexOf('</body>');
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }

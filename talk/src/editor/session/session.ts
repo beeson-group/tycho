@@ -112,7 +112,7 @@ function sectionHunks(source: Source, target: string): Edit[][] | null {
   if (sections.length < 2) return null;
   const grouped = new Map<number, Edit[]>();
   for (const e of list) {
-    const idx = sections.findIndex((r) => e.start >= r.start && e.end <= r.end);
+    const idx = sections.findIndex((r) => e.start > r.start && e.end < r.end);
     if (idx < 0) return null;
     const bucket = grouped.get(idx);
     if (bucket) bucket.push(e);
@@ -444,7 +444,7 @@ export function install(app: App, tracked: Tracked): Engine {
       let done: Done | null;
       mine = true;
       try {
-        done = applyAt(app, next, w, spot);
+        done = applyAt(app, next, w, spot, tracked.live());
       } catch (e) {
         clean = false;
         throw Object.assign(e as Error, { target: kept() });
@@ -486,7 +486,7 @@ export function install(app: App, tracked: Tracked): Engine {
     const was = app.source!.text;
     const headBefore = headRegion(app.source!.text);
     const headAfter = headRegion(target);
-    if (headBefore && headAfter && headBefore.content !== headAfter.content) {
+    if (tracked.live() && headBefore && headAfter && headBefore.content !== headAfter.content) {
       if (safeHeadPatch(app.source!.text, target)) {
         const withHead = app.source!.text.slice(0, headBefore.start) + target.slice(headAfter.start, headAfter.end) + app.source!.text.slice(headBefore.end);
         try {
@@ -502,7 +502,7 @@ export function install(app: App, tracked: Tracked): Engine {
         }
       }
     }
-    const hunks = sectionHunks(app.source!, target);
+    const hunks = tracked.live() ? sectionHunks(app.source!, target) : null;
     if (hunks) {
       let partitionedOk = true;
       for (const group of hunks) {

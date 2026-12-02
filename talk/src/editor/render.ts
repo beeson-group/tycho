@@ -4,6 +4,7 @@ import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
+import { stripBust } from '../media-bust.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
 import { textStyle } from './model/templates.ts';
 
@@ -163,8 +164,6 @@ export function escape(source: Source, text: string, keepNbsp: boolean): string 
   return source.crlf ? s.replace(/\n/g, '\r\n') : s;
 }
 
-const stripMediaBust = (value: string): string => value.replace(/([?&])slides-v=[0-9a-f]+(&|$)/i, (_, sep: string, tail: string) => (tail === '&' ? sep : ''));
-
 function serializeNew(source: Source, el: Element, math: MathLookup): string {
   const tag = el.localName;
   const attrs = [...el.attributes]
@@ -177,7 +176,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
           : a.name === 'class'
             ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
             : a.name === 'src' || a.name === 'poster'
-              ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
+              ? stripBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
               : a.value,
     }))
     .filter((a) => a.name !== 'class' || a.value)

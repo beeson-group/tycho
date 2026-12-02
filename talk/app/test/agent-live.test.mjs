@@ -5,8 +5,11 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkProjectCommand, hookCommand, listProjectsCommand, loginCommand, openProjectCommand, syncProjectCommand } from '../cli/slides.mjs';
+import { launch } from '../../scripts/chrome.mjs';
+import { bustUrl, mediaPathOf, stripBust } from '../../src/media-bust.ts';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
+import { WarmVerifier } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ONE_PX_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -177,4 +180,63 @@ test('CLI sync, harness hooks, agent presence, per-turn history, warm Chrome ove
   const overlapCheck = await checkProjectCommand({ changedOnly: true }, localDir, cliEnv);
   assert.ok(overlapCheck.slidesChecked.includes(2));
   assert.ok(overlapCheck.problems.some((p) => p.kind === 'overlap'), `expected overlap problem, got: ${JSON.stringify(overlapCheck.problems)}`);
+});
+
+test('a busted media address is busted again with one clean query, and other parameters and the fragment are kept', () => {
+  assert.equal(bustUrl('media/fig.png', 'aaa111'), 'media/fig.png?slides-v=aaa111');
+  assert.equal(bustUrl('media/fig.png?slides-v=aaa111', 'bbb222'), 'media/fig.png?slides-v=bbb222');
+  assert.equal(bustUrl(bustUrl('media/fig.png?', 'aaa111'), 'bbb222'), 'media/fig.png?slides-v=bbb222');
+  assert.equal(bustUrl('media/a.mp4?t=1&slides-v=aaa111#t=2', 'bbb222'), 'media/a.mp4?t=1&slides-v=bbb222#t=2');
+  assert.equal(stripBust('media/fig.png?slides-v=aaa111'), 'media/fig.png');
+  assert.equal(stripBust('media/fig.png?slides-v=aaa111&w=2'), 'media/fig.png?w=2');
+  assert.equal(mediaPathOf('./media/fig.png?slides-v=aaa111'), 'media/fig.png');
+});
+
+test('the warm verifier closes once its last check ends, and within its wait when a check is stuck', async () => {
+  const config = { warmChromeTabs: 1, warmChromeIdleMs: 0 };
+  const stuck = new WarmVerifier(config, {}, () => {}, 100);
+  await stuck.acquire();
+  let started = Date.now();
+  await stuck.close();
+  assert.ok(Date.now() - started < 2000, 'a stuck check holds close() only for its wait');
+
+  const ending = new WarmVerifier(config, {}, () => {}, 60_000);
+  await ending.acquire();
+  setTimeout(() => ending.release(), 50);
+  started = Date.now();
+  await ending.close();
+  assert.ok(Date.now() - started < 2000, 'close() goes on as soon as the last check ends');
+});
+
+test('a live show applies the first edit made before its first poll', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-live-first-'));
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], warmChromeTabs: 1, warmChromeIdleMs: 60_000 });
+  const srv = await startAppServer(config, { log: () => {} });
+  const browser = await launch({ offline: false });
+  t.after(async () => {
+    await browser.close();
+    await srv.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const created = await fetch(`${srv.url}/api/projects`, { method: 'POST', headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'First Edit Talk', template: 'blank' }) });
+  const { project } = await created.json();
+  const linked = await fetch(`${srv.url}/api/projects/${project.id}/show-link`, { method: 'POST', headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  const { showLinkToken } = await linked.json();
+  const session = srv.pool.get(project.id, project.slug, project.themeVersion);
+
+  const page = await browser.newPage();
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*.session/live*'] });
+  await page.goto(`${srv.url}/s/${showLinkToken}/index.html`);
+  await page.waitFor(`!!document.querySelector('.beeson-live-pill') && !!window.Reveal?.isReady()`);
+  assert.equal(await page.evaluate(`document.querySelector('script[src$="theme/live-show.js"]').dataset.v`), session.authority.version);
+
+  const at = session.authority.text.indexOf('Start editing here.');
+  assert.ok(at > 0);
+  session.authority.enter([{ start: at, end: at + 'Start editing here.'.length, text: 'The first live edit.' }], 'test');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('The first live edit.')`);
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-live-pill').classList.contains('pending')`), false);
+  await page.close();
 });

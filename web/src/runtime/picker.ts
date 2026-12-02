@@ -5,6 +5,7 @@ import { evalTimeResponse } from '../evaluate/complex.js';
 import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { Control, InputValue, Points2DValue } from '../scene.js';
 import { hexRgb, type Theme } from './colors.js';
+import { icon } from './icons.js';
 import { formatNumber } from './readouts.js';
 
 export type Points2dControl = Extract<Control, { kind: 'points_2d' }>;
@@ -133,6 +134,7 @@ export class PoleZeroPicker {
     this.headerTitle = makeEl('span', 'picker-title', control.label);
     this.headerToggle = makeEl('button', 'picker-toggle');
     this.headerToggle.type = 'button';
+    this.headerToggle.appendChild(icon('chevronRight'));
     this.headerToggle.addEventListener('click', () => this.setCollapsed(!this.collapsed));
     head.append(this.headerTitle, this.headerToggle);
 
@@ -213,12 +215,10 @@ export class PoleZeroPicker {
     if (this.collapsed) {
       const zTxt = this.control.secondary_input !== undefined ? `, ${this.zeros.length}Z` : '';
       this.headerTitle.textContent = `${this.control.label} (${this.poles.length}P${zTxt})`;
-      this.headerToggle.textContent = '▲';
       this.headerToggle.setAttribute('aria-label', 'Expand pole-zero pad');
       this.headerToggle.setAttribute('aria-expanded', 'false');
     } else {
       this.headerTitle.textContent = this.control.label;
-      this.headerToggle.textContent = '▾';
       this.headerToggle.setAttribute('aria-label', 'Collapse pole-zero pad');
       this.headerToggle.setAttribute('aria-expanded', 'true');
     }

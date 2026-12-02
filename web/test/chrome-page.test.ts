@@ -1,6 +1,7 @@
 // Tests in a headless Google Chrome that a chip of the Add panel group adds a panel by a click and by Enter or Space, and that a drag of
-// the chip with a mouse or a finger splits or replaces the panel it is dropped on. The page shows the corpus scene broucke-mini with
-// two declared panels, "main" and "side". The test runs where Chrome is found, and fails in CI when it is not.
+// the chip with a mouse or a finger splits or replaces the panel it is dropped on. They also test that each dropdown shows a chevron that
+// points right while closed and down while open. The page shows the corpus scene broucke-mini with two declared panels, "main" and
+// "side". The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,14 +13,15 @@ import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
-if (chromePath === null && process.env.CI) throw new Error('the Add panel test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+if (chromePath === null && process.env.CI)
+  throw new Error('the test of the controls on a page needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
 interface Shown {
   panels: Record<string, { panel: string }>;
   layout: unknown;
 }
 
-describe.skipIf(chromePath === null)('a chip of the Add panel group', () => {
+describe.skipIf(chromePath === null)('the controls of a viewer on a page', () => {
   let chrome: Chrome;
   let dir: string;
 
@@ -36,6 +38,7 @@ describe.skipIf(chromePath === null)('a chip of the Add panel group', () => {
     const corpus = join(root, 'spec/conformance/broucke-mini');
     const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
     scene.panels.side = { ...structuredClone(scene.panels.main!), label: 'side' };
+    scene.controls = [{ kind: 'playback' }];
     scene.initial.panels = { a: { panel: 'main' }, b: { panel: 'main' } };
     scene.initial.layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'a' }, b: { kind: 'panel', id: 'b' } };
     const block = (kind: string, bytes: Uint8Array) =>
@@ -103,7 +106,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const added = (before: Shown, after: Shown) => Object.keys(after.panels).filter((id) => !(id in before.panels));
 
-  it('has a grip and a label, and neither a caret nor a menu', async () => {
+  it('show each chip of the Add panel group with a grip and a label, and without a caret or a menu', async () => {
     await open();
     const chips = await chrome.evaluate<string[][]>(
       `[...v.shadowRoot.querySelectorAll('.add .chip')].map((c) => [...c.children].map((e) => e.className + ':' + [...e.children].map((x) => x.getAttribute('class')).join(',')))`,
@@ -112,7 +115,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await chrome.evaluate(`v.shadowRoot.querySelectorAll('.add [aria-haspopup]:not([hidden])').length`)).toBe(0);
   }, 30000);
 
-  it('adds its panel where there is most room at a click', async () => {
+  it('add the panel of a chip where there is most room at a click', async () => {
     await open();
     const before = await shown();
     const at = await chip('side');
@@ -124,7 +127,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   }, 30000);
 
   it.each(['Enter', ' '])(
-    'adds its panel where there is most room at the key %j on the focused chip',
+    'add the panel of a chip where there is most room at the key %j on the focused chip',
     async (key) => {
       await open();
       const before = await shown();
@@ -139,7 +142,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     30000,
   );
 
-  it('splits the panel it is dragged onto with a mouse, beside the edge it is dropped near', async () => {
+  it('split the panel that a chip is dragged onto with a mouse, beside the edge it is dropped near', async () => {
     await open();
     const before = await shown();
     const r = await panel('a');
@@ -163,7 +166,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     });
   }, 30000);
 
-  it('replaces the panel it is dragged onto with a finger, when dropped on its center', async () => {
+  it('replace the panel that a chip is dragged onto with a finger, when dropped on its center', async () => {
     await open(true);
     const before = await shown();
     const r = await panel('b');
@@ -176,5 +179,71 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const after = await shown();
     expect(Object.keys(after.panels)).toHaveLength(Object.keys(before.panels).length);
     expect(Object.values(after.panels).map((p) => p.panel)).toEqual(['main', 'side']);
+  }, 30000);
+
+  /** The angle in degrees by which the computed transform of the element that `selector` picks in the shadow root turns it. */
+  const turn = (selector: string) =>
+    chrome.evaluate<number>(`(() => {
+      const t = new DOMMatrix(getComputedStyle(v.shadowRoot.querySelector(${JSON.stringify(selector)})).transform);
+      return Math.round((Math.atan2(t.b, t.a) * 180) / Math.PI);
+    })()`);
+  const settle = () => chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
+
+  it('turn the chevron of the Export video menu from right to down when it is opened', async () => {
+    await open();
+    expect(await turn('.disclose .chev')).toBe(0);
+    await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
+    await settle();
+    expect(await turn('.disclose .chev')).toBe(90);
+  }, 30000);
+
+  it('draw every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {
+    await open();
+    await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
+    const selects = await chrome.evaluate<{ label: string; appearance: string; chevron: boolean; turn: string }[]>(`(() =>
+      [...v.shadowRoot.querySelectorAll('select')].map((s) => {
+        const chev = s.parentElement.querySelector(':scope > .i-chevronRight');
+        return { label: s.getAttribute('aria-label'), appearance: getComputedStyle(s).appearance, chevron: chev !== null, turn: getComputedStyle(chev).transform };
+      }))()`);
+    expect(selects.map((s) => s.label)).toEqual(['frame', 'frame', 'Playback speed', 'Size', 'Frame rate', 'Loops']);
+    for (const s of selects) expect([s.label, s.appearance, s.chevron, s.turn]).toEqual([s.label, 'none', true, 'none']);
+    // headless Chrome does not open the picker of a select, hence the test reads that Chrome kept the rules of an open select
+    const rules = await chrome.evaluate<string[]>(`[...v.shadowRoot.adoptedStyleSheets, ...v.shadowRoot.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules]).map((r) => r.selectorText ?? '').filter((t) => t.includes(':open'))`);
+    expect(rules).toEqual(['.sel:has(select:open) > .chev', '.chip .caret:has(select:open)', '.chip .caret:has(select:open) svg']);
+  }, 30000);
+
+  it('keep the text of a compact select in a panel header clear of its chevron', async () => {
+    await open();
+    const gaps = await chrome.evaluate<{ text: number; chevron: number; right: number }[]>(`(async () => {
+      const bytes = (kind) => Uint8Array.from(atob(document.querySelector('script[data-tycho="' + kind + '"]').textContent.trim()), (c) => c.charCodeAt(0));
+      const scene = JSON.parse(new TextDecoder().decode(bytes('scene')));
+      const data = bytes('data');
+      scene.inputs.mode = { kind: 'choice', values: ['one', 'two', 'three', 'four'], default: 'one', scope: 'per_panel' };
+      scene.controls = [...scene.controls, { kind: 'tabs', input: 'mode', label: 'mode' }];
+      await v.load(JSON.stringify(scene), data);
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+      return [...v.shadowRoot.querySelectorAll('.pheader .pc select')].map((s) => {
+        const r = s.getBoundingClientRect();
+        const cs = getComputedStyle(s);
+        const c = s.parentElement.querySelector(':scope > .chev').getBoundingClientRect();
+        return { text: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth), chevron: c.left, right: c.right - r.right };
+      });
+    })()`);
+    expect(gaps).toHaveLength(2);
+    for (const g of gaps) {
+      expect(g.chevron).toBeGreaterThanOrEqual(g.text);
+      expect(g.right).toBeLessThanOrEqual(0);
+    }
+  }, 30000);
+
+  it('show the focus ring of a select that is reached with the keyboard', async () => {
+    await open();
+    const ring = await chrome.evaluate<[boolean, string]>(`(() => {
+      const s = v.shadowRoot.querySelector('select[aria-label="Playback speed"]');
+      s.focus();
+      return [s.matches(':focus-visible'), getComputedStyle(s).outlineStyle];
+    })()`);
+    expect(ring).toEqual([true, 'solid']);
   }, 30000);
 });

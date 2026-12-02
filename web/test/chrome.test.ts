@@ -522,6 +522,15 @@ describe('the chrome under a DOM stand-in', () => {
       // the export controls sit behind a disclosure that keeps its label and closes by its x button or by Esc
       const disclose = one('disclose', caps[2]);
       const bar = one('exportbar');
+      // a closed dropdown shows a chevron that points right, and every select of the viewer is drawn with one in place of the browser's arrow
+      expect([byClass(disclose, 'i-chevronRight').length, byClass(one('add'), 'i-chevronRight').length, byClass(root, 'i-chevronDown').length]).toEqual([
+        1, 1, 0,
+      ]);
+      for (const s of byTag(root, 'select')) {
+        const holder = s.parentNode!;
+        expect(holder.classList.contains('sel') || holder.classList.contains('caret'), s.getAttribute('aria-label') ?? '').toBe(true);
+        expect(byClass(holder, 'i-chevronRight')).toHaveLength(1);
+      }
       expect([disclose.textContent, disclose.getAttribute('aria-expanded'), disclose.getAttribute('aria-controls'), bar.id, bar.hidden]).toEqual([
         'Export video',
         'false',

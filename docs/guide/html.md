@@ -55,7 +55,8 @@ When the chips would not fit on one line, one Add panel button takes their place
 A page holds at most eight panels.
 
 Each panel has a header along its top.
-The chip in the header names the frame of the panel, and its caret switches the frame when the panel has a per-panel choice of frame.
+The chip in the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
+A chevron of the page points right while its list or menu is closed, and down while it is open.
 The header also holds the controls of the other per-panel inputs, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
 
 - A drag of a panel by its header onto another panel moves it to the side that the drop marker shows, or swaps the two on a drop at the center.

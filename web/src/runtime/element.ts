@@ -132,7 +132,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .speed, .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -170,8 +170,15 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn[aria-expanded="true"] .chev { transform: rotate(180deg); color: var(--accent-2); }
-select { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; cursor: pointer; }
+/* a closed dropdown shows a chevron that points right, and an open one shows it pointing down */
+.chev { transition: transform 0.15s; }
+.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
+/* a select is drawn with the chevron of a .sel holder in place of the browser's arrow. a browser without :open leaves it pointing right */
+select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 3px 26px 3px 6px; cursor: pointer; }
+.sel { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
+.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
 
@@ -197,6 +204,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .chip .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
   border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--dim); cursor: pointer; }
 .chip .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.chip .caret:has(select:open) { color: var(--accent-2); }
+.chip .caret:has(select:open) svg { transform: rotate(90deg); }
 .chip .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .chip .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
 .chip.source { opacity: 0.4; }
@@ -224,7 +233,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .t { font-weight: 600; flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .pheader .m { color: var(--dim); flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pheader .pc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 0 1 auto; min-width: 0; }
-.pheader select { padding: 0 4px; font-size: 11px; }
+.pheader select { padding: 0 20px 0 4px; font-size: 11px; }
+.pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .chip { min-width: 0; }
@@ -298,7 +308,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .picker-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px;
   border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; }
 .picker.collapsed .picker-head { border-bottom: 0; }
-.picker-toggle { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 11px; line-height: 1.4; }
+.picker-toggle { display: inline-grid; place-items: center; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 2px 4px; }
+.picker-toggle svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.picker-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .picker-toggle:hover { color: var(--fg); }
 /* the body scrolls in a panel area that is shorter than the pad, so that the head with its toggle stays in reach */
 .picker-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
@@ -312,7 +324,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pz-info { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: coarse) {
   .picker-head { padding: 0 0 0 8px; }
-  .picker-toggle { min-width: 36px; min-height: 36px; font-size: 13px; }
+  .picker-toggle { min-width: 36px; min-height: 36px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 /* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */
@@ -340,9 +352,9 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
   background: none; color: var(--fg); cursor: pointer; overflow: hidden; }
 .disclose:hover { background: var(--raised); }
 .disclose svg { width: 16px; height: 16px; }
-.disclose .chev { width: 14px; height: 14px; color: var(--dim); transition: transform 0.15s; }
+.disclose .chev { width: 14px; height: 14px; color: var(--dim); }
 .disclose[aria-expanded="true"] { background: var(--accent-tint); box-shadow: inset 0 -2px var(--accent); }
-.disclose[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
 .exportbar { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
@@ -510,6 +522,13 @@ function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): H
   return b;
 }
 
+/** `select` in a holder that draws a chevron over its right end. */
+function withChevron(select: HTMLSelectElement): HTMLSpanElement {
+  const holder = el('span', 'sel');
+  holder.append(select, icon('chevronRight', 'chev'));
+  return holder;
+}
+
 /** A group of controls on one surface, named for assistive technology. */
 function capsule(name: string, cls?: string): HTMLDivElement {
   const c = el('div', cls === undefined ? 'cap' : `cap ${cls}`);
@@ -562,7 +581,7 @@ export function buildChip(text: string, withSelect: boolean) {
   if (withSelect) {
     const holder = el('span', 'caret');
     select = el('select');
-    holder.append(icon('chevronDown'), select);
+    holder.append(icon('chevronRight'), select);
     holder.addEventListener('pointerdown', stop);
     root.appendChild(holder);
   }
@@ -1887,7 +1906,7 @@ export class TychoViewerElement extends Base {
         this.anchor = { index: this.playPosition(), time: performance.now() };
         this.refreshExport?.();
       });
-      cap.append(play, scrub, frame, speed);
+      cap.append(play, scrub, frame, withChevron(speed));
       let channel: { el: HTMLDivElement; set(id: string): void } | null = null;
       if (scene.clock.channels.length > 1) {
         channel = seg(
@@ -1920,7 +1939,7 @@ export class TychoViewerElement extends Base {
       });
       const next = iconButton('chevronRight', 'Next step', 'Next step');
       next.addEventListener('click', () => this.next());
-      stepsCap.append(prev, select, next);
+      stepsCap.append(prev, withChevron(select), next);
       this.footer.append(stepsCap);
       this.stepsCap = { root: stepsCap, prev, next, select };
     }
@@ -2036,7 +2055,7 @@ export class TychoViewerElement extends Base {
     const cap = capsule('Export', 'export');
     const button = el('button', 'disclose');
     button.type = 'button';
-    button.append(icon('download'), el('span', undefined, 'Export video'), icon('chevronDown', 'chev'));
+    button.append(icon('download'), el('span', undefined, 'Export video'), icon('chevronRight', 'chev'));
     const bar = el('div', 'exportbar');
     cap.appendChild(button);
     this.footer.appendChild(cap);
@@ -2193,7 +2212,7 @@ export class TychoViewerElement extends Base {
     });
     this.cancelExport = () => running?.abort();
     cancel.addEventListener('click', this.cancelExport);
-    bar.append(size, fps, loops, info, start, progress, cancel, close);
+    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, start, progress, cancel, close);
     this.footer.append(bar);
     this.exportParts.push(bar);
   }
@@ -2236,7 +2255,7 @@ export class TychoViewerElement extends Base {
       });
       select.addEventListener('change', () => write(select.value));
       const f = field();
-      f.appendChild(select);
+      f.appendChild(withChevron(select));
       return { el: f, showRange, sync: (scope) => void (select.value = String(current(scope))) };
     }
     if (control.kind === 'tabs' && v.kind === 'choice') {
@@ -2393,7 +2412,7 @@ export class TychoViewerElement extends Base {
     fallback.type = 'button';
     fallback.setAttribute('aria-haspopup', 'menu');
     fallback.setAttribute('aria-expanded', 'false');
-    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronDown', 'chev'));
+    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
     fallback.hidden = true;
     fallback.addEventListener('pointerdown', stop);
     fallback.addEventListener('click', () =>

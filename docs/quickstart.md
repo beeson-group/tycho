@@ -64,7 +64,7 @@ The runtime reads the angle stored with each sample, and between two samples it 
 You can work the page in the following ways.
 
 - Space or the play button starts and stops the animation, and the left and right arrow keys move by one frame index.
-- The caret (the small arrow) of a panel's frame chip switches the frame of the panel.
+- The chevron (the small arrow) of a panel's frame chip switches the frame of the panel.
 - The clock tabs in the footer change the clock channel.
 - The Add panel menu in the top bar offers the declared panel `main`, and adding it makes a copy with a new id.
   Dragging a panel by its header rearranges the layout.

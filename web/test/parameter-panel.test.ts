@@ -3,6 +3,7 @@ import { SetCache } from '../src/evaluate/sets';
 import { PALETTES } from '../src/runtime/colors';
 import { axisScale, axisTicks, nearestHit, parameterTitle, plotBox, plotData, steppedValue, zoomWindow, type PlotData } from '../src/runtime/parameters';
 import { isParameterPanel, type Scene, type State } from '../src/scene';
+import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
 
 describe('axisScale', () => {
@@ -172,5 +173,26 @@ describe('steppedValue', () => {
     expect(steppedValue(d, -1)).toEqual({ input: 'e', value: 0.125 });
     expect(steppedValue(d, -5)).toEqual({ input: 'e', value: 0.125 });
     expect(steppedValue({ ...d, layers: [d.layers[1]!] }, 1)).toBeNull();
+  });
+});
+
+describe('validate', () => {
+  it('reports the color of a parameter layer under rule parameter-panel', () => {
+    const c = loadCorpus('parameter-panel');
+    const message = (color: unknown): string => {
+      const scene = structuredClone(c.scene) as unknown as { panels: { chart: { layers: { color?: unknown }[] } } };
+      scene.panels.chart.layers[0]!.color = color;
+      try {
+        validate(scene as unknown as Scene, c.data, c.scene.initial);
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return 'no error';
+    };
+    expect(message({ parameter: 'ecc', colormap: 'viridis' })).toBe('no error');
+    expect(message({ parameter: 'gone', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* lacks parameter gone for a layer's color$/);
+    expect(message({ channel: 't', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* not a #rrggbb color or a colormap over a parameter$/);
+    expect(message({ channel: 't', thresholds: [0], colors: ['#000000', '#ffffff'] })).toMatch(/^\[parameter-panel\] /);
+    expect(message('red')).toMatch(/^\[parameter-panel\] /);
   });
 });

@@ -1237,9 +1237,10 @@ def test_a_parameter_panel_fails_at_the_write():
     assert "parameter-panel: panel 'p': parameter '@index' of trajectory set 'fam-a' is not positive on every member" in broken(
         panel(x="@index", log=["@index"])
     )
-    assert "panel: panel 'p': trajectory set 'fam-a' lacks parameter 'gone' for a layer's color" in broken(
-        panel(layers=[ty.parameter_layer("fam-a", color={"colormap": "viridis", "parameter": "gone"})])
-    )
+    lacks = broken(panel(layers=[ty.parameter_layer("fam-a", color={"colormap": "viridis", "parameter": "gone"})]))
+    assert re.search(
+        r"^  parameter-panel: panel 'p': trajectory set 'fam-a' lacks parameter 'gone' for a layer's color$", lacks, re.MULTILINE
+    ), lacks
     assert "panel: a colormap of panel 'p' names 'gone', which is not an input" in broken(
         panel(layers=[ty.parameter_layer("fam-a", color={"colormap": {"input": "gone", "map": {"a": "viridis"}}, "parameter": "ecc"})])
     )

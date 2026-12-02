@@ -873,14 +873,15 @@ def _color_spec(value: Any, what: str) -> Any:
     return out
 
 
-def _color_data(ts: Any, color: Any, where: str) -> list[str]:
-    """The faults of a color over a channel or a parameter, or by thresholds of a channel, on a trajectory set that lacks it."""
+def _color_data(ts: Any, color: Any, where: str, rule: str = "panel") -> list[str]:
+    """The faults of a color over a channel or a parameter, or by thresholds of a channel, on a trajectory set that lacks it. They are
+    reported under ``rule``."""
     out = []
     if isinstance(color, Mapping):
         if "channel" in color and color["channel"] not in ts.channels[0]:
-            out.append(f"panel: {where}: trajectory set {ts.id!r} lacks channel {color['channel']!r} for a layer's color")
+            out.append(f"{rule}: {where}: trajectory set {ts.id!r} lacks channel {color['channel']!r} for a layer's color")
         if "parameter" in color and color["parameter"] not in ts.parameters[0]:
-            out.append(f"panel: {where}: trajectory set {ts.id!r} lacks parameter {color['parameter']!r} for a layer's color")
+            out.append(f"{rule}: {where}: trajectory set {ts.id!r} lacks parameter {color['parameter']!r} for a layer's color")
     return out
 
 
@@ -3729,7 +3730,7 @@ class Scene:
                             if any(v <= 0.0 for v in column):
                                 positive = f"parameter {name!r} of trajectory set {ts.id!r} is not positive on every member"
                                 out.append(f"parameter-panel: {where}: {positive}, and {what} is logarithmic")
-                    out += _color_data(ts, layer.get("color"), where)
+                    out += _color_data(ts, layer.get("color"), where, "parameter-panel")
         return out
 
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:

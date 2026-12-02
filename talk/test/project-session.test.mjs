@@ -621,25 +621,27 @@ test('a managed project writes no linked source and reads no linked metadata or 
   assert.equal(readFileSync(outsidePeople, 'utf8'), JSON.stringify(record));
 });
 
-test('both exports refuse a deck that needs the network, and list the addresses of srcset, nested @import, data-src, and trajectories', async (t) => {
+test('both exports refuse a deck that needs the network, and list the addresses of srcset, nested @import, data-src, trajectories, Reveal backgrounds, SVG links, preloads, legacy backgrounds, and the base', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   mkdirSync(join(projectDir, 'styles'));
   writeFileSync(join(projectDir, 'styles', 'nested.css'), '@import url(https://nested.example.com/f.css);\n');
   writeFileSync(join(projectDir, 'local.css'), '@import "https://fonts.example.com/a.css";\n@import "styles/nested.css";\nbody { background: url(https://cdn.example.com/b.png); }\n');
   const deck = DECK.replace(
     '</head>',
-    '<link rel="stylesheet" href="local.css"><style>@import url("https://cdn.example.com/c.css");</style>\n</head>',
-  ).replace('<p>Hello world</p>', '<img srcset="media/a.png 1x, https://cdn.example.com/d.png 2x"><div data-backdrop="tubes" data-trajectories="https://cdn.example.com/e.json"></div><img data-src="https://cdn.example.com/g.png">');
+    '<base href="https://cdn.example.com/base/"><link rel="preload" as="font" href="https://cdn.example.com/j.woff2"><link rel="stylesheet" href="local.css"><style>@import url("https://cdn.example.com/c.css");</style>\n</head>',
+  ).replace('<p>Hello world</p>', '<img srcset="media/a.png 1x, https://cdn.example.com/d.png 2x"><div data-backdrop="tubes" data-trajectories="https://cdn.example.com/e.json"></div><img data-src="https://cdn.example.com/g.png"><svg><image href="https://cdn.example.com/i.png"/><use xlink:href="https://cdn.example.com/m.svg#a"/></svg><table background="https://cdn.example.com/n.png"><tr><td>x</td></tr></table>')
+    .replace('</section>', '</section>\n<section data-background-image="media/a.png,https://cdn.example.com/h.png" data-background-video="media/v.mp4, https://cdn.example.com/k.mp4"><h2>Two</h2></section>\n<section data-background-iframe="https://cdn.example.com/l.html"><h2>Three</h2></section>\n<section data-background="https://cdn.example.com/o.png"><h2>Four</h2></section>');
   writeFileSync(join(projectDir, 'index.html'), deck);
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
     rmSync(base, { recursive: true, force: true });
   });
-  assert.deepEqual(externalUrlsOf(deck).sort(), ['https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json', 'https://cdn.example.com/g.png']);
+  const inDeck = ['base/', 'c.css', 'd.png', 'e.json', 'g.png', 'h.png', 'i.png', 'j.woff2', 'k.mp4', 'l.html', 'm.svg#a', 'n.png', 'o.png'].map((f) => `https://cdn.example.com/${f}`);
+  assert.deepEqual(externalUrlsOf(deck).sort(), inDeck);
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   const o = await hello(project, owner);
-  const all = ['https://cdn.example.com/b.png', 'https://cdn.example.com/c.css', 'https://cdn.example.com/d.png', 'https://cdn.example.com/e.json', 'https://cdn.example.com/g.png', 'https://fonts.example.com/a.css', 'https://nested.example.com/f.css'];
+  const all = [...inDeck, 'https://cdn.example.com/b.png', 'https://fonts.example.com/a.css', 'https://nested.example.com/f.css'].sort();
   for (const kind of ['single', 'zip']) {
     const made = await project.handle(req('POST', `/p/1/.session/${kind}`, { query: `token=${encodeURIComponent(o.token)}` }), `.session/${kind}`, owner);
     assert.equal(made.status, 422, made.body);

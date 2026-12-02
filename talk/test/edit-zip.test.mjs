@@ -527,7 +527,7 @@ test('a path of data-trajectories is read from the base element of the deck, and
   const json = JSON.stringify({ trajectories: [] });
   const based = (href, path) => DECK.replace('<body>', `<head><base href="${href}"></head>\n<body>`).replace('</body>', `<section><div data-trajectories="${path}"></div></section>\n</body>`);
   const inside = based('orbits/', 'w.json#x.js');
-  const outside = based('https://example.com/talk/', 'w.json');
+  const outside = based('../elsewhere/', 'w.json');
   for (const [deck, text, file] of [
     [inside, inside.replace('w.json#x.js', 'w.json.js#x.js'), 'orbits/w.json.js'],
     [outside, outside, null],

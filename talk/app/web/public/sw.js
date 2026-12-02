@@ -178,7 +178,14 @@ async function networkFirst(event, cacheFor) {
     const cache = await cacheFor();
     if (cache) {
       const copy = res.clone();
-      const write = storable(copy) ? cache.put(req, copy) : res.status === 401 || res.status === 403 || res.status === 404 || noStore(copy) ? cache.delete(req) : Promise.resolve();
+      const deniedProject = res.status === 401 || res.status === 403 ? projectOf(new URL(req.url).pathname) : null;
+      const write = storable(copy)
+        ? cache.put(req, copy)
+        : deniedProject !== null
+          ? deleteProjectEntries(cache, deniedProject)
+          : res.status === 401 || res.status === 403 || res.status === 404 || noStore(copy)
+            ? cache.delete(req)
+            : Promise.resolve();
       event.waitUntil(write.catch(() => {}));
     }
     return res;

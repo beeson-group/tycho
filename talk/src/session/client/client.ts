@@ -37,7 +37,7 @@ export type ClientEvents = {
 };
 
 export type Hooks = {
-  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[], latest?: () => Whole | null): Side | Promise<Side> | null;
+  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[], latest?: () => Whole | null, latestOps?: () => AppliedOp[]): Side | null | Promise<Side | null>;
   ready?(text: string): boolean;
   held?(text: string): string[];
   defer?(): Promise<void> | null;
@@ -381,12 +381,12 @@ export class Client {
           sync.edit(text);
           stale = true;
         }
-        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox, () => this.fresh);
+        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox, () => this.fresh, () => this.inbox);
         if (side) {
           this.deciding = true;
           for (const fn of this.driveWaiters.splice(0)) fn();
           const wins = await Promise.resolve(side).finally(() => (this.deciding = false));
-          if (this.ended) break;
+          if (this.ended || wins === null) break;
           const was = { text: sync.base, v: sync.version };
           const whole = this.fresh;
           const ops = this.inbox.splice(0);
@@ -528,6 +528,7 @@ export class Client {
   private pump(): void {
     const sync = this.sync;
     if (!sync || this.readOnly || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
+    if (this.fresh || this.inbox.length) return;
     if (sync.blocked) {
       this.blocked = true;
       this.emit('state');

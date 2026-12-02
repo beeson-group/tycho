@@ -211,7 +211,10 @@ function bothRegion(base: string, ours: Patch[], theirs: Patch[], start: number,
     const mineText = applySlice(base, start, end, ours.filter((p) => within(p, start, end)));
     const theirsText = applySlice(base, start, end, theirs.filter((p) => within(p, start, end)));
     const edges = [start, end].every((at) => !inTag(base, at) && !splitsWord(base, at));
-    if (edges && wholeElements(mineText) && wholeElements(theirsText)) return { start, end, mineText, theirsText };
+    if (edges && wholeElements(mineText) && wholeElements(theirsText)) {
+      if (/<\/?section\b|\bid\s*=/i.test(mineText) || /<\/?section\b|\bid\s*=/i.test(theirsText)) return null;
+      return { start, end, mineText, theirsText };
+    }
     const lineStart = base.lastIndexOf('\n', start - 1) + 1;
     const lineEnd = base.indexOf('\n', end) < 0 ? base.length : base.indexOf('\n', end);
     if (lineStart < start || lineEnd > end) {
@@ -453,24 +456,27 @@ export function install(client: Client): void {
     }
     if (st.armed && client.acked()) st.armed = false;
   });
-  client.hooks.side = (sync, whole, ops, latest) => {
+  client.hooks.side = (sync, whole, ops, latest, latestOps) => {
     if (!st.armed) return null;
     st.armed = false;
     const { conflicts, theirs } = sync.conflicts(whole, ops);
     if (!conflicts.length) return 'ours';
     if (!client.managed) return askSummary(client, sync.base, sync.mine, theirs);
-    return openTab(client, sync, () => sync.conflicts(latest ? latest() : whole, ops).theirs, theirs);
+    return openTab(client, st, sync, () => sync.conflicts(latest ? latest() : whole, latestOps ? latestOps() : ops).theirs, theirs);
   };
 }
 
-async function openTab(client: Client, sync: Sync, latest: () => string, theirs: string): Promise<Side> {
+async function openTab(client: Client, st: { armed: boolean }, sync: Sync, latest: () => string, theirs: string): Promise<Side | null> {
   const out = await decide(client, sync.base, sync.mine, theirs, latest);
-  if (!out) return 'ours';
+  if (!out) {
+    st.armed = true;
+    return null;
+  }
   const { choice, shown, text, again } = out;
   if (!again) {
     if (choice.custom) sync.edit(choice.resolved);
     return choice.side;
   }
-  client.rewrite(() => rebaseChoice(shown, text, sync.base, 'theirs').text);
+  client.rewrite(() => rebaseChoice(shown, text, sync.base, choice.side).text);
   return 'theirs';
 }

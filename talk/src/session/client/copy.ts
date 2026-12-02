@@ -299,7 +299,7 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
         const out = await decide(client, copy.base, copy.mine, s.mine, () => client.snapshot()?.mine ?? s.mine);
         if (!out) return;
         const { choice, shown, text, again } = out;
-        onto = again || choice.custom ? (now: string) => rebaseChoice(shown, text, now, 'theirs').text : (now: string) => into(now, choice.side).text;
+        onto = again || choice.custom ? (now: string) => rebaseChoice(shown, text, now, choice.side).text : (now: string) => into(now, choice.side).text;
       } else {
         const side = await askSummary(client, copy.base, copy.mine, s.mine, copy.mine);
         onto = (text: string) => into(text, side).text;

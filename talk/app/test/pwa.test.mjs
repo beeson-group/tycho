@@ -7,7 +7,9 @@ import vm from 'node:vm';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { balanced } from '../../src/editor/merge.ts';
-import { conflictGroups, decide, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
+import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
+import { Sync } from '../../src/session/client/sync.ts';
+import { checksum } from '../../src/session/patch.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ORIGIN = 'https://slides.test';
@@ -375,4 +377,159 @@ test('offline prefetch takes only paths of its project, skips no-store answers, 
   assert.equal(await (await sw.get('/p/p5/theme/beeson.css')).response.text(), 'css');
   await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p5' });
   assert.equal(await cache.match('/p/p5/theme/beeson.css'), undefined);
+
+  sw.routes['/p/p5/theme/beeson.css'] = { body: 'css' };
+  sw.routes['/p/p5/figures/cr3bp.js'] = { body: 'js' };
+  await sw.get('/p/p5/theme/beeson.css');
+  await sw.get('/p/p5/figures/cr3bp.js');
+  assert.ok(await cache.match('/p/p5/figures/cr3bp.js'));
+  sw.routes['/p/p5/theme/beeson.css'] = { status: 403, body: '{}' };
+  await sw.get('/p/p5/theme/beeson.css');
+  assert.equal(await cache.match('/p/p5/theme/beeson.css'), undefined);
+  assert.equal(await cache.match('/p/p5/figures/cr3bp.js'), undefined);
+});
+
+test('sibling slides or elements with an id on one line disable keep both', () => {
+  const siblings = '<section><h2>original</h2></section><section><h2>two</h2></section>';
+  const sGroups = conflictGroups(fakeClient, siblings, '<section><h2>origami</h2></section><section><h2>two</h2></section>', '<section><h2>origins</h2></section><section><h2>two</h2></section>');
+  assert.equal(sGroups.length, 1);
+  assert.equal(sGroups[0].both, null);
+
+  const ids = '<li id="item-1">original</li>';
+  const iGroups = conflictGroups(fakeClient, ids, '<li id="item-1">origami</li>', '<li id="item-1">origins</li>');
+  assert.equal(iGroups.length, 1);
+  assert.equal(iGroups[0].both, null);
+});
+
+test('install hook reads a replaced inbox, keeps rebased picks, and returns null when setAside fails', async (t) => {
+  const saved = snapshots.setAside;
+  t.after(() => (snapshots.setAside = saved));
+  snapshots.setAside = async () => ({ id: 'a' });
+  const listeners = {};
+  const rewrites = [];
+  const sync = new Sync('alice', '<h2>Original</h2>\n<p>Body</p>', 'e.1');
+  sync.edit('<h2>Draft</h2>\n<p>Body</p>');
+  const op1 = {
+    v: 'e.2',
+    client: 'bob',
+    seq: 1,
+    author: 'bob',
+    time: 1,
+    patches: [{ start: 4, end: 12, text: 'Other1' }],
+    sum: checksum('<h2>Other1</h2>\n<p>Body</p>'),
+  };
+  let inbox = [op1];
+  const dialogs = [];
+  let onOpen = null;
+  const mock = {
+    managed: true,
+    ended: false,
+    connection: 'offline',
+    lostAt: 0,
+    hooks: {},
+    acked: () => false,
+    on: (ev, fn) => {
+      (listeners[ev] ??= []).push(fn);
+      return () => {};
+    },
+    rewrite: (fn) => rewrites.push(fn),
+    shell: {
+      slidesAt: () => [1],
+      onSlides: () => '',
+      download: () => {},
+      dialog: (options) => {
+        dialogs.push(options);
+        return {
+          el: { remove() {} },
+          close() {},
+          open: async () => {
+            if (onOpen) onOpen();
+            return 'ours';
+          },
+        };
+      },
+    },
+  };
+  install(mock);
+  for (const fn of listeners.state) fn();
+  mock.connection = 'online';
+  for (const fn of listeners.state) fn();
+
+  let opened = 0;
+  onOpen = () => {
+    opened++;
+    if (opened === 1) {
+      inbox = [
+        op1,
+        {
+          v: 'e.3',
+          client: 'bob',
+          seq: 2,
+          author: 'bob',
+          time: 2,
+          patches: [{ start: 4, end: 10, text: 'Other2' }],
+          sum: checksum('<h2>Other2</h2>\n<p>Body</p>'),
+        },
+      ];
+    }
+  };
+  const win = await mock.hooks.side(sync, null, inbox, () => null, () => inbox);
+  assert.equal(dialogs.length, 2);
+  assert.equal(win, 'theirs');
+  sync.settle(null, inbox, win);
+  for (const fn of rewrites.splice(0)) sync.edit(fn(sync.mine));
+  assert.equal(sync.mine, '<h2>Draft</h2>\n<p>Body</p>');
+  assert.equal(sync.base, '<h2>Other2</h2>\n<p>Body</p>');
+  assert.equal(sync.version, 'e.3');
+
+  snapshots.setAside = async () => {
+    throw new Error('offline');
+  };
+  for (const fn of listeners.state) {
+    mock.connection = 'offline';
+    fn();
+  }
+  mock.connection = 'online';
+  for (const fn of listeners.state) fn();
+  onOpen = null;
+  const canceled = await dialogClientHook(mock, sync, [
+    {
+      v: 'e.4',
+      client: 'bob',
+      seq: 3,
+      author: 'bob',
+      time: 3,
+      patches: [{ start: 4, end: 10, text: 'Other3' }],
+      sum: checksum('<h2>Other3</h2>\n<p>Body</p>'),
+    },
+  ]);
+  assert.equal(canceled, null);
+  assert.equal(sync.mine, '<h2>Draft</h2>\n<p>Body</p>');
+  assert.equal(sync.base, '<h2>Other2</h2>\n<p>Body</p>');
+});
+
+function dialogClientHook(mock, sync, ops) {
+  mock.shell.dialog = (options) => ({
+    el: { remove() {} },
+    close() {},
+    open: async () => (options.buttons.some((b) => b.value === 'theirs') ? 'theirs' : 'close'),
+  });
+  return mock.hooks.side(sync, null, ops, () => null, () => ops);
+}
+
+test('concurrent raw file writes with the same If-Match serialize so only one wins', async (t) => {
+  const running = await boot(t);
+  const base = running.url;
+  const cookie = await signIn(base, 'claudio');
+  const created = await call(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Race', kind: 'talk' } });
+  const id = created.data.project.id;
+
+  const first = await call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\x}{0}\n' });
+  assert.equal(first.status, 200);
+  const read = await call(base, `/api/projects/${id}/files/preamble.tex`, { cookie });
+  const [a, b] = await Promise.all([
+    call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\x}{1}\n', headers: { 'if-match': read.data.version } }),
+    call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\x}{2}\n', headers: { 'if-match': read.data.version } }),
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 412]);
 });

@@ -188,7 +188,22 @@ export async function startAppServer(
   const pool = new ProjectPool(config, log);
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
+  const fileLocks = new Map<string, Promise<unknown>>();
   let closing = false;
+
+  const withFileLock = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    const prev = fileLocks.get(projectId) ?? Promise.resolve();
+    const run = prev.catch(() => {}).then(work);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    fileLocks.set(projectId, tail);
+    void tail.then(() => {
+      if (fileLocks.get(projectId) === tail) fileLocks.delete(projectId);
+    });
+    return run;
+  };
   let publicUrl = config.publicUrl;
   let dashboardOrigin = '';
   let deckOrigin: string | null = null;
@@ -684,19 +699,21 @@ export async function startAppServer(
           const bytes = await readBody(req, config.uploadMaxBytes);
           const isDeck = normalizeRelPath(relPath) === 'index.html';
           const expected = typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : null;
-          await withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
-            if (expected !== null) {
-              const found = isDeck ? null : await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null);
-              const actual = isDeck && session ? String(session.authority.version) : found ? fileVersion(found.bytes) : '';
-              if (actual !== expected) {
-                writeJson(res, 412, { error: 'the file changed since it was opened, open it again' });
-                return;
+          await withFileLock(access.project.id, () =>
+            withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
+              if (expected !== null) {
+                const found = isDeck ? null : await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null);
+                const actual = isDeck && session ? String(session.authority.version) : found ? fileVersion(found.bytes) : '';
+                if (actual !== expected) {
+                  writeJson(res, 412, { error: 'the file changed since it was opened, open it again' });
+                  return;
+                }
               }
-            }
-            const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
-            if (!result.ok) writeJson(res, result.status, { error: result.error });
-            else writeJson(res, 200, result);
-          });
+              const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
+              if (!result.ok) writeJson(res, result.status, { error: result.error });
+              else writeJson(res, 200, result);
+            }),
+          );
           return;
         }
         if (method === 'DELETE') {
@@ -704,11 +721,13 @@ export async function startAppServer(
             writeJson(res, 403, { error: 'editor permission required' });
             return;
           }
-          await withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
-            const result = await deleteProjectFile(dir, relPath, session);
-            if (!result.ok) writeJson(res, result.status, { error: result.error });
-            else writeJson(res, 200, result);
-          });
+          await withFileLock(access.project.id, () =>
+            withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
+              const result = await deleteProjectFile(dir, relPath, session);
+              if (!result.ok) writeJson(res, result.status, { error: result.error });
+              else writeJson(res, 200, result);
+            }),
+          );
           return;
         }
       }

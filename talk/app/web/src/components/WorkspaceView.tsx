@@ -138,6 +138,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const openFile = async (path: string) => {
     const id = ++fileRequest.current;
     setSelectedFile(path);
+    setFileIsText(false);
     setFileDirty(false);
     setFileText('');
     setFileVersion('');
@@ -156,7 +157,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const saveFile = async () => {
-    if (!selectedFile || !canEdit || fileLoading) return;
+    if (!selectedFile || !canEdit || fileLoading || !fileIsText || !fileVersion) return;
     const id = fileRequest.current;
     const path = selectedFile;
     try {
@@ -463,7 +464,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                   <div className="row" style={{ justifyContent: 'space-between' }}>
                     <strong className="mono">{selectedFile}</strong>
                     {canEdit && (
-                      <button type="button" className="btn primary sm" disabled={!fileDirty || fileLoading} onClick={saveFile}>
+                      <button type="button" className="btn primary sm" disabled={!fileDirty || fileLoading || !fileVersion} onClick={saveFile}>
                         Save
                       </button>
                     )}

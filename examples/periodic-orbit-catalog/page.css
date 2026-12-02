@@ -232,6 +232,7 @@ input[type='checkbox'] {
   background: var(--fg);
   color: var(--bg);
   font-size: 12px;
+  white-space: pre-line;
   pointer-events: none;
 }
 
@@ -664,21 +665,24 @@ button[name='home'] {
   cursor: crosshair;
 }
 
-/* The markers of the bifurcations. Each is a small diamond or a small hollow circle, in a button the size of a finger on a touch screen. */
+/* The markers of the bifurcations and collisions. Each is a small diamond, hollow circle, or cross, in a button the size of a finger on a
+   touch screen. A marker whose center lies under the button of another one is only drawn. */
 
 .marks {
+  --mark: 18px;
   position: absolute;
   inset: 0;
   overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
 }
 
 .mark {
   position: absolute;
-  width: 18px;
-  height: 18px;
+  width: var(--mark);
+  height: var(--mark);
   min-height: 0;
-  margin: -9px 0 0 -9px;
+  margin: calc(var(--mark) / -2) 0 0 calc(var(--mark) / -2);
   padding: 0;
   border: 0;
   background: none;
@@ -701,11 +705,29 @@ button[name='home'] {
   transform: none;
 }
 
+.mark.collision::before {
+  inset: calc(50% - 5px);
+  border: 0;
+  background:
+    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
+    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
+}
+
+.mark.hollow {
+  z-index: 1;
+}
+
+.mark.collision {
+  z-index: 2;
+}
+
+.mark.covered {
+  pointer-events: none;
+}
+
 @media (pointer: coarse) {
-  .mark {
-    width: var(--control);
-    height: var(--control);
-    margin: calc(var(--control) / -2) 0 0 calc(var(--control) / -2);
+  .marks {
+    --mark: var(--control);
   }
 }
 

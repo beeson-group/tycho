@@ -1,4 +1,3 @@
-// Tests the camera fit, the lazy per-trajectory geometry, and the per-trajectory buffers under Node, which do not need WebGL.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryArrays } from '../src/container';
@@ -77,7 +76,6 @@ describe('fitBox', () => {
     const view = c.scene.panels.main!;
     const box = () => fitBox(planPanel(c.scene, c.geometry, c.scene.initial, 'p1'), c.geometry);
     const alone = box();
-    // the whole of family 8 is larger than the drawn members of the family the initial state shows
     const whole: TrajectoriesLayer = { kind: 'trajectories', sets: { set: 'family-8-periapsis' }, members: 'all' };
     view.layers = [...view.layers, whole];
     expect(box()).not.toEqual(alone);
@@ -126,7 +124,6 @@ describe('orthoFit', () => {
   });
 });
 
-/** A panel of 400 by 400 CSS pixels that draws one trajectory from (0, 0) to (10, 1) with `layers` after it, planned, fitted, and laid out without WebGL. */
 function widePanel(camera: Camera, layers: Layer[] = []) {
   const scene = baseScene();
   scene.panels.main!.camera = camera;
@@ -146,7 +143,6 @@ function widePanel(camera: Camera, layers: Layer[] = []) {
   stage.replan(p, scene.initial);
   stage.fit(p);
   stage.follow(p);
-  // the trajectory's two ends in normalized device coordinates, from -1 to 1 across and up the panel
   const ends = () => {
     p.camera.updateMatrixWorld();
     return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(10, 1, 0)].map((v) => v.project(p.camera));
@@ -154,7 +150,6 @@ function widePanel(camera: Camera, layers: Layer[] = []) {
   return { stage, p, ends };
 }
 
-/** A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory from (0, 0, 0) to (10, 1, 1) and the axes, planned and fitted without WebGL. `edit` changes the scene first. */
 function boxPanel(camera: Camera, edit: (scene: Scene) => void = () => {}) {
   const scene = baseScene({ version: '0.3' });
   scene.panels.main!.camera = camera;
@@ -191,7 +186,6 @@ describe('the fit of a 3d camera in perspective', () => {
       return d;
     };
     distance(390, 782);
-    // a panel wider than tall keeps the distance of a square one
     expect(distance(844, 318)).toBeCloseTo(distance(400, 400), 9);
   });
 });
@@ -204,7 +198,6 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
     expect(p.staticScene.scale.toArray()).toEqual([1, 1, 5]);
     expect(p.box.max.toArray()).toEqual([10, 1, 1]);
     expect(p.target.toArray()).toEqual([5, 0.5, 2.5]);
-    // the stretched box is 10 by 1 by 5, hence every axis is drawn 5 long, the round half of its largest side
     const drawn = p.draws.get(1).tips.map((t: THREE.Vector3) =>
       t
         .clone()
@@ -275,7 +268,6 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
         return { right: [e[0], e[1], e[2]], up: [e[4], e[5], e[6]], toward: [e[8], e[9], e[10]] };
       };
       stage.keyed3d(p, 0);
-      // x to the right and y up the screen, as a 2d camera of plane xy
       expect(axes()).toEqual({ right: near(new THREE.Vector3(1, 0, 0)), up: near(new THREE.Vector3(0, 1, 0)), toward: near(new THREE.Vector3(0, 0, 1)) });
       expect(p.target.toArray()).toEqual(near(new THREE.Vector3(1, 2, 0)));
       stage.keyed3d(p, 0.5);
@@ -484,7 +476,6 @@ describe('a panel plan of the grammar of 0.2', () => {
     expect(ts[4]!.members).toEqual(sparse(5, 2));
     expect(ts[4]!.members).toEqual([0, 3, 4]);
     for (const l of ts) expect(l.members).toEqual(members(plan.scope, l.layer.members, l.set!));
-    // the parameter input `e` of the highlight, by nearest at 0.2, picks a member of the all-members layer
     expect(ts[5]!.selected).toBe(ts[5]!.highlight);
     expect(fan.parameter('e')[ts[5]!.selected!]).toBeCloseTo(0.2, 12);
   });
@@ -514,7 +505,6 @@ describe('a highlight kernel (2.7)', () => {
     expect(kernelOpacity(0.05, k, 2, 0)).toBe(0.55);
     expect(kernelOpacity(0.05, k, 2, 0.1)).toBeCloseTo(0.55 * Math.exp(-1), 15);
     expect(kernelOpacity(0.05, k, 2, 0.3)).toBe(0.05);
-    // the ratio is 0 when the extent is zero
     expect(kernelOpacity(0.05, k, 0, 5)).toBe(0.55);
     expect(kernelOpacity(0.8, k, 2, 0)).toBe(0.8);
   });
@@ -535,7 +525,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
   it('reads the rectangle off the camera, through pan and zoom', () => {
     const v = planeView(camera(0.3, -0.2, 1.1, 2), { kind: '2d', plane: 'xy' }, 880, 440);
     expect([v.x0, v.x1, v.y0, v.y1]).toEqual([0.3 - 2.2, 0.3 + 2.2, -0.2 - 1.1, -0.2 + 1.1].map((x) => expect.closeTo(x, 12)));
-    // 880 / 110 = 8 ticks across 4.4 and 440 / 70 ticks up 2.2
     expect([v.stepX, v.stepY]).toEqual([0.5, 0.5]);
     const zoomed = planeView(camera(0.3, -0.2, 1.1, 2, 4), { kind: '2d', plane: 'xy' }, 880, 440);
     expect(zoomed.x1 - zoomed.x0).toBeCloseTo(1.1, 12);
@@ -550,7 +539,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
     const bottom = ticks.filter((l) => l.align === 'center').map((l) => l.text);
     const left = ticks.filter((l) => l.align === 'end').map((l) => l.text);
     expect(bottom).toEqual(['\u22121.5', '\u22121.0', '\u22120.5', '0.0', '0.5', '1.0', '1.5', '2.0']);
-    // the left edge skips the top 22 pixels and the bottom 44, where the tick row and the corner are
     expect(left).toEqual(['\u22120.5', '0.0', '0.5']);
     for (const t of ticks) expect(t.x > 0 && t.x <= 880 && t.y > 0 && t.y < 440).toBe(true);
     const titles = labels.filter((l) => l.kind === 'title');
@@ -558,8 +546,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
       { text: 'x\u0303 [DU]', x: 440, y: 430, align: 'center', kind: 'title' },
       { text: 'y\u0303 [DU]', x: 10, y: 220, align: 'center', rotate: true, kind: 'title' },
     ]);
-    // each title has a separate row. the tick row sits 28 px and the x title 10 px above the bottom edge. the y tick column ends
-    // at 46.5 px for the label of -0.5 and starts at 22 px, clear of the 13 px that the y title spans around x = 10 px
     expect(new Set(ticks.filter((l) => l.align === 'center').map((l) => l.y))).toEqual(new Set([412]));
     expect(new Set(ticks.filter((l) => l.align === 'end').map((l) => l.x))).toEqual(new Set([46.5]));
     expect(planeLabels(v, false, null)).toEqual([]);
@@ -569,7 +555,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
     const column = planeLabels(wide, true, null).filter((l) => l.align === 'end');
     expect(column.map((l) => l.text)).toContain('\u2212500');
     expect(new Set(column.map((l) => l.x))).toEqual(new Set([22 + 7 * 4]));
-    // the x ticks start right of the column
     expect(
       Math.min(
         ...planeLabels(wide, true, null)
@@ -593,7 +578,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
     expect(axisTitle(['t', { sup: '2' }], 'TU')).toEqual([{ text: 't' }, { text: '2', shift: 'sup' }, { text: ' [TU]' }]);
     const v = planeView(camera(0, 0, 1.1, 2), { kind: '2d', plane: 'xy' }, 880, 440);
     const titles = planeLabels(v, false, [x0, []]);
-    // an empty title is left out as an empty string is, and the box of a title is estimated from its plain text
     expect(titles).toEqual([{ text: x0, x: 440, y: 430, align: 'center', kind: 'title' }]);
     expect(labelBox(titles[0]!)).toEqual(labelBox({ ...titles[0]!, text: 'initial x0' }));
   });
@@ -609,7 +593,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
         ['70%', 'relative', '0.2571em'],
         ['70%', 'relative', '-0.6em'],
       ]);
-      // the same runs again leave the spans in place, and a plain string replaces them
       writeLabel(span, [{ text: 'initial x' }, { text: '0', shift: 'sub' }, { text: '2', shift: 'sup' }]);
       expect(span.children[0]).toBe(runs[0]);
       writeLabel(span, [{ text: 'initial x' }, { text: '0', shift: 'sup' }, { text: '2', shift: 'sup' }]);
@@ -626,7 +609,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
       planeLabels(v, true, null, top)
         .filter((l) => l.align === 'end')
         .map((l) => l.y);
-    // 0.5 sits 120 px from the top. it stays under a head 110 px tall and is dropped under one 111 px tall
     expect(Math.min(...left(0))).toBe(120);
     expect(left(110)).toEqual(left(0));
     expect(Math.min(...left(111))).toBeGreaterThan(120);
@@ -637,17 +619,12 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
     expect(barsBox({ header: 27, bars: null }, 600)).toBeNull();
     expect(barsBox({ header: 27, bars: { ...c.bars, height: 0 } }, 600)).toBeNull();
     const box = barsBox(c, 600)!;
-    // a line of 12 px text is 18 px tall, hence a label centered 9 px below the box touches it, and one 8 px below overlaps it
     expect(labelOver({ text: 'm2', x: 530, y: 188 }, box)).toBe(false);
     expect(labelOver({ text: 'm2', x: 530, y: 187 }, box)).toBe(true);
     expect(labelOver({ text: 'm2', x: 538, y: 100, align: 'end' }, box)).toBe(false);
   });
 });
 
-/**
- * A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory from (0, 0, 0) to (10, 1, 1), the axes, and a
- * body labeled Moon, planned and fitted without WebGL. The Moon is placed at `place(p)` once the camera is fitted.
- */
 function moonPanel(camera: Camera, place: (p: any) => [number, number, number]) {
   const scene = baseScene({ version: '0.3', bodies: { moon: { frame: 'a', position: [0, 0, 0], label: 'Moon' } } });
   scene.panels.main!.camera = camera;
@@ -669,7 +646,6 @@ function moonPanel(camera: Camera, place: (p: any) => [number, number, number]) 
   stage.follow(p);
   scene.bodies!.moon!.position = place(p);
   stage.advance(p, scene.initial, 0);
-  // outside a render, the matrix that projects a label is updated by hand
   p.camera.updateMatrixWorld();
   const shown = () =>
     stage
@@ -683,12 +659,9 @@ describe('an axis title under the label of a body', () => {
   it('is hidden under an 3d camera, where the Moon is at the tip of the x axis, and the other titles are kept', () => {
     const tip = (i: number) => (p: any) => p.draws.get(1).tips[i].toArray();
     expect(moonPanel({ kind: '3d' }, tip(0)).shown()).toEqual(['y', 'z', 'Moon']);
-    // the label of a Moon at the origin is clear of every title
     expect(moonPanel({ kind: '3d' }, () => [0, 0, 0]).shown()).toEqual(['x', 'y', 'z', 'Moon']);
   });
   it('is hidden under a 2d camera, where the Moon is on the row of the x title just left of it, and the y title and the ticks are kept', () => {
-    // the disc of the Moon is 12 px left of the center of the x title, on its row. its label is set 7 px right of the disc,
-    // over the title
     const beside = (p: any): [number, number, number] => {
       const v = p.view;
       const x = planeLabels(v, true, ['x', 'y']).find((l) => l.kind === 'title' && !l.rotate)!;
@@ -702,8 +675,6 @@ describe('an axis title under the label of a body', () => {
     expect(moonPanel({ kind: '2d', plane: 'xy' }, () => [5, 0.5, 0]).shown()).toEqual(expect.arrayContaining(['x', 'y', 'Moon']));
   });
   it('is shown when the label of the body is hidden, as for a body just below the bottom edge', () => {
-    // the label of the Moon is centered 1 px below the edge, outside the panel, and its box is 1.5 px deep into the box of
-    // the x title
     const below = (p: any): [number, number, number] => {
       const v = p.view;
       const x = planeLabels(v, true, ['x', 'y']).find((l) => l.kind === 'title' && !l.rotate)!;
@@ -715,13 +686,11 @@ describe('an axis title under the label of a body', () => {
   it('is found from boxes estimated from the text at 12 px, or 13 px for a title, turned with a rotated label', () => {
     expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 128, 56]);
     expect(labelBox({ text: 'Moon', x: 100, y: 50, align: 'end' })).toEqual([72, 44, 100, 56]);
-    // a title of one letter is 7 * 13 / 12 px long, and the rotated y title is set upward, centered on its point
     const along = (7 * 13) / 12;
     const near = (b: number[]) => b.map((v) => expect.closeTo(v, 12));
     expect(labelBox({ text: 'x', x: 200, y: 390, align: 'center', kind: 'title' })).toEqual(near([200 - along / 2, 383.5, 200 + along / 2, 396.5]));
     expect(labelBox({ text: 'y', x: 10, y: 200, align: 'center', rotate: true, kind: 'title' })).toEqual(near([3.5, 200 - along / 2, 16.5, 200 + along / 2]));
     expect(labelBox({ text: 'y', x: 10, y: 200, rotate: true })).toEqual([4, 193, 16, 200]);
-    // two rows of text at 12 px are not overlapping when 12 px apart, and are overlapping when 11 px apart
     expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 110, y: 62 })).toBe(false);
     expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 110, y: 61 })).toBe(true);
     expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 128, y: 50 })).toBe(false);
@@ -729,7 +698,6 @@ describe('an axis title under the label of a body', () => {
 });
 
 describe('an axis title at the tip of an axis along the line of sight', () => {
-  // the Moon is far from every tip, so that no title is hidden under its label
   const far = (): [number, number, number] => [10, 1, 1];
   it('is hidden under a 3d camera that looks down the z axis, at an elevation of 90, where the tip of z is beside the origin', () => {
     const { stage, p, shown } = moonPanel({ kind: '3d', keyframes: [{ at: 0, center: [5, 0.5, 0], width: 16, azimuth: -90, elevation: 90 }] }, far);
@@ -744,11 +712,6 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
 
 type Disc = { label: string; at: [number, number]; size?: number };
 
-/**
- * A panel of `side` by `side` CSS pixels under a 2d camera, planned and fitted without WebGL. One trajectory is drawn from
- * (`box[0]`, `box[0]`) to (`box[1]`, `box[1]`), then one body layer per entry of `discs`, in their order, the axes with `axes`, and
- * the layers of `more`. With `show(width, x)`, the camera is moved to a window `width` wide around (x, 0).
- */
 function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400) {
   const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
   const scene = baseScene({ version: '0.3', bodies: Object.fromEntries(discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label }])) });
@@ -774,7 +737,6 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false, more: La
   const place = () => {
     stage.follow(p);
     stage.advance(p, scene.initial, 0);
-    // outside a render, the matrix that projects a label is updated by hand
     p.camera.updateMatrixWorld();
   };
   place();
@@ -793,7 +755,6 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false, more: La
   return { stage, p, show, shown };
 }
 
-/** A panel of `discsPanel` at one world unit per pixel, in which a disc at (x, y) is drawn x px from the left edge and 200 - y px from the top edge. */
 function pixelPanel(discs: Disc[], axes = false, more: Layer[] = []) {
   const panel = discsPanel(discs, [-200, 200], axes, more);
   panel.show(400, 200);
@@ -801,8 +762,6 @@ function pixelPanel(discs: Disc[], axes = false, more: Layer[] = []) {
 }
 
 describe('the label of a body under the label of another body', () => {
-  // the Saturn-Enceladus system of the circular restricted three-body problem at the mass ratio mu, in nondimensional units.
-  // the libration points L1 and L2 are 0.004 from Enceladus
   const mu = 1.9e-7;
   const system = () =>
     discsPanel(
@@ -817,12 +776,10 @@ describe('the label of a body under the label of another body', () => {
   it('is hidden when its disc is the smaller one, as L1 and L2 are beside Enceladus when the whole system is shown', () => {
     const { stage, shown } = system();
     expect(shown()).toEqual(['Saturn', 'Enceladus']);
-    // the shown labels of the panel, as the renderer gives them
     expect(stage.labels('p1').map((l: { text: string }) => l.text)).toEqual(['Saturn', 'Enceladus']);
   });
   it('is shown again once the two do not overlap, as after a zoom to Enceladus, and is hidden again after a zoom out', () => {
     const { show, shown } = system();
-    // 0.004 is 80 px of a window 0.02 wide, and the label of Enceladus ends 69 px right of its disc
     show(0.02, 1 - mu);
     expect(shown()).toEqual(['L1', 'L2', 'Enceladus']);
     show(2.64, 0);
@@ -838,7 +795,6 @@ describe('the label of a body under the label of another body', () => {
     expect(pixelPanel(discs(6, 4)).shown()).toEqual(['first']);
   });
   it('is shown when the other label is hidden itself', () => {
-    // the label AAAA ends 34 px right of its disc, over the label BBBB. the label CCCC overlaps only the label BBBB
     const { shown } = pixelPanel([
       { label: 'AAAA', at: [100, 0], size: 6 },
       { label: 'BBBB', at: [120, 0], size: 4 },
@@ -847,8 +803,6 @@ describe('the label of a body under the label of another body', () => {
     expect(shown()).toEqual(['AAAA', 'CCCC']);
   });
   it('is hidden as well where a label is set to the left of its disc, clear of the colorbars', () => {
-    // the colorbars are 338 px to 392 px from the left edge. the label of a disc of size 8 at 334 px would start at 341 px.
-    // it is set to end at 327 px instead, over the label of a disc at 300 px
     const bars = { header: 0, bars: { right: 10, top: 20, width: 50, height: 300 } };
     const items = (far: number) => {
       const { stage, p } = pixelPanel([
@@ -863,7 +817,6 @@ describe('the label of a body under the label of another body', () => {
     };
     expect(items(4)).toEqual([['near', 'end']]);
     expect(items(10)).toEqual([['far', 'start']]);
-    // two labels that are both set to the left are compared where they are drawn
     const stacked = pixelPanel([
       { label: 'above', at: [334, 5], size: 8 },
       { label: 'below', at: [334, 0], size: 8 },
@@ -872,7 +825,6 @@ describe('the label of a body under the label of another body', () => {
     expect(stacked.shown()).toEqual(['above']);
   });
   it('does not hide an axis title while it is hidden itself', () => {
-    // the label BB is over the x title, 10 px above the bottom edge. the label AA is over the label BB and clear of the x title
     const { stage, p } = pixelPanel(
       [
         { label: 'AA', at: [176, -180], size: 6 },
@@ -886,13 +838,10 @@ describe('the label of a body under the label of another body', () => {
     expect([x.hidden, aa.hidden, bb.hidden]).toEqual([false, false, true]);
   });
   it('returns once it is 2 px clear of the shown labels, so that it does not flicker at the edge of an overlap', () => {
-    // the label A is 7 px long, and both labels start 5 px right of their discs, which are 8 world units apart. the label B
-    // thus starts 3200 / width - 7 px right of the end of the label A in a window `width` wide
     const { show, shown } = pixelPanel([
       { label: 'A', at: [196, 0], size: 4 },
       { label: 'B', at: [204, 0], size: 4 },
     ]);
-    // two labels 1 px apart are both shown as long as neither was hidden
     expect(shown()).toEqual(['A', 'B']);
     show(500, 200);
     expect(shown()).toEqual(['A']);
@@ -906,8 +855,6 @@ describe('the label of a body under the label of another body', () => {
 });
 
 describe('a tick number under the label of a body', () => {
-  // in a panel of `pixelPanel` with the axes, the x tick numbers 100, 200, and 300 are centered 28 px above the bottom edge, at
-  // y = -172. the y tick column ends 44 px from the left edge
   const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
   const ticks = (stage: any, p: any) =>
     stage
@@ -919,7 +866,6 @@ describe('a tick number under the label of a body', () => {
     expect(ticks(stage, p)).not.toContain('100');
     expect(ticks(stage, p)).toEqual(expect.arrayContaining(['200', '300']));
     expect(shown()).toEqual(expect.arrayContaining(['x', 'y', 'Saturn']));
-    // the label of the panel's video frame is hidden as well
     expect(
       stage
         .labels('p1')
@@ -933,7 +879,6 @@ describe('a tick number under the label of a body', () => {
     expect(zero.hidden).toBe(true);
   });
   it('is shown when the label of the body is hidden itself, under the label of a larger disc', () => {
-    // the label BB is over the tick 100. the label AA is over the label BB and clear of the tick
     const { stage, p, shown } = pixelPanel(
       [
         { label: 'AA', at: [80, -158], size: 6 },
@@ -955,13 +900,10 @@ describe('a tick number under the text of a label layer', () => {
       .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
       .map((l: { text: string }) => l.text);
   it('is hidden, as 0.5 of the x row under L5 at a point of a frame, in a panel 390 px wide (issue 113)', () => {
-    // a window 2.02 wide is drawn at 193 px per unit. the text L5 thus starts 289 px from the left edge and is centered 362 px
-    // from the top edge, over the tick number 0.5, which is centered at (291.5, 362)
     const l5: Layer = { kind: 'label', text: 'L5', at: { point: [0.488, -0.866, 0], frame: 'a' } };
     const { stage, p, show } = discsPanel([], [-1, 1], true, [l5], 390);
     show(2.02, 0);
     expect(ticks(stage, p)).toEqual(['−0.5', '0.0']);
-    // the label of the panel's video frame is hidden as well
     expect(
       stage
         .labels('p1')
@@ -970,13 +912,11 @@ describe('a tick number under the text of a label layer', () => {
     ).toEqual(['−0.5', '0.0']);
   });
   it('is hidden under a text at a place on the screen, and under a text that its offset moves over it', () => {
-    // in a panel of `pixelPanel`, the tick number 100 covers 89.5 px to 110.5 px of the row 372 px from the top edge
     const over = (layer: Layer) => {
       const { stage, p } = pixelPanel([], true, [layer]);
       return !ticks(stage, p).includes('100');
     };
     expect(over({ kind: 'label', text: 'L5', at: { screen: [0.25, 0.93] } })).toBe(true);
-    // a text of 15 px that starts at 60 px ends before the tick number, and it is moved 30 px to the right by its offset
     expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] } })).toBe(false);
     expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] }, offset: [30, 0] })).toBe(true);
   });
@@ -987,22 +927,17 @@ describe('a tick number under the text of a label layer', () => {
   it('is found from a box estimated from the text, which follows the size, the alignment, the offset, and the box of the layer', () => {
     const at = { screen: [0, 0] as [number, number] };
     const near = (b: number[]) => b.map((v) => expect.closeTo(v, 9));
-    // a text of two characters is 14 * 13 / 12 px long at the default size of 13 px, and 0.984 * 13 px tall
     const [w, h] = [(14 * 13) / 12, 0.984 * 13];
     expect(layerLabelBox({ kind: 'label', text: 'L5', at })).toEqual(near([0, -h / 2, w, h / 2]));
     expect(layerLabelBox({ kind: 'label', text: 'L5', at, align: 'end', baseline: 'bottom', offset: [4, -6] })).toEqual(near([4 - w, -6 - h, 4, -6]));
-    // the pad of a box is 4 px by default
     expect(layerLabelBox({ kind: 'label', text: 'L5', at, size: 12, baseline: 'top', box: { fill: '#000000' } })).toEqual(near([-4, -4, 18, 0.984 * 12 + 4]));
-    // the second line of a text is set 1.15 sizes below the first one, and the box is as wide as the longer line
     expect(layerLabelBox({ kind: 'label', text: 'L5\nEarth', at, size: 12, baseline: 'top' })).toEqual(near([0, 0, 35, (0.984 + 1.15) * 12]));
-    // a subscript counts as its text, and a part that shows a value is left out
     expect(layerLabelBox({ kind: 'label', text: ['L', { sub: '5' }, { clock: 'time' }], at })).toEqual(near([0, -h / 2, w, h / 2]));
     expect(layerLabelBox({ kind: 'label', text: [{ clock: 'time' }], at })).toBeNull();
   });
 });
 
 describe('an axis title under the text of a label layer', () => {
-  // in a panel of `pixelPanel` with the axes, the x title is centered at (200, 390), 10 px above the bottom edge
   const titles = (layer: Layer) => {
     const { stage, p } = pixelPanel([], true, [layer]);
     return stage
@@ -1015,14 +950,12 @@ describe('an axis title under the text of a label layer', () => {
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['x', 'y']);
   });
   it('is shown while the text is not drawn, as for an anchor just below the bottom edge', () => {
-    // the anchor is 2 px below the bottom edge, outside the plot, and the box of the text would be 0.9 px deep into the box of the x title
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['x', 'y']);
   });
 });
 
 describe('the label of a body over the disc of another body', () => {
   it('is hidden when the other disc is the larger one, as L1 beside the Moon, and is shown over a smaller disc', () => {
-    // the label L1 runs from 101 px to 115 px, over the disc of the Moon from 109 px to 115 px. the label of the Moon starts at 118 px
     const discs = (moon: number, l1: number): Disc[] => [
       { label: 'Moon', at: [112, 4], size: moon },
       { label: 'L1', at: [96, 0], size: l1 },
@@ -1038,8 +971,6 @@ describe('the label of a body over the disc of another body', () => {
     expect(shown()).toEqual(['Moon']);
   });
   it('returns once it is 2 px clear of the disc, so that it does not flicker at its edge', () => {
-    // the label A ends 12 px right of its disc, 16 world units left of the center of a disc 10 px wide. in a window `width` wide around
-    // x = 200, it ends 17 - 6400 / width px left of the edge of the disc
     const { show, shown } = pixelPanel([
       { label: 'B', at: [200, 0], size: 10 },
       { label: 'A', at: [184, 0], size: 4 },
@@ -1161,10 +1092,8 @@ describe('a trajectories layer in the reference trajectory context (read-from)',
     draw.dispose();
   });
   it('is fitted by the corners of its box when the budget is passed, and only when it has more than 8 points', () => {
-    // the grid has 8 points and the ring 5, hence a budget of 0 leaves the fit by their points
     const plan = planPanel(c.scene, geometry, c.scene.initial, 'p1');
     expect(fitBox(plan, geometry, 0)).toEqual(fitBox(plan, geometry));
-    // a circle of 12 points turned by the reference trajectory's time is fitted by the corners of its box, whose images reach past the circle
     const circle = Array.from({ length: 12 }, (_, k) => [Math.cos((k * Math.PI) / 6), Math.sin((k * Math.PI) / 6)]);
     const scene = baseScene({ frames: { a: {}, b: { parent: 'a', rotation: { axis: 'z', angle: { channel: 'time' } } } } });
     scene.trajectory_sets.u = { frame: 'a', trajectories: 1, offsets: 'uoff', positions: 'upos' };
@@ -1204,7 +1133,6 @@ describe('a trajectories layer in the reference trajectory context (read-from)',
 
 describe('a 2d camera with keys (rule `camera-keyframes`)', () => {
   it('shows its fit again once its keys do not give a window', () => {
-    // the key at 5 s follows layer 1, whose set query does not match any set, hence the camera lacks a window from 2 s on
     const camera: Camera = {
       kind: '2d',
       keyframes: [
@@ -1219,7 +1147,6 @@ describe('a 2d camera with keys (rule `camera-keyframes`)', () => {
       return [p.view.x0, p.view.x1];
     };
     const fitted = across();
-    // one loop lasts 8 s, hence the progress 0.125 is the time 1 s, before the first key
     stage.keyed(p, state, 0.125);
     expect(across()).toEqual([3, 7].map((x) => expect.closeTo(x, 9)));
     stage.keyed(p, state, 0.5);
@@ -1251,7 +1178,6 @@ describe('a body with an image (section 2.11)', () => {
       await stage.ready();
       stage.advance(p, scene.initial, 0);
       expect(p.error).toMatch(/\[timeline\] body moon has image bodies\/moon\/image, which cannot be decoded/);
-      // the page draws again once the decoding failed, so that the error is shown without a further frame
       expect(onChange).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

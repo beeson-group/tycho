@@ -29,9 +29,7 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
       expect(m.stencilFunc).toBe(THREE.NotEqualStencilFunc);
       expect(m.stencilZPass).toBe(THREE.ReplaceStencilOp);
     }
-    // two lines carry different marks, so that the later line is still drawn over the earlier one where they cross
     expect(first!.stencilRef).not.toBe(second!.stencilRef);
-    // the marks of flat trajectories layers are the low ones
     expect(Math.min(first!.stencilRef, second!.stencilRef)).toBeGreaterThanOrEqual(128);
     expect(dashed!.stencilWrite).toBe(false);
     expect(region!.stencilWrite).toBe(false);

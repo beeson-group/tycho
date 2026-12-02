@@ -258,7 +258,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       const snapBox = byClass(picker.el as never, 'pz-snap')[0]!.children[0]!;
       expect(snapBox.checked).toBe(false);
 
-      // Default pole sits at [-0.8, 0] -> drag slightly off the real axis (3 px above oy = 86) with Snap OFF
       const [ox, oy] = [((0 - -3) / 5) * 224, ((3.5 - 0) / 7) * 172];
       const [pxPole, pyPole] = [((-0.8 - -3) / 5) * 224, oy];
       pad.dispatchEvent({ type: 'pointerdown', button: 0, clientX: pxPole, clientY: pyPole, pointerId: 1 });
@@ -267,7 +266,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       expect(unsnapped[0]![0]).not.toBe(0);
       expect(unsnapped[0]![1]).not.toBe(0);
 
-      // Check Snap ON and drag within 3 px of origin -> both coordinates snap cleanly to zero
       snapBox.checked = true;
       snapBox.dispatchEvent({ type: 'change' });
       pad.dispatchEvent({ type: 'pointermove', clientX: ox + 3, clientY: oy - 3, pointerId: 1, buttons: 1, shiftKey: false });
@@ -314,14 +312,12 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       const move = (pointerId: number, x: number, y: number, buttons = 1) =>
         pad.dispatchEvent({ type: 'pointermove', clientX: px(x), clientY: py(y), pointerId, buttons, shiftKey: false, stopPropagation() {} });
 
-      // a second finger does not move the pole that the first one holds
       down(1);
       move(2, 1, 2);
       expect(pole()).toEqual([-0.8, 0]);
       move(1, -1, 1);
       expect(pole()[0]).toBeCloseTo(-1);
       expect(pole()[1]).toBeCloseTo(1);
-      // the end of another pointer leaves the drag alone
       pad.dispatchEvent({ type: 'pointerup', pointerId: 2 });
       move(1, -1.5, 1);
       expect(pole()[0]).toBeCloseTo(-1.5);
@@ -335,7 +331,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
         expect(pole(), end).toEqual(before);
       }
 
-      // a release that the pad did not see, as when the viewer left the page during the drag, ends the drag at the next move
       const before = pole();
       down(1);
       move(1, 1, 2, 0);
@@ -430,9 +425,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
         ],
       };
 
-      const pickerNoop = new PoleZeroPicker(ctrl, false, () => {
-        // Store update can be a no-op when inputs already match; sync must not bail before syncing buttons/coords.
-      });
+      const pickerNoop = new PoleZeroPicker(ctrl, false, () => {});
       for (const cv of byClass(pickerNoop.el as never, 'pz-canvas')) cv.getContext = () => null;
       pickerNoop.sync({ scene, state: { ...scene.initial, inputs: { preset: 'p1' } }, panel: panelState }, theme);
       const noopAddPole = byClass(pickerNoop.el as never, 'pz-actions')[0]!.children[0]!;
@@ -486,7 +479,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
           { id: 'p2', label: 'two', poles: [[-0.3, 0]], zeros: [], gain: 1 },
         ],
       };
-      // what a reload from localStorage or the twin of an export starts from, i.e. a dragged pole and a moved gain under the choice 'p1'
       let state = { ...scene.initial, inputs: { preset: 'p1', poles: [[-1.5, 0]], gain: 4 } } as Scene['initial'];
       const picker = new PoleZeroPicker(ctrl, false, (updates) => {
         state = updates.reduce((acc, [id, val]) => withInput(scene, acc, id, val), state);

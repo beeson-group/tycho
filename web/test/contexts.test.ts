@@ -1,8 +1,6 @@
-// Tests the pool of the WebGL contexts of the viewers on a page with stand-ins for their renderers.
 import { describe, expect, it } from 'vitest';
 import { ContextPool, type ContextHolder } from '../src/runtime/contexts';
 
-/** A stand-in for a renderer, which holds a live context until it is released, and counts the requests to draw again. */
 class Holder implements ContextHolder {
   live = true;
   draws = 0;
@@ -14,7 +12,6 @@ class Holder implements ContextHolder {
   }
 }
 
-/** `n` holders, each made live and shown, then hidden, in turn, as on a page scrolled from top to bottom. */
 function scrolled(pool: ContextPool, n: number): Holder[] {
   const hs = Array.from({ length: n }, () => new Holder());
   for (const h of hs) {
@@ -34,7 +31,6 @@ describe('the pool of WebGL contexts', () => {
     const pool = new ContextPool(3);
     const hs = scrolled(pool, 5);
     expect(hs.map((h) => h.live)).toEqual([false, false, true, true, true]);
-    // the first holder is shown again and makes a new context, which releases the one shown longest ago
     hs[0]!.live = true;
     pool.use(hs[0]!, true);
     expect(hs.map((h) => h.live)).toEqual([true, false, false, true, true]);
@@ -54,7 +50,6 @@ describe('the pool of WebGL contexts', () => {
     const pool = new ContextPool(2);
     const hs = Array.from({ length: 4 }, () => new Holder());
     for (const h of hs) pool.use(h, true);
-    // the browser takes the context of the first holder, while the four are shown
     hs[0]!.live = false;
     expect(pool.room(hs[0]!)).toBe(false);
     pool.use(hs[3]!, false);

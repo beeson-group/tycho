@@ -1,4 +1,3 @@
-// Tests the runtime's static buffers and reveal logic against the evaluator, over the conformance corpus.
 import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
 import { bound, clockRevolutions, revolutionOf, layerClock, progress } from '../src/evaluate/clock';
@@ -41,7 +40,6 @@ describe('trajectory geometry, revolution after revolution, is the reveal-none l
       const geo = new GeometryCache(c.scene, c.data);
       const clockChannels = c.scene.clock.channels.filter((ch) => ch !== '@index');
       const carries = (id: string) => clockChannels.every((ch) => Object.hasOwn(c.scene.trajectory_sets[id]!.channels ?? {}, ch));
-      // a reference trajectory of several revolutions belongs to a periodic trajectory set (rule `revolutions`)
       const ids = Object.keys(c.scene.trajectory_sets).sort(
         (a, b) => Number(c.scene.trajectory_sets[b]!.periodic === true) - Number(c.scene.trajectory_sets[a]!.periodic === true),
       );
@@ -69,7 +67,6 @@ describe('trajectory geometry, revolution after revolution, is the reveal-none l
           for (const m of (result.panels.p!.layers[0] as TrajectoriesLayerResult).members) {
             const s = g.set.start(m.index);
             const n = g.set.count(m.index);
-            // every revolution without its closing sample, which is also the first sample of the next revolution, and the top revolution whole
             const revolutions: number[] = [];
             for (let j = 0; j <= g.top; j++) revolutions.push(...g.revolutionPositions(j).subarray(3 * s, 3 * (s + (j < g.top ? n - 1 : n))));
             expect(revolutions).toEqual(m.line.flat());
@@ -83,11 +80,6 @@ describe('trajectory geometry, revolution after revolution, is the reveal-none l
   }
 });
 
-/**
- * Every segment the runtime draws for one trajectory, i.e. the pieces computed on the CPU and the
- * segments stored on the GPU. The segments are simulated pass by pass over every revolution a trail can reach, and each pass is
- * checked to lie within the passes of the reveal.
- */
 function drawn(g: TrajectoryGeometry, t: number, rev: Reveal, u: ArrayLike<number>): Vec3[][] {
   const out: Vec3[][] = [];
   if (rev.hidden) return out;
@@ -118,13 +110,11 @@ function drawn(g: TrajectoryGeometry, t: number, rev: Reveal, u: ArrayLike<numbe
 
 const key = (segments: Vec3[][]): string[] => segments.map((s) => JSON.stringify(s)).sort();
 
-/** A point of a layer's own frame in the display frame, by the model matrix of a layer in the reference trajectory's context (rule `read-from`). */
 const apply = (m: THREE.Matrix4, p: Vec3): Vec3 => {
   const e = m.elements;
   return [0, 1, 2].map((r) => e[r]! * p[0] + e[4 + r]! * p[1] + e[8 + r]! * p[2] + e[12 + r]!) as Vec3;
 };
 
-/** Whether the segments match the wanted ones one to one, each point within the tolerance, in any order. */
 function sameSegments(segments: Vec3[][], want: Vec3[][], tol = 1e-12): boolean {
   if (segments.length !== want.length) return false;
   const free = want.map(() => true);
@@ -136,7 +126,6 @@ function sameSegments(segments: Vec3[][], want: Vec3[][], tol = 1e-12): boolean 
   });
 }
 
-/** Readings as the GPU stores them, one per sample, read back from the pair layout. */
 function float32Readings(g: TrajectoryGeometry, u: Float64Array): Float32Array {
   const pairs = pairReadings(g.set, u);
   const out = new Float32Array(g.set.samples);
@@ -164,7 +153,6 @@ const VARIANTS: Partial<TrajectoriesLayer>[] = [
 
 const seen = { wraps: 0, hidden: 0, pieces: 0, revolutions: 0, deep: 0, reference: 0 };
 
-/** With several revolutions, a reading is taken only on a periodic trajectory set (rule `revolutions`), hence the variants go only to the layers of periodic trajectory sets. */
 const takesVariant = (scene: Scene, l: Layer): boolean =>
   l.kind === 'trajectories' && ((scene.clock.revolutions ?? 1) === 1 || ('set' in l.sets && scene.trajectory_sets[l.sets.set]?.periodic === true));
 
@@ -196,7 +184,6 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
                 const plan = planPanel(scene, geo, state, pid);
                 const env: LayerEnv = { scope, frames: geo.frames, clock: scene.clock, channel: state.clock.channel, q, display: res.frame };
                 defs.forEach((def, li) => {
-                  // the renderer draws an arrow layer from the clocks that the geometry cache keeps for its set (rule `arrow`)
                   if (def.kind === 'arrow') {
                     const r = res.layers[li] as ArrowLayerResult;
                     if (r.set === null) return;
@@ -208,7 +195,6 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
                   }
                   const r = res.layers[li] as TrajectoriesLayerResult;
                   if (def.kind !== 'trajectories' || r.set === null) return;
-                  // a layer in the reference trajectory's context is drawn from its own frame by a model matrix, and is hidden without a reference trajectory (rule `read-from`)
                   const own = def.read_from === 'reference' ? scene.trajectory_sets[r.set]!.frame : null;
                   if (own !== null && plan.reference === null) {
                     for (const m of r.members) expect([m.line, m.head ?? null]).toEqual([[], null]);
@@ -216,7 +202,6 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
                   }
                   const model = own === null ? null : referenceMatrix(env, own, plan.reference!);
                   const g = geo.geometry(r.set, own ?? res.frame);
-                  // a layer with a clock of its own reads its channel on its clock (rule `layer-clock`)
                   const lclock = def.clock === undefined ? scene.clock : layerClock(scene.clock, def.clock);
                   const lchannel = def.clock === undefined ? state.clock.channel : lclock.channels[0]!;
                   const reads = needsReading(def, lclock) ? geo.readings(r.set, lchannel) : null;
@@ -253,7 +238,6 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
           }
         }
         expect(compared).toBeGreaterThan(0);
-        // broucke-mini takes about 2.5 s on a laptop and over the default 5 s on a CI runner
       }, 60_000);
     }
   }
@@ -318,7 +302,6 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
           }
         }
       }
-      // a trail crosses a revolution joint only on a periodic trajectory set under a clock in fraction mode with revolutions
       if (compared > 0 && clockRevolutions(c.scene.clock) > 1) expect(revolutions).toBeGreaterThan(0);
     });
   }
@@ -356,7 +339,6 @@ describe('revolutions on demand (revolutions)', () => {
     expect([rot.revolutions, rot.top, rot.invariant, inertial.invariant]).toEqual([3, 2, true, false]);
     expect([-1, 0, 1, 2].map((j) => rot.revolutionKey(j))).toEqual(['joined', 'joined', 'joined', 'top']);
     expect([-1, 0, 1, 2].map((j) => inertial.revolutionKey(j))).toEqual(['-1', '0', '1', '2']);
-    // a trajectory set that is not periodic has one revolution, whatever the revolutions of the clock
     expect(geo.geometry('fan', 'inertial').revolutions).toBe(1);
     expect(rot.revolutionPositions(2)).toBe(rot.revolutionPositions(0));
     expect(inertial.revolutionPositions(2)).not.toEqual(inertial.revolutionPositions(0));

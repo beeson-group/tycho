@@ -1,4 +1,3 @@
-// Tests the screen geometry of an inset box layer (rule `inset-box`), which is drawn only, hence it is not covered by the conformance corpus.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { outlinePaths, outlineTriangles, strokeTriangles, widen } from '../src/runtime/outline';
@@ -18,7 +17,6 @@ describe('the minimum size of an outline', () => {
     expect(widen(square(10, 20, 14, 80), 12)).toEqual(square(6, 20, 18, 80));
   });
   it('opens a degenerate outline to the minimum size', () => {
-    // the ring is opened along x on its second side and along y on its first, hence it runs the other way round
     expect(widen(square(50, 50, 50, 50), 8)).toEqual([
       [46, 46],
       [46, 54],
@@ -43,9 +41,7 @@ describe('the paths of an outline', () => {
   it('cuts dashes of the given length along the ring, through the corners', () => {
     const { closed, paths } = outlinePaths(square(0, 0, 10, 10), 100, 100, [4, 2]);
     expect(closed).toBe(false);
-    // a perimeter of 40 pixels holds dashes starting at 0, 6, 12, 18, 24, 30, and 36
     expect(paths.length).toBe(7);
-    // the dash from 18 to 22 turns the corner at (10, 10)
     expect(paths[3]).toEqual([
       [10, 8],
       [10, 10],
@@ -57,7 +53,6 @@ describe('the paths of an outline', () => {
   });
   it('lays out only the dashes near the panel when the ring is far larger than the panel', () => {
     const { paths } = outlinePaths(square(-1e9, -1e9, 50, 50), 100, 100, [4, 3]);
-    // two sides of the ring cross the panel, each over about 66 pixels with the margin
     expect(paths.length).toBeGreaterThan(10);
     expect(paths.length).toBeLessThan(30);
     for (const p of paths) for (const [x, y] of p) expect(Math.abs(x) + Math.abs(y)).toBeLessThan(500);
@@ -70,7 +65,6 @@ describe('the stroke of an outline', () => {
     expect(tri.length).toBe(4 * 6 * 2);
     const xs = tri.filter((_, i) => i % 2 === 0);
     const ys = tri.filter((_, i) => i % 2 === 1);
-    // the outer corners of a square ring 2 pixels wide are 1 pixel out along both axes
     for (const v of [...xs, ...ys])
       expect(v).toBeCloseTo(
         [-1, 1, 9, 11].reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)),

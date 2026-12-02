@@ -1,4 +1,3 @@
-// A headless Chrome driven over the DevTools protocol, with the WebSocket client of Node, for the tests that need a real page.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +12,6 @@ const CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
 ];
 
-/** The path of a Google Chrome on this machine, or null. Chromium is not looked for, since it lacks the H.264 encoder. */
 export function findChrome(): string | null {
   return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
 }
@@ -35,7 +33,6 @@ export class Chrome {
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   session = '';
 
-  /** Starts a headless Chrome at `path` and attaches to a new page. */
   static async launch(path: string, extra: string[] = []): Promise<Chrome> {
     const profile = mkdtempSync(join(tmpdir(), 'tycho-chrome-'));
     const proc = spawn(
@@ -45,7 +42,6 @@ export class Chrome {
         '--hide-scrollbars',
         '--allow-file-access-from-files',
         '--enable-unsafe-swiftshader',
-        // the runners of GitHub Actions on Ubuntu 24.04 deny Chrome the user namespaces of its sandbox
         ...(process.env.CI ? ['--no-sandbox'] : []),
         ...extra,
         'about:blank',
@@ -81,14 +77,12 @@ export class Chrome {
     return chrome;
   }
 
-  /** Sends a command to the page, or to the browser when `session` is the empty string. */
   send(method: string, params: object = {}, session = this.session): Promise<unknown> {
     const id = this.next++;
     this.ws.send(JSON.stringify({ id, method, params, ...(session === '' ? {} : { sessionId: session }) }));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
   }
 
-  /** Evaluates an expression in the page, awaits it, and returns its value as JSON. */
   async evaluate<T>(expression: string): Promise<T> {
     const r = (await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })) as {
       result: { value: T };
@@ -98,14 +92,11 @@ export class Chrome {
     return r.result.value;
   }
 
-  /** Ends Chrome, waits for its exit, and removes its profile. */
   async close(): Promise<void> {
     this.ws.close();
     await closeChrome(this.proc, this.port);
     try {
       rmSync(this.profile, { recursive: true, force: true });
-    } catch {
-      // Chrome may still hold the profile, which the system's temporary folder then keeps
-    }
+    } catch {}
   }
 }

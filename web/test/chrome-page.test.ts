@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome that a panel handle of the Add panel group adds a panel by a click and by Enter or Space, and that a drag of
-// the panel handle with a mouse or a finger splits or replaces the panel it is dropped on. They also test that each dropdown shows a chevron that
-// points right while closed and down while open. The page shows the corpus scene broucke-mini with two declared panels, "main" and
-// "side". The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,7 +56,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Loads the page in its initial state, at 1000 by 600 px with a mouse, or at 390 by 844 px as a phone with a touch screen. */
   async function open(phone = false): Promise<void> {
     await chrome.send(
       'Emulation.setDeviceMetricsOverride',
@@ -76,14 +71,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       }
       window.v = document.querySelector('tycho-viewer');
       v.pause();
-      // a state stored by an earlier test is dropped
       v.shadowRoot.querySelector('[aria-label="Reset scene"]').click();
       for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
     })()`);
   }
 
   const shown = () => chrome.evaluate<Shown>('JSON.parse(JSON.stringify(v.state))');
-  /** The center of the body of the panel handle labeled `label`, and the rectangle of the shown panel `id`, on the page. */
   const handle = (label: string) =>
     chrome.evaluate<[number, number]>(`(() => {
       const c = [...v.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === ${JSON.stringify(label)});
@@ -97,7 +90,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
   const frames = (count = 3): Promise<void> =>
     chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
-  /** The points of a straight path from `a` to `b` in `steps` moves. */
   const path = (a: [number, number], b: [number, number], steps = 12): [number, number][] =>
     Array.from({ length: steps + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]);
   const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: [number, number]) =>
@@ -181,7 +173,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(Object.values(after.panels).map((p) => p.panel)).toEqual(['main', 'side']);
   }, 30000);
 
-  /** The angle in degrees by which the computed transform of the element that `selector` picks in the shadow root turns it. */
   const turn = (selector: string) =>
     chrome.evaluate<number>(`(() => {
       const t = new DOMMatrix(getComputedStyle(v.shadowRoot.querySelector(${JSON.stringify(selector)})).transform);
@@ -226,7 +217,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       }))()`);
     expect(selects.map((s) => s.label)).toEqual(['frame', 'Camera', 'frame', 'Camera', 'Playback speed', 'Size', 'Frame rate', 'Loops']);
     for (const s of selects) expect([s.label, s.appearance, s.chevron, s.turn]).toEqual([s.label, 'none', true, 'none']);
-    // headless Chrome does not open the picker of a select, hence the test reads that Chrome kept the rules of an open select
     const rules = await chrome.evaluate<string[]>(`[...v.shadowRoot.adoptedStyleSheets, ...v.shadowRoot.styleSheets]
       .flatMap((sheet) => [...sheet.cssRules]).map((r) => r.selectorText ?? '').filter((t) => t.includes(':open'))`);
     expect(rules).toEqual([

@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome that loadArrays and updateArrays of a viewer keep the WebGL context and, when asked, the cameras, draw
-// arrays of another length, and delete the buffers of the arrays they replace, and that a drag of a panel by its header ends without a
-// drop when its release is missed. The page shows one viewer with two panels over one
-// trajectory set. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +13,6 @@ if (chromePath === null && process.env.CI) throw new Error('the test of arrays f
 const W = 800;
 const H = 600;
 
-// The upper half of the unit circle has 100 samples, and the whole circle has 400. A camera fitted to the half shows only a part of the lower half.
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; background: #000; }
 tycho-viewer { display: block; width: ${W}px; height: ${H}px; }
@@ -52,7 +47,6 @@ function arc(n, turn) {
 }
 const half = () => arc(100, Math.PI);
 const whole = () => arc(400, 2 * Math.PI);
-// counts the buffers that each WebGL context holds, which are those that it made and did not delete
 const counts = new WeakMap();
 const count = (g) => counts.get(g) ?? counts.set(g, { held: 0, made: new WeakSet() }).get(g);
 const { createBuffer, deleteBuffer } = WebGL2RenderingContext.prototype;
@@ -70,7 +64,6 @@ WebGL2RenderingContext.prototype.deleteBuffer = function (b) {
 };
 const context = (v) => v.shadowRoot.querySelector('canvas[data-engine]').getContext('webgl2');
 const held = (v) => count(context(v)).held;
-// what the camera of a shown panel shows in the plane of its 2d camera, how the camera is turned, and the direction in which it looks
 function pose(pid) {
   const p = viewer.renderer.panels.get(pid);
   const { x0, x1, y0, y1 } = p.view;
@@ -79,11 +72,9 @@ function pose(pid) {
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function settle() {
   for (let k = 0; k < 3; k++) await frame();
-  // the static layers of a panel drawn again shortly after a draw are refined 150 ms later
   await new Promise((r) => setTimeout(r, 250));
   for (let k = 0; k < 2; k++) await frame();
 }
-// a scene whose trajectory layers are drawn while its toggle is on
 function toggled(title) {
   const s = scene(title);
   s.inputs = { shown: { kind: 'toggle', default: true } };
@@ -91,7 +82,6 @@ function toggled(title) {
   return s;
 }
 const show = (v, shown) => v.store.update((s) => ({ ...s, inputs: { shown } }));
-// a second viewer over the first one, which shows toggled() after change() changed it
 async function second(change = () => {}) {
   const v = document.createElement('tycho-viewer');
   v.setAttribute('theme', 'dark');
@@ -103,7 +93,6 @@ async function second(change = () => {}) {
   await settle();
   return v;
 }
-// replaces the arrays of a viewer while its toggle hides the layers, three times, and returns by how many buffers its WebGL context grew
 async function swapHidden(v) {
   const before = held(v);
   for (let k = 0; k < 3; k++) {
@@ -153,7 +142,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Runs `script` in the page, waits for the viewer to draw, and returns a screenshot of the panel area as a PNG in base64. */
   async function after(script: string): Promise<string> {
     const clip = await chrome.evaluate<{ x: number; y: number; width: number; height: number }>(`(async () => {
       ${script};
@@ -165,7 +153,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     return data;
   }
 
-  /** The fraction of the pixels of two screenshots that differ by more than 64 in a channel. */
   async function differ(a: string, b: string): Promise<number> {
     return chrome.evaluate<number>(`(async () => {
       const read = async (s) => {
@@ -182,7 +169,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     })()`);
   }
 
-  /** Whether the viewer still draws on the canvas and the WebGL context that it had after its first scene. */
   const sameContext = () =>
     chrome.evaluate<boolean>(`(() => {
       const c = viewer.shadowRoot.querySelectorAll('canvas[data-engine]');
@@ -191,7 +177,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
 
   it('keeps the WebGL context and the cameras, fits the panels when the views are not kept, and draws arrays of another length', async () => {
     const fitted = await after('');
-    // the left panel is zoomed in at its middle
     const at = await chrome.evaluate<{ x: number; y: number }>(`(() => {
       const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -201,7 +186,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     const zoomed = await after('');
     expect(await differ(zoomed, fitted), 'the zoom changed the picture').toBeGreaterThan(0.005);
 
-    // the whole circle has four times the samples, and the cameras stay on the half
     const longer = await after(`await viewer.loadArrays(scene('first'), whole(), { keepView: true })`);
     expect(await differ(longer, zoomed), 'the arrays of another length are drawn').toBeGreaterThan(0.005);
     expect(await differ(await after(`await viewer.loadArrays(scene('first'), half(), { keepView: true })`), zoomed)).toBeLessThan(0.002);
@@ -209,11 +193,9 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await differ(await after(`await viewer.updateArrays(whole())`), longer)).toBeLessThan(0.002);
     expect(await differ(await after(`await viewer.updateArrays(half())`), zoomed)).toBeLessThan(0.002);
 
-    // a scene with another title has its controls and the headers of its panels built again, and the cameras stay
     expect(await differ(await after(`await viewer.loadArrays(scene('other'), half(), { keepView: true })`), zoomed)).toBeLessThan(0.002);
     expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('h1').textContent`)).toBe('other');
 
-    // without the views kept, both panels are fitted, to the half and then to the whole circle
     expect(await differ(await after(`await viewer.loadArrays(scene('other'), half())`), fitted)).toBeLessThan(0.002);
     const refitted = await after(`await viewer.loadArrays(scene('other'), whole())`);
     expect(await differ(refitted, longer), 'the panels are fitted to the whole circle').toBeGreaterThan(0.005);
@@ -230,7 +212,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
       return { x: r.left, y: r.top, w: r.width, h: r.height };
     })()`);
-    // a drag from the middle of the left panel pans it, and a turn of the wheel away from its middle zooms about the pointer
     const [mx, my] = [r.x + r.w / 2, r.y + r.h / 2];
     await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'left', buttons: 1, clickCount: 1 });
     for (const k of [1, 2, 3])
@@ -244,13 +225,11 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(width, 'the wheel zoomed in').toBeLessThan(0.9 * (fitted.view[1]! - fitted.view[0]!));
     expect(Math.abs(moved.view[0]! + moved.view[1]! - fitted.view[0]! - fitted.view[1]!), 'the panel was panned').toBeGreaterThan(0.1 * width);
 
-    // another title builds the top bar and the headers of the panels again, with new controls on the cameras that are kept
     await after(`await viewer.loadArrays(scene('panned'), half(), { keepView: true })`);
     expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('h1').textContent`)).toBe('panned');
     const kept = await pose();
     for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.view[k]! - moved.view[k]!), `edge ${k} of the view`).toBeLessThan(1e-12 * width);
     for (const k of [0, 1, 2, 3]) expect(Math.abs(kept.quaternion[k]! - moved.quaternion[k]!), `part ${k} of the quaternion`).toBeLessThan(1e-12);
-    // the camera of the plane xy looks down the z axis
     expect(kept.toward.map((v, k) => Math.abs(v - [0, 0, -1][k]!) < 1e-12)).toEqual([true, true, true]);
     expect(await sameContext()).toBe(true);
   }, 120000);
@@ -334,7 +313,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       show(v, false);
       await frame();
       const g = context(v);
-      // a viewer that is not displayed does not draw, hence it does not make another context in place of the one taken
       v.style.display = 'none';
       await settle();
       const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
@@ -346,7 +324,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       const restored = event('webglcontextrestored');
       lose.restoreContext();
       await restored;
-      // the context given back does not hold the buffers that it made before
       counts.delete(g);
       v.style.display = '';
       show(v, true);
@@ -410,7 +387,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       await v.updateArrays(whole());
       await settle();
       errors.push(g.getError());
-      // v must draw the same picture as a viewer w that drew the same arrays without a loss of its context
       const w = await second();
       await w.updateArrays(whole());
       await settle();
@@ -439,12 +415,10 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
         s.panels.main.camera = { kind: '2d', aspect: 'free' };
         for (const layer of s.panels.main.layers) layer.dash = [12, 8];
       });
-      // the viewer is drawn by hand from here on, once per width
       cancelAnimationFrame(v.raf);
       v.raf = 0;
       v.schedule = () => {};
       const r = v.renderer;
-      // static layers that are drawn twice within 100 ms are drawn without antialiasing the second time, hence the pictures would depend on the clock
       r.coarseDrags = false;
       const g = context(v);
       const picture = (w) => {
@@ -453,10 +427,8 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
         g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pixels);
         return pixels.join();
       };
-      // in SwiftShader, the first picture after the draws of the viewer at its own size differs by one level of a color in the first panel
       picture(600);
       picture(800);
-      // the arclengths of a dash are computed for the aspect of the panel, hence they change with its width
       const narrow = picture(600);
       const wide = picture(800);
       const before = [held(v), r.gl.info.memory.geometries];
@@ -466,7 +438,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
         same &&= picture(800) === wide;
       }
       const grew = [held(v) - before[0], r.gl.info.memory.geometries - before[1]];
-      // the draws of new arrays compute their arclengths for the width of their first draw
       await v.updateArrays(half());
       const result = { same: same && picture(800) === wide, differ: narrow !== wide, grew, error: g.getError() };
       v.remove();
@@ -481,7 +452,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
         s.panels.main.camera = { kind: '2d', aspect: 'free' };
         for (const layer of s.panels.main.layers) layer.dash = [12, 8];
       });
-      // the number of shown passes of each trajectory layer at the last draw. a paused viewer is not drawn again until something changes
       const shown = () =>
         [...v.renderer.panels.values()].flatMap((p) =>
           [...p.draws.values()].filter((d) => d.passes !== undefined).map((d) => [...d.passes.values()].filter((q) => q.holder.visible && q.holder.parent !== null).length),
@@ -500,7 +470,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     await after(`await viewer.loadArrays(scene('first'), half())`);
     const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);
     const before = await middle();
-    // the trajectory moves 100 along x, which a fit would follow
     await after(`
       const s = scene('first');
       s.panels.main.margin = { left: 0.2 };
@@ -511,7 +480,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
-  /** The errors of the two panels that draw a body whose image is a PNG in an instance of `type`, a class of the page, over shared memory. */
   const imageErrors = (type: string) =>
     chrome.evaluate<(string | null)[]>(`(async () => {
       const s = scene('moon');
@@ -521,7 +489,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       const c = new OffscreenCanvas(8, 8);
       c.getContext('2d').fillRect(0, 0, 8, 8);
       const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
-      // the memory of a WebAssembly module that threads share is a SharedArrayBuffer, also on a page that is not cross-origin isolated
       const shared = () => new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
       const moon = new (${type})(shared(), 0, png.length);
       moon.set(png);
@@ -566,7 +533,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
 
   it('exports a video of a scene shown from memory', async () => {
     await after(`await viewer.loadArrays(scene('first'), whole())`);
-    // the share of the pixels of the first frame that are lit, which are those of the trajectories and of the text
     const lit = await chrome.evaluate<number>(`(async () => {
       const stop = new AbortController();
       let lit = 0;
@@ -589,7 +555,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     await after(`await viewer.loadArrays(scene('first'), half())`);
     const mouse = (type: string, x: number, y: number, buttons: number) =>
       chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
-    // a point of an element, at `fx` of its width from the left and halfway down
     const at = (selector: string, fx: number) =>
       chrome.evaluate<{ x: number; y: number }>(`(() => {
         const r = viewer.shadowRoot.querySelector('${selector}').getBoundingClientRect();
@@ -604,7 +569,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       })`);
     const layout = (await shown()).layout;
     const still = { ghost: false, dragging: false, marker: false, layout };
-    // the header of the left panel is pressed, and the mouse is moved 40 px and then to the center of the right panel, where a release swaps them
     const press = async () => {
       const from = await at('.panel[data-id="p1"] .pheader', 0.02);
       const to = await at('.panel[data-id="p2"]', 0.5);
@@ -619,7 +583,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       expect(await shown(), 'a release after the drag ended does not drop').toEqual(still);
     };
 
-    // a browser moves a mouse without a button down after a release outside the window
     let to = await press();
     await chrome.evaluate(`viewer.shadowRoot.querySelector('.pheader').dispatchEvent(
       new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: ${to.x}, clientY: ${to.y}, bubbles: true, composed: true }))`);
@@ -632,14 +595,12 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await shown(), 'a lost pointer capture').toEqual(still);
     await release(to);
 
-    // a scene with an input builds the controls and the panels again
     to = await press();
     await chrome.evaluate(`viewer.loadArrays(toggled('first'), half(), { keepView: true })`);
     await mouse('mouseMoved', to.x + 5, to.y, 1);
     expect(await shown(), 'panels built again').toEqual(still);
     await release(to);
 
-    // a release over the right panel swaps the two
     await after(`await viewer.loadArrays(scene('first'), half())`);
     to = await press();
     await mouse('mouseReleased', to.x, to.y, 0);
@@ -647,9 +608,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect({ ...swapped, layout: '' }).toEqual({ ...still, layout: '' });
     expect(swapped.layout).not.toBe(layout);
 
-    // a touch, whose buttons stay 1 while the finger is down, drags the panel back
     await after('');
-    // touch events are dispatched to the page at its next frame
     const touch = async (type: string, x: number, y: number) => {
       await chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
       await chrome.evaluate('frame().then(frame)');

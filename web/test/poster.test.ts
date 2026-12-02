@@ -1,7 +1,3 @@
-// Tests that web/scripts/poster.mjs writes the poster of a page in the middle of the loop of its viewer. On one page, the scene of the
-// viewer declares a Playback group. On the other, the viewer is made with `minimal` by a script, as on the page of the periodic orbit
-// catalog, and its scene does not declare a Playback group, hence a scrubber is not shown. The test runs where Chrome is found, and
-// fails in CI when it is not.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,10 +12,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of the poster needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/**
- * A page whose viewer is loaded with arrays from memory, 300 ms after the page is parsed. `make` is the source of a function that adds
- * the viewer to the page and returns it.
- */
 function page(make: string, controls: unknown[]): string {
   return `<!doctype html><html><head><meta charset="utf-8"><script src="tycho.js"></script></head><body><script>
 const n = 200;
@@ -84,8 +76,6 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
       });
       expect(stdout).toContain('at 6 s of 12 s');
       expect(existsSync(out)).toBe(true);
-      // the width and the height of a PNG are stored as big-endian words at the bytes 16 and 20, after the signature and the length and
-      // the type of the IHDR chunk
       const png = readFileSync(out);
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1920, 1080]);
     }, 90000);
@@ -94,8 +84,6 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
   it('closes its Chrome and removes its profile when it is ended by a signal', async () => {
     const blank = join(dir, 'blank.html');
     writeFileSync(blank, '<!doctype html><title>blank</title>');
-    // the page has no viewer, hence the script is still waiting for one when execFile ends it with SIGTERM. Its profile is made in `dir`,
-    // where the runs of this test in other checkouts do not add or remove folders
     const run = promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), blank, join(dir, 'blank.png')], {
       env: { ...process.env, CHROME: chromePath!, TMPDIR: dir },
       timeout: 5000,

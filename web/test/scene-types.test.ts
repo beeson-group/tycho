@@ -91,7 +91,6 @@ describe('validate', () => {
     const layer: TrajectoriesLayer = { kind: 'trajectories', sets: { set: 'u' }, members: 'all', read_from: 'reference' };
     scene.panels.main!.layers = [layer];
     validate(scene, data(), state());
-    // at frame 1 of 4 the reference trajectory reads time = 0.25, between the angles 0 and 1, and the set u does not carry any channel
     const line = (evaluate(scene, data(), state(), 1).panels.p1!.layers[0] as TrajectoriesLayerResult).members[0]!.line;
     const want = [0, 0, 0, 0.75 + 0.25 * Math.cos(1), 0.25 * Math.sin(1), 0];
     line.flat().forEach((x, i) => expect(x).toBeCloseTo(want[i]!, 15));
@@ -100,7 +99,6 @@ describe('validate', () => {
     scene.panels.main!.layers = [{ ...layer, read_from: 'sample' } as unknown as Layer];
     expect(rule(() => validate(scene, data(), state()))).toBe('read-from');
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('read-from');
-    // without validate, the reveal is still checked before the context, in the order of the NumPy evaluator
     scene.panels.main!.layers = [{ ...layer, reveal: 'sweep', read_from: 'sample' } as unknown as Layer];
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('panel');
   });
@@ -276,7 +274,6 @@ describe('validate', () => {
     expect(validate(scene)).toEqual([]);
     scene.controls = [{ kind: 'slider', input: 'e', label: 'e', domain: { set: 'u' } }];
     expect(rule(() => validate(scene))).toBe('control');
-    // a slider over the built-in parameter @index is valid over any set
     scene.controls = [{ kind: 'slider', input: 'k', label: 'k', domain: { set: 's' } }];
     expect(validate(scene)).toEqual([]);
     scene.controls = [];
@@ -319,7 +316,6 @@ describe('revolutions, counts, and the options for drawing (revolutions, members
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('revolutions');
     scene.trajectory_sets.s!.periodic = true;
     expect(validate(scene, data(), state())).toEqual([]);
-    // two revolutions of a closed three-sample trajectory: revolution 0 without its closing sample, then revolution 1
     expect((evaluate(scene, data(), state(), 0).panels.p1!.layers[0] as TrajectoriesLayerResult).members[0]!.line.length).toBe(5);
   });
   it("a count steps by floor(N / n + 0.5), keeps the last trajectory, and cannot be a reference trajectory's member (members)", () => {
@@ -390,7 +386,6 @@ describe('revolutions, counts, and the options for drawing (revolutions, members
     expect(rule(() => validate(withLayer({ reveal: 'trail', trail: { fraction: 0.3, taper: { width: 1.5 } } })))).toBe('panel');
     expect(rule(() => validate(withLayer({ head: { size: 0 } })))).toBe('head');
     expect(rule(() => validate(withLayer({ head: { color: 'yellow' } })))).toBe('head');
-    // a flat layer blends each pixel of its lines once (section 2.11)
     expect(validate(withLayer({ group_opacity: true, opacity: 0.2 }), data(), state())).toEqual([]);
     expect(rule(() => validate(withLayer({ group_opacity: 'yes' as unknown as boolean })))).toBe('panel');
     const spaced = baseScene();

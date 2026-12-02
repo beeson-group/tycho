@@ -1,6 +1,3 @@
-// A page that computes what it shows, for the tests of the event `tycho-input`. Nine circles of radii 0.2 to 1 are colored by their radius,
-// and the page draws a rosette for the circle that the shared input `r` selects. At each event of `r` the page computes the rosette of the
-// new radius and gives it to the viewer with updateArrays. The page loads the runtime from the file tycho.js beside it.
 export const INPUT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 html, body { margin: 0; height: 100%; background: #000; }
@@ -48,7 +45,6 @@ function family() {
   });
   return { 'family/offsets': offsets, 'family/positions': { data: positions, shape: [n, 3] }, 'family/time': time, 'family/radius': Float64Array.from(RADII) };
 }
-// the rosette of a radius, which stands in for an orbit that a page integrates
 function orbit(radius) {
   const positions = new Float64Array(3 * SAMPLES), time = new Float64Array(SAMPLES);
   for (let i = 0; i < SAMPLES; i++) {
@@ -59,7 +55,6 @@ function orbit(radius) {
   }
   return { 'orbit/offsets': Uint32Array.of(0, SAMPLES), 'orbit/positions': { data: positions, shape: [SAMPLES, 3] }, 'orbit/time': time };
 }
-// the events of the viewer, each with the count of animation frames at which it fired
 const log = [];
 let frameNo = 0;
 const count = () => { frameNo++; requestAnimationFrame(count); };
@@ -70,7 +65,6 @@ document.addEventListener('tycho-input', (ev) => {
 });
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 const bar = () => viewer.shadowRoot.querySelector('.cbar-g');
-// the radius of the rosette that the viewer holds
 const drawn = () => viewer.geometry.data.array('orbit/positions').data[0] / 1.12;
 const ready = (async () => {
   await viewer.loadArrays(scene, { ...family(), ...orbit(0.2) });

@@ -1,4 +1,3 @@
-// In-memory data for tests: a DataStore over plain arrays, and a data.tyd encoder.
 import { deflateSync } from 'node:zlib';
 import type { DataArray, DataStore, Dtype, TypedArray } from '../src/container';
 import type { Scene, State } from '../src/scene';
@@ -36,7 +35,6 @@ export class MemoryStore implements DataStore {
   }
 }
 
-/** One array for `encodeTyd`, raw unless `chunkRows` is given. */
 export interface TydArray {
   name: string;
   dtype: Dtype;
@@ -45,7 +43,6 @@ export interface TydArray {
   chunkRows?: number;
 }
 
-/** Encodes one chunk of rule `shuffle-delta-deflate` from its little-endian bytes, with the delta of the bit patterns, then the byte shuffle, then zlib. */
 function encodeChunk(bytes: Uint8Array, m: number, w: number, size: number): Uint8Array {
   const n = m * w;
   const delta = Uint8Array.from(bytes);
@@ -62,7 +59,6 @@ function encodeChunk(bytes: Uint8Array, m: number, w: number, size: number): Uin
   return new Uint8Array(deflateSync(shuffled));
 }
 
-/** Encodes a data.tyd by hand, following section 1 of spec/tycho-scene.md, independently of the readers. */
 export function encodeTyd(arrays: TydArray[], opts: { version?: number; patch?: (h: Record<string, any>) => void } = {}): Uint8Array {
   const infos: Record<string, unknown> = {};
   const bodies: Uint8Array[] = [];
@@ -117,7 +113,6 @@ export const state = (panel = 'main', channel = 'time', extra: Partial<State> = 
   ...extra,
 });
 
-/** A minimal scene: one frame "a", one trajectory set "s" in it, and a panel "main" drawing every trajectory. */
 export function baseScene(over: Partial<Scene> = {}): Scene {
   return {
     format: 'tycho-scene',

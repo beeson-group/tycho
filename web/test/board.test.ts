@@ -1,6 +1,3 @@
-// Tests the board of a viewer. The calls are tested under Node against a viewer that is faked. The gestures are tested in a headless
-// Google Chrome on a page with the corpus scene two-panels, with a mouse and with fingers. The Chrome tests run where Chrome is
-// found, and fail in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,15 +18,10 @@ const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the board test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
 type Logged<T> = T & { type: string; frameNo: number };
-/** A sketch as a Chrome test reads it. A value comes from the page as JSON, hence the page turns the typed arrays into arrays. */
 type PlainSketch = Omit<Sketch, 'controlPoints' | 'knots'> & { controlPoints: number[]; knots: number[] };
 type SketchEvent = Logged<Omit<SketchDetail, 'sketch'> & { sketch: PlainSketch | null }>;
 type PullEvent = Logged<PullDetail>;
 
-/**
- * The point of a sketch at the parameter `u`, by the algorithm of de Boor on the data that the page reads. The knots of a closed sketch
- * are those of the spline whose control points are followed by the first three again, hence the index of a control point wraps.
- */
 function splineAt(s: Sketch | PlainSketch, u: number): [number, number, number] {
   const p = s.degree;
   const points = Array.from(s.controlPoints);
@@ -49,7 +41,6 @@ function splineAt(s: Sketch | PlainSketch, u: number): [number, number, number] 
   return d[p] as [number, number, number];
 }
 
-/** Points on the arc of a circle from the angle `a0` to `a1`, about `step` px apart. The radius may change with the angle. */
 function arc(cx: number, cy: number, radius: number | ((a: number) => number), a0: number, a1: number, step = 4): [number, number][] {
   const r = typeof radius === 'number' ? () => radius : radius;
   const count = Math.max(2, Math.ceil((Math.abs(a1 - a0) * r(a0)) / step));
@@ -60,7 +51,6 @@ function arc(cx: number, cy: number, radius: number | ((a: number) => number), a
 }
 
 describe('the calls of the board', () => {
-  // a panel of 800 by 400 px that shows 4 by 2 units, hence 200 px per unit
   const plane: PanelPlane = {
     view: { x0: -2, x1: 2, y0: -1, y1: 1, w: 800, h: 400, stepX: 1, stepY: 1 },
     rect: { x: 10, y: 20, w: 800, h: 400 },
@@ -87,7 +77,6 @@ describe('the calls of the board', () => {
   }
 
   const panels = (): Shown => ({ flat: { declared: 'v', axes: [0, 1] }, side: { declared: 'w', axes: [0, 2] }, solid: { declared: 'u', axes: null } });
-  /** x, y, and z of the points of an arc in the plane xy, with the radius in units. */
   const circle = (radius: number, a1: number, count = 80): number[] =>
     Array.from({ length: count }, (_, i) => [radius * Math.cos((a1 * i) / (count - 1)), radius * Math.sin((a1 * i) / (count - 1)), 0]).flat();
 
@@ -108,12 +97,9 @@ describe('the calls of the board', () => {
     expect(() => board.add('flat', [0, 0, 0, 1, 1])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0, NaN, 1, 0])).toThrow(RangeError);
-    // a coordinate along the normal of the plane of the panel is checked as well, although the sketch does not keep it
     expect(() => board.add('flat', [0, 0, NaN, 1, 1, 0])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, NaN], { controlPoints: true })).toThrow(RangeError);
-    // points that are finite in units of the display frame and not in px at the scale of the page
     expect(() => board.add('flat', [0, 0, 0, 2, 1, 0], { closed: false, pixelsPerUnit: 1e308 })).toThrow(RangeError);
-    // a scale at which one px is not a finite number of units, hence the control points of a finite fit in px are not finite in units
     expect(() => board.add('flat', [0, 0, 0, 2, 1, 0], { closed: false, pixelsPerUnit: Number.MIN_VALUE })).toThrow(RangeError);
     expect(board.sketches.flat).toEqual([]);
     expect(() => board.setPullOrigin('flat', [0, 0])).toThrow(RangeError);
@@ -142,11 +128,9 @@ describe('the calls of the board', () => {
     expect(sketch).toMatchObject({ id: 1, closed: false, degree: 3 });
     const count = sketch.controlPoints.length / 3;
     expect(count).toBeGreaterThanOrEqual(4);
-    // the knots are clamped, and the spline runs from the first point to the last
     expect([...sketch.knots]).toEqual([0, 0, 0, ...Array.from({ length: count - 2 }, (_, i) => i), count - 3, count - 3, count - 3]);
     expect(splineAt(sketch, 0)[0]).toBeCloseTo(0.5, 3);
     expect(splineAt(sketch, count - 3)[0]).toBeCloseTo(0.5 * Math.cos(3), 3);
-    // at 200 px per unit, 4 px are 0.02 units
     for (let i = 0; i <= 20; i++) {
       const [x, y, z] = splineAt(sketch, ((count - 3) * i) / 20);
       expect(Math.abs(Math.hypot(x, y) - 0.5)).toBeLessThan(0.02);
@@ -165,7 +149,6 @@ describe('the calls of the board', () => {
     }
     expect(new Set(all.map((s) => s.controlPoints.buffer)).size).toBe(4);
     expect(new Set(all.map((s) => s.knots.buffer)).size).toBe(4);
-    // a page that writes into what it read does not change what the board keeps
     const before = [...returned.controlPoints];
     for (const s of all) {
       s.controlPoints.fill(9);
@@ -183,7 +166,6 @@ describe('the calls of the board', () => {
     const { board, events } = fake(panels());
     const nearly = circle(0.5, 2 * Math.PI - 0.3);
     const ruled = board.add('flat', nearly);
-    // the ends of the stroke are 29.9 px apart at 200 px per unit, and 8 % of its length are 47.9 px
     const step = (2 * Math.PI - 0.3) / 79;
     expect(ruled.closed).toBe(true);
     expect(events[0]!.join).toEqual({
@@ -192,7 +174,6 @@ describe('the calls of the board', () => {
       radius: expect.closeTo(0.08 * 79 * 200 * Math.sin(step / 2), 9),
     });
     const count = ruled.controlPoints.length / 3;
-    // a closed sketch lists each control point once, and its knots are uniform
     expect(count).toBeGreaterThanOrEqual(4);
     expect(ruled.controlPoints.slice(-3)).not.toEqual(ruled.controlPoints.slice(0, 3));
     expect([...ruled.knots]).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
@@ -205,7 +186,6 @@ describe('the calls of the board', () => {
     expect(events[1]!.join).toBeNull();
     expect(board.add('flat', nearly, { closed: true }).closed).toBe(true);
     expect(events[2]!.join).toEqual(events[0]!.join);
-    // half a circle does not close by the rule, since its ends are 199.5 px apart
     expect(board.add('flat', circle(0.5, 3), { closed: true }).closed).toBe(true);
     expect(events[3]!.join).toEqual({
       how: 'forced',
@@ -215,22 +195,18 @@ describe('the calls of the board', () => {
     const open = board.add('flat', circle(0.5, 3));
     const closed = board.close('flat', open.id);
     expect(events[5]).toMatchObject({ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open.id, closed: true } });
-    // the call returns the closed sketch, in arrays of its own
     expect(closed).toEqual(events[5]!.sketch);
     expect(closed).toEqual(board.sketches.flat!.at(-1));
     expect(closed.controlPoints).toBeInstanceOf(Float64Array);
     expect(closed.controlPoints.buffer).not.toBe(events[5]!.sketch!.controlPoints.buffer);
     expect([...closed.knots]).toEqual(Array.from({ length: closed.controlPoints.length / 3 + 7 }, (_, i) => i));
-    // the gap of a sketch that a call closes is the one between the ends of its spline
     expect(events[5]!.join!.gap).toBeCloseTo(200 * Math.sin(1.5), 0);
     expect(events[5]!.join!.radius).toBeCloseTo(24, 0);
-    // the page cannot change what the board keeps
     events[5]!.join!.gap = 0;
     board.undo('flat');
     expect(events[6]!.join!.gap).toBeGreaterThan(190);
     board.add('flat', circle(0.5, 3), { closed: true });
     expect(() => board.close('flat', open.id)).toThrow(RangeError);
-    // a sketch that is closed already is returned as it is, without an event
     const again = board.sketches.flat!.at(-1)!;
     expect(board.close('flat', again.id)).toEqual(again);
     expect(board.sketches.flat!.at(-1)).toEqual(again);
@@ -239,7 +215,6 @@ describe('the calls of the board', () => {
 
   it('cut the tail of points that run on beside their start, and give the gap of a closed sketch from the cut', () => {
     const { board, events } = fake(panels());
-    // a loop that winds inward by 2 px per turn at 200 px per unit, as `turns` turns
     const inward = (turns: number): number[] =>
       Array.from({ length: Math.round(300 * turns) + 1 }, (_, i) => {
         const r = 0.75 - (0.01 * i) / 300;
@@ -251,7 +226,6 @@ describe('the calls of the board', () => {
     expect([...over.controlPoints]).toEqual([...loop.controlPoints]);
     expect(over.controlPoints.length / 3).toBeLessThan(8);
     expect(events[1]!.join).toMatchObject({ how: 'gap', gap: expect.closeTo(2, 9) });
-    // the closing radius is the one of the whole stroke
     expect(events[1]!.join!.radius).toBeCloseTo(1.06 * events[0]!.join!.radius, 0);
   });
 
@@ -261,11 +235,9 @@ describe('the calls of the board', () => {
     const given = board.add('flat', circle(0.5, 3), { pixelsPerUnit: [200, 200] });
     expect([...given.controlPoints]).toEqual([...drawn.controlPoints].map((v) => expect.closeTo(v, 9)));
     expect(board.add('flat', circle(0.5, 3), { pixelsPerUnit: 200 }).controlPoints).toEqual(given.controlPoints);
-    // a wobble of 1 px at 200 px per unit is one of 20 px at 4000 px per unit along y
     const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
     expect(board.add('flat', wobbly, { pixelsPerUnit: 200 }).controlPoints.length / 3).toBe(4);
     expect(board.add('flat', wobbly, { pixelsPerUnit: [200, 4000] }).controlPoints.length / 3).toBeGreaterThan(12);
-    // a stroke of 59 px is not closed, and the same points are a stroke of 590 px at ten times the scale, which is closed
     const small = circle(0.05, 2 * Math.PI - 0.3);
     events.length = 0;
     expect(board.add('flat', small, { pixelsPerUnit: 200 }).closed).toBe(false);
@@ -274,7 +246,6 @@ describe('the calls of the board', () => {
     for (const bad of [0, -200, NaN, Infinity, [200], [200, 0], [200, 200, 200], '200']) {
       expect(() => board.add('flat', small, { pixelsPerUnit: bad as number })).toThrow(RangeError);
     }
-    // without a scale, the panel has to be drawn
     expect(() => board.add('flat', small)).toThrow(/has not been drawn yet/);
   });
 
@@ -287,7 +258,6 @@ describe('the calls of the board', () => {
       circle(0.5, 2).map((v, i, all) => (i % 3 === 2 ? all[i - 1]! : v)),
     );
     const bits = (values: Float64Array): number[] => [...new Uint8Array(values.buffer, values.byteOffset, values.byteLength)];
-    // the panel has not been drawn, and a scale is not needed
     const { board, events } = fake(panels(), () => null);
     for (const [pid, read] of Object.entries(drawn.sketches).flatMap(([pid, list]) => list.map((sketch) => [pid, sketch] as const))) {
       const back = board.add(pid, read.controlPoints, { controlPoints: true, closed: read.closed });
@@ -304,23 +274,19 @@ describe('the calls of the board', () => {
       });
     }
     expect(events.map((e) => e.sketch!.closed)).toEqual([false, true, false]);
-    // without the option closed the sketch is open, also when its control points would be joined by the closing rule
     const ring = circle(0.5, 2 * Math.PI - 0.1, 8);
     expect(board.add('flat', ring, { controlPoints: true })).toMatchObject({ closed: false, controlPoints: Float64Array.from(ring) });
     expect([...board.add('flat', ring, { controlPoints: true, closed: true }).knots]).toEqual(Array.from({ length: 15 }, (_, i) => i));
-    // the px per unit are ignored
     expect(board.add('flat', ring, { controlPoints: true, pixelsPerUnit: -1 }).controlPoints).toEqual(Float64Array.from(ring));
     expect(() => board.add('flat', circle(0.5, 2, 3), { controlPoints: true })).toThrow(/four points or more/);
     expect(() => board.add('flat', [...ring, 1], { controlPoints: true })).toThrow(RangeError);
     expect(() => board.add('flat', [...ring.slice(0, 10), NaN, 0], { controlPoints: true })).toThrow(/finite numbers/);
     expect(() => board.add('solid', ring, { controlPoints: true })).toThrow(RangeError);
-    // a sketch of four control points is closed by a call as any other, once its panel is drawn
     const small = board.add('flat', circle(0.5, 3, 4), { controlPoints: true });
     expect(() => board.close('flat', small.id)).toThrow(/has not been drawn yet/);
   });
 
   it('fit a sketch at the scale of its panel, hence with more control points where a wobble is larger on the screen', () => {
-    // a wobble of 1 px at 200 px per unit, and of 20 px at 4000 px per unit
     const wobbly = Array.from({ length: 200 }, (_, i) => [-1.5 + (3 * i) / 199, 0.005 * Math.sin(i / 3), 0]).flat();
     const near: PanelPlane = { ...plane, view: { ...plane.view, x0: -2, x1: 2, y0: -0.05, y1: 0.05 } };
     const far = fake(panels()).board.add('flat', wobbly);
@@ -334,7 +300,6 @@ describe('the calls of the board', () => {
     const points = circle(0.5, 3).map((v, i) => (i % 3 === 2 ? 7 : v));
     const sketch = board.add('side', points);
     for (let i = 0; i < sketch.controlPoints.length; i += 3) expect(sketch.controlPoints[i + 1]).toBe(0);
-    // y of the points was the second coordinate of the plane xy, and z, which is 7, is the second coordinate of the plane xz
     expect(sketch.controlPoints[2]).toBeCloseTo(7, 6);
     expect(new Set([...sketch.controlPoints].filter((_, i) => i % 3 === 0).map((v) => v.toFixed(3))).size).toBeGreaterThan(1);
   });
@@ -367,7 +332,6 @@ describe('the calls of the board', () => {
     delete shown.side;
     board.keep();
     expect(board.sketches).toEqual({ flat: [] });
-    // the page is told that the sketches of a board that is not kept are gone
     const gone = { change: 'clear', live: false, sketch: null, join: null, error: 0 };
     expect(events).toEqual([
       { panel: 'flat', ...gone },
@@ -378,7 +342,6 @@ describe('the calls of the board', () => {
     shown.flat = { declared: 'v', axes: [0, 1] };
     board.keep();
     expect(board.mode('flat')).toBe('off');
-    // the camera of the panel has the left mouse button and one finger again
     expect(drawn.get('flat')).toBe(false);
     expect(events).toHaveLength(2);
     board.add('flat', circle(0.5, 3));
@@ -419,7 +382,6 @@ describe.skipIf(chromePath === null)('the board in Chrome', () => {
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script>
-// the events of the sketches that a load restores are sent before a test can listen, hence the page logs them from its start
 window.early = [];
 document.addEventListener('tycho-sketch', (e) => early.push({ panel: e.detail.panel, change: e.detail.change, live: e.detail.live, join: e.detail.join, error: e.detail.error }));
 window.errors = [];
@@ -444,7 +406,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       scene.panels.w = structuredClone(scene.panels.v!);
       scene.initial.panels.p2!.panel = 'w';
     });
-    // a page that switches a board on from JavaScript and gives it a sketch of its own once the scene is shown
     page(
       'seeded.html',
       '',
@@ -457,7 +418,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   window.seeded = true;
 });`,
     );
-    // a browser that blocks the storage of a page throws at every read of `localStorage`
     page(
       'blocked.html',
       'board="v"',
@@ -475,12 +435,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const frames = (count = 2): Promise<void> =>
     chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
 
-  /**
-   * Loads a page at 1000 by 600 px with a mouse, or as a phone with a touch screen, on its side or upright, and logs the events of the board.
-   * The page starts without what the pages before it stored, unless `reload` is true.
-   */
   async function open(name = 'page.html', phone: boolean | 'upright' = false, reload = false): Promise<void> {
-    // a viewer that is removed stores its state at once, hence the page that is left does not store anything after the storage is cleared
     if (!reload)
       await chrome.evaluate(`(() => { try { document.querySelectorAll('tycho-viewer').forEach((e) => e.remove()); localStorage.clear(); } catch {} })()`);
     const size = phone === 'upright' ? { width: 390, height: 844 } : { width: 844, height: 390 };
@@ -501,7 +456,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       window.frameNo = 0;
       const count = () => { window.frameNo++; requestAnimationFrame(count); };
       requestAnimationFrame(count);
-      // a value is read from the page as JSON, in which a typed array is not an array
       window.plain = (value) => JSON.parse(JSON.stringify(value, (key, x) => (ArrayBuffer.isView(x) ? Array.from(x) : x)));
       window.typed = (s) => s.controlPoints instanceof Float64Array && s.knots instanceof Float64Array;
       window.untyped = 0;
@@ -516,11 +470,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const call = <T>(expression: string): Promise<T> =>
     chrome.evaluate<T>(`(() => { const out = (${expression}); return out === undefined ? null : plain(out); })()`);
   const events = <T>(): Promise<T[]> => chrome.evaluate<T[]>('log.splice(0)');
-  /** What a panel shows, with its rectangle from the top left corner of the page. */
   const view = (panel = 'p1'): Promise<PanelView> =>
     call(`((p, r) => ({ ...p, left: p.left + r.left, top: p.top + r.top }))(v.panelView('${panel}'), v.getBoundingClientRect())`);
   const center = (p: PanelView): [number, number] => [p.left + p.width / 2, p.top + p.height / 2];
-  /** A point of the display plane on the page. */
   const onPage = (p: PanelView, a: number, b: number): [number, number] => [
     p.left + ((a - p.x0) / (p.x1 - p.x0)) * p.width,
     p.top + ((p.y1 - b) / (p.y1 - p.y0)) * p.height,
@@ -539,7 +491,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       buttons: pressed && type !== 'mouseReleased' ? 1 : 0,
       clickCount,
     });
-  /** Draws a path with the left mouse button, with an animation frame after every few moves. */
   async function drag(path: [number, number][], every = 6): Promise<void> {
     await mouse('mousePressed', path[0]!);
     for (let i = 1; i < path.length; i++) {
@@ -551,7 +502,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   }
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: [number, number][]): Promise<unknown> =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-  /** Moves the pressed pointer `count` times within one task of the page. Chrome sends the moves of a real pointer once per animation frame. */
   const burst = ([x, y]: [number, number], [dx, dy]: [number, number], count: number): Promise<void> =>
     chrome.evaluate(`(() => {
       for (let i = 1; i <= ${count}; i++) {
@@ -559,7 +509,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
         pressed.target.dispatchEvent(new PointerEvent('pointermove', { ...at, bubbles: true, composed: true }));
       }
     })()`);
-  /** The red, green, blue, and alpha of what the board painted at a point of the page. */
   const pixel = ([x, y]: [number, number]): Promise<number[]> =>
     call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${x} - a.left) * c.width / a.width), Math.round((${y} - a.top) * c.height / a.height), 1, 1).data])
       (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
@@ -578,21 +527,17 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const last = log[log.length - 1]!;
     expect(log.length).toBeGreaterThan(5);
     expect(log.every((e) => e.type === 'tycho-sketch' && e.panel === 'p1' && e.change === 'add' && e.sketch!.id === last.sketch!.id)).toBe(true);
-    // every event but the last is sent during the drag, with the open sketch, and no two of them in one animation frame
     expect(log.slice(0, -1).every((e) => e.live && e.join === null && !e.sketch!.closed)).toBe(true);
     expect(new Set(log.slice(0, -1).map((e) => e.frameNo)).size).toBe(log.length - 1);
-    // the number of control points does not fall while the stroke is drawn
     const counts = log.slice(0, -1).map((e) => e.sketch!.controlPoints.length / 3);
     expect(counts).toEqual([...counts].sort((x, y) => x - y));
     expect(last).toMatchObject({ live: false, join: { how: 'gap' }, sketch: { closed: true, degree: 3 } });
-    // the ends of the stroke are 31.3 px apart, and 8 % of its length are 42.7 px
     expect(last.join!.gap).toBeCloseTo(180 * Math.sin(0.175), 0);
     expect(last.join!.radius).toBeCloseTo(0.08 * 90 * (2 * Math.PI - 0.35), 0);
     expect(last.error).toBeLessThanOrEqual(4);
     const s = last.sketch!;
     const count = s.controlPoints.length / 3;
     expect(s.knots).toEqual(Array.from({ length: count + 7 }, (_, i) => i));
-    // the spline is the circle that was drawn, in the units of the display frame
     const [ox, oy] = onPlane(p, cx, cy);
     const scale = p.width / (p.x1 - p.x0);
     for (let i = 0; i < 40; i++) {
@@ -601,9 +546,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
       expect(z).toBe(0);
     }
     expect(await call(`v.sketches`)).toEqual({ p1: [s], p2: [] });
-    // the page reads typed arrays, in the events and in the property, and each read has its own
     expect(await call(`[untyped, v.sketches.p1.every(typed), v.sketches.p1[0].controlPoints === v.sketches.p1[0].controlPoints]`)).toEqual([0, true, false]);
-    // a stroke that runs on for 6 % of a turn beside its start, 3 px inside of it, is cut where it is nearest to the start
     const inward = (a: number) => 90 - (1.5 * a) / Math.PI;
     const drawn = async (turns: number): Promise<SketchEvent> => {
       await call(`v.clearSketches('p1')`);
@@ -624,12 +567,10 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const [cx, cy] = center(await view());
-    // the stroke turns inward before its start and crosses it a quarter of a radian later
     const radius = (a: number) => (a < 2 * Math.PI - 0.5 ? 90 : a < 2 * Math.PI ? 90 - 20 * (a - 2 * Math.PI + 0.5) : 80 + 40 * (a - 2 * Math.PI));
     await drag(arc(cx, cy, radius, 0, 2 * Math.PI + 0.5));
     const crossed = (await events<SketchEvent>()).pop()!;
     expect(crossed).toMatchObject({ change: 'add', live: false, join: { how: 'crossing' }, sketch: { closed: true } });
-    // the stroke ends at the radius 100 half a radian past its start, 48 px from it, which is more than half of its closing radius
     expect(crossed.join!.gap).toBeCloseTo(Math.hypot(100 * Math.cos(0.5) - 90, 100 * Math.sin(0.5)), 0);
     expect(crossed.join!.radius).toBeGreaterThan(40);
     await drag(arc(cx, cy, 60, 0.2, 3));
@@ -640,7 +581,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const closed = await call<PlainSketch>(`v.closeSketch('p1', ${open_.sketch!.id})`);
     const edits = await events<SketchEvent>();
     expect(edits).toMatchObject([{ change: 'edit', live: false, join: { how: 'button' }, sketch: { id: open_.sketch!.id, closed: true } }]);
-    // the call returns the closed sketch, and a second call returns the same sketch without an event
     expect(closed).toEqual(edits[0]!.sketch);
     expect(await call(`typed(v.closeSketch('p1', ${open_.sketch!.id}))`)).toBe(true);
     expect(await call<PlainSketch>(`v.closeSketch('p1', ${open_.sketch!.id})`)).toEqual(closed);
@@ -666,7 +606,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await drag(arc(cx, cy, 100, 3.6, 5.8));
     const before = (await events<SketchEvent>()).pop()!.sketch!;
     const at = onPage(p, before.controlPoints[6]!, before.controlPoints[7]!);
-    // the press is 8 px from the control point, which keeps this distance from the pointer
     const from: [number, number] = [at[0] + 8, at[1]];
     await drag(
       Array.from({ length: 11 }, (_, i) => [from[0] + 4 * i, from[1] - 3 * i]),
@@ -683,9 +622,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect((after[6]! - before.controlPoints[6]!) * scale).toBeCloseTo(40, 6);
     expect((after[7]! - before.controlPoints[7]!) * scale).toBeCloseTo(30, 6);
     expect(after.filter((_, i) => i !== 6 && i !== 7)).toEqual(before.controlPoints.filter((_, i) => i !== 6 && i !== 7));
-    // the spline has left its stroke by more than the tolerance of the fit
     expect(last.error).toBeGreaterThan(8);
-    // a press beyond the reach of every control point starts a new stroke
     await drag([
       [at[0] + 60, at[1] + 60],
       [at[0] + 61, at[1] + 60],
@@ -700,7 +637,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const [cx, cy] = center(p);
     await drag(arc(cx, cy, 100, 3.6, 5.8));
     await drag(arc(cx, cy, 60, 0, 2 * Math.PI - 0.3));
-    // the page reads its sketches, loses them, and gives their control points back
     const same = await call<boolean[]>(`(() => {
       const read = v.sketches.p1;
       v.clearSketches('p1');
@@ -718,7 +654,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       { change: 'add', live: false, join: null, error: 0, sketch: { closed: false } },
       { change: 'add', live: false, join: { how: 'forced', gap: 0, radius: 0 }, error: 0, sketch: { closed: true } },
     ]);
-    // both are painted, and the one that was added last is the active sketch
     const before = added[0]!.sketch!;
     const at = onPage(p, before.controlPoints[6]!, before.controlPoints[7]!);
     expect((await pixel(at))[3]).toBeGreaterThan(100);
@@ -736,7 +671,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect((after[6]! - before.controlPoints[6]!) * scale).toBeCloseTo(40, 6);
     expect((after[7]! - before.controlPoints[7]!) * scale).toBeCloseTo(30, 6);
     expect(after.filter((_, i) => i !== 6 && i !== 7)).toEqual(before.controlPoints.filter((_, i) => i !== 6 && i !== 7));
-    // a sketch that was not fitted does not have a stroke to be measured against
     expect(log.every((e) => e.error === 0 && e.join === null)).toBe(true);
   }, 60000);
 
@@ -748,9 +682,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     const s = (await events<SketchEvent>()).pop()!.sketch!;
     const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
-    // the first control point of an open sketch is filled with the orange of the curve
     expect(await pixel(first)).toEqual(ORANGE);
-    // the control point that is farthest from the curve, and the middle of the curve
     const count = s.controlPoints.length / 3;
     const curve = Array.from({ length: 201 }, (_, i) => splineAt(s, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
     const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
@@ -766,7 +698,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       expect((await pixel(farthest))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
       expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, mode).toEqual([s]);
     }
-    // a pull on a panel that keeps a sketch paints its band alone
     await call(`v.setBoardMode('p1', 'pull')`);
     await mouse('mousePressed', [cx + 150, cy + 100]);
     await mouse('mouseMoved', [cx + 190, cy + 130]);
@@ -779,7 +710,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     expect((await pixel(curve[100]!))[3]).toBeGreaterThan(150);
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
-    // the wheel zooms the camera on a board, and a double click does not fit it again
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });
     await frames();
     const zoomed = await view();
@@ -812,12 +742,10 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await mouse('mousePressed', [cx, cy]);
     for (let i = 1; i <= 10; i++) await mouse('mouseMoved', [cx + 12 * i, cy - 8 * i]);
     await frames();
-    // the band starts with a dot at the origin that the listener set, and ends in a ring around the pointer
     expect(await pixel([cx - 40, cy + 25])).toEqual(ORANGE);
     const ring = await pixel([cx + 120 + 7, cy - 80]);
     expect(ring.slice(0, 3).map((c, i) => Math.abs(c - ORANGE[i]!) <= 2)).toEqual([true, true, true]);
     expect(ring[3]).toBeGreaterThan(60);
-    // halfway along the band, where its casing alone has an alpha of 178
     expect((await pixel([cx + 40, cy - 27.5]))[3]).toBeGreaterThan(150);
     expect((await pixel([cx - 40, cy - 25]))[3]).toBe(0);
     await mouse('mouseMoved', [cx + 130, cy - 90]);
@@ -834,11 +762,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log[0]!.origin).toEqual([expect.closeTo(pressed[0], 9), expect.closeTo(pressed[1], 9), 0]);
     expect(log[0]!.pixelsPerUnit).toEqual(scale.map((k) => expect.closeTo(k, 9)));
     for (const e of log.slice(1)) expect(e.origin).toEqual([expect.closeTo(snap[0], 9), expect.closeTo(snap[1], 9), 0]);
-    // the last vector runs from the origin that the page set to the point of the release, 170 px to the right and 115 px up
     const end = log[log.length - 1]!;
     expect([end.vector[0] * scale[0], end.vector[1] * scale[1], end.vector[2]]).toEqual([expect.closeTo(170, 6), expect.closeTo(115, 6), 0]);
     expect(moves[moves.length - 1]!.vector).toEqual(end.vector);
-    // the band is removed after the end, and a pull does not leave a sketch
     expect((await pixel([cx - 40, cy + 25]))[3]).toBe(0);
     expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
   }, 60000);
@@ -853,14 +779,11 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await drag(arc(cx - 150, cy, 60, 3.6, 5.8));
     const s = (await events<SketchEvent>()).pop()!.sketch!;
     const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
-    // the first control point of an open sketch is filled with the color of its curve
     expect(await pixel(first)).toEqual([...BLUE, 255]);
-    // the curve is 2.75 px wide, hence it covers one px at least of a block of 5 by 5 px around its middle
     const [mx, my] = splineAt(s, (s.controlPoints.length / 3 - 3) / 2);
     const [ax, ay] = onPage(p, mx, my);
     const block = await Promise.all(Array.from({ length: 25 }, (_, i) => pixel([ax + (i % 5) - 2, ay + Math.floor(i / 5) - 2])));
     expect(block).toContainEqual([...BLUE, 255]);
-    // a stroke that comes back to its start has the ring of its closing radius around the start, which is 26 px here
     const loop = arc(cx + 100, cy, 55, 0, 2 * Math.PI - 0.3);
     await mouse('mousePressed', loop[0]!);
     for (const at of loop.slice(1)) await mouse('mouseMoved', at);
@@ -869,7 +792,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const ring = ray.filter((rgba) => rgba[3]! > 100);
     expect(ring.length).toBeGreaterThan(0);
     expect(ring.every(blue)).toBe(true);
-    // the sketch that is drawn is the active one, and the other sketch is painted in the color mixed with 30 % of the background
     const mixed = mixHex('#00aaff', PALETTES.dark.background, 0.3);
     expect(await pixel(first)).toEqual([...[1, 3, 5].map((i) => parseInt(mixed.slice(i, i + 2), 16)), 255]);
     await mouse('mouseReleased', loop[loop.length - 1]!);
@@ -877,7 +799,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await mouse('mousePressed', [cx, cy + 100]);
     await mouse('mouseMoved', [cx + 120, cy + 100]);
     await frames();
-    // the dot at the origin of the band, the band of 2.5 px, which covers one px of a column at least, and the ring around the pointer
     expect(await pixel([cx, cy + 100])).toEqual([...BLUE, 255]);
     const across = await Promise.all([-2, -1, 0, 1, 2].map((dy) => pixel([cx + 60, cy + 100 + dy])));
     expect(across).toContainEqual([...BLUE, 255]);
@@ -898,7 +819,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     const live = await events<SketchEvent>();
     expect(live).toMatchObject([{ change: 'add', live: true, join: null }]);
-    // every move of the burst is a sample of the stroke, which ends 120 px to the right and 40 px below its start
     const drawn = live[0]!.sketch!;
     const end = splineAt(drawn, drawn.controlPoints.length / 3 - 3);
     const [ex, ey] = onPlane(p, cx + 20, cy + 40);
@@ -914,7 +834,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     const edit = await events<SketchEvent>();
     expect(edit).toMatchObject([{ change: 'edit', live: true }]);
-    // Chrome keeps the position of the press as two floats of 32 bits
     expect((edit[0]!.sketch!.controlPoints[3]! - s.controlPoints[3]!) * scale).toBeCloseTo(40, 3);
     expect((edit[0]!.sketch!.controlPoints[4]! - s.controlPoints[4]!) * scale).toBeCloseTo(80, 3);
     await mouse('mouseReleased', [at[0] + 40, at[1] - 80]);
@@ -938,8 +857,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const [cx, cy] = center(await view());
-    // an arc of 4.2 rad with a radius of 80 px, whose ends are 138 px apart. every second sample is 3 px further out, hence the samples
-    // are 3 px apart, and the stroke is many times as long as the arc
     const arcOf = (count: number): [number, number][] =>
       Array.from({ length: count }, (_, i) => {
         const angle = (4.2 * i) / (count - 1);
@@ -960,13 +877,11 @@ ${head}</script><script src="tycho.js"></script></head><body>
       await frames();
       return { ring, added: (await events<SketchEvent>()).pop()! };
     };
-    // the closing radius of 900 samples is 8 % of 2700 px, and the ends are within it
     const short = arcOf(900);
     const whole = await draw(short);
     expect(whole.ring).toBeCloseTo(ends(short.flat()).radius, 3);
     expect(whole.ring).toBeGreaterThan(200);
     expect(whole.added).toMatchObject({ change: 'add', live: false, join: { how: 'gap' }, sketch: { closed: true } });
-    // of 1201 samples, the ring is decided on every second, which lie on the arc of 336 px, whose closing radius is 27 px
     const long = arcOf(1201);
     expect(closure(subsample(long.flat(), LIVE_SAMPLES))).toBeNull();
     const thinned = await draw(long);
@@ -1020,10 +935,8 @@ ${head}</script><script src="tycho.js"></script></head><body>
       return v.panelView('p1');
     })(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
       tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
-    // a panel of the loaded scene does not have a view before its first frame
     expect(await chrome.evaluate(load)).toBeNull();
     await frames(3);
-    // the camera of a board is fitted again, as the one of a panel whose mode is off
     near(await view(), fitted);
     expect(await view('p2')).toEqual(other);
     expect(await call(`v.sketches`)).toEqual(sketches);
@@ -1041,7 +954,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const log = await events<PullEvent>();
     expect(log.map((e) => e.phase)).toEqual(['start', 'move', 'move', 'end']);
     near(await view(), fitted);
-    // the pull keeps its origin, and its pointer is read on the fitted view
     const from = onPlane(zoomed, cx, cy);
     const to = onPlane(fitted, cx + 80, cy - 40);
     expect(log[3]!.vector.slice(0, 2)).toEqual([expect.closeTo(to[0] - from[0], 6), expect.closeTo(to[1] - from[1], 6)]);
@@ -1064,7 +976,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const drawn = await events<SketchEvent>();
     expect(drawn.length).toBeGreaterThan(3);
     expect(drawn[drawn.length - 1]).toMatchObject({ change: 'add', live: false, join: null });
-    // a finger reaches a control point from 18 px
     const s = drawn[drawn.length - 1]!.sketch!;
     const at = onPage(p, s.controlPoints[3]!, s.controlPoints[4]!);
     await touch('touchStart', [[at[0] + 18, at[1]]]);
@@ -1077,7 +988,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(edits.length).toBeGreaterThan(1);
     expect(edits.every((e) => e.change === 'edit' && e.sketch!.id === s.id)).toBe(true);
     expect(edits.map((e) => e.live)).toEqual([...edits.slice(1).map(() => true), false]);
-    // the second finger removes the stroke under way, and the two fingers then zoom the camera
     const a: [number, number] = [cx - 30, cy + 40];
     const b: [number, number] = [cx + 30, cy + 40];
     await touch('touchStart', [a]);
@@ -1102,7 +1012,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.8 * (p.x1 - p.x0));
     expect(await events()).toEqual([]);
     expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toHaveLength(1);
-    // a pull is canceled in the same way
     await call(`v.setBoardMode('p1', 'pull')`);
     await touch('touchStart', [a]);
     await touch('touchMove', [[a[0] + 20, a[1]]]);
@@ -1114,7 +1023,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const pull = await events<PullEvent>();
     expect(pull.map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
     expect(pull.every((e) => e.pointerType === 'touch')).toBe(true);
-    // a pull is canceled as well when the browser cancels its finger
     await touch('touchStart', [a]);
     await touch('touchMove', [[a[0] + 20, a[1]]]);
     await frames();
@@ -1157,7 +1065,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   it('leaves the camera without a finger when the browser cancels both fingers, or when a pen is pressed, during a pull that a load kept', async () => {
     const reload = `v.load(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')),
       tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'))`;
-    /** Starts a pull with one finger, loads the scene of the page again, and returns the center of the panel and where the finger is. */
     const pullAcrossLoad = async (): Promise<[number, number, [number, number]]> => {
       await open('page.html', true);
       await chrome.evaluate(`(window.errors = [], window.addEventListener('error', (e) => errors.push(e.message)))`);
@@ -1179,7 +1086,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await touch('touchCancel', []);
     await frames();
     expect((await phases()).pop()).toBe('cancel');
-    // one finger pans the camera by its 40 px and does not zoom it, since the camera controls are not left with a finger of the canceled gesture
     await call(`v.setBoardMode('p1', 'off')`);
     const before = await view();
     await touch('touchStart', [[cx, cy]]);
@@ -1192,7 +1098,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(40, 0);
     expect(await chrome.evaluate('errors')).toEqual([]);
 
-    // a pen ends the pull as a second finger does. the finger is not given to the camera controls, which treat a pen as a mouse
     const [px, py] = await pullAcrossLoad();
     const pen = (type: 'mousePressed' | 'mouseReleased'): Promise<unknown> =>
       chrome.send('Input.dispatchMouseEvent', {
@@ -1231,7 +1136,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
     expect(await chrome.evaluate('errors')).toEqual([]);
-    // without the board, the pen pans the camera, and a finger that is pressed and moved meanwhile neither pans nor zooms it
     await call(`v.setBoardMode('p1', 'off')`);
     await pen('mousePressed', cx);
     await pen('mouseMoved', cx + 30);
@@ -1256,7 +1160,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await touch('touchMove', [[cx + 30, cy + 30]]);
     await frames();
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['start', 'move']);
-    // an event of a viewer that is not on the page does not bubble up to the document, hence a listener on the viewer logs it
     await call(`(v.addEventListener('tycho-pull', (e) => log.push(plain(e.detail)), { once: true }), v.remove())`);
     expect((await events<PullEvent>()).map((e) => e.phase)).toEqual(['cancel']);
     await touch('touchEnd', []);
@@ -1271,7 +1174,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   }, 60000);
 
   it('cancels a pull, a stroke, and the drag of a control point when a load fails, and does not send their result at the release', async () => {
-    // the viewer shows the error in place of its panels, and the pressed mouse is still captured by the element of the panel
     const fail = async (): Promise<void> => {
       await chrome.evaluate(`v.load('{', new Uint8Array())`);
       expect(await call(`v.shadowRoot.querySelector('.status').textContent`)).toMatch(/cannot be read/);
@@ -1328,7 +1230,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
     const [cx, cy] = center(p);
-    // a point of the bar with the controls, under the panels
     const below = (await call<number>(`v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().bottom`)) + 20;
     expect(below).toBeGreaterThan(p.top + p.height + 10);
     await drag(Array.from({ length: 41 }, (_, i): [number, number] => [cx - 60 + i, cy + ((below - cy) * i) / 40]));
@@ -1345,7 +1246,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const log = await events<PullEvent>();
     expect([log[0]!.phase, log[log.length - 1]!.phase]).toEqual(['start', 'end']);
     expect(log[log.length - 1]!.vector[1] * (p.height / (p.y1 - p.y0))).toBeCloseTo(cy - below, 3);
-    // the next press starts a pull, since the one before has ended
     await mouse('mousePressed', [cx, cy]);
     await mouse('mouseReleased', [cx, cy]);
     await frames();
@@ -1353,7 +1253,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   }, 60000);
 
   it('ends the gesture on a board that a loaded scene does not keep, and tells the page that its sketches are gone', async () => {
-    // the scene of the page with a 3d camera on its declared panel, hence without a board
     const solid = `((text, data) => {
       const scene = JSON.parse(text);
       scene.panels.v.camera = { kind: '3d' };
@@ -1373,7 +1272,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const log = await events<SketchEvent>();
     const live = log.filter((e) => e.live);
     expect(live.length).toBeGreaterThan(0);
-    // the stroke under way is removed, and then every sketch of the board
     expect(log.slice(live.length).map((e) => [e.panel, e.change, e.live, e.sketch?.id ?? null])).toEqual([
       ['p1', 'remove', false, live[0]!.sketch!.id],
       ['p1', 'clear', false, null],
@@ -1392,7 +1290,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames(3);
     const pulls = await events<PullEvent>();
     expect(pulls.map((e) => e.phase)).toEqual(['start', 'move', 'cancel']);
-    // the cancel has the vector and the scale of the panel on which the pull was drawn
     expect(pulls[2]).toMatchObject({ panel: 'p1', vector: pulls[1]!.vector, pixelsPerUnit: pulls[1]!.pixelsPerUnit, frame: pulls[1]!.frame });
     await mouse('mouseReleased', [cx + 30, cy - 20]);
     await frames();
@@ -1402,7 +1299,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   it('sends the last events of a dropped board along the axes of its plane, also when the panel shows another plane now', async () => {
     const show = (panel: string): string => `v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: '${panel}' } } }))`;
     const pick = show('w');
-    // the page saves the panel that p1 shows, and the next load of the page shows it again
     const fresh = async (): Promise<void> => {
       await open('planes.html');
       await call(show('v'));
@@ -1442,7 +1338,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames(3);
     const log = await events<SketchEvent>();
     expect(log.map((e) => e.change)).toEqual(['remove', 'clear']);
-    // the stroke under way was drawn in the plane xy, hence its control points have z = 0 and y apart from 0
     const removed = log[0]!.sketch!.controlPoints;
     expect(removed.filter((_, i) => i % 3 === 2).every((z) => z === 0)).toBe(true);
     expect(removed.filter((_, i) => i % 3 === 1).some((y) => y !== 0)).toBe(true);
@@ -1461,7 +1356,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       v.setBoardMode('p1', 'sketch');
       window.added = plain(v.addSketch('p1', [0, 0, 0, 2, 0, 3], { closed: false, pixelsPerUnit: 12 }));
     })`);
-    // the scene and the arrays of the page, with the plane xz in the panel
     await chrome.evaluate(`(async () => {
       const scene = JSON.parse(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')));
       const data = await tycho.Container.parse(tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64'));
@@ -1477,7 +1371,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log.map((e) => ('phase' in e ? e.phase : e.change))).toEqual(['start', 'move', 'cancel', 'add']);
     expect((log[3] as SketchEvent).sketch).toEqual(added);
     expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([added]);
-    // the left mouse button draws on the new board, along x and z
     const before = await view();
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     const drawn = (await events<SketchEvent>()).pop()!;
@@ -1486,7 +1379,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await view()).toEqual(before);
   }, 60000);
 
-  /** Keeps the scene of the page with the plane xz in its panels, and its arrays, as `next` and `arrays` of the page. */
   const xz = (): Promise<void> =>
     chrome.evaluate(`(async () => {
       window.next = JSON.parse(new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64')));
@@ -1516,7 +1408,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     const added = await call<PlainSketch[]>(`added`);
     const log = await events<SketchEvent | PullEvent>();
-    // a page that keeps the sketches by their events has the two new ones, as the viewer does
     expect(log.map((e) => [e.panel, 'phase' in e ? e.phase : e.change])).toEqual([
       ['p1', 'cancel'],
       ['p1', 'clear'],
@@ -1525,7 +1416,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       ['p2', 'add'],
     ]);
     expect(log.slice(3).map((e) => (e as SketchEvent).sketch)).toEqual(added);
-    // both sketches are along x and z, also the one on the board that was dropped after the board of the listener
     for (const s of added) expect(s.controlPoints.slice(-3)).toEqual([expect.closeTo(2, 9), 0, expect.closeTo(3, 9)]);
     expect(await call<Record<string, PlainSketch[]>>(`v.sketches`)).toEqual({ p1: [added[0]], p2: [added[1]] });
   }, 60000);
@@ -1550,7 +1440,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`v.board.mode('p1')`)).toBe('sketch');
     expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).toBe('crosshair');
     await events();
-    // the left mouse button draws on the board, and the camera does not move
     const before = await view();
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     expect((await events<SketchEvent>()).pop()).toMatchObject({ panel: 'p1', change: 'add', live: false });
@@ -1563,7 +1452,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const [cx, cy] = center(await view());
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     await events();
-    // the key p1 shows another declared panel, as after a pick in the header of its panel
     await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' } } }))`);
     await frames(4);
     expect((await events<SketchEvent>()).map((e) => [e.panel, e.change])).toEqual([['p1', 'clear']]);
@@ -1578,7 +1466,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       1,
     );
     const after = await view();
-    // the drag pans the camera by its 80 px, and nothing is drawn
     expect(((before.x0 - after.x0) * before.width) / (before.x1 - before.x0)).toBeCloseTo(80, 0);
     expect(await events()).toEqual([]);
     expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([]);
@@ -1591,13 +1478,11 @@ ${head}</script><script src="tycho.js"></script></head><body>
       { type: 'None', text: '' },
       { type: 'None', text: '' },
     ];
-    // the default action of a mousedown is what starts a selection, and Chrome sends one after a tap of a finger as well
     const listen = `(() => {
       window.downs = 0;
       document.addEventListener('mousedown', () => downs++, true);
       const text = new TextDecoder().decode(tycho.decodeEmbedded(v.querySelector('[data-tycho=scene]').textContent, 'base64'));
       const data = tycho.decodeEmbedded(v.querySelector('[data-tycho=data]').textContent, 'base64');
-      // a scene that is loaded during a pull writes every label again
       document.addEventListener('tycho-pull', (e) => {
         if (e.detail.phase !== 'move' || window.loaded) return;
         window.loaded = true;
@@ -1654,15 +1539,11 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const [cx, cy] = center(p);
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     expect(await events()).toEqual([]);
-    // the drag has moved the camera, as on a panel whose mode is off
     const moved = await view();
     expect(Math.abs(moved.x0 - p.x0)).toBeGreaterThan(0.05 * (p.x1 - p.x0));
   }, 60000);
 
-  // the pencil, i.e. the button of a board that the page switched on with the attribute `board`, and the saving of the boards
-
   const pencil = (panel = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pencil')`;
-  /** The attribute `aria-pressed` of the pencil of a panel, or null for a panel without a pencil. */
   const pressed = (panel = 'p1'): Promise<string | null> => call(`${pencil(panel)}?.getAttribute('aria-pressed') ?? null`);
   const boarded = (panel = 'p1'): Promise<boolean> => call(`v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pbody').classList.contains('board')`);
   const middle = (element: string): Promise<[number, number]> =>
@@ -1672,7 +1553,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await mouse('mouseReleased', at);
     await frames();
   }
-  /** The sketches of a panel without their ids, which a reload gives anew. */
   const kept = async (panel = 'p1'): Promise<Omit<PlainSketch, 'id'>[]> =>
     (await call<Record<string, PlainSketch[]>>(`v.sketches`))[panel]!.map(({ id: _, ...rest }) => rest);
   const early = (): Promise<{ panel: string; change: string; live: boolean; join: SketchDetail['join']; error: number }[]> => call(`early`);
@@ -1680,7 +1560,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
 
   it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which enters and leaves the mode sketch', async () => {
     await open('pencil-two.html');
-    // p1 shows the declared panel v, and p2 the declared panel w, which the attribute names
     expect(await pressed('p1')).toBeNull();
     expect(await pressed('p2')).toBe('false');
     expect(await call(`((b) => [b.getAttribute('aria-label'), b.title, b.nextElementSibling.getAttribute('aria-label')])(${pencil('p2')})`)).toEqual([
@@ -1697,7 +1576,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const drawn = await events<SketchEvent>();
     expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p2', change: 'add', live: false });
     near(await view('p2'), p);
-    // a second press leaves the mode. a drag then moves the camera, and the sketch is kept
     await click(await middle(pencil('p2')));
     expect(await pressed('p2')).toBe('false');
     expect(await boarded('p2')).toBe(false);
@@ -1706,7 +1584,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const moved = await view('p2');
     expect(Math.abs(moved.x0 - p.x0)).toBeGreaterThan(0.05 * (p.x1 - p.x0));
     expect(await kept('p2')).toHaveLength(1);
-    // the pencil follows the mode that the page sets
     for (const [mode, state] of [
       ['sketch', 'true'],
       ['pull', 'false'],
@@ -1716,7 +1593,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       await call(`v.setBoardMode('p2', '${mode}')`);
       expect(await pressed('p2'), mode).toBe(state);
     }
-    // a panel that is made to show the declared panel of the attribute gets a pencil, and loses it with this declared panel
     await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' }, p2: { ...s.panels.p2, panel: 'v' } } }))`);
     await frames();
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', null]);
@@ -1736,7 +1612,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await pressed()).toBe('true');
     await open('pencil-kiosk.html');
     expect(await shown('.pencil')).toEqual([false, false]);
-    // without a scene, a viewer that is given this attribute and a panel with a 3d camera reads it without an error
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'pencil-3d.html')}` });
     expect(
       await chrome.evaluate(`(async () => {
@@ -1750,7 +1625,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   it('gives the pencil the box of the other icons on a phone, where a tap within 6 px of this box presses it and one finger then draws', async () => {
     const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
       call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
-    // on a phone on its side, where the pencil fits on the row of the header, the header is as high as the one of a page without a pencil
     await open('page.html', true);
     const plain = await rect(`v.shadowRoot.querySelector('.pheader')`);
     await open('pencil.html', true);
@@ -1759,16 +1633,13 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const box = await rect(pencil());
     const house = await rect(`${pencil()}.nextElementSibling`);
     expect([box.width, box.height]).toEqual([house.width, house.height]);
-    /** The label of the button that a tap at a point of the page presses, or null. */
     const under = (x: number, y: number): Promise<string | null> =>
       call(`v.shadowRoot.elementFromPoint(${x}, ${y})?.closest('button')?.getAttribute('aria-label') ?? null`);
     const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
     expect([await under(box.left - 5, my), await under(box.right + 5, my), await under(mx, box.bottom + 5)]).toEqual(['Sketch', 'Sketch', 'Sketch']);
     expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, null, null]);
     expect([await under(house.left + 1, my), await under(house.right - 1, my)]).toEqual(['Reset view', 'Reset view']);
-    // above its box, the pencil is pressed within the gap between two rows of the header alone
     expect([await under(mx, box.top - 1), await under(mx, box.top - 3)]).toEqual(['Sketch', expect.not.stringMatching('Sketch')]);
-    // the pencil does not reach out of the viewer or over another button of its header
     const overlaps = await call<number>(`((h) => {
       const boxes = [...h.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
       let n = 0;
@@ -1813,7 +1684,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const before = [await kept('p1'), await kept('p2')];
     expect(before.map((s) => s.map((x) => x.closed))).toEqual([[false, true], [true]]);
     await open('pencil.html', false, true);
-    // the same sketches, to the last bit, each sent as an added sketch that was not fitted to a stroke
     expect([await kept('p1'), await kept('p2')]).toEqual(before);
     const forced = { how: 'forced', gap: 0, radius: 0 };
     expect(await early()).toEqual([
@@ -1821,18 +1691,15 @@ ${head}</script><script src="tycho.js"></script></head><body>
       { panel: 'p1', change: 'add', live: false, join: forced, error: 0 },
       { panel: 'p2', change: 'add', live: false, join: forced, error: 0 },
     ]);
-    // the pencil of p1 is pressed again, hence its sketches are painted, and the pencil of p2 is not
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
     expect([await boarded('p1'), await boarded('p2')]).toEqual([true, false]);
     const first = before[0]![0]!;
     expect((await pixel(onPage(await view(), first.controlPoints[0]!, first.controlPoints[1]!)))[3]).toBe(255);
-    // a sketch that is removed, and a pencil that is released, stay so after the next reload
     await call(`v.undoSketch('p1')`);
     await click(await middle(pencil()));
     await open('pencil.html', false, true);
     expect([await kept('p1'), await kept('p2')]).toEqual([[before[0]![0]], before[1]]);
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
-    // Reset scene removes every sketch and releases every pencil, and the page then starts without them
     await click(await middle(pencil('p2')));
     await call(`v.store.update((s) => ({ ...s, layout: { ...s.layout, ratio: 0.4 } }))`);
     const initial = `JSON.stringify(v.state) === JSON.stringify(v.scene.initial)`;
@@ -1845,7 +1712,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       ['p1', 'clear'],
       ['p2', 'clear'],
     ]);
-    // a listener of either event finds the scene in its initial state
     expect(await call(`atClear`)).toEqual([true, true]);
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
@@ -1885,7 +1751,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     }
     expect(counts).toEqual([1, 1, 1, 1]);
     expect(await boardKeys()).toEqual([]);
-    // a viewer without the attribute neither reads nor writes what a viewer with a pencil stored for the same scene
     await open('pencil.html');
     await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
     const before = await kept();
@@ -1902,7 +1767,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
   }, 60000);
 
   it('stores and adds again the sketches of the panels with a pencil alone, and presses a stored pencil on these alone', async () => {
-    // p1 shows the declared panel v, and p2 the declared panel w, which the attribute names
     await open('pencil-two.html');
     await call(
       `(v.setBoardMode('p1', 'sketch'), v.addSketch('p1', [${square}], { controlPoints: true }), v.addSketch('p2', [${square}], { controlPoints: true }))`,
@@ -1918,7 +1782,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect([(await kept('p1')).length, await boarded('p1'), await pressed('p1')]).toEqual([0, false, null]);
     expect([(await kept('p2')).length, await boarded('p2'), await pressed('p2')]).toEqual([1, true, 'true']);
     expect((await early()).map((e) => e.panel)).toEqual(['p2']);
-    // the same record for the scene of a viewer without the attribute
     await open('pencil.html');
     await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
     await settle();
@@ -1938,7 +1801,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await click(await middle(pencil()));
     const before = await call<PlainSketch[]>(`v.sketches.p1`);
     expect(before).toHaveLength(1);
-    // a kiosk viewer of the same scene neither adds the stored sketches nor stores its own
     await open('pencil-kiosk.html', false, true);
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     await call(`v.addSketch('p2', [${square}], { controlPoints: true })`);
@@ -1948,14 +1810,12 @@ ${head}</script><script src="tycho.js"></script></head><body>
       const bytes = (kind) => Uint8Array.from(atob(v.querySelector('[data-tycho="' + kind + '"]').textContent), (c) => c.charCodeAt(0));
       await v.load(new TextDecoder().decode(bytes('scene')), bytes('data'));
     })()`;
-    // a board whose pencil is released keeps its sketches over a second load, under their ids, and the stored ones are not added to them
     const shown = await call<PlainSketch[]>(`v.sketches.p1`);
     await events();
     await chrome.evaluate(again);
     await frames();
     expect(await call(`v.sketches.p1`)).toEqual(shown);
     expect(await events()).toEqual([]);
-    // a board whose pencil is pressed, and whose sketches were removed since they were stored, stays without them
     await click(await middle(pencil()));
     await call(`v.clearSketches('p1')`);
     await settle();
@@ -1984,7 +1844,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
       'null',
       '[1, 2]',
       '{"p1": 5, "p2": {"panel": "v"}}',
-      // p1 has a sketch of three control points after a sketch that can be read, p2 is stored for another declared panel, and p9 is not shown
       JSON.stringify({
         p1: { panel: 'v', axes: [0, 1], pencil: true, sketches: [good, { closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0] }, good] },
         p2: { panel: 'w', axes: [0, 1], pencil: true, sketches: [good] },
@@ -2001,7 +1860,6 @@ ${head}</script><script src="tycho.js"></script></head><body>
     ];
     const found: unknown[] = [];
     for (const text of stored) {
-      // the viewer is removed before the write, as a viewer that is left stores its boards
       await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(text)}); })()`);
       await open('pencil.html', false, true);
       found.push([

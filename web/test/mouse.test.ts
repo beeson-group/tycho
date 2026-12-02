@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome what a drag with the middle and the right mouse button does to the camera of a panel. The pages show
-// the corpus scene two-panels under a 2d camera, a 3d camera in perspective, and an orthographic 3d camera. The test runs where Chrome is
-// found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +15,6 @@ if (chromePath === null && process.env.CI) throw new Error('the test of the mous
 
 type Button = 'middle' | 'right';
 type Point = [number, number];
-/** What panel p1 shows under a 2d camera, as panelView gives it, with its rectangle from the top left corner of the page. */
 interface View {
   x0: number;
   x1: number;
@@ -29,11 +25,9 @@ interface View {
   width: number;
   height: number;
 }
-/** What the camera of panel p1 shows: the share of the panel's height that a unit of length at the depth of the target takes, and the target on the page. */
 interface Shot {
   scale: number;
   target: Point;
-  /** Where the target of the controls before the last call of `remember` is on the page now. */
   kept: Point;
 }
 
@@ -84,7 +78,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const frames = (count = 2): Promise<void> =>
     chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
 
-  /** Loads a page at 1000 by 600 px, and counts the context menus that the page opened and those that it prevented. */
   async function open(name: string): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });
@@ -99,7 +92,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       window.addEventListener('contextmenu', (e) => menus[e.defaultPrevented ? 'prevented' : 'opened']++);
       const panel = () => v.renderer.panels.get('p1');
       while (panel()?.controls == null || panel().rect.w < 1) await new Promise((r) => requestAnimationFrame(r));
-      // the camera, its target, and the panel on the page give where a point of the scene is drawn, as the controls see the panel
       window.onPage = (q) => {
         const p = panel();
         const r = p.element.getBoundingClientRect();
@@ -111,7 +103,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       window.shot = () => {
         const p = panel();
         const t = p.controls.target;
-        // a unit of length at the depth of the target, up the screen, as a share of the panel's height
         const up = p.camera.up.clone().set(0, 1, 0).applyQuaternion(p.camera.quaternion);
         const a = onPage(t.clone()), b = onPage(t.clone().add(up));
         return { scale: Math.hypot(b[0] - a[0], b[1] - a[1]) / p.element.getBoundingClientRect().height, target: a, kept: onPage(kept) };
@@ -120,19 +111,16 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await frames(4);
   }
 
-  /** The middle of panel p1 on the page. */
   const middle = (): Promise<Point> =>
     chrome.evaluate<Point>(
       `(() => { const r = v.renderer.panels.get('p1').element.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
     );
   const shot = (): Promise<Shot> => chrome.evaluate<Shot>('shot()');
-  /** The view of panel p1 under a 2d camera, with its rectangle from the top left corner of the page. */
   const view = (): Promise<View> =>
     chrome.evaluate<View>(`((p, r) => ({ ...p, left: p.left + r.left, top: p.top + r.top }))(v.panelView('p1'), v.getBoundingClientRect())`);
   const toPlane = (p: View, [x, y]: Point): Point => [p.x0 + ((x - p.left) / p.width) * (p.x1 - p.x0), p.y1 - ((y - p.top) / p.height) * (p.y1 - p.y0)];
   const toPage = (p: View, [a, b]: Point): Point => [p.left + ((a - p.x0) / (p.x1 - p.x0)) * p.width, p.top + ((p.y1 - b) / (p.y1 - p.y0)) * p.height];
 
-  /** Drags with `button` from `from` by `by` in 10 steps, with a frame after each. */
   async function drag(button: Button, from: Point, by: Point): Promise<void> {
     const buttons = button === 'right' ? 2 : 4;
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0], y: from[1] });

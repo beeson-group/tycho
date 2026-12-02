@@ -9,9 +9,11 @@ import {
   loopPosition,
   loopSeconds,
   nearestStop,
+  parameterValues,
   positionIndex,
   positionProgress,
   readoutText,
+  readsArrays,
   sliderStops,
 } from '../src/runtime/readouts';
 import { withInput } from '../src/runtime/state';
@@ -38,6 +40,25 @@ describe('formatNumber', () => {
     expect(formatNumber(0.1 + 0.2)).toBe('0.3');
     expect(formatNumber(2.5e-9)).toBe('2.5e−9');
     expect(formatNumber(Infinity)).toBe('∞');
+  });
+});
+
+describe('the widths of readouts', () => {
+  const scene = { trajectory_sets: { a: {} }, inputs: { k: { kind: 'number' }, e: { kind: 'parameter', parameter: 'e' } } } as unknown as Scene;
+  const over = (values: Float64Array) => ({ get: () => ({ hasParameter: () => true, parameter: () => values }) }) as unknown as SetCache;
+  it('reads every value of a short parameter array', () => {
+    expect([...parameterValues(scene, over(Float64Array.of(3, -1, 2)), 'e')]).toEqual([3, -1, 2]);
+  });
+  it('reads a bounded number of values of a long parameter array, among them its least and greatest', () => {
+    const values = Float64Array.from({ length: 100000 }, (_, i) => Math.sin(i) * i);
+    const read = [...parameterValues(scene, over(values), 'e')];
+    expect(read.length).toBeLessThanOrEqual(4098);
+    expect(Math.min(...read)).toBe(Math.min(...values));
+    expect(Math.max(...read)).toBe(Math.max(...values));
+  });
+  it('tells the parts read from the arrays, whose widths are read again when the arrays change', () => {
+    expect([{ parameter: 'e' }, { attr: 'mu' }, { input: 'e' }].map((p) => readsArrays(scene, p))).toEqual([true, true, true]);
+    expect(['text', { input: 'k' }, { clock: 'frame_index' }].map((p) => readsArrays(scene, p as never))).toEqual([false, false, false]);
   });
 });
 

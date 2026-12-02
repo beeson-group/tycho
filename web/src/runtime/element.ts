@@ -89,6 +89,7 @@ import {
   positionIndex,
   positionProgress,
   readoutPieces,
+  readsArrays,
   readoutTiles,
   sliderStops,
   barEnds,
@@ -1126,7 +1127,7 @@ export class TychoViewerElement extends Base {
     }
     if (scene === old) {
       // the stops of a slider over a parameter, the widths of the readouts, and the colorbars are read from the arrays
-      this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)]);
+      this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)], true);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
       this.invalidate();
@@ -2441,11 +2442,11 @@ export class TychoViewerElement extends Base {
     this.reserveReadouts(this.captions);
   }
 
-  /** Reserves the widths of the tiles of `readouts` over the scene and the arrays shown. */
-  private reserveReadouts(readouts: ReadoutDom[]): void {
+  /** Reserves the widths of the tiles of `readouts` over the scene and the arrays shown, or only of the parts read from the arrays with `arraysOnly`. */
+  private reserveReadouts(readouts: ReadoutDom[], arraysOnly = false): void {
     const scene = this.scene!;
     const sets = this.geometry!.sets;
-    for (const r of readouts) reserveTiles(r, (p) => partChars(scene, sets, p));
+    for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
   private buildAddGroup(): void {

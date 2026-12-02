@@ -202,12 +202,39 @@ export function widestText(values: Iterable<number>, write: (x: number) => strin
   return n;
 }
 
-/** The values of the parameter `name` over every trajectory set that has it. */
+/** The most values of a parameter array that a width is read from, which bounds the cost of a change of the arrays (hard invariant 2). */
+const WIDTH_VALUES = 4096;
+
+/**
+ * The values of the parameter `name` over every trajectory set that has it. An array longer than WIDTH_VALUES gives its least and
+ * greatest values and WIDTH_VALUES values evenly spaced along it.
+ */
 export function* parameterValues(scene: Scene, sets: SetCache, name: string): Generator<number> {
   for (const id of Object.keys(scene.trajectory_sets)) {
     const set = sets.get(id);
-    if (set.hasParameter(name)) yield* set.parameter(name, 'control');
+    if (!set.hasParameter(name)) continue;
+    const values = set.parameter(name, 'control');
+    if (values.length <= WIDTH_VALUES) {
+      yield* values;
+      continue;
+    }
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < values.length; i++) {
+      if (values[i]! < lo) lo = values[i]!;
+      if (values[i]! > hi) hi = values[i]!;
+    }
+    yield lo;
+    yield hi;
+    for (let k = 0; k < WIDTH_VALUES; k++) yield values[Math.floor((k * values.length) / WIDTH_VALUES)]!;
   }
+}
+
+/** Whether a value part of a readout is read from the arrays of the data, i.e. from a parameter, an attribute, or a parameter input. */
+export function readsArrays(scene: Scene, p: Part): boolean {
+  if (typeof p !== 'object') return false;
+  if ('parameter' in p || 'attr' in p) return true;
+  return 'input' in p && inputDef(scene, p.input)?.kind === 'parameter';
 }
 
 /** The values that a number input between `min` and `max` takes, i.e. the multiples of its step, or else a thousand even steps. */

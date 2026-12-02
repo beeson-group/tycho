@@ -210,7 +210,7 @@ export function install(app: App): void {
       reopen = yielded;
       yielded = null;
     }
-    if (started) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
+    if (started && !app.readOnly) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
     if (reopen) void app.commands.run(reopen).catch(fail);
   }
   const fail = (e: unknown) => app.fail(e);

@@ -388,6 +388,51 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, error: 0 });
   }, 120000);
 
+  it('replaces the arrays of shown layers after the browser took the WebGL context and gave it back, without a WebGL error', async () => {
+    const result = await chrome.evaluate<{ same: boolean; errors: number[]; picture: boolean }>(`(async () => {
+      const v = await second();
+      const g = context(v);
+      v.style.display = 'none';
+      await settle();
+      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
+      const lose = g.getExtension('WEBGL_lose_context');
+      const lost = event('webglcontextlost');
+      lose.loseContext();
+      await lost;
+      await settle();
+      const restored = event('webglcontextrestored');
+      lose.restoreContext();
+      await restored;
+      v.style.display = '';
+      await settle();
+      const same = context(v) === g && !g.isContextLost();
+      const errors = [g.getError()];
+      await v.updateArrays(whole());
+      await settle();
+      errors.push(g.getError());
+      // v must draw the same picture as a viewer w that drew the same arrays without a loss of its context
+      const w = await second();
+      await w.updateArrays(whole());
+      await settle();
+      const picture = (u) => {
+        cancelAnimationFrame(u.raf);
+        u.raf = 0;
+        u.schedule = () => {};
+        u.renderer.coarseDrags = false;
+        const h = context(u);
+        for (let k = 0; k < 2; k++) u.renderer.renderAt(u.store.state, 0.6, 600, 540, 1);
+        const pixels = new Uint8Array(4 * h.drawingBufferWidth * h.drawingBufferHeight);
+        h.readPixels(0, 0, h.drawingBufferWidth, h.drawingBufferHeight, h.RGBA, h.UNSIGNED_BYTE, pixels);
+        return pixels.join();
+      };
+      const result = { same, errors, picture: picture(v) === picture(w) };
+      v.remove();
+      w.remove();
+      return result;
+    })()`);
+    expect(result).toEqual({ same: true, errors: [0, 0], picture: true });
+  }, 120000);
+
   it('draws a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
     const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
       const v = await second((s) => {

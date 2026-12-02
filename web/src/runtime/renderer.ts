@@ -3492,7 +3492,9 @@ export class PanelAreaRenderer implements ContextHolder {
         if (lp.kind === 'trajectories') {
           if (lp.set === null) continue;
           const color = `${JSON.stringify(lp.color ?? null)}\0${theme}`;
-          key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}`;
+          // a fill and the arclengths of a dash are laid out in the plane of the camera
+          const plane = lp.layer.fill === undefined && lp.layer.dash === undefined ? '' : cameraName(spec);
+          key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}\0${plane}`;
         } else if (lp.kind === 'arrow') {
           if (lp.set === null) continue;
           const look = JSON.stringify([lp.layer.color ?? null, theme, lp.layer.opacity, lp.layer.width, lp.layer.head]);

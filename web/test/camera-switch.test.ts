@@ -9,23 +9,28 @@ import { withCamera } from '../src/runtime/state';
 import type { Camera, CameraName, Panel, Scene, State } from '../src/scene';
 import { baseScene, MemoryStore } from './helpers';
 
+const END_TO_END = [
+  [0, 0, 0],
+  [10, 1, 1],
+];
+
 /**
- * A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory from (0, 0, 0) to (10, 1, 1) and the axes, planned and fitted
- * without WebGL. With `draw`, the panel is planned, fitted, and laid out for a state as in a frame. With `choose`, the same is done for the
+ * A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory, from (0, 0, 0) to (10, 1, 1) unless `positions` are given, and
+ * the axes, planned and fitted without WebGL. With `draw`, the panel is planned, fitted, and laid out for a state as in a frame. With `choose`, the same is done for the
  * camera `name` of the camera switch.
  */
-function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => {}) {
+function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => {}, positions = END_TO_END) {
   const scene = baseScene({ version: '0.6' });
   if (camera !== undefined) scene.panels.main!.camera = camera;
   scene.panels.main!.layers.push({ kind: 'axes' });
   edit(scene);
   const data = new MemoryStore()
-    .add('off', [0, 2], 'uint32')
-    .add('pos', [
-      [0, 0, 0],
-      [10, 1, 1],
-    ])
-    .add('time', [0, 1]);
+    .add('off', [0, positions.length], 'uint32')
+    .add('pos', positions)
+    .add(
+      'time',
+      positions.map((_, i) => i / (positions.length - 1)),
+    );
   const geometry = new GeometryCache(scene, data);
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), retired: [], lastState: null, transitions: false });
@@ -118,6 +123,49 @@ describe('a panel whose camera was switched', () => {
     expect([p.view.y0, p.view.y1]).toEqual(close([-0.05, 1.05], 9));
     choose('3d');
     expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
+  });
+});
+
+describe('what a panel draws in the plane of its camera, after a switch', () => {
+  /** The fill of the trajectories layer of a panel, as the corners of its triangles. */
+  const fill = ({ p, stage, scene }: ReturnType<typeof panel>): number[][] => {
+    stage.advance(p, scene.initial, 0);
+    const draw = [...p.draws.values()].find((d: { fill?: THREE.Mesh | null }) => d.fill != null);
+    const position = draw.fill.geometry.getAttribute('position');
+    const count = draw.fill.geometry.drawRange.count;
+    return Array.from({ length: count }, (_, i) => [position.getX(i), position.getY(i), position.getZ(i)]);
+  };
+  it('lays the fill of a trajectory that is not revealed out in the chosen plane', () => {
+    const t = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { fill: {} }));
+    // the fill reaches from the trajectory from (0, 0, 0) to (10, 1, 1) down to y = 0 in the plane xy
+    const xy = fill(t);
+    expect(xy.length).toBeGreaterThan(0);
+    expect([Math.max(...xy.map((v) => v[1]!)), Math.max(...xy.map((v) => Math.abs(v[2]!)))]).toEqual([1, 0]);
+    t.choose('xz');
+    const xz = fill(t);
+    expect([Math.max(...xz.map((v) => Math.abs(v[1]!))), Math.max(...xz.map((v) => v[2]!))]).toEqual([0, 1]);
+  });
+  it('measures a dash along the chosen plane under a free aspect', () => {
+    // the trajectory is 10 long along x, and 1 along y and along z, hence the planes xy and xz show it at the same aspect
+    const bent = [
+      [0, 0, 0],
+      [5, 1, 0],
+      [10, 0, 1],
+    ];
+    const t = panel({ kind: '2d', aspect: 'free' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { dash: [4, 2] }), bent);
+    const { p, stage, scene } = t;
+    /** The arclength at the end of the trajectory, in which the axis up the screen is scaled to the pixels of the axis across it, after a frame. */
+    const length = (): number => {
+      stage.advance(p, scene.initial, 0);
+      const draw = [...p.draws.values()].find((d: { src?: { dist: Float32Array | null } }) => d.src?.dist != null);
+      const ortho = p.camera as THREE.OrthographicCamera;
+      draw.setPixels(p.rect.w / ((ortho.right - ortho.left) / ortho.zoom), p.rect.h / ((ortho.top - ortho.bottom) / ortho.zoom));
+      return draw.src.dist[2];
+    };
+    // a step of 1 up the screen is as long as a step of 10 across it
+    expect(length()).toBeCloseTo(Math.hypot(5, 10, 0) + Math.hypot(5, 10, 1), 4);
+    t.choose('xz');
+    expect(length()).toBeCloseTo(Math.hypot(5, 1, 0) + Math.hypot(5, 1, 10), 4);
   });
 });
 

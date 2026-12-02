@@ -193,6 +193,89 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
   return out;
 }
 
+// widths
+
+/** The most characters that `write` gives for any of `values`, or 0 for none. */
+export function widestText(values: Iterable<number>, write: (x: number) => string): number {
+  let n = 0;
+  for (const x of values) n = Math.max(n, write(x).length);
+  return n;
+}
+
+/** The most values of a parameter array that a width is read from, which bounds the cost of a change of the arrays (hard invariant 2). */
+const WIDTH_VALUES = 4096;
+
+/**
+ * The values of the parameter `name` over every trajectory set that has it. An array longer than WIDTH_VALUES gives its least and
+ * greatest values and WIDTH_VALUES values evenly spaced along it.
+ */
+export function* parameterValues(scene: Scene, sets: SetCache, name: string): Generator<number> {
+  for (const id of Object.keys(scene.trajectory_sets)) {
+    const set = sets.get(id);
+    if (!set.hasParameter(name)) continue;
+    const values = set.parameter(name, 'control');
+    if (values.length <= WIDTH_VALUES) {
+      yield* values;
+      continue;
+    }
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < values.length; i++) {
+      if (values[i]! < lo) lo = values[i]!;
+      if (values[i]! > hi) hi = values[i]!;
+    }
+    yield lo;
+    yield hi;
+    for (let k = 0; k < WIDTH_VALUES; k++) yield values[Math.floor((k * values.length) / WIDTH_VALUES)]!;
+  }
+}
+
+/** Whether a value part of a readout is read from the arrays of the data, i.e. from a parameter, an attribute, or a parameter input. */
+export function readsArrays(scene: Scene, p: Part): boolean {
+  if (typeof p !== 'object') return false;
+  if ('parameter' in p || 'attr' in p) return true;
+  return 'input' in p && inputDef(scene, p.input)?.kind === 'parameter';
+}
+
+/** The values that a number input between `min` and `max` takes, i.e. the multiples of its step, or else a thousand even steps. */
+export function* numberValues(min: number, max: number, step?: number): Generator<number> {
+  const count = step === undefined ? 1000 : Math.min(10000, Math.floor((max - min) / step + 1e-9));
+  const by = step ?? (max - min) / 1000;
+  for (let k = 0; k <= count; k++) yield min + k * by;
+  yield max;
+}
+
+/**
+ * The most characters that a value part of a readout writes over the scene and its data, or null when the value depends on more,
+ * e.g. on a channel, on the time of the timeline, or on keyframes.
+ */
+export function partChars(scene: Scene, sets: SetCache, p: Part): number | null {
+  if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'keyframes' in p || 'roc_status' in p || 'channel' in p) return null;
+  if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => String(v).length));
+  const write = (x: number) => formatPart(x, p);
+  if ('clock' in p) {
+    if (p.clock !== 'frame_index' && p.clock !== 'frame_count') return null;
+    const format = p.factor !== undefined || p.offset !== undefined || p.decimals !== undefined || p.grouping;
+    return widestText([0, scene.clock.frame_count - 1, scene.clock.frame_count], format ? write : (n) => String(n).padStart(p.width ?? 0, ' '));
+  }
+  if ('parameter' in p) return widestText(parameterValues(scene, sets, p.parameter), write);
+  if ('attr' in p) {
+    const attrs = Object.keys(scene.trajectory_sets)
+      .map((id) => sets.get(id))
+      .filter((set) => set.hasAttr(p.attr));
+    return widestText(
+      attrs.map((set) => set.attr(p.attr)),
+      write,
+    );
+  }
+  const def = inputDef(scene, p.input);
+  if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), write);
+  if (def?.kind === 'parameter' && def.parameter !== undefined) return widestText(parameterValues(scene, sets, def.parameter), write);
+  if (def?.kind === 'choice') return Math.max(...(def.labels ?? def.values).map((v) => v.length));
+  if (def?.kind === 'toggle') return 3;
+  return null;
+}
+
 // stat tiles
 
 /** One stat tile of a readout: its label, the index of its value part, and its unit. */

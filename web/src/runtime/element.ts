@@ -83,13 +83,18 @@ import {
   loopPosition,
   loopSeconds,
   nearestStop,
+  numberValues,
+  parameterValues,
+  partChars,
   positionIndex,
   positionProgress,
   readoutPieces,
+  readsArrays,
   readoutTiles,
   sliderStops,
   barEnds,
   barValue,
+  widestText,
   type ColorbarLink,
   type FrameReport,
   type ReadoutTile,
@@ -126,6 +131,7 @@ const STYLE = `
   text-align: left; text-transform: none; overflow: hidden; min-height: 240px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.out { visibility: hidden; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 button, select, input { font: inherit; color: inherit; margin: 0; }
@@ -241,6 +247,10 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
+/* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
+.slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
+.slot > * { grid-area: 1 / 1; }
+.handle .slot > :not(:first-child) { visibility: hidden; }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -356,9 +366,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
-.exportbar { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
+.exportbar { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
-.exportbar .info { flex: 1 1 12em; color: var(--dim); font-variant-numeric: tabular-nums; }
+.exportbar .info { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim);
+  font-variant-numeric: tabular-nums; }
 .exportbar progress { width: 160px; accent-color: var(--accent); }
 .status { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--dim); white-space: pre-wrap; z-index: 5; }
 .status.error { color: var(--error); }
@@ -391,11 +402,14 @@ interface Widget {
   sync(scope: PanelScope): void;
 }
 
-/** Shows a widget only while the time `t` of the timeline lies in its `show_range` (rule `control`), writing to the page only on a change. */
+/**
+ * Shows a widget only while the time `t` of the timeline lies in its `show_range` (rule `control`), writing to the page only on a
+ * change. A widget out of its range keeps its place, so that the other controls stay where they are (hard invariant 7, #131).
+ */
 function showInRange(w: Widget, t: number): void {
   if (w.showRange === undefined) return;
-  const hidden = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
-  if (w.el.hidden !== hidden) w.el.hidden = hidden;
+  const out = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
+  if (w.el.classList.contains('out') !== out) w.el.classList.toggle('out', out);
 }
 
 /**
@@ -415,6 +429,8 @@ export interface ReadoutDom {
   root: HTMLDivElement;
   list: HTMLElement | null;
   values: HTMLElement[];
+  /** The least width in ch of each value, which only grows, so that the tiles keep their places. */
+  widths: number[];
   line: HTMLDivElement;
 }
 
@@ -568,13 +584,19 @@ function setRange(range: HTMLInputElement, value: number): void {
 
 /**
  * A handle holds a grip and a label in a body that drags. With `withSelect`, a caret follows the body, i.e. a chevron under a native
- * select at opacity 0, which opens the platform's picker and never starts a drag.
+ * select at opacity 0, which opens the platform's picker and never starts a drag. The label takes the width of the widest of
+ * `labels`, so that a change of the label does not move the parts beside the handle (hard invariant 7, #131).
  */
-export function buildHandle(text: string, withSelect: boolean) {
+export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
   const root = el('div', 'handle');
   const body = el('span', 'body');
   const label = el('span', 'lbl', text);
-  body.append(icon('grip', 'grip'), label);
+  if (labels.length > 0) {
+    const slot = el('span', 'slot');
+    slot.append(label, ...labels.map((l) => el('span', 'lbl', l)));
+    for (const sizer of [...slot.children].slice(1)) sizer.setAttribute('aria-hidden', 'true');
+    body.append(icon('grip', 'grip'), slot);
+  } else body.append(icon('grip', 'grip'), label);
   root.appendChild(body);
   let select: HTMLSelectElement | null = null;
   if (withSelect) {
@@ -594,6 +616,7 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
   const line = el('div', 'line');
   let list: HTMLElement | null = null;
   const values: HTMLElement[] = [];
+  const widths: number[] = [];
   if (tiles !== null) {
     list = el('dl');
     for (const t of tiles) {
@@ -601,6 +624,7 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
       const dd = el('dd');
       const b = el('b');
       if (t.width !== null) b.style.minWidth = `${t.width}ch`;
+      widths.push(t.width ?? 0);
       dd.appendChild(b);
       if (t.unit !== '') dd.appendChild(el('span', 'u', t.unit));
       item.append(el('dt', undefined, t.label), dd);
@@ -611,7 +635,20 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
     line.hidden = true;
   }
   root.appendChild(line);
-  return { parts, tiles, root, list, values, line };
+  return { parts, tiles, root, list, values, widths, line };
+}
+
+/**
+ * Widens the value of each tile of a readout to the most characters `chars` gives for its part, so that the tiles keep their places
+ * while the values change (hard invariant 7, #131). A width only grows, e.g. over arrays that a page replaces at each frame of a drag.
+ */
+export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][number]) => number | null): void {
+  r.tiles?.forEach((t, i) => {
+    const n = chars(r.parts[t.part]!) ?? 0;
+    if (n <= r.widths[i]!) return;
+    r.widths[i] = n;
+    r.values[i]!.style.minWidth = `${n}ch`;
+  });
 }
 
 /** Writes a readout: its value parts into the tiles, or the whole text, or an error, as a line. */
@@ -1089,7 +1126,8 @@ export class TychoViewerElement extends Base {
       return;
     }
     if (scene === old) {
-      // the stops of a slider over a parameter and the colorbars are read from the arrays
+      // the stops of a slider over a parameter, the widths of the readouts, and the colorbars are read from the arrays
+      this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)], true);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
       this.invalidate();
@@ -2121,11 +2159,12 @@ export class TychoViewerElement extends Base {
     const info = el('span', 'info');
     const start = el('button', 'btn primary', 'Start');
     start.type = 'button';
-    const progress = el('progress');
-    progress.hidden = true;
-    const cancel = el('button', 'btn', 'Cancel');
+    // the progress and the Cancel button, which takes the place of Start, keep their places while idle (hard invariant 7, #131)
+    const progress = el('progress', 'out');
+    const cancel = el('button', 'btn out', 'Cancel');
     cancel.type = 'button';
-    cancel.hidden = true;
+    const run = el('span', 'slot');
+    run.append(start, cancel);
     const close = iconButton('x', 'Close export options', 'Close (Esc)');
     close.addEventListener('click', () => {
       setOpen(false);
@@ -2141,13 +2180,13 @@ export class TychoViewerElement extends Base {
     };
     const refresh = () => {
       if (running !== null) return;
-      const panelsOption = size.options[2]!;
       const st = panelsSize();
-      panelsOption.textContent = `panels, ${st.width}×${st.height}`;
       const clock = this.scene!.clock;
       const sch = frameSchedule(clock.frame_count, Number(fps.value), Number(loops.value), this.speed, 0, loopSeconds(clock));
       const refused = checkExport(sch.count, Number(fps.value));
-      info.textContent = refused ?? `${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.speed}× speed`;
+      const panels = size.value === 'panels' ? `${st.width}×${st.height}, ` : '';
+      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.speed}× speed`;
+      info.title = info.textContent;
       start.disabled = refused !== null;
     };
     for (const s of [size, fps, loops]) s.addEventListener('change', refresh);
@@ -2160,8 +2199,9 @@ export class TychoViewerElement extends Base {
       const controller = new AbortController();
       running = controller;
       start.disabled = true;
-      cancel.hidden = false;
-      progress.hidden = false;
+      start.classList.add('out');
+      cancel.classList.remove('out');
+      progress.classList.remove('out');
       progress.value = 0;
       meter.hidden = false;
       meter.style.width = '0%';
@@ -2204,14 +2244,15 @@ export class TychoViewerElement extends Base {
         .finally(() => {
           running = null;
           start.disabled = false;
-          cancel.hidden = true;
-          progress.hidden = true;
+          start.classList.remove('out');
+          cancel.classList.add('out');
+          progress.classList.add('out');
           meter.hidden = true;
         });
     });
     this.cancelExport = () => running?.abort();
     cancel.addEventListener('click', this.cancelExport);
-    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, start, progress, cancel, close);
+    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, run, progress, close);
     this.footer.append(bar);
     this.exportParts.push(bar);
   }
@@ -2290,6 +2331,10 @@ export class TychoViewerElement extends Base {
       range.step = '1';
       const out = el('output');
       let stops: number[] = [];
+      // the output takes the width of the widest value of the parameter in the arrays shown, or between them, which a drag on a colorbar
+      // sets. The width only grows (hard invariant 7, #131)
+      let widthFor: unknown = null;
+      let width = 7;
       range.addEventListener('input', () => {
         setRange(range, Number(range.value));
         const value = stops[Number(range.value)];
@@ -2302,6 +2347,14 @@ export class TychoViewerElement extends Base {
         showRange,
         sync: (scope) => {
           stops = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
+          if (widthFor !== this.geometry!.sets && v.parameter !== undefined) {
+            widthFor = this.geometry!.sets;
+            let [lo, hi] = [Infinity, -Infinity];
+            for (const x of parameterValues(scene, this.geometry!.sets, v.parameter)) [lo, hi] = [Math.min(lo, x), Math.max(hi, x)];
+            const values = lo <= hi ? [...parameterValues(scene, this.geometry!.sets, v.parameter), ...numberValues(lo, hi)] : [];
+            const n = widestText(values, (x) => formatNumber(x));
+            if (n > width) out.style.minWidth = `${(width = n)}ch`;
+          }
           range.disabled = stops.length === 0;
           range.max = String(Math.max(0, stops.length - 1));
           const value = current(scope) as number;
@@ -2316,7 +2369,12 @@ export class TychoViewerElement extends Base {
       range.min = String(v.min);
       range.max = String(v.max);
       range.step = v.step !== undefined ? String(v.step) : 'any';
+      const decimals = sliderDecimals(v.min, v.max, v.step);
       const out = el('output');
+      out.style.minWidth = `${Math.max(
+        7,
+        widestText(numberValues(v.min, v.max, v.step), (x) => formatNumber(x, undefined, decimals)),
+      )}ch`;
       range.addEventListener('input', () => {
         const num = Number(range.value);
         setRange(range, num);
@@ -2330,7 +2388,7 @@ export class TychoViewerElement extends Base {
         sync: (scope) => {
           const num = Number(current(scope));
           setRange(range, num);
-          out.textContent = formatNumber(num, undefined, sliderDecimals(v.min, v.max, v.step));
+          out.textContent = formatNumber(num, undefined, decimals);
         },
       };
     }
@@ -2381,6 +2439,14 @@ export class TychoViewerElement extends Base {
     this.statsEl.replaceChildren();
     this.captions = (scene.readouts ?? []).filter((r) => r.place === 'caption').map((r) => buildReadout(r.parts, 'wide'));
     this.statsEl.append(...this.captions.map((r) => r.root));
+    this.reserveReadouts(this.captions);
+  }
+
+  /** Reserves the widths of the tiles of `readouts` over the scene and the arrays shown, or only of the parts read from the arrays with `arraysOnly`. */
+  private reserveReadouts(readouts: ReadoutDom[], arraysOnly = false): void {
+    const scene = this.scene!;
+    const sets = this.geometry!.sets;
+    for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
   private buildAddGroup(): void {
@@ -2619,6 +2685,7 @@ export class TychoViewerElement extends Base {
     host.dataset.id = pid;
     const body = el('div', 'pbody');
     const readouts = (scene.readouts ?? []).filter((r) => r.place === 'panel').map((r) => buildReadout(r.parts, 'stack'));
+    this.reserveReadouts(readouts);
     const preadout = el('div', 'preadout');
     preadout.append(...readouts.map((r) => r.root));
     const error = el('div', 'perror');
@@ -2647,7 +2714,7 @@ export class TychoViewerElement extends Base {
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = this.choice;
-    const handle = buildHandle('', choice !== null);
+    const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
     handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;

@@ -46,6 +46,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A finger pressed on a panel while a pen or a mouse is pressed on it, or the reverse, is left out of the camera controls (#92). The controls raised two uncaught errors, `TypeError` for `x` of an undefined position, at the press and at the release of the finger. On a board, the finger still cancels the stroke or the pull of the pen.
 - A compact select whose longest label is wider than the page is narrowed to the page, and its label ends in an ellipsis (#79). On a phone, the select ran past the right edge of the screen, and its chevron was cut off.
 - A panel with a 3d camera in perspective that is taller than wide shows the whole of what it draws after a fit, and the drawing is no longer cut at the left and the right (#141).
 - A drag on a colorbar moves its input smoothly, as a range input does, and the event `tycho-input` gives the value under the pointer (#110). The value was snapped to the members that the colored layer draws. A page that draws a preview of a family, e.g. 30 of its 430 members, could thus select only every 14th member on the bar. The marker of the bar sits at the value of the input, as the thumb of a range input, and the keys of the bar still step from member to member.

@@ -63,6 +63,10 @@ The panel moves to the camera that is chosen in a short transition, which is lef
 A camera whose view was moved shows this view again when it is chosen again, until the view of the panel is reset.
 The camera that is chosen is part of the state of the page, hence it is kept when the layout changes and when the page is opened again.
 A scene leaves the camera switch out of a panel with `camera_switch=False`, e.g. for data that have only two dimensions.
+A page written with `write_html(path, board="plane")` also shows a pencil icon in the header of every panel that shows the declared panel `plane`, whose camera must be a 2d camera.
+While the pencil is pressed, a drag on the panel draws a sketch, i.e. a smooth curve fitted to the path of the pointer, in place of moving the camera.
+A script of the page reads the sketches from the viewer, as described under [The board](../api/javascript.md#the-board).
+What a reload of the page and the Reset scene button do with the sketches is described under [Sketches over a reload](../api/javascript.md#sketches-over-a-reload).
 
 - A drag of a panel by its header onto another panel moves it to the side that the drop marker shows, or swaps the two on a drop at the center.
 - A drag of the gutter, i.e. the gap between two panels, resizes them.

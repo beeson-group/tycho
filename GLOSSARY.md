@@ -10,7 +10,7 @@ Avoid "parameter", which is one number per trajectory.
 
 ## Board
 
-A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page sets, and the viewer sends it to the page as an event.
+A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page or the pencil sets, and the viewer sends it to the page as an event.
 
 Avoid "canvas" and "whiteboard".
 
@@ -207,6 +207,12 @@ One item of the list from which the text of a readout or a label is built, such 
 ## Place
 
 Where a readout is shown, either in a panel or in the caption.
+
+## Pencil
+
+The button in the header of a panel with which the person at the page enters and leaves the mode `sketch` of the board of this panel. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
+
+Avoid "pen", which is a kind of pointer, and "draw button".
 
 ## Playback
 

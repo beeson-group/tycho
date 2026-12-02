@@ -274,9 +274,12 @@ export function fnv1a(text: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
-/** The key under which a stored state is kept, built from a hash of scene.tys and its length (section 2.8). */
-export function storageKey(sceneText: string): string {
-  return `tycho:state:${fnv1a(sceneText)}:${sceneText.length}`;
+/**
+ * The key under which a stored state is kept, built from a hash of scene.tys and its length (section 2.8). The boards of the same scene
+ * are kept under the key of the kind `boards`.
+ */
+export function storageKey(sceneText: string, kind: 'state' | 'boards' = 'state'): string {
+  return `tycho:${kind}:${fnv1a(sceneText)}:${sceneText.length}`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);

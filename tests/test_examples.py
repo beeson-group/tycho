@@ -37,6 +37,7 @@ def _example(name: str):
         "broucke/build.py",
         "manifolds/build.py",
         "s-to-z/build.py",
+        "board/build.py",
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
         "periodic-orbit-catalog/fetch.py",
@@ -170,6 +171,37 @@ def test_manifolds_slide_variant_holds_the_halo_alone_in_two_stacked_panels(tmp_
     trajectory_layers = [layer for layer in doc["panels"]["main"]["layers"] if layer["kind"] == "trajectories"]
     assert all("highlight" not in layer for layer in trajectory_layers)
     assert {layer["color"] for layer in trajectory_layers} == set(build.SLIDE_COLORS["light"].values())
+
+
+def test_board_example_builds_a_page_with_a_board_on_the_earth_moon_rotating_frame(tmp_path):
+    jsonschema = pytest.importorskip("jsonschema")
+    build = _example("board")
+    runtime = None if (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file() else ""
+    html_path = build.build(tmp_path, runtime=runtime)
+    doc = json.loads((tmp_path / "board.tys").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator(SCHEMA).validate(doc)
+    # the libration points of the JPL Three-Body Periodic Orbits API for the Earth-Moon system, in the order L1 to L5
+    jpl = [
+        [0.836915125772357, 0.0],
+        [1.15568216544488, 0.0],
+        [-1.00506264581028, 0.0],
+        [0.487849414390376, 0.866025403784439],
+        [0.487849414390376, -0.866025403784439],
+    ]
+    np.testing.assert_allclose(build.libration_points(build.MU), jpl, rtol=0, atol=1e-12)
+    assert doc["bodies"]["earth"]["position"] == [-build.MU, 0.0, 0.0]
+    assert doc["bodies"]["moon"]["position"] == [1 - build.MU, 0.0, 0.0]
+    assert doc["frames"]["rotating"]["unit"] == "DU"
+    panel = doc["panels"][build.PANEL]
+    assert panel["camera"]["kind"] == "2d"
+    assert [doc["initial"]["panels"][key]["panel"] for key in doc["initial"]["panels"]] == [build.PANEL]
+    out = evaluate(doc, Container.read(tmp_path / "board.tyd"), doc["initial"], 0)
+    kinds = [layer["kind"] for layer in out["panels"][next(iter(doc["initial"]["panels"]))]["layers"]]
+    assert kinds.count("body") == 2
+    assert kinds.count("points") == 1
+    html = html_path.read_text(encoding="utf-8")
+    assert f'<tycho-viewer board="{build.PANEL}">' in html
+    assert "<script src=" not in html
 
 
 def test_s_to_z_example_builds_a_valid_scene(tmp_path):

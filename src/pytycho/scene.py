@@ -3774,12 +3774,18 @@ class Scene:
         title: str | None = None,
         kiosk: bool = False,
         minimal: bool | str = False,
+        board: str | None = None,
         runtime: str | None = None,
     ) -> dict[str, int]:
-        """Writes the scene as one self-contained page, and returns the stored size in bytes of every array and of the page."""
+        """Writes the scene as one self-contained page, and returns the stored size in bytes of every array and of the page.
+
+        ``title``, ``kiosk``, ``minimal``, ``board``, and ``runtime`` are those of :func:`pytycho.build_html`.
+        """
         from .html import write_html
 
-        return write_html(path, self.to_document(), self.to_container(), title=title, kiosk=kiosk, minimal=minimal, runtime=runtime)
+        return write_html(
+            path, self.to_document(), self.to_container(), title=title, kiosk=kiosk, minimal=minimal, board=board, runtime=runtime
+        )
 
 
 def _edges_used(tree: FrameTree, src: str, dst: str, _stack: tuple[str, ...] = ()) -> set[str]:

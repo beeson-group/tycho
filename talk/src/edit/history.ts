@@ -6,6 +6,7 @@ import { apply, applyEach, byWords, diff, unsliced } from '../session/patch.ts';
 import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo, type VersionOrigin } from '../session/protocol.ts';
 import { slideChanges, slidesOf, type Slide } from '../session/slides.ts';
 import { appendOwnFile, AUTHOR, readOwnFile, setAsideSync, renameRetriedSync } from './disk.ts';
+import { AGENT_GONE } from './people.ts';
 
 export type HistoryOptions = {
   quiet?: number;
@@ -571,12 +572,14 @@ export class History {
   }
 
   private due(open: Open, t: number, w: number): boolean {
+    if (open.turn !== undefined) return t - open.last >= AGENT_GONE || w - open.time >= AGENT_GONE;
     return t - open.last >= this.quiet || t - open.first >= this.longest || w - open.time >= this.quiet || w - open.since >= this.longest;
   }
 
   private arm(): void {
     if (this.timer || !this.open) return;
-    const wait = Math.max(0, Math.min(this.open.last + this.quiet, this.open.first + this.longest) - this.clock());
+    const { turn, last, first } = this.open;
+    const wait = Math.max(0, (turn === undefined ? Math.min(last + this.quiet, first + this.longest) : last + AGENT_GONE) - this.clock());
     this.timer = setTimeout(() => {
       this.timer = null;
       if (!this.open) return;

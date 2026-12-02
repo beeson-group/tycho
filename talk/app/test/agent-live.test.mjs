@@ -615,6 +615,29 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await editor.waitFor(loaded);
 });
 
+test('a read-only agent turn leaves the local save of a person to the person', async () => {
+  const { srv, token, env } = lab;
+  const { project, session } = await liveProject('Read Only Talk');
+  await loginCommand({ serverUrl: srv.url, token }, env);
+  const dir = join(root, 'read-only-talk');
+  await openProjectCommand(project.slug, dir, env);
+  const file = join(dir, 'index.html');
+  const turns = [
+    ['codex', 'gpt-5.5', 'ro-codex', [['PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }], ['PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }]]],
+    ['claude', 'Claude Fable 5.2', 'ro-claude', [['PreToolUse', { tool_name: 'Read', tool_input: { file_path: file } }]]],
+  ];
+  for (const [harness, model, id, calls] of turns) {
+    const saved = `Saved by Alice in ${id}.`;
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<p>(Start editing here\.|Saved by Alice in [^<]*)<\/p>/, `<p>${saved}</p>`));
+    for (const [event, call] of calls) assert.equal((await hookCommand(harness, event, JSON.stringify({ hook_event_name: event, session_id: id, model, ...call }), dir, env)).ok, true);
+    const stop = await hookCommand(harness, 'Stop', JSON.stringify({ hook_event_name: 'Stop', session_id: id, model }), dir, env);
+    assert.equal(stop.ok, true);
+    assert.equal(stop.versionId, null, harness);
+    assert.ok(session.authority.text.includes(saved), harness);
+  }
+  assert.deepEqual(session.history.list().versions.filter((v) => v.origin?.kind === 'agent'), []);
+});
+
 test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {
   const { srv, alice, project } = lab;
   const authHeader = { Cookie: alice.cookie, Origin: srv.url, 'x-slides-app': '1' };

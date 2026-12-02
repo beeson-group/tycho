@@ -771,11 +771,10 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
   const agent = { session: parsed.agentId, vendor: parsed.vendor, model: parsed.model, harness };
   try {
     return await locked(root, async () => {
-      let synced = null;
-      if (parsed.isPost || parsed.turnDone) synced = await syncLocked(root, origin, token, agent).catch((e) => ({ error: e, uploaded: [] }));
+      const synced = await syncLocked(root, origin, token, parsed.isPost ? agent : null).catch((e) => ({ error: e, uploaded: [] }));
       const current = readSyncState(root);
       const turns = { ...current.turns };
-      const wrote = turns[parsed.agentId] === true || synced?.uploaded.includes('index.html') === true;
+      const wrote = turns[parsed.agentId] === true || (parsed.isPost && synced.uploaded.includes('index.html'));
       delete turns[parsed.agentId];
       if (wrote && !parsed.turnDone) turns[parsed.agentId] = true;
       writeSyncState(root, { ...current, turns: Object.fromEntries(Object.entries(turns).slice(-TURNS_KEPT)) });

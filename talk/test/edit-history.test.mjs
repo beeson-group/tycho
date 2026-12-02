@@ -69,6 +69,26 @@ test('a version is closed after a quiet time, and at the latest after the longes
   });
 });
 
+test('an agent turn is one version until its Stop, also across a quiet time, and its timer waits', { timeout: 60_000 }, async (t) => {
+  const { authority, history } = open(sessionDir(t), DECK, { quiet: 40, longest: 80 });
+  const origin = { kind: 'agent', vendor: 'openai', model: 'gpt-5.5', harness: 'codex' };
+  history.agentWrite('ann:turn', origin, () => replace(authority, 'One', 'Uno', ANN));
+  const real = globalThis.setTimeout;
+  let timers = 0;
+  globalThis.setTimeout = (...args) => (timers++, real(...args));
+  try {
+    await new Promise((done) => real(done, 200));
+  } finally {
+    globalThis.setTimeout = real;
+  }
+  history.agentWrite('ann:turn', origin, () => replace(authority, 'Two', 'Deux', ANN));
+  const closed = history.closeAgentTurn('ann:turn');
+  const agents = history.list().versions.filter((v) => v.origin?.kind === 'agent');
+  assert.deepEqual(agents.map((v) => [v.id, v.slides]), [[closed?.id, [1, 2]]]);
+  assert.ok(timers < 5, `${timers} timers were set in 200 ms`);
+  history.stopSync();
+});
+
 test('the text of every version is rebuilt from the file after a restart', { timeout: 60_000 }, (t) => {
   const dir = sessionDir(t);
   const { authority, history } = open(dir, DECK);

@@ -54,7 +54,7 @@ Embedding and video export are explained in [the page](guide/html.md).
 :link: gallery
 :link-type: doc
 
-The gallery shows the pages of the examples, from Broucke's periodic orbits to the Riemann zeta function.
+The gallery shows the pages of the examples, from Broucke's periodic orbits to the map from the s-plane to the z-plane.
 :::
 
 :::{grid-item-card} Scene reference

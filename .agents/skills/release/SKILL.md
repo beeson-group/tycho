@@ -26,19 +26,15 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    uv run python examples/manifolds/build.py
    uv run python examples/s-to-z/build.py
    uv run python examples/s-to-z/build.py --slide
-   uv run python examples/zeta/build.py
    uv run python examples/periodic-orbit-catalog/build.py
    uv run python examples/periodic-orbit-catalog/build.py --slide
-   uv run python examples/board/build.py
    ```
 2. Take the poster of each page, i.e. the still shown above the link to the page in the gallery of the docs, at 1920 by 1080 in the middle of the loop.
    ```sh
    node web/scripts/poster.mjs examples/broucke/broucke.html examples/broucke/broucke.png
    node web/scripts/poster.mjs examples/manifolds/manifolds.html examples/manifolds/manifolds.png
    node web/scripts/poster.mjs examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png
-   node web/scripts/poster.mjs examples/zeta/zeta.html examples/zeta/zeta.png
    node web/scripts/poster.mjs examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png
-   node web/scripts/poster.mjs examples/board/board.html examples/board/board.png
    ```
 3. Convert the screen recording of the Broucke page to the GIF of the README. Claudio Vestini records this video for each release, while he uses the page in a full-screen browser, hence ask him for the file. The picture of the README is loaded from `https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif`, hence it is broken whenever this file is missing from the latest release. Add `-t SECONDS` before each `-i recording.mov` to cut the end of the recording, where the browser bar or the recording controls come into view.
    ```sh
@@ -51,11 +47,9 @@ Run the steps below from the repository root of a checkout of the tag, with the 
      examples/broucke/broucke.html examples/broucke/broucke.png examples/broucke/broucke-input.tyd \
      examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-input.tyd \
      examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png examples/s-to-z/s-to-z-slide.html \
-     examples/zeta/zeta.html examples/zeta/zeta.png \
      examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png \
      examples/periodic-orbit-catalog/periodic-orbit-catalog-slide.html \
      examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd \
-     examples/board/board.html examples/board/board.png \
      --clobber --repo beeson-group/tycho
    gh release upload vX.Y.Z broucke.gif --repo beeson-group/tycho
    ```

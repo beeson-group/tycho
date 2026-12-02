@@ -16,6 +16,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The JavaScript reference of the docs is generated from the TSDoc of the exports at each build, and the hand-written JavaScript API page is now a short guide (#167). Every page of the docs is shorter, and the snippets of the docs are run in tests.
 
+### Removed
+
+- The Riemann zeta function page and the board page are no longer shown in the gallery of the docs or attached to the GitHub Release (#172). Both can still be built from `examples/zeta/build.py` and `examples/board/build.py`.
+
 ## [0.4.0] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.

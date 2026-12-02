@@ -182,7 +182,7 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   assert.equal(revoke.status, 200);
   const pollRes = await pollPromise;
   assert.equal(pollRes.status, 200);
-  assert.deepEqual(pollRes.data.ended, { by: 'Claudio' });
+  assert.deepEqual(pollRes.data.ended, { by: 'Claudio', removed: true });
 
   const afterRevoke = await jsonReq(base, `/p/${projectId}/index.html`, { cookie: jannikCookie });
   assert.equal(afterRevoke.status, 403);
@@ -447,7 +447,7 @@ test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token
   assert.equal((await jsonReq(base, `/api/admin/users/${viewer.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'disabled' } })).status, 200);
   const ended = await poll;
   assert.equal(ended.status, 200);
-  assert.deepEqual(ended.data.ended, { by: 'ryne' });
+  assert.deepEqual(ended.data.ended, { by: 'ryne', removed: true });
   assert.equal((await jsonReq(base, '/api/auth/me', { bearer: cli.data.token })).data.user, null);
   assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { bearer: cli.data.token })).status, 401);
 

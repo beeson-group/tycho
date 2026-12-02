@@ -23,6 +23,7 @@ examples/**/data/
 examples/**/*.tyd
 examples/**/*.tys
 examples/**/*.html
+!examples/zeta/page.html
 examples/**/*.png
 
 .venv/

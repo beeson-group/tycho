@@ -30,6 +30,7 @@ PANELS = {
 BRANCHES = [("periapsis", 0.0), ("apoapsis", float(np.pi))]
 CHANNELS = ("true_anomaly", "rho", "time")
 PARAMETERS = ("eccentricity", "period", "closure_error")
+PARAMETER_LABELS = {"eccentricity": "eccentricity", "period": "period", "closure_error": "closure error"}
 SAMPLES = 480
 FRAME_COUNT = 480
 
@@ -107,9 +108,9 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
                 )
             ts.describe("true_anomaly", unit="rad")
             ts.describe("time", unit="TU")
-            ts.describe("eccentricity", label="eccentricity")
-            ts.describe("period", label="period", unit="rad")
-            ts.describe("closure_error", label="closure error", unit="DU")
+            ts.describe("eccentricity", label=PARAMETER_LABELS["eccentricity"])
+            ts.describe("period", label=PARAMETER_LABELS["period"], unit="rad")
+            ts.describe("closure_error", label=PARAMETER_LABELS["closure_error"], unit="DU")
             kept = ts.thin(SAMPLES, frames=frames)
             print(
                 f"family {family:>2} {branch:9}: {len(members):4d} members read and thinned to at most "
@@ -155,12 +156,26 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
                 ty.grid(),
             ],
         )
+    names, labels = list(PARAMETER_LABELS), list(PARAMETER_LABELS.values())
+    scene.parameter_panel(
+        "members",
+        label="members",
+        x=scene.choice("x-axis", names, default="eccentricity", labels=labels, scope="per_panel"),
+        y=scene.choice("y-axis", names, default="closure_error", labels=labels, scope="per_panel"),
+        log=["closure_error"],
+        layers=[ty.parameter_layer(members_of, input=e, color={"parameter": "eccentricity", "colormap": "viridis"})],
+    )
     scene.layout(
         ty.split(
-            "row",
-            0.6,
-            ty.split("col", 0.66, ty.split("row", 0.5, "pulsating", "inertial"), "rotating"),
-            ty.split("col", 0.5, "inertial-m1", "inertial-m2"),
+            "col",
+            0.67,
+            ty.split(
+                "row",
+                0.6,
+                ty.split("col", 0.66, ty.split("row", 0.5, "pulsating", "inertial"), "rotating"),
+                ty.split("col", 0.5, "inertial-m1", "inertial-m2"),
+            ),
+            "members",
         )
     )
     scene.tabs(family, label="family")

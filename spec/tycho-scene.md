@@ -106,7 +106,7 @@ When `scene.tys` is read, a reader warns about a key that it does not know and i
 
 The rules of this section apply to the scene document only, and not to the data container, which is read by `web/src/container.ts` and `src/pytycho/container.py`.
 The validator is the code that checks `scene.tys` against the schema and the rules below, before any part of the scene is evaluated or drawn, i.e. `web/src/validate.ts` in the runtime.
-`pytycho` does not load a `scene.tys`, and of the rules of this section its evaluator `src/pytycho/_evaluate.py` checks only `finite-number`, the reserved name `@index` of rule `identifier`, and the layer kinds of rule `version`.
+`pytycho` does not load a `scene.tys`, and of the rules of this section its evaluator `src/pytycho/_evaluate.py` checks only `finite-number`, the reserved name `@index` of rule `identifier`, and the layer kinds and the panel kinds of rule `version`.
 The renderer is the code that draws the page, i.e. the `<tycho-viewer>` element and `web/src/runtime/`.
 
 The rules for the scene document as a whole follow.
@@ -118,7 +118,7 @@ The rules for the scene document as a whole follow.
   The validator rejects a scene of another major version or of a newer minor version.
   The validator also rejects a scene whose `requires` lists a feature that it does not implement.
   When a scene has both faults, both are reported in one message.
-  A layer kind, a control kind, or a feature of section 4 that is not implemented causes rejection, whether or not `requires` lists the feature.
+  A layer kind, a panel kind, a control kind, or a feature of section 4 that is not implemented causes rejection, whether or not `requires` lists the feature.
 - `plain-text`. Every string in a scene (i.e. a title, a label, or a part of a readout) is plain Unicode text.
   A string is written into the page only as DOM text nodes or canvas text, never as HTML, hence a string cannot inject markup or script into the page.
   The format does not have any markup, i.e. HTML, Markdown, or LaTeX in a string is not interpreted.
@@ -255,8 +255,8 @@ The rules for inputs and references follow.
   A missing value is the input's default.
   A panel's value for a shared input is never read, and a writer rejects such a value in `initial` (section 2.8).
 - `set-query`. A set query is either `{"set": id}`, which refers to a declared set directly, or `{"tags": {name: value, ...}}`, which matches every trajectory set whose tags contain all the given pairs (e.g. `{"family": "7"}`).
-  Where one set is needed (the `sets` of a layer or of a reference trajectory), a query that does not match any set makes the layer empty, and more than one match is an error there, which a writer must rule out for every value the inputs can take.
-  Where several sets are allowed (the domain of a slider, section 2.9), all matches are used.
+  Where one set is needed (the `sets` of a layer of a panel with a camera or of a reference trajectory), a query that does not match any set makes the layer empty, and more than one match is an error there, which a writer must rule out for every value the inputs can take.
+  Where several sets are allowed (the domain of a slider, section 2.9, and the `sets` of a layer of a parameter panel, rule `parameter-panel`), all matches are used.
 - `members`. A member reference is `"all"`, `{"index": k}`, `{"evenly_spaced": n}`, or `{"input": id}`, which refers to an input of kind `parameter`.
   A literal index `k` at or past the number of trajectories of the set it is resolved in is an error, and it is not clamped.
   The parameter of an input of kind `parameter` must be carried by the same set, under the same condition, unless it is `@index`.
@@ -322,6 +322,7 @@ The key `panels` declares the panels that a page may show, and a page may show s
 The `reference` of a declared panel names the reference trajectory, the one trajectory that the panel follows, by a set query and a member reference, `{"index": k}` or an input of kind `parameter`, that resolve to one trajectory.
 The bodies, the readouts, and the `trajectories` layers that read from the reference trajectory take their context from it (rules `sample-context`, `body-layer`, and `read-from`, and section 2.9).
 Rules `set-query`, `members`, and `clock-channel-carried` always apply to the reference trajectory, because a reader resolves the reference trajectory of every shown panel whether or not a layer uses it.
+A parameter panel (rule `parameter-panel`) is a declared panel of another kind, without a display frame, a camera, or a reference trajectory.
 
 The `reveal` of a `trajectories` layer selects the part of each trajectory that is evaluated as the animation advances.
 
@@ -339,6 +340,7 @@ The rules for declared panels and layers follow.
   A shown panel shows its declared camera when its `camera` is absent or is the name of the declared camera.
   With any other `camera`, the shown panel shows a camera of the chosen name that does not have keyframes, hence rule `camera-keyframes` does not give it a window.
   A declared panel with `"camera_switch": false` leaves the switch out, e.g. for data that have only two dimensions, and each of its shown panels shows the declared camera.
+  A parameter panel does not have a camera, hence it leaves the switch out as well (rule `parameter-panel`).
   A reader rejects a `camera_switch` that is not a boolean, also on a declared panel that the state does not show.
 - `polyline`. A polyline is a sequence of points joined by straight segments.
   The polyline between the fractions along `u_a <= u_b` on one trajectory, in one revolution, consists of the point at `u_a` (interpolated by rule `segment`), every stored sample `i` with `u_a < u_i < u_b`, and the point at `u_b`.
@@ -394,7 +396,7 @@ The rules for declared panels and layers follow.
   The `scale` is constant per set, and a reader rejects a channel there.
   A writer lists the feature `layers.arrows` in `requires` (section 4) for a scene with an arrow layer.
 
-- `inset-box`. The `panel` of an `inset_box` layer names a declared panel other than the declared panel that holds the layer, with a `2d` camera, and a reader rejects any other target.
+- `inset-box`. The `panel` of an `inset_box` layer names a declared panel other than the declared panel that holds the layer, with a `2d` camera, and a reader rejects any other target, a parameter panel (rule `parameter-panel`) included.
   The target panel is the first shown panel in layout order (section 2.8) whose declared panel is the target.
   When the layout does not show the target, the layer does not have a target panel.
   The target frame is the display frame of the target panel, read with the target panel's values of the inputs (rule `input-scope`).
@@ -415,15 +417,38 @@ The rules for declared panels and layers follow.
   {"kind": "inset_box", "panel": "closeup", "color": "#ffffff", "opacity": 0.5, "width": 1, "dash": [4, 3], "min_size": 12}
   ```
 
-- `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under the conformal rolling-ribbon homotopy `h_alpha(s)`.
+- `morph`. A `morph` layer deforms declared lines and rectangular regions in the complex plane under a homotopy `h_alpha(s)`, which is given by the `map` of the layer, `"conformal_exp"` or `"zeta"`.
+  The `alpha` of the layer is a number or a keyframed value (rule `keyframes`).
+  A sample at the coordinates `u` and `v` is the complex number `s = u + j * v`, where `j` is the imaginary unit.
+  The map `"conformal_exp"` is the conformal rolling-ribbon homotopy.
   For `alpha` in `[0, 1]` and positive period `T`, write `c(alpha) = alpha * ((1 - alpha) * T + alpha)` and `w = alpha * s * T`.
   When `alpha < 1e-5` or `|w| < 1e-4`, evaluate `h_alpha(s) = alpha + (s * T / ((1 - alpha) * T + alpha)) * (1 + w / 2 + w^2 / 6 + w^3 / 24)`, and otherwise evaluate `h_alpha(s) = alpha + (exp(w) - 1) / c(alpha)`.
-  The `alpha` of the layer is a number or a keyframed value (rule `keyframes`), and its `period` is a positive number or `{"input": id}`, which refers to an input of kind `number`.
+  The `period` of the layer is a positive number or `{"input": id}`, which refers to an input of kind `number`.
   Coordinates in `items` are either a finite number or `{"nyquist": k}`, which evaluates to `k * pi / T`.
+  The map `"zeta"` is the linear homotopy `h_alpha(s) = (1 - alpha) * s + alpha * zeta_n(s)`, where `n` is the `terms` of the layer, an integer from 1 to 400.
+  The function `zeta_n(s)` is the Riemann zeta function summed from `n` terms of its alternating Dirichlet series with the weights of Borwein's algorithm.
+  The weights are `w_k = 1 - d_k / d_n` for `k` from 0 to `n - 1`, where `d_k` is the sum of `a_0` to `a_k`, `a_0 = 1`, and `a_(i+1) = a_i * 4 * (n + i) * (n - i) / ((2 * i + 1) * (2 * i + 2))`.
+  The sums and the products are computed in float64 in the order of their indices.
+  Then `zeta_n(s) = (w_0 * exp(-s * ln(1)) - w_1 * exp(-s * ln(2)) + w_2 * exp(-s * ln(3)) - ...) / (1 - exp((1 - s) * ln(2)))`, with `n` terms in the numerator.
+  For `Re(s) >= 1/2`, the error of `zeta_n(s)` grows as `exp(pi * |Im(s)| / 2) / (3 + sqrt(8))^n`, hence `n` should be at least `|Im(s)|` for a few digits.
+  For `Re(s) < 1/2` the error is larger, since it also grows with `1 / |Gamma(s)|`, and `n` has to be larger as well.
+  The bound of 400 on `n` keeps the weights finite, since `d_n` overflows float64 above `n = 403`.
   Each item of kind `"line"` maps `samples` points uniformly from `from` to `to`, and each item of kind `"region"` maps `(nu + 1) * (nv + 1)` grid points across intervals `u` and `v` in row-major order.
   A line has 64 samples by default and at least 2, and the `samples` of a region are `[nu, nv]`, each at least 1 and 24 by default.
   Each evaluated point is `(x, y, 0)` in the display frame of the panel, where `x` and `y` are the real and the imaginary part of `h_alpha(s)`.
-  A reader rejects a `map` other than `"conformal_exp"`, an `alpha` outside `[0, 1]`, a `period` that is not positive or that refers to an input of another kind, and `samples` below these minimums.
+  A reader rejects a `map` other than `"conformal_exp"` or `"zeta"`, an `alpha` outside `[0, 1]`, and `samples` below these minimums.
+  For `"conformal_exp"`, a reader rejects a `period` that is not positive or that refers to an input of another kind, a missing `period`, and `terms`.
+  For `"zeta"`, a reader rejects `terms` that is not an integer from 1 to 400, a `period`, a Nyquist coordinate, and a sample at which `|1 - exp((1 - s) * ln(2))|` is less than `1e-4`.
+  This denominator is 0 at every `s = 1 + 2 * pi * j * k / ln(2)` for a whole number `k`, and the sample is rejected within about `1.5e-4` of each of these points.
+  The point of `k = 0` is the pole `s = 1` of the function, and at the others the sum is 0 divided by 0.
+  A reader also rejects a sample at which the denominator `|1 - exp((1 - s) * ln(2))|`, `M(s)`, or the sum is not finite, or at which `M(s)` is above `1e12`, whatever `alpha` is.
+  Here `M(s) = (w_0 * exp(-Re(s) * ln(1)) + w_1 * exp(-Re(s) * ln(2)) + ... + w_(n-1) * exp(-Re(s) * ln(n))) / |1 - exp((1 - s) * ln(2))|`, whose `n` terms are summed in the order of their indices.
+  The weights are not negative, hence `M(s)` bounds `|zeta_n(s)|` without any cancellation.
+  Near the real axis, the rounding error of the alternating sum is about `1e-16` times `M(s)`, and it grows about in proportion to `|Im(s)| * ln(n)`, e.g. to about `1e-13` times `M(s)` at `|Im(s)|` of 700.
+  Above `1e12` this error can be seen in the image, so the sample is rejected.
+  The sum is not finite while `M(s)` is where `|Im(s)| * ln(n)` overflows float64, since the phases of the terms then have no value.
+  Where `Re(s)` is very negative and `n` is at least 3, `M(s)` grows with the greatest power `k^(-Re(s))` of the sum, e.g. on the real axis it passes `1e12` near `Re(s) = -10.1` for `n = 40`, `-7.3` for `n = 100`, and `-4.9` for `n = 400`.
+  A reader checks every item of a `"zeta"` layer for these rules, including an item whose `visible` toggle is false.
   A keyframe of `alpha` outside `[0, 1]` is rejected under rule `keyframes`.
   Any item whose `visible` toggle is false is omitted from the evaluated items list.
   A writer lists the feature `layers.morph` in `requires` (section 4) for a scene with a `morph` layer.
@@ -441,6 +466,30 @@ The rules for declared panels and layers follow.
   The `height_scale` is positive and 1 by default, and `grow` is a number or a keyframed value (rule `keyframes`) in `[0, 1]`, 1 by default.
   A reader rejects a `"grid"` source whose array is missing, is not of dtype float32 or float64, or is smaller than 2 by 2, a domain with `x0 >= x1` or `y0 >= y1`, a `resolution` below 2, `poles` or `zeros` outside the counts above, a `"rational_z"` source without a `period`, a `period` that is not positive, a `clamp` without a positive `max` and a positive `softness`, and a `height_scale` that is not positive.
   A writer lists the feature `layers.surface` in `requires` (section 4) for a scene with a `surface` layer.
+
+- `parameter-panel`. A declared panel with `"kind": "parameters"` is a parameter panel, which plots one parameter against another for the members of trajectory sets, one point per member.
+  A declared panel without `kind` is held to rule `panel`, and a reader rejects any other `kind` under rule `version`.
+  The `x` and the `y` of a parameter panel each give the parameter of an axis, as the name of a parameter or as `{"input": id}`, which refers to an input of kind `choice` whose values are names of parameters.
+  The name `@index` is accepted for an axis.
+  Its `log` lists the parameters whose axis is logarithmic, and it is empty by default.
+  Each of its `layers` carries a set query `sets`, and the layer plots every member of every trajectory set that the query matches, the sets in the order of `trajectory_sets`.
+  A layer may carry `input`, the id of a shared input of kind `parameter`.
+  The current member of the layer in a matched set is then the member that this input resolves to in the set (section 2.5).
+  A reader that lets the person at the page pick a member of the layer writes the value that the input's parameter has at this member into the input.
+  Every matched set carries the parameters of both axes and the parameter of the layer's input, and the values of a parameter whose axis is logarithmic are positive on every member of every matched set.
+  A writer rejects a scene that breaks one of these two conditions for a value that the inputs can take, and a reader rejects it in the state that it reads.
+  A reader also rejects a parameter panel that lacks `x`, `y`, or `layers`, and an axis that refers to an input of another kind than `choice`.
+  It rejects a layer that lacks `sets`, and a layer whose `input` is not a shared input of kind `parameter`.
+  The `color` of a layer is a `#rrggbb` color or a colormap over a parameter that every matched set carries.
+  Its `line`, true by default, joins the members of each set in the order of their indices.
+  A writer lists the feature `panels.parameters` in `requires` (section 4) for a scene with a parameter panel.
+
+  In the example below, the panel plots the period against the eccentricity for the members of the set `family`, and it marks the member that the input `e` shows.
+
+  ```json
+  {"kind": "parameters", "x": "eccentricity", "y": "period", "log": ["period"],
+    "layers": [{"sets": {"set": "family"}, "input": "e"}]}
+  ```
 
 The other keys of a declared panel and of its layers, such as a color, a width, an opacity, an `axes` or a `grid` layer, and every key of a camera but its `keyframes`, are for drawing only.
 They are not read in the evaluation of section 3, hence they are not covered by any case of the conformance corpus.
@@ -504,7 +553,9 @@ Each part is a string, shown as it is, or one of the following.
 
 In a shown panel, the parameter, the attribute, and the channel are those of the reference trajectory, at its fraction along.
 The channel is blended between the two samples of rule `segment` in the context of the revolution of the reference trajectory (rule `revolutions`), unless its `interp` is `hold` (rule `timeline-parts`), and the fraction along is clamped to `[0, 1]` as in rule `body-layer`.
-In the caption they are those of the first shown panel in layout order, and so is the value of a per-panel `{"input"}` part.
+In the caption they are those of the first shown panel in layout order that does not show a parameter panel (rule `parameter-panel`), and so is the value of a per-panel `{"input"}` part.
+A parameter panel does not have a reference trajectory, hence a panel readout is not shown in a shown panel that shows one.
+While every shown panel shows a parameter panel, the caption is read through the first shown panel in layout order, and a part that reads the reference trajectory, i.e. a `parameter`, an `attr`, or a `channel` part, does not have a value.
 A writer rejects a part that refers to a parameter, an attribute, or a channel that the set of the reference trajectory does not carry, for every value the inputs can take.
 Readouts do not have a template language, i.e. a readout is the list of its parts, without a format string.
 
@@ -674,6 +725,19 @@ The `head` and `trail` keys are present only when the layer carries a head or a 
 When the set query of the reference trajectory does not match any set, a body layer's `position` is `null` and its `trail` is empty, and a `trajectories` layer that reads from the reference trajectory gives an empty `line` and a `null` head for every member (rule `read-from`).
 A layer omitted by rule `visible` does not appear in the list.
 
+For a shown panel that shows a parameter panel (rule `parameter-panel`), the evaluator returns the parameter and the scale of each axis, and one entry per layer.
+
+```json
+{"panels": {"p3": {"kind": "parameters",
+  "x": {"parameter": "eccentricity", "log": false}, "y": {"parameter": "period", "log": true}, "layers": [
+  {"sets": [{"set": "family", "x": [0.1, 0.2, 0.3], "y": [6.1, 6.4, 6.9], "current": 1}]}
+]}}}
+```
+
+The `sets` of a layer hold one entry per trajectory set that the layer's set query matches, in the order of `trajectory_sets`, and they are empty when the query does not match any set.
+The `x` and the `y` of an entry hold the values of the parameters of the two axes for the members of the set, in the order of their indices.
+Its `current` is the index of the current member of the layer in the set, or `null` when the layer does not carry an `input`.
+
 ## 4. Features
 
 A feature is a named part of the format that is listed in `requires` (rule `version`) by a scene that uses it, so that a reader that does not implement the part rejects the scene instead of drawing it wrongly.
@@ -694,6 +758,7 @@ The features of version 0.6 are the following.
 - `layers.morph` is the `morph` layer (rule `morph`).
 - `layers.surface` is the `surface` layer (rule `surface`).
 - `controls.action` is the `action` control (rule `action-control`).
+- `panels.parameters` is the parameter panel (rule `parameter-panel`).
 
 Several keys are not features, since a reader that ignores one of them still draws every trajectory, only at another scale, from another side, at another pace, or at another opacity.
 They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin, the opacity, and the `camera_switch` of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.

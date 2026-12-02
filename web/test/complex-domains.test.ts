@@ -10,6 +10,7 @@ import {
   evalTimeResponse,
   impulseInvariantZ,
   mapHeight,
+  zeta,
 } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
@@ -96,6 +97,42 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
     expect(x).toBeCloseTo(Math.exp(-0.4) * Math.cos(0.96), 12);
     expect(y).toBeCloseTo(Math.exp(-0.4) * Math.sin(0.96), 12);
+  });
+
+  it('sums the Riemann zeta function from a finite number of terms and matches its known values', () => {
+    const terms = 40;
+    const at = (re: number, im: number): [number, number] => zeta(re, im, terms)!;
+    expect(at(2, 0)[0]).toBeCloseTo(Math.PI ** 2 / 6, 12);
+    expect(at(0, 0)[0]).toBeCloseTo(-0.5, 12);
+    expect(at(-1, 0)[0]).toBeCloseTo(-1 / 12, 12);
+    expect(Math.abs(at(-2, 0)[0])).toBeLessThan(1e-12);
+    expect(Math.hypot(...at(0.5, 14.134725141734693))).toBeLessThan(1e-9);
+    expect(Math.hypot(...at(0.5, 21.022039638771555))).toBeLessThan(1e-9);
+    expect(zeta(1, 0, terms)).toBeNull();
+    const sk = (2 * Math.PI) / Math.LN2;
+    expect(zeta(1, sk, 30)).toBeNull();
+    expect(zeta(1 + 5e-5, sk, 30)).toBeNull();
+    expect(zeta(1, sk - 5e-5, 30)).toBeNull();
+    expect(Math.hypot(...zeta(1 + 3e-4, sk, 30)!)).toBeLessThan(1e3);
+    expect(zeta(0.5, 14, 400)).not.toBeNull();
+    for (const [n, last, first] of [
+      [40, -10.0, -10.2],
+      [100, -7.2, -7.4],
+      [400, -4.8, -5.0],
+    ] as const) {
+      expect(zeta(last, 0, n), `${n} terms at ${last}`).not.toBeNull();
+      expect(zeta(first, 0, n), `${n} terms at ${first}`).toBeNull();
+    }
+    expect(zeta(-21.08, 0, 400)).toBeNull();
+    expect(zeta(-9.23, 0, 40)).not.toBeNull();
+    expect(zeta(-2000, 0, 1)).toBeNull();
+    expect(() => zeta(0.5, 14, 401)).toThrow(RangeError);
+    expect(() => zeta(0.5, 14, 0)).toThrow(RangeError);
+    expect(() => zeta(0.5, 14, 2.5)).toThrow(RangeError);
+    const error = (n: number): number => Math.hypot(...(zeta(-0.5, 6, n)!.map((x, i) => x - zeta(-0.5, 6, 80)![i]!) as [number, number]));
+    const errors = [4, 8, 16, 32].map(error);
+    expect(errors).toEqual([...errors].sort((a, b) => b - a));
+    expect(errors[3]).toBeLessThan(1e-9);
   });
 
   it('matches HLT Z-transform formulas including repeated poles', () => {
@@ -188,6 +225,25 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       },
     ];
     expect(() => validate(withIrisAndClip, data)).not.toThrow();
+
+    const zetaScene = (change: Record<string, unknown>): Scene => {
+      const scene = structuredClone(withIrisAndClip);
+      const layer = scene.panels.main!.layers[0] as unknown as Record<string, unknown>;
+      delete layer.period;
+      Object.assign(layer, { map: 'zeta', terms: 24 }, change);
+      return scene;
+    };
+    expect(validate(zetaScene({}), data)).toEqual([]);
+    const zetaRejected = (change: Record<string, unknown>) => expect(() => validate(zetaScene(change), data));
+    expect(validate(zetaScene({ terms: 400 }), data)).toEqual([]);
+    zetaRejected({ terms: 401 }).toThrow(/^\[morph\]/);
+    zetaRejected({ terms: 0 }).toThrow(/^\[morph\]/);
+    zetaRejected({ terms: 2.5 }).toThrow(/^\[morph\]/);
+    zetaRejected({ terms: undefined }).toThrow(/^\[morph\]/);
+    zetaRejected({ period: 1 }).toThrow(/^\[morph\]/);
+    zetaRejected({ items: [{ kind: 'line', from: [0, { nyquist: 1 }], to: [1, 2] }] }).toThrow(/^\[morph\]/);
+    zetaRejected({ map: 'conformal_exp', period: undefined }).toThrow(/^\[morph\]/);
+    zetaRejected({ map: 'conformal_exp', period: 1 }).toThrow(/^\[morph\]/);
 
     const badOrigin = structuredClone(withIrisAndClip);
     (badOrigin.panels.main!.layers[0] as { items: Array<Record<string, unknown>> }).items[0]!.reveal_origin = [0];

@@ -58,7 +58,7 @@ import type {
   TrajectoriesLayer,
   Panel,
 } from '../scene.js';
-import { INDEX_CHANNEL } from '../scene.js';
+import { INDEX_CHANNEL, isParameterPanel } from '../scene.js';
 import {
   colorScale,
   coloring,
@@ -561,6 +561,7 @@ export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
 export function planPanel(scene: Scene, geometry: GeometryCache, state: State, pid: string): PanelPlan {
   const panel = state.panels[pid]!;
   const declared = scene.panels[panel.panel]!;
+  if (isParameterPanel(declared)) fail('parameter-panel', `panel ${panel.panel} is a parameter panel, which is drawn without a camera`);
   const scope: PanelScope = { scene, state, panel };
   const display = displayFrame(scope, declared);
   const revolutions = clockRevolutions(scene.clock);
@@ -3220,7 +3221,8 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const s = timeAt(this.ctx.scene.clock, q);
     const tiles = tile(layoutAt(state.layout, s), { x: 0, y: 0, w, h }, GUTTER);
-    for (const p of [...this.panels.values()]) if (!Object.hasOwn(state.panels, p.id)) this.disposePanel(p);
+    const drawn = [...tiles.panels].filter(([pid]) => !isParameterPanel(this.ctx.scene.panels[state.panels[pid]!.panel]!));
+    for (const p of [...this.panels.values()]) if (!drawn.some(([pid]) => pid === p.id)) this.disposePanel(p);
     const replan = state !== this.lastState;
     this.lastState = state;
     const errors = new Map<string, string>();
@@ -3229,7 +3231,7 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setClearColor(this.background, 1);
     gl.clear();
     gl.setScissorTest(true);
-    for (const [pid, outer] of tiles.panels) {
+    for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
       const replanned = replan || p.plan === null;
       const kept = replanned && p.keepView;
@@ -3258,7 +3260,7 @@ export class PanelAreaRenderer implements ContextHolder {
       }
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
     }
-    for (const [pid] of tiles.panels) {
+    for (const [pid] of drawn) {
       const p = this.panel(pid);
       const rect = p.rect;
       if (p.error !== null) {

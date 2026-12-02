@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 
 from . import __version__
+from ._complex import ZETA_MAX_TERMS, line_samples, region_samples, zeta
 from ._evaluate import Context, FrameTree
 from ._thin import select
 from .container import ContainerWriter
@@ -835,13 +836,13 @@ def _color_spec(value: Any, what: str) -> Any:
     return out
 
 
-def _color_data(ts: Any, color: Any, where: str) -> list[str]:
+def _color_data(ts: Any, color: Any, where: str, rule: str = "panel") -> list[str]:
     out = []
     if isinstance(color, Mapping):
         if "channel" in color and color["channel"] not in ts.channels[0]:
-            out.append(f"panel: {where}: trajectory set {ts.id!r} lacks channel {color['channel']!r} for a layer's color")
+            out.append(f"{rule}: {where}: trajectory set {ts.id!r} lacks channel {color['channel']!r} for a layer's color")
         if "parameter" in color and color["parameter"] not in ts.parameters[0]:
-            out.append(f"panel: {where}: trajectory set {ts.id!r} lacks parameter {color['parameter']!r} for a layer's color")
+            out.append(f"{rule}: {where}: trajectory set {ts.id!r} lacks parameter {color['parameter']!r} for a layer's color")
     return out
 
 
@@ -1117,14 +1118,26 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a points layer's opacity")
     elif kind == "morph":
-        allowed |= {"map", "alpha", "period", "items", "opacity"}
-        out["map"] = _enum(layer.get("map"), ("conformal_exp",), "morph: a morph layer's map")
+        allowed |= {"map", "alpha", "period", "terms", "items", "opacity"}
+        out["map"] = _enum(layer.get("map"), ("conformal_exp", "zeta"), "morph: a morph layer's map")
         out["alpha"] = _opacity(layer.get("alpha"), "a morph layer's alpha")
-        out["period"] = _number_or_ref(layer.get("period"), "morph: a morph period", positive=True)
+        if out["map"] == "zeta":
+            if "period" in layer:
+                raise SceneError("morph: a zeta morph does not have a period")
+            terms = _integer(layer.get("terms"), "morph: a zeta morph's terms")
+            if not 1 <= terms <= ZETA_MAX_TERMS:
+                raise SceneError(f"morph: a zeta morph's terms is {terms}, not from 1 to {ZETA_MAX_TERMS}")
+            out["terms"] = terms
+        else:
+            if "terms" in layer:
+                raise SceneError("morph: a conformal_exp morph does not have terms")
+            out["period"] = _number_or_ref(layer.get("period"), "morph: a morph period", positive=True)
         raw_items = layer.get("items")
         if isinstance(raw_items, (str, bytes, Mapping)) or not isinstance(raw_items, Sequence):
             raise SceneError("morph: a morph layer's items must be a list")
-        out["items"] = [_check_morph_item(it) for it in raw_items]
+        out["items"] = [_check_morph_item(it, nyquist=out["map"] == "conformal_exp") for it in raw_items]
+        if out["map"] == "zeta":
+            _check_zeta_samples(out["items"], out["terms"])
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a morph layer's opacity")
     else:
@@ -1196,13 +1209,31 @@ def _number_or_ref(value: Any, what: str, *, positive: bool) -> Any:
     return _positive(value, name, rule)
 
 
-def _morph_coord(value: Any) -> Any:
+def _morph_coord(value: Any, *, nyquist: bool = True) -> Any:
     if isinstance(value, Mapping) and set(value) == {"nyquist"}:
+        if not nyquist:
+            raise SceneError("morph: a Nyquist multiple needs the period of a conformal_exp morph")
         return {"nyquist": _finite(value["nyquist"], "morph: Nyquist multiple")}
     return _finite(value, "morph: coordinate")
 
 
-def _check_morph_item(item: Any) -> dict[str, Any]:
+def _check_zeta_samples(items: Sequence[Mapping[str, Any]], terms: int) -> None:
+    for item in items:
+        if item["kind"] == "line":
+            (u0, v0), (u1, v1) = item["from"], item["to"]
+            points = line_samples(u0, v0, u1, v1, item.get("samples", 64))
+        else:
+            nu, nv = item.get("samples", [24, 24])
+            (u0, u1), (v0, v1) = item["u"], item["v"]
+            points = region_samples(u0, u1, v0, v1, nu, nv)
+        for u, v in points:
+            try:
+                zeta(complex(u, v), terms)
+            except ValueError as err:
+                raise SceneError(f"morph: {err}") from None
+
+
+def _check_morph_item(item: Any, *, nyquist: bool = True) -> dict[str, Any]:
     if not isinstance(item, Mapping) or "kind" not in item:
         raise SceneError(f"morph: an item is a dict with kind, not {item!r}")
     kind = _enum(item["kind"], ("line", "region"), "morph: item kind")
@@ -1221,7 +1252,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             pt = item.get(key)
             if isinstance(pt, (str, bytes, Mapping)) or not isinstance(pt, Sequence) or len(pt) != 2:
                 raise SceneError(f"morph: line {key} must be a 2-element list, not {pt!r}")
-            out[key] = [_morph_coord(pt[0]), _morph_coord(pt[1])]
+            out[key] = [_morph_coord(pt[0], nyquist=nyquist), _morph_coord(pt[1], nyquist=nyquist)]
         if "samples" in item:
             s = _integer(item["samples"], "morph: line samples")
             if s < 2:
@@ -1242,7 +1273,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             iv = item.get(key)
             if isinstance(iv, (str, bytes, Mapping)) or not isinstance(iv, Sequence) or len(iv) != 2:
                 raise SceneError(f"morph: region {key} must be a 2-element list, not {iv!r}")
-            out[key] = [_morph_coord(iv[0]), _morph_coord(iv[1])]
+            out[key] = [_morph_coord(iv[0], nyquist=nyquist), _morph_coord(iv[1], nyquist=nyquist)]
         if "samples" in item:
             sp = item["samples"]
             if isinstance(sp, (str, bytes, Mapping)) or not isinstance(sp, Sequence) or len(sp) != 2:
@@ -1257,7 +1288,7 @@ def _check_morph_item(item: Any) -> dict[str, Any]:
             ro = item["reveal_origin"]
             if isinstance(ro, (str, bytes, Mapping)) or not isinstance(ro, Sequence) or len(ro) != 2:
                 raise SceneError(f"morph: region reveal_origin must be a 2-element list, not {ro!r}")
-            out["reveal_origin"] = [_morph_coord(ro[0]), _morph_coord(ro[1])]
+            out["reveal_origin"] = [_morph_coord(ro[0], nyquist=nyquist), _morph_coord(ro[1], nyquist=nyquist)]
     if extra := set(item) - allowed:
         raise SceneError(f"morph: {kind} item has unknown keys {sorted(extra)}")
     return out
@@ -1747,15 +1778,20 @@ def morph_region(
 def morph(
     *,
     alpha: Any,
-    period: Any,
     items: Sequence[Mapping[str, Any]],
+    period: Any = None,
+    terms: int | None = None,
     map: str = "conformal_exp",
     opacity: Any = None,
     visible: Any = None,
 ) -> dict[str, Any]:
-    """A morph layer deforming declared lines and regions under the conformal homotopy."""
-    layer: dict[str, Any] = {"kind": "morph", "map": map, "alpha": alpha, "period": period, "items": list(items)}
-    for key, value in (("opacity", opacity), ("visible", visible)):
+    """A morph layer deforming declared lines and regions under a homotopy.
+
+    The map ``"conformal_exp"`` takes the sampling ``period``, and the map ``"zeta"`` takes the number of ``terms`` of the sum that
+    approximates the Riemann zeta function.
+    """
+    layer: dict[str, Any] = {"kind": "morph", "map": map, "alpha": alpha, "items": list(items)}
+    for key, value in (("period", period), ("terms", terms), ("opacity", opacity), ("visible", visible)):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
@@ -1796,6 +1832,46 @@ def surface(
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
+
+
+def _offers_camera_switch(panel: Mapping[str, Any]) -> bool:
+    return panel.get("kind") != "parameters" and panel.get("camera_switch", True)
+
+
+def _check_parameter_layer(layer: Any) -> dict[str, Any]:
+    if not isinstance(layer, Mapping) or "sets" not in layer:
+        raise SceneError(f"parameter-panel: a layer of a parameter panel is {layer!r}, not parameter_layer(sets)")
+    if extra := set(layer) - {"sets", "input", "color", "line"}:
+        raise SceneError(f"parameter-panel: a layer of a parameter panel has unknown keys {sorted(extra)}")
+    out: dict[str, Any] = {"sets": _query(layer["sets"])}
+    if "input" in layer:
+        out["input"] = _input_ref(layer["input"], "parameter-panel: a parameter layer's input", "parameter")["input"]
+    if "color" in layer:
+        color = layer["color"]
+        if isinstance(color, Mapping) and "parameter" not in color:
+            raise SceneError(
+                f"parameter-panel: a parameter layer's color is a #rrggbb color or a colormap over a parameter, not {dict(color)!r}"
+            )
+        out["color"] = _color_spec(color, "a parameter layer's color")
+    if "line" in layer:
+        out["line"] = _bool(layer["line"], "a parameter layer's line", "parameter-panel")
+    return out
+
+
+def parameter_layer(sets: Any, *, input: Any = None, color: Any = None, line: bool | None = None) -> dict[str, Any]:
+    """A layer of a parameter panel (rule `parameter-panel`), in which every member of the trajectory sets matched by ``sets`` is
+    plotted as one point.
+
+    ``input`` is a shared parameter input. The member that it selects is marked, and a click, a drag, or an arrow key on the panel sets
+    it to the value of its parameter at the member that is picked. ``color`` is a ``#rrggbb`` color or a colormap over a parameter,
+    e.g. ``{"colormap": "viridis", "parameter": "e"}``, and the foreground color of the theme by default. With ``line=False``, the
+    members of a set are not joined by a line.
+    """
+    layer: dict[str, Any] = {"sets": sets}
+    for key, value in (("input", input), ("color", color), ("line", line)):
+        if value is not None:
+            layer[key] = value
+    return _check_parameter_layer(layer)
 
 
 def split(dir: str, ratio: float, a: Any, b: Any, keyframes: Any = None) -> dict[str, Any]:
@@ -2665,6 +2741,48 @@ class Scene:
         self._panels[id] = out
         return id
 
+    def parameter_panel(
+        self,
+        id: str,
+        *,
+        x: Any,
+        y: Any,
+        layers: Sequence[Mapping[str, Any]],
+        log: Sequence[str] = (),
+        label: str | None = None,
+    ) -> str:
+        """Declares a parameter panel (rule `parameter-panel`), in which one parameter is plotted against another for the members of
+        trajectory sets.
+
+        ``x`` and ``y`` are each the name of a parameter, or a choice input whose values are names of parameters. For an axis given
+        by a choice, the header of the panel has a menu of the parameters. The axis of each parameter named in ``log`` is logarithmic.
+        ``layers`` are made by :func:`parameter_layer`. The panel is put on the page as every declared panel, by :meth:`show` or by
+        naming its id in the :meth:`layout`.
+        """
+        self._new(self._panels, id, "panel")
+
+        def axis(value: Any, key: str) -> Any:
+            what = f"parameter-panel: the {key} axis of parameter panel {id!r}"
+            if isinstance(value, Input) or (isinstance(value, Mapping) and set(value) == {"input"}):
+                return _input_ref(value["input"] if isinstance(value, Mapping) else value, what, "choice")
+            if not isinstance(value, str) or not value:
+                raise SceneError(f"{what} is {value!r}, not the name of a parameter or a choice input")
+            return value
+
+        if isinstance(log, (str, bytes, Mapping)) or not isinstance(log, Sequence) or not all(isinstance(n, str) and n for n in log):
+            raise SceneError(f"parameter-panel: the log of parameter panel {id!r} is {log!r}, not a list of names of parameters")
+        out: dict[str, Any] = {"kind": "parameters"}
+        if label is not None:
+            out["label"] = _text(label, "a panel label")
+        out.update({"x": axis(x, "x"), "y": axis(y, "y")})
+        if log:
+            out["log"] = list(log)
+        if isinstance(layers, (str, bytes, Mapping)) or not isinstance(layers, Sequence):
+            raise SceneError(f"parameter-panel: the layers of parameter panel {id!r} are {layers!r}, not a list of parameter_layer(sets)")
+        out["layers"] = [_check_parameter_layer(x) for x in layers]
+        self._panels[id] = out
+        return id
+
     def show(self, id: str, *, panel: str | None = None, inputs: Mapping[str | Input, Any] | None = None, camera: str | None = None) -> str:
         """Adds a shown panel ``id`` to the initial state, which shows the declared ``panel`` (by default ``id``) with the values
         that it gives to its per-panel inputs.
@@ -2907,7 +3025,7 @@ class Scene:
         if not self._panels:
             raise SceneError("panel: the scene does not have a panel")
         doc: dict[str, Any] = {"format": "tycho-scene", "version": "0.6"}
-        layers = [layer for panel in self._panels.values() for layer in panel["layers"]]
+        layers = [layer for panel in self._panels.values() if "kind" not in panel for layer in panel["layers"]]
         requires = [
             f
             for f, used in (
@@ -2940,6 +3058,7 @@ class Scene:
                 ("layers.morph", any(layer["kind"] == "morph" for layer in layers)),
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
+                ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
             )
             if used
         ]
@@ -3031,6 +3150,9 @@ class Scene:
 
         panel_ok: dict[str, bool] = {}
         for pid, panel in self._panels.items():
+            if "kind" in panel:
+                failures += self._check_parameter_panel(pid, panel, combos)
+                continue
             broken = self._check_references(pid, panel)
             failures += broken
             panel_ok[pid] = not broken
@@ -3167,6 +3289,8 @@ class Scene:
                     out.append(f"inset-box: an inset box layer of {where} names {layer['panel']!r}, which is not a declared panel")
                 elif layer["panel"] == pid:
                     out.append(f"inset-box: an inset box layer of {where} names its own panel")
+                elif "kind" in target:
+                    out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, which is a parameter panel")
                 elif (target.get("camera") or {"kind": "2d"})["kind"] != "2d":
                     out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, whose camera is not a 2d camera")
             elif layer["kind"] == "body" and layer["body"] not in self._bodies:
@@ -3188,7 +3312,7 @@ class Scene:
                     if isinstance(part, Mapping) and "input" in part:
                         out += self._check_input(part["input"], None, f"control: a label of {where}")
             elif layer["kind"] == "morph":
-                if isinstance(layer["period"], Mapping):
+                if isinstance(layer.get("period"), Mapping):
                     out += self._check_input(layer["period"]["input"], "number", f"morph: a morph period of {where}")
                 for item in layer["items"]:
                     if "visible" in item:
@@ -3258,7 +3382,7 @@ class Scene:
             used.add(panel["frame"]["input"])
         for layer in panel["layers"]:
             target = self._panels.get(layer["panel"]) if layer["kind"] == "inset_box" else None
-            if target is not None and isinstance(target["frame"], Mapping):
+            if target is not None and isinstance(target.get("frame"), Mapping):
                 used.add(target["frame"]["input"])
         queries = [layer["sets"] for layer in panel["layers"] if layer["kind"] in ("trajectories", "arrow", "points")]
         queries += [layer["at"]["sets"] for layer in panel["layers"] if layer["kind"] == "label" and "sets" in layer["at"]]
@@ -3302,7 +3426,7 @@ class Scene:
         for sid, shown_panel in state["panels"].items():
             if shown_panel["panel"] not in self._panels:
                 out.append(f"state: shown panel {sid!r} shows {shown_panel['panel']!r}, which is not a declared panel")
-            elif "camera" in shown_panel and not self._panels[shown_panel["panel"]].get("camera_switch", True):
+            elif "camera" in shown_panel and not _offers_camera_switch(self._panels[shown_panel["panel"]]):
                 out.append(
                     f"state: shown panel {sid!r} has the camera {shown_panel['camera']!r}, but its declared panel "
                     f"{shown_panel['panel']!r} leaves the camera switch out"
@@ -3538,6 +3662,49 @@ class Scene:
                     clocked(ts, "which a camera keyframe follows", layer)
         return out
 
+    def _check_parameter_panel(self, pid: str, panel: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:
+        out = []
+        used: set[str] = set()
+        for key in ("x", "y"):
+            if isinstance(panel[key], Mapping):
+                out += self._check_input(panel[key]["input"], "choice", f"parameter-panel: the {key} axis of parameter panel {pid!r}")
+                used.add(panel[key]["input"])
+        for layer in panel["layers"]:
+            what = f"a layer of parameter panel {pid!r}"
+            out += self._check_query(layer["sets"], f"set-query: {what}")
+            used |= self._choices_in(layer["sets"])
+            if "input" in layer:
+                broken = self._check_input(layer["input"], "parameter", f"parameter-panel: {what}")
+                if not broken and self._inputs[layer["input"]]["scope"] != "shared":
+                    broken = [f"parameter-panel: {what} names {layer['input']!r}, which is not a shared input"]
+                out += broken
+            color = layer.get("color")
+            if isinstance(color, Mapping) and isinstance(color.get("colormap"), Mapping):
+                out += self._check_colormap(color["colormap"], f"panel {pid!r}")
+        if out:
+            return out
+        log = panel.get("log", [])
+        for values in combos(used):
+            where = f"panel {pid!r} with {dict(values)}" if values else f"panel {pid!r}"
+            axes = {key: values[panel[key]["input"]] if isinstance(panel[key], Mapping) else panel[key] for key in ("x", "y")}
+            for layer in panel["layers"]:
+                names = {f"the {key} axis": name for key, name in axes.items()}
+                if "input" in layer:
+                    names[f"input {layer['input']!r}"] = self._inputs[layer["input"]]["parameter"]
+                for ts in self._match(layer["sets"], values):
+                    if not ts.positions:
+                        continue
+                    for what, name in names.items():
+                        if name not in (*ts.parameters[0], INDEX):
+                            out.append(f"parameter-panel: {where}: trajectory set {ts.id!r} lacks parameter {name!r} for {what}")
+                        elif what.endswith("axis") and name in log:
+                            column = range(len(ts.positions)) if name == INDEX else [member[name] for member in ts.parameters]
+                            if any(v <= 0.0 for v in column):
+                                positive = f"parameter {name!r} of trajectory set {ts.id!r} is not positive on every member"
+                                out.append(f"parameter-panel: {where}: {positive}, and {what} is logarithmic")
+                    out += _color_data(ts, layer.get("color"), where, "parameter-panel")
+        return out
+
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:
         ckind = control["kind"]
         if ckind == "playback":
@@ -3625,7 +3792,10 @@ class Scene:
         relative = [p for p in parts if any(k in p for k in ("parameter", "attr", "channel"))]
         if not relative:
             return out
-        shown_ids = list(state["panels"]) if readout["place"] == "panel" else _leaves(state["layout"])[:1]
+        shown_ids = list(state["panels"])
+        if readout["place"] != "panel":
+            declared = {sid: self._panels.get(shown["panel"], {}) for sid, shown in state["panels"].items()}
+            shown_ids = [sid for sid in _leaves(state["layout"]) if "kind" not in declared.get(sid, {})][:1]
         for sid in shown_ids:
             shown = state["panels"].get(sid)
             if shown is None or not panel_ok.get(shown["panel"], False):

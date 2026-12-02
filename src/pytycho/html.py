@@ -66,6 +66,8 @@ def _check_board(document: dict[str, Any] | str, board: Any) -> None:
     panels = (json.loads(document) if isinstance(document, str) else document).get("panels", {})
     if not isinstance(board, str) or board not in panels:
         raise ValueError(f"the board is the id of a declared panel, and {board!r} is not one of {sorted(panels)}")
+    if panels[board].get("kind") == "parameters":
+        raise ValueError(f"a board needs a 2d camera, and the panel {board!r} is a parameter panel")
     if (panels[board].get("camera") or {}).get("kind") == "3d":
         raise ValueError(f"a board needs a 2d camera, and the panel {board!r} has a 3d camera")
 

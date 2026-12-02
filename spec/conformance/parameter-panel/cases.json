@@ -1,0 +1,548 @@
+[
+ {
+  "name": "parameter-panel: the members of the set that a choice picks, and the lower member of a tie as the current member",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "orbits": {
+     "panel": "orbits"
+    },
+    "chart": {
+     "panel": "chart"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "orbits"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "chart"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "chart": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "period",
+      "log": true
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": false
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 1
+        }
+       ]
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": null
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: another value of the choice and of the input of the layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "family": "b",
+    "e": 0.4
+   },
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "orbits": {
+     "panel": "orbits"
+    },
+    "chart": {
+     "panel": "chart"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "orbits"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "chart"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "chart": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "period",
+      "log": true
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": false
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": 2
+        }
+       ]
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": null
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: a value of the input beyond the last member",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "e": 100.0
+   },
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "orbits": {
+     "panel": "orbits"
+    },
+    "chart": {
+     "panel": "chart"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "orbits"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "chart"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "chart": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "period",
+      "log": true
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": false
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 3
+        }
+       ]
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": null
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: axes by a shared and a per-panel choice, a query that matches two sets, a query without a match, and @index",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "xaxis": "@index"
+   },
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "axes",
+     "inputs": {
+      "yaxis": "energy"
+     }
+    },
+    "p2": {
+     "panel": "axes"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "p1"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "p2"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "@index",
+      "log": false
+     },
+     "y": {
+      "parameter": "energy",
+      "log": false
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+         ],
+         "y": [
+          -1.5,
+          -0.5,
+          0.5,
+          1.5
+         ],
+         "current": 1
+        },
+        {
+         "set": "fam-b",
+         "x": [
+          0.0,
+          1.0,
+          2.0
+         ],
+         "y": [
+          -2.0,
+          -1.0,
+          0.5
+         ],
+         "current": 1
+        }
+       ]
+      },
+      {
+       "sets": []
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+         ],
+         "y": [
+          -1.5,
+          -0.5,
+          0.5,
+          1.5
+         ],
+         "current": 1
+        }
+       ]
+      }
+     ]
+    },
+    "p2": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "@index",
+      "log": false
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": true
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 1
+        },
+        {
+         "set": "fam-b",
+         "x": [
+          0.0,
+          1.0,
+          2.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": 1
+        }
+       ]
+      },
+      {
+       "sets": []
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 1
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "parameter-panel: two logarithmic axes, and an input over @index between two members",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "k": 2.6
+   },
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "axes": {
+     "panel": "axes"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "axes"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "axes": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "period",
+      "log": true
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": true
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 1
+        },
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": 1
+        }
+       ]
+      },
+      {
+       "sets": []
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": 3
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

@@ -1,4 +1,4 @@
-import type { Input, Layer, Points2DValue, State, TrajectorySet } from './scene.gen.js';
+import type { Input, Layer, Panel, ParameterPanel, Points2DValue, Scene as SchemaScene, State, TrajectorySet } from './scene.gen.js';
 
 export type * from './scene.gen.js';
 
@@ -24,6 +24,23 @@ export type ShownPanel = NonNullable<State['panels'][string]>;
 export type CameraName = NonNullable<ShownPanel['camera']>;
 export const CAMERA_NAMES: readonly CameraName[] = ['3d', 'xy', 'xz', 'yz'];
 export type InputValue = number | string | boolean | Points2DValue;
+export type DeclaredPanel = Panel | ParameterPanel;
+
+/**
+ * A scene. Each of its declared panels is typed as a panel with a camera, which is the kind that nearly every reader of a declared
+ * panel handles. A declared panel may also be a parameter panel (rule `parameter-panel`), and `isParameterPanel` tells the two apart.
+ */
+export type Scene = Omit<SchemaScene, 'panels'> & { panels: { [k: string]: Panel | undefined } };
+
+/** Whether a declared panel is a parameter panel (rule `parameter-panel`), i.e. whether it has a `kind`. */
+export function isParameterPanel(panel: DeclaredPanel): panel is ParameterPanel {
+  return 'kind' in panel;
+}
+
+/** Whether the header of a shown panel of this declared panel has the camera switch (rule `camera-switch`), which a parameter panel does not have. */
+export function offersCameraSwitch(panel: DeclaredPanel): boolean {
+  return !isParameterPanel(panel) && panel.camera_switch !== false;
+}
 
 /** The scene format version this reader implements. */
 export const SCENE_MAJOR = 0;
@@ -46,6 +63,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'layers.morph',
   'layers.surface',
   'controls.action',
+  'panels.parameters',
 ]);
 
 export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([

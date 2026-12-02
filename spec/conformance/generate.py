@@ -2441,6 +2441,7 @@ def containers():
 def complex_domains():
     import cmath
     import math
+    from fractions import Fraction
 
     scene = pytycho.Scene(title="Complex domains conformance")
     s_frame = scene.frame("s_plane")
@@ -2513,9 +2514,103 @@ def complex_domains():
             ),
         ],
     )
+    zeta_terms = 30
+    scene.panel(
+        "zeta",
+        frame=s_frame,
+        reference=pytycho.reference(ref, 0),
+        layers=[
+            pytycho.morph(
+                map="zeta",
+                terms=zeta_terms,
+                alpha=pytycho.keyframes((0.0, 0.0), (5.0, 0.5), (9.0, 1.0)),
+                items=[
+                    pytycho.morph_line([0.5, 13.0], [0.5, 15.0], samples=3),
+                    pytycho.morph_line([-1.0, 2.0], [2.0, 2.0], samples=3, visible=show_extra),
+                    pytycho.morph_region([-1.0, 0.0], [1.0, 2.0], samples=[2, 2]),
+                ],
+            ),
+        ],
+    )
+    scene.panel(
+        "zeta_wide",
+        frame=s_frame,
+        reference=pytycho.reference(ref, 0),
+        layers=[
+            pytycho.morph(
+                map="zeta",
+                terms=40,
+                alpha=pytycho.keyframes((0.0, 0.0), (5.0, 0.5), (9.0, 1.0)),
+                items=[
+                    pytycho.morph_line([-3.5, 2.0], [-3.0, 2.0], samples=3),
+                    pytycho.morph_line([-9.23, 0.0], [-9.0, 0.0], samples=3),
+                ],
+            ),
+        ],
+    )
     scene.show("p1", panel="main")
     doc = scene.to_document()
     data = scene.to_container()
+
+    def zeta_weights(n):
+        d = [sum(Fraction(n * 4**i * math.comb(n + i, 2 * i), n + i) for i in range(k + 1)) for k in range(n + 1)]
+        return [float(1 - d[k] / d[n]) for k in range(n)]
+
+    def zeta_bound(s, n):
+        top = sum(w * math.exp(-s.real * math.log(k + 1)) for k, w in enumerate(zeta_weights(n)))
+        return top / abs(1 - cmath.exp((1 - s) * math.log(2)))
+
+    assert 0.9e11 <= zeta_bound(complex(-9.23, 0.0), 40) <= 1.1e11
+    assert 0.9e13 <= zeta_bound(complex(-10.97, 0.0), 40) <= 1.1e13
+    assert zeta_bound(complex(-3.5, 2.0), 40) < 1e5
+
+    def zeta_n(s, n):
+        d = [sum(Fraction(n * 4**i * math.comb(n + i, 2 * i), n + i) for i in range(k + 1)) for k in range(n + 1)]
+        total = sum((-1) ** k * float(1 - d[k] / d[n]) * cmath.exp(-s * math.log(k + 1)) for k in range(n))
+        return total / (1 - cmath.exp((1 - s) * math.log(2)))
+
+    def zeta_point(u, v, alpha, n=zeta_terms):
+        z = zeta_n(complex(u, v), n)
+        return [(1.0 - alpha) * u + alpha * z.real, (1.0 - alpha) * v + alpha * z.imag, 0.0]
+
+    def zeta_wide_case(name, frame_idx):
+        alpha = {0: 0.0, 5: 0.5, 9: 1.0}[frame_idx]
+        st = copy.deepcopy(doc["initial"])
+        st["panels"] = {"p1": {"panel": "zeta_wide"}}
+        lines = (((-3.5, -3.25, -3.0), 2.0), ((-9.23, -9.115, -9.0), 0.0))
+        items = [{"kind": "line", "points": [zeta_point(u, v, alpha, 40) for u in us]} for us, v in lines]
+        return {
+            "name": name,
+            "source": "analytic",
+            "state": st,
+            "frame_index": frame_idx,
+            "tolerance": 1e-3,
+            "expected": {"panels": {"p1": {"frame": "s_plane", "layers": [{"kind": "morph", "alpha": alpha, "items": items}]}}},
+        }
+
+    def zeta_case(name, frame_idx, extra):
+        alpha = {0: 0.0, 5: 0.5, 9: 1.0}[frame_idx]
+        st = copy.deepcopy(doc["initial"])
+        st["inputs"] = {"extra": extra}
+        st["panels"] = {"p1": {"panel": "zeta"}}
+        items = [{"kind": "line", "points": [zeta_point(0.5, v, alpha) for v in (13.0, 14.0, 15.0)]}]
+        if extra:
+            items.append({"kind": "line", "points": [zeta_point(u, 2.0, alpha) for u in (-1.0, 0.5, 2.0)]})
+        items.append(
+            {
+                "kind": "region",
+                "grid": [2, 2],
+                "points": [zeta_point(u, v, alpha) for v in (1.0, 1.5, 2.0) for u in (-1.0, -0.5, 0.0)],
+            }
+        )
+        return {
+            "name": name,
+            "source": "analytic",
+            "state": st,
+            "frame_index": frame_idx,
+            "tolerance": 1e-10,
+            "expected": {"panels": {"p1": {"frame": "s_plane", "layers": [{"kind": "morph", "alpha": alpha, "items": items}]}}},
+        }
 
     def sc_clamp(r, ceil_max=4.0, soft=0.5):
         t = (ceil_max - r) / soft
@@ -2735,10 +2830,81 @@ def complex_domains():
         ),
     ]
 
+    cases += [
+        zeta_case("zeta morph alpha=0 is the plane", 0, True),
+        zeta_case("zeta morph alpha=0.5 extra hidden", 5, False),
+        zeta_case("zeta morph alpha=1 is the truncated zeta function", 9, True),
+        zeta_wide_case("zeta morph of 40 terms at the left edge of the example and where M is 1e11, alpha=1", 9),
+        zeta_wide_case("zeta morph of 40 terms at the left edge of the example and where M is 1e11, alpha=0.5", 5),
+    ]
+
     def with_surface(source, change):
         layers = copy.deepcopy(doc["panels"]["main"]["layers"])
         change(next(layer for layer in layers if layer["kind"] == "surface" and layer["source"]["kind"] == source))
         return {"panels": {"main": {"layers": layers}}}
+
+    def zeta_rejections():
+        layer = doc["panels"]["zeta"]["layers"][0]
+        shown = {**doc["initial"], "panels": {"p1": {"panel": "zeta"}}}
+
+        def reject(name, state=shown, **change):
+            patched = {key: value for key, value in {**layer, **change}.items() if value is not None}
+            return {"name": name, "rule": "morph", "state": state, "scene": {"panels": {"zeta": {"layers": [patched]}}}}
+
+        def line(start, end, **extra):
+            return {"kind": "line", "from": start, "to": end, "samples": 3, **extra}
+
+        zero_over_zero = [1.0, 2.0 * math.pi / math.log(2.0)]
+        near = [1.0 + 5e-5, zero_over_zero[1]]
+        hidden = {**shown, "inputs": {"extra": False}}
+        yield reject("morph: a sample of a zeta morph at the pole s = 1", items=[line([0.0, 0.0], [2.0, 0.0])])
+        yield reject("morph: a sample of a zeta morph at s = 1 + 2 pi j / ln 2", items=[line(zero_over_zero, [2.0, zero_over_zero[1]])])
+        yield reject("morph: a sample of a zeta morph within 1e-4 of 1 - 2^(1 - s) = 0", items=[line(near, [2.0, near[1]])])
+        yield reject(
+            "morph: a hidden item of a zeta morph at the pole s = 1",
+            state=hidden,
+            items=[line([0.0, 0.0], [2.0, 0.0], visible={"input": "extra"})],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph where M overflows, s = -800 and 400 terms",
+            terms=400,
+            items=[line([-800.0, 0.0], [-799.0, 0.0])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph whose denominator overflows, s = -2000",
+            terms=400,
+            items=[line([-2000.0, 0.0], [-1999.0, 0.0])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph whose sum is not finite, s = 0.5 + 4e307 j and 400 terms",
+            terms=400,
+            items=[line([0.5, 4e307], [0.6, 4e307])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph where M is above 1e12, s = -100 + 3j and 400 terms",
+            terms=400,
+            items=[line([-100.0, 3.0], [-99.0, 3.0])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph where M is above 1e12, s = -21.08 and 400 terms",
+            terms=400,
+            items=[line([-21.08, 0.0], [0.5, 0.0])],
+        )
+        yield reject(
+            "morph: a sample of a zeta morph where M is 1e13, s = -10.97 and 40 terms", terms=40, items=[line([-10.97, 0.0], [-10.9, 0.0])]
+        )
+        yield reject(
+            "morph: a hidden item of a zeta morph where M overflows",
+            state=hidden,
+            items=[line([-800.0, 0.0], [-799.0, 0.0], visible={"input": "extra"})],
+        )
+        yield reject("morph: a zeta morph with terms 0", terms=0)
+        yield reject("morph: a zeta morph with terms 401, one past the greatest", terms=401)
+        yield reject("morph: a zeta morph with terms 2.5", terms=2.5)
+        yield reject("morph: a zeta morph without terms", terms=None)
+        yield reject("morph: a zeta morph with a period", period=1.0)
+        yield reject("morph: a zeta morph with a Nyquist coordinate", items=[line([0.0, {"nyquist": 1}], [1.0, 2.0])])
+        yield reject("morph: a conformal_exp morph with terms and a period", map="conformal_exp", alpha=0.0, period=1.0)
 
     rejections = [
         {
@@ -2788,6 +2954,7 @@ def complex_domains():
                 }
             },
         },
+        *zeta_rejections(),
         {
             "name": "surface: improper transfer function (more zeros than poles)",
             "rule": "surface",
@@ -2841,6 +3008,220 @@ def complex_domains():
     print(f"complex-domains: {len(cases)} analytic cases, {len(rejections)} rejections")
 
 
+def parameter_panel():
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    parameters = {
+        "fam-a": {"period": [1.0, 2.0, 4.0, 8.0], "ecc": [0.125, 0.25, 0.375, 0.5], "energy": [-1.5, -0.5, 0.5, 1.5]},
+        "fam-b": {"period": [3.0, 5.0, 7.0], "ecc": [0.1875, 0.3125, 0.4375], "energy": [-2.0, -1.0, 0.5]},
+        "lone": {"period": [1.0, 2.0]},
+    }
+    tags = {"fam-a": {"family": "a", "kind": "family"}, "fam-b": {"family": "b", "kind": "family"}, "lone": {"kind": "lone"}}
+    sets = {}
+    for sid, values in parameters.items():
+        n = len(values["period"])
+        w.add_array(f"{sid}/offsets", 2 * np.arange(n + 1), dtype="uint32")
+        w.add_array(f"{sid}/positions", np.array([[float(i), float(j)] for i in range(n) for j in range(2)]))
+        for name, column in values.items():
+            w.add_array(f"{sid}/{name}", np.array(column))
+        sets[sid] = {
+            "frame": "F",
+            "tags": tags[sid],
+            "trajectories": n,
+            "offsets": f"{sid}/offsets",
+            "positions": f"{sid}/positions",
+            "parameters": {name: {"array": f"{sid}/{name}"} for name in values},
+        }
+    chosen = {"tags": {"family": {"input": "family"}}}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["panels.parameters"],
+        "generator": w.generator,
+        "frames": {"F": {}},
+        "trajectory_sets": sets,
+        "inputs": {
+            "e": {"kind": "parameter", "parameter": "ecc", "default": 0.3125},
+            "k": {"kind": "parameter", "parameter": "@index", "default": 1},
+            "family": {"kind": "choice", "values": ["a", "b"], "default": "a"},
+            "xaxis": {"kind": "choice", "values": ["period", "energy", "@index"], "default": "period"},
+            "yaxis": {"kind": "choice", "values": ["ecc", "energy"], "default": "ecc", "scope": "per_panel"},
+        },
+        "clock": {"mode": "fraction", "channels": ["@index"], "frame_count": 4},
+        "panels": {
+            "orbits": {
+                "frame": "F",
+                "reference": {"sets": chosen, "member": {"input": "e"}},
+                "layers": [{"kind": "trajectories", "sets": chosen, "members": "all"}],
+            },
+            "chart": {
+                "kind": "parameters",
+                "label": "Family",
+                "x": "period",
+                "y": "ecc",
+                "log": ["period"],
+                "layers": [
+                    {"sets": chosen, "input": "e", "color": {"parameter": "ecc", "colormap": "viridis"}},
+                    {"sets": {"set": "fam-b"}, "color": "#aa3300", "line": False},
+                ],
+            },
+            "axes": {
+                "kind": "parameters",
+                "x": {"input": "xaxis"},
+                "y": {"input": "yaxis"},
+                "log": ["period", "ecc"],
+                "layers": [
+                    {"sets": {"tags": {"kind": "family"}}, "input": "e"},
+                    {"sets": {"tags": {"kind": "none"}}},
+                    {"sets": {"set": "fam-a"}, "input": "k"},
+                ],
+            },
+        },
+    }
+
+    def leaf(pid):
+        return {"kind": "panel", "id": pid}
+
+    def row(a, b):
+        return {"kind": "split", "dir": "row", "ratio": 0.5, "a": a, "b": b}
+
+    def state(panels, layout, inputs=None):
+        return {"inputs": inputs or {}, "clock": {"channel": "@index"}, "panels": panels, "layout": layout}
+
+    doc["initial"] = state({"orbits": {"panel": "orbits"}, "chart": {"panel": "chart"}}, row(leaf("orbits"), leaf("chart")))
+
+    def column(sid, name):
+        return [float(i) for i in range(len(parameters[sid]["period"]))] if name == "@index" else parameters[sid][name]
+
+    def plotted(sid, x, y, current):
+        return {"set": sid, "x": column(sid, x), "y": column(sid, y), "current": current}
+
+    def chart(sid, current):
+        return {
+            "kind": "parameters",
+            "x": {"parameter": "period", "log": True},
+            "y": {"parameter": "ecc", "log": False},
+            "layers": [{"sets": [plotted(sid, "period", "ecc", current)]}, {"sets": [plotted("fam-b", "period", "ecc", None)]}],
+        }
+
+    def axes(x, y, current_k, log_x=False, log_y=False):
+        return {
+            "kind": "parameters",
+            "x": {"parameter": x, "log": log_x},
+            "y": {"parameter": y, "log": log_y},
+            "layers": [
+                {"sets": [plotted("fam-a", x, y, 1), plotted("fam-b", x, y, 1)]},
+                {"sets": []},
+                {"sets": [plotted("fam-a", x, y, current_k)]},
+            ],
+        }
+
+    def case(name, st, expected):
+        return {"name": name, "source": "analytic", "state": st, "frame_index": 0, "tolerance": TOL, "expected": {"panels": expected}}
+
+    shown = {"orbits": {"panel": "orbits"}, "chart": {"panel": "chart"}}
+    both = row(leaf("orbits"), leaf("chart"))
+    cases = [
+        case(
+            "parameter-panel: the members of the set that a choice picks, and the lower member of a tie as the current member",
+            doc["initial"],
+            {"chart": chart("fam-a", 1)},
+        ),
+        case(
+            "parameter-panel: another value of the choice and of the input of the layer",
+            state(shown, both, {"family": "b", "e": 0.4}),
+            {"chart": chart("fam-b", 2)},
+        ),
+        case(
+            "parameter-panel: a value of the input beyond the last member",
+            state(shown, both, {"e": 100.0}),
+            {"chart": chart("fam-a", 3)},
+        ),
+        case(
+            "parameter-panel: axes by a shared and a per-panel choice, a query that matches two sets, a query without a match, and @index",
+            state(
+                {"p1": {"panel": "axes", "inputs": {"yaxis": "energy"}}, "p2": {"panel": "axes"}},
+                row(leaf("p1"), leaf("p2")),
+                {"xaxis": "@index"},
+            ),
+            {"p1": axes("@index", "energy", 1), "p2": axes("@index", "ecc", 1, log_y=True)},
+        ),
+        case(
+            "parameter-panel: two logarithmic axes, and an input over @index between two members",
+            state({"axes": {"panel": "axes"}}, leaf("axes"), {"k": 2.6}),
+            {"axes": axes("period", "ecc", 3, log_x=True, log_y=True)},
+        ),
+    ]
+
+    def with_chart(patch):
+        return {"panels": {"chart": patch}}
+
+    rejections = [
+        {
+            "name": "parameter-panel: a matched set lacks the parameter of an axis",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": {"set": "lone"}}]}),
+        },
+        {
+            "name": "parameter-panel: a matched set lacks the parameter of the input of a layer",
+            "rule": "parameter-panel",
+            "scene": with_chart({"y": "period", "layers": [{"sets": {"set": "lone"}, "input": "e"}]}),
+        },
+        {
+            "name": "parameter-panel: a parameter with a logarithmic axis has a value that is not positive",
+            "rule": "parameter-panel",
+            "scene": with_chart({"x": "energy", "log": ["energy"]}),
+        },
+        {
+            "name": "parameter-panel: a parameter with a logarithmic axis is not positive for the axis that a state chooses",
+            "rule": "parameter-panel",
+            "scene": {"panels": {"axes": {"log": ["energy"]}}},
+            "state": state({"axes": {"panel": "axes", "inputs": {"yaxis": "energy"}}}, leaf("axes")),
+        },
+        {
+            "name": "parameter-panel: the input of a layer is not of kind parameter",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": chosen, "input": "family"}]}),
+        },
+        {
+            "name": "parameter-panel: the input of a layer is not shared",
+            "rule": "parameter-panel",
+            "scene": {"inputs": {"e": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "parameter-panel: an axis refers to an input that is not of kind choice",
+            "rule": "parameter-panel",
+            "scene": with_chart({"x": {"input": "e"}}),
+        },
+        {
+            "name": "parameter-panel: a parameter panel lacks an axis",
+            "rule": "parameter-panel",
+            "scene": with_chart({"y": None}),
+        },
+        {
+            "name": "state: a camera of a shown parameter panel, which leaves the camera switch out",
+            "rule": "state",
+            "state": state({"chart": {"panel": "chart", "camera": "xy"}}, leaf("chart")),
+        },
+        {
+            "name": "version: a declared panel of an unknown kind",
+            "rule": "version",
+            "scene": with_chart({"kind": "plot"}),
+        },
+        {
+            "name": "inset-box: an inset box layer names a parameter panel",
+            "rule": "inset-box",
+            "scene": {"panels": {"orbits": {"layers": [{"kind": "inset_box", "panel": "chart"}]}}},
+        },
+    ]
+    out = HERE / "parameter-panel"
+    out.mkdir(exist_ok=True)
+    (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
+    w.write(out / "data.tyd")
+    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"parameter-panel: {len(cases)} cases, {len(rejections)} rejections")
+
+
 if __name__ == "__main__":
     rotating_loop()
     epoch_clock()
@@ -2857,3 +3238,4 @@ if __name__ == "__main__":
     timeline()
     containers()
     complex_domains()
+    parameter_panel()

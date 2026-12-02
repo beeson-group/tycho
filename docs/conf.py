@@ -66,7 +66,7 @@ for _name in ("scene.schema.json", "tycho-scene.md"):
     shutil.copyfile(ROOT / "spec" / _name, STAGED / _name)
 
 EXAMPLES = EXTRA / "examples"
-EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "periodic-orbit-catalog", "board")
+EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "zeta", "periodic-orbit-catalog", "board")
 RELEASE_ASSETS = "https://github.com/beeson-group/tycho/releases/latest/download/"
 
 

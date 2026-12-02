@@ -1,0 +1,239 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "panels.parameters"
+ ],
+ "generator": "pytycho 0.3.1, spec/conformance/generate.py",
+ "frames": {
+  "F": {}
+ },
+ "trajectory_sets": {
+  "fam-a": {
+   "frame": "F",
+   "tags": {
+    "family": "a",
+    "kind": "family"
+   },
+   "trajectories": 4,
+   "offsets": "fam-a/offsets",
+   "positions": "fam-a/positions",
+   "parameters": {
+    "period": {
+     "array": "fam-a/period"
+    },
+    "ecc": {
+     "array": "fam-a/ecc"
+    },
+    "energy": {
+     "array": "fam-a/energy"
+    }
+   }
+  },
+  "fam-b": {
+   "frame": "F",
+   "tags": {
+    "family": "b",
+    "kind": "family"
+   },
+   "trajectories": 3,
+   "offsets": "fam-b/offsets",
+   "positions": "fam-b/positions",
+   "parameters": {
+    "period": {
+     "array": "fam-b/period"
+    },
+    "ecc": {
+     "array": "fam-b/ecc"
+    },
+    "energy": {
+     "array": "fam-b/energy"
+    }
+   }
+  },
+  "lone": {
+   "frame": "F",
+   "tags": {
+    "kind": "lone"
+   },
+   "trajectories": 2,
+   "offsets": "lone/offsets",
+   "positions": "lone/positions",
+   "parameters": {
+    "period": {
+     "array": "lone/period"
+    }
+   }
+  }
+ },
+ "inputs": {
+  "e": {
+   "kind": "parameter",
+   "parameter": "ecc",
+   "default": 0.3125
+  },
+  "k": {
+   "kind": "parameter",
+   "parameter": "@index",
+   "default": 1
+  },
+  "family": {
+   "kind": "choice",
+   "values": [
+    "a",
+    "b"
+   ],
+   "default": "a"
+  },
+  "xaxis": {
+   "kind": "choice",
+   "values": [
+    "period",
+    "energy",
+    "@index"
+   ],
+   "default": "period"
+  },
+  "yaxis": {
+   "kind": "choice",
+   "values": [
+    "ecc",
+    "energy"
+   ],
+   "default": "ecc",
+   "scope": "per_panel"
+  }
+ },
+ "clock": {
+  "mode": "fraction",
+  "channels": [
+   "@index"
+  ],
+  "frame_count": 4
+ },
+ "panels": {
+  "orbits": {
+   "frame": "F",
+   "reference": {
+    "sets": {
+     "tags": {
+      "family": {
+       "input": "family"
+      }
+     }
+    },
+    "member": {
+     "input": "e"
+    }
+   },
+   "layers": [
+    {
+     "kind": "trajectories",
+     "sets": {
+      "tags": {
+       "family": {
+        "input": "family"
+       }
+      }
+     },
+     "members": "all"
+    }
+   ]
+  },
+  "chart": {
+   "kind": "parameters",
+   "label": "Family",
+   "x": "period",
+   "y": "ecc",
+   "log": [
+    "period"
+   ],
+   "layers": [
+    {
+     "sets": {
+      "tags": {
+       "family": {
+        "input": "family"
+       }
+      }
+     },
+     "input": "e",
+     "color": {
+      "parameter": "ecc",
+      "colormap": "viridis"
+     }
+    },
+    {
+     "sets": {
+      "set": "fam-b"
+     },
+     "color": "#aa3300",
+     "line": false
+    }
+   ]
+  },
+  "axes": {
+   "kind": "parameters",
+   "x": {
+    "input": "xaxis"
+   },
+   "y": {
+    "input": "yaxis"
+   },
+   "log": [
+    "period",
+    "ecc"
+   ],
+   "layers": [
+    {
+     "sets": {
+      "tags": {
+       "kind": "family"
+      }
+     },
+     "input": "e"
+    },
+    {
+     "sets": {
+      "tags": {
+       "kind": "none"
+      }
+     }
+    },
+    {
+     "sets": {
+      "set": "fam-a"
+     },
+     "input": "k"
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "@index"
+  },
+  "panels": {
+   "orbits": {
+    "panel": "orbits"
+   },
+   "chart": {
+    "panel": "chart"
+   }
+  },
+  "layout": {
+   "kind": "split",
+   "dir": "row",
+   "ratio": 0.5,
+   "a": {
+    "kind": "panel",
+    "id": "orbits"
+   },
+   "b": {
+    "kind": "panel",
+    "id": "chart"
+   }
+  }
+ }
+}

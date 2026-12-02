@@ -47,6 +47,64 @@ export function conformalExp(u: number, v: number, alpha: number, period: number
   return [alpha + (ez.re - 1.0) / cAlpha, ez.im / cAlpha];
 }
 
+const LN2 = Math.log(2);
+
+export const ZETA_MAX_TERMS = 400;
+
+export const ZETA_POLE_RADIUS = 1e-4;
+
+export const ZETA_MAX_SUM = 1e12;
+
+interface ZetaTable {
+  weights: Float64Array;
+  logs: Float64Array;
+}
+
+const zetaTables = new Map<number, ZetaTable>();
+
+function zetaTable(terms: number): ZetaTable {
+  const cached = zetaTables.get(terms);
+  if (cached !== undefined) return cached;
+  const partial = new Float64Array(terms + 1);
+  let a = 1.0;
+  partial[0] = a;
+  for (let i = 0; i < terms; i++) {
+    a *= (4.0 * (terms + i) * (terms - i)) / ((2.0 * i + 1.0) * (2.0 * i + 2.0));
+    partial[i + 1] = partial[i]! + a;
+  }
+  const weights = new Float64Array(terms);
+  const logs = new Float64Array(terms);
+  for (let k = 0; k < terms; k++) {
+    weights[k] = 1.0 - partial[k]! / partial[terms]!;
+    logs[k] = Math.log(k + 1.0);
+  }
+  const table = { weights, logs };
+  zetaTables.set(terms, table);
+  return table;
+}
+
+export function zeta(u: number, v: number, terms: number): [number, number] | null {
+  if (!Number.isInteger(terms) || terms < 1 || terms > ZETA_MAX_TERMS) throw new RangeError(`zeta has terms ${terms}, not from 1 to ${ZETA_MAX_TERMS}`);
+  const e = Math.exp((1.0 - u) * LN2);
+  const denom = cpx(1.0 - e * Math.cos(v * LN2), e * Math.sin(v * LN2));
+  const size = cAbs(denom);
+  if (!Number.isFinite(size) || size < ZETA_POLE_RADIUS) return null;
+  const { weights, logs } = zetaTable(terms);
+  let re = 0;
+  let im = 0;
+  let top = 0;
+  for (let k = 0; k < terms; k++) {
+    const ln = logs[k]!;
+    top += weights[k]! * Math.exp(-u * ln);
+    const mag = (k % 2 === 0 ? weights[k]! : -weights[k]!) * Math.exp(-u * ln);
+    re += mag * Math.cos(v * ln);
+    im -= mag * Math.sin(v * ln);
+  }
+  if (!(top / size <= ZETA_MAX_SUM)) return null;
+  const q = cDiv(cpx(re, im), denom);
+  return Number.isFinite(q.re) && Number.isFinite(q.im) ? [q.re, q.im] : null;
+}
+
 export function polyFromRoots(roots: readonly Cpx[]): Cpx[] {
   let coeffs: Cpx[] = [cpx(1, 0)];
   for (const r of roots) {

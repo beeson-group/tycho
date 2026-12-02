@@ -1,5 +1,5 @@
 import { fail } from '../errors.js';
-import { CAMERA_NAMES } from '../scene.js';
+import { CAMERA_NAMES, isParameterPanel, offersCameraSwitch } from '../scene.js';
 import type { CameraName, Layer, Layout, MemberRef, ShownPanel, Scene, Panel, SetQuery, State, StringValue, InputRef, Input, InputValue } from '../scene.js';
 import type { SetData } from './sets.js';
 
@@ -59,7 +59,7 @@ export function checkState(scene: Scene, state: State): void {
     values(panel!.inputs, `panel ${pid}`);
     if (panel!.camera === undefined) continue;
     if (!CAMERA_NAMES.includes(panel!.camera)) fail('state', `the camera of shown panel ${pid} is ${JSON.stringify(panel!.camera)}, not 3d, xy, xz, or yz`);
-    if (scene.panels[panel!.panel]!.camera_switch === false)
+    if (!offersCameraSwitch(scene.panels[panel!.panel]!))
       fail('state', `shown panel ${pid} has the camera ${panel!.camera}, but its declared panel ${panel!.panel} leaves the camera switch out`);
   }
   const shown = layoutIds(state.layout).sort();
@@ -142,7 +142,9 @@ export function insetBoxTarget(scope: PanelScope, panelId: string): { shown: str
   const { scene, state } = scope;
   const shown = layoutIds(state.layout).find((pid) => state.panels[pid]?.panel === panelId);
   if (shown === undefined) return null;
-  return { shown, frame: displayFrame({ scene, state, panel: state.panels[shown]! }, scene.panels[panelId]!) };
+  const declared = scene.panels[panelId]!;
+  if (isParameterPanel(declared)) fail('inset-box', `an inset_box layer names panel ${panelId}, which is a parameter panel`);
+  return { shown, frame: displayFrame({ scene, state, panel: state.panels[shown]! }, declared) };
 }
 
 export function displayFrame(scope: PanelScope, panel: Panel): string {

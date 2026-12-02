@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -15,7 +17,9 @@ from pytycho._complex import (
     eval_time_response,
     impulse_invariant_z,
     map_height,
+    zeta,
 )
+from pytycho._evaluate import evaluate
 
 
 def _eval_poly(coeffs: list[complex], z: complex) -> complex:
@@ -269,3 +273,176 @@ def test_a_points_2d_input_does_not_take_a_conjugate_lock_which_belongs_to_the_c
     lock: dict[str, Any] = {"conjugate_lock": True}
     with pytest.raises(TypeError):
         scene.points_2d("poles", default=[[-0.5, 0.0]], **lock)
+
+
+ZETA_TERMS = 40
+
+
+@pytest.mark.parametrize(
+    ("s", "exact", "tolerance"),
+    [
+        (2.0 + 0.0j, math.pi**2 / 6.0, 1e-12),
+        (0.0 + 0.0j, -0.5, 1e-12),
+        (-1.0 + 0.0j, -1.0 / 12.0, 1e-12),
+        (-2.0 + 0.0j, 0.0, 1e-12),
+        (0.5 + 14.134725141734693j, 0.0, 1e-9),
+        (0.5 + 21.022039638771555j, 0.0, 1e-9),
+    ],
+)
+def test_the_truncated_zeta_matches_its_known_values(s, exact, tolerance):
+    assert abs(zeta(s, ZETA_TERMS) - exact) < tolerance
+
+
+def test_the_truncated_zeta_converges_with_its_terms_away_from_the_pole():
+    s = complex(-0.5, 6.0)
+    errors = [abs(zeta(s, n) - zeta(s, 80)) for n in (4, 8, 16, 32)]
+    assert errors == sorted(errors, reverse=True)
+    assert errors[-1] < 1e-9
+
+
+def test_the_truncated_zeta_has_no_value_at_its_pole():
+    with pytest.raises(ValueError, match="pole"):
+        zeta(1.0 + 0.0j, ZETA_TERMS)
+
+
+def _zeta_scene(alpha, items, **layer):
+    scene = ty.Scene("zeta")
+    f = scene.frame("s")
+    ts = scene.trajectory_set("pts", frame=f)
+    ts.add(np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]), channels={"t": np.array([0.0, 1.0])})
+    ts.describe("t")
+    scene.clock("epoch", channels=["t"], range=[0.0, 1.0], frame_count=10, seconds=2.0)
+    morph = ty.morph(map="zeta", terms=ZETA_TERMS, alpha=alpha, items=items, **layer)
+    scene.panel("main", frame=f, reference=ty.reference(ty.by_id("pts"), 0), layers=[morph])
+    scene.show("main")
+    state = {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p"}}
+    return evaluate(scene.to_document(), scene.to_container(), state, 0)["panels"]["p"]["layers"][0]
+
+
+def test_a_zeta_morph_runs_from_the_plane_to_the_values_of_zeta():
+    s = [complex(-1.5, 3.0), complex(0.5, 14.134725141734693), complex(2.0, -2.0)]
+    items = [
+        ty.morph_line((-1.5, 3.0), (2.0, -2.0), samples=2),
+        ty.morph_line((0.5, 14.134725141734693), (0.5, 14.134725141734693), samples=2),
+    ]
+    start = _zeta_scene(0.0, items)
+    assert start["items"][0]["points"][0][:2] == pytest.approx([-1.5, 3.0], abs=1e-12)
+    end = _zeta_scene(1.0, items)
+    for point, value in zip(end["items"][0]["points"], (zeta(s[0], ZETA_TERMS), zeta(s[2], ZETA_TERMS)), strict=True):
+        assert point[:2] == pytest.approx([value.real, value.imag], abs=1e-12)
+    assert end["items"][1]["points"][0][:2] == pytest.approx([0.0, 0.0], abs=1e-9)
+    half = _zeta_scene(0.5, items)
+    expect = 0.5 * s[0] + 0.5 * zeta(s[0], ZETA_TERMS)
+    assert half["items"][0]["points"][0][:2] == pytest.approx([expect.real, expect.imag], abs=1e-12)
+
+
+def test_a_zeta_morph_reads_the_terms_and_has_no_period():
+    items = [ty.morph_line((-1.0, 2.0), (1.0, 2.0), samples=2)]
+    assert ty.morph(map="zeta", terms=24, alpha=0.0, items=items)["terms"] == 24
+    with pytest.raises(ty.SceneError, match="period"):
+        ty.morph(map="zeta", terms=24, alpha=0.0, period=1.0, items=items)
+    with pytest.raises(ty.SceneError, match="terms"):
+        ty.morph(map="zeta", alpha=0.0, items=items)
+    with pytest.raises(ty.SceneError, match="terms"):
+        ty.morph(map="zeta", terms=0, alpha=0.0, items=items)
+    with pytest.raises(ty.SceneError, match="terms"):
+        ty.morph(map="conformal_exp", terms=24, alpha=0.0, period=1.0, items=items)
+    with pytest.raises(ty.SceneError, match="period"):
+        ty.morph(map="conformal_exp", alpha=0.0, items=items)
+    with pytest.raises(ty.SceneError, match="Nyquist"):
+        ty.morph(map="zeta", terms=24, alpha=0.0, items=[ty.morph_line((ty.nyquist(1), 0.0), (1.0, 0.0))])
+
+
+def test_a_zeta_morph_rejects_a_sample_at_the_pole():
+    with pytest.raises(ty.SceneError, match="pole"):
+        _zeta_scene(1.0, [ty.morph_line((0.0, 0.0), (2.0, 0.0), samples=3)])
+
+
+def test_the_truncated_zeta_has_no_value_where_the_denominator_of_the_sum_is_nearly_zero():
+    s_k = complex(1.0, 2.0 * math.pi / math.log(2.0))
+    for s in (s_k, s_k + 5e-5, s_k - 5e-5j):
+        with pytest.raises(ValueError, match="pole"):
+            zeta(s, 30)
+    assert math.isfinite(abs(zeta(s_k + 3e-4, 30)))
+
+
+def test_the_truncated_zeta_takes_up_to_400_terms():
+    items = [ty.morph_line((-1.0, 2.0), (1.0, 2.0), samples=2)]
+    assert ty.morph(map="zeta", terms=400, alpha=0.0, items=items)["terms"] == 400
+    with pytest.raises(ty.SceneError, match="terms"):
+        ty.morph(map="zeta", terms=401, alpha=0.0, items=items)
+    assert math.isfinite(abs(zeta(complex(0.5, 14.0), 400)))
+    with pytest.raises(ValueError, match="terms"):
+        zeta(complex(0.5, 14.0), 401)
+
+
+@pytest.mark.parametrize(
+    ("change", "valid"),
+    [
+        ({}, True),
+        ({"terms": 400}, True),
+        ({"terms": 401}, False),
+        ({"terms": 0}, False),
+        ({"terms": 2.5}, False),
+        ({"terms": None}, False),
+        ({"period": 1.0}, False),
+        ({"map": "conformal_exp", "terms": None, "period": 1.0}, True),
+        ({"map": "conformal_exp", "terms": None}, False),
+        ({"map": "conformal_exp", "period": 1.0}, False),
+    ],
+)
+def test_the_schema_ties_the_keys_of_a_morph_layer_to_its_map(change, valid):
+    jsonschema = pytest.importorskip("jsonschema")
+    root = Path(__file__).resolve().parent.parent
+    schema = json.loads((root / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
+    doc = json.loads((root / "spec" / "conformance" / "complex-domains" / "scene.tys").read_text(encoding="utf-8"))
+    layer = doc["panels"]["zeta"]["layers"][0]
+    layer.update(change)
+    for key in [key for key, value in layer.items() if value is None]:
+        del layer[key]
+    errors = list(jsonschema.Draft202012Validator(schema).iter_errors(doc))
+    assert (errors == []) is valid
+
+
+@pytest.mark.parametrize(
+    ("terms", "start", "end"),
+    [
+        (30, (0.0, 0.0), (2.0, 0.0)),
+        (30, (1.0, 2.0 * math.pi / math.log(2.0)), (2.0, 2.0 * math.pi / math.log(2.0))),
+        (30, (1.0 + 5e-5, 2.0 * math.pi / math.log(2.0)), (2.0, 2.0 * math.pi / math.log(2.0))),
+        (400, (-800.0, 0.0), (-799.0, 0.0)),
+        (400, (-2000.0, 0.0), (-1999.0, 0.0)),
+        (400, (-100.0, 3.0), (-99.0, 3.0)),
+    ],
+)
+def test_the_writer_rejects_a_zeta_sample_that_the_evaluators_reject(terms, start, end):
+    line = ty.morph_line(start, end, samples=3)
+    with pytest.raises(ty.SceneError, match=r"^morph: .*no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[line])
+    scene = ty.Scene("hidden")
+    toggle = scene.toggle("extra", default=False)
+    with pytest.raises(ty.SceneError, match="no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[ty.morph_line(start, end, samples=3, visible=toggle)])
+    with pytest.raises(ty.SceneError, match="no value"):
+        ty.morph(map="zeta", terms=terms, alpha=0.0, items=[ty.morph_region((start[0], end[0]), (start[1], end[1] + 1.0), samples=(2, 2))])
+
+
+def test_the_truncated_zeta_has_no_value_where_its_bound_is_not_finite_or_above_1e12():
+    for s, terms in ((complex(-800.0, 0.0), 400), (complex(-2000.0, 0.0), 400), (complex(-150.0, 3.0), 400), (complex(-100.0, 3.0), 400)):
+        with pytest.raises(ValueError, match="no value"):
+            zeta(s, terms)
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(-21.08, 0.0), 400)
+    assert abs(zeta(complex(-9.23, 0.0), 40)) < 1e12
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(-2000.0, 0.0), 1)
+
+
+@pytest.mark.parametrize(
+    ("terms", "last", "first"),
+    [(40, -10.0, -10.2), (100, -7.2, -7.4), (400, -4.8, -5.0)],
+)
+def test_the_truncated_zeta_has_a_value_down_to_a_real_part_that_the_terms_set(terms, last, first):
+    assert math.isfinite(abs(zeta(complex(last, 0.0), terms)))
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(first, 0.0), terms)

@@ -91,14 +91,21 @@
       "$ref": "#/$defs/clock"
     },
     "panels": {
-      "description": "The panels that a page may show are declared here by id. (rule `panel`)",
+      "description": "The panels that a page may show are declared here by id. (rules `panel` and `parameter-panel`)",
       "type": "object",
       "minProperties": 1,
       "propertyNames": {
         "$ref": "#/$defs/id"
       },
       "additionalProperties": {
-        "$ref": "#/$defs/panel"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/panel"
+          },
+          {
+            "$ref": "#/$defs/parameterPanel"
+          }
+        ]
       }
     },
     "controls": {
@@ -977,6 +984,52 @@
         }
       }
     },
+    "colorByParameter": {
+      "description": "Each trajectory takes one color from a colormap over a parameter.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parameter",
+        "colormap"
+      ],
+      "properties": {
+        "parameter": {
+          "description": "The colormap is taken over the parameter with this name, which the set of the layer carries.",
+          "$ref": "#/$defs/name"
+        },
+        "colormap": {
+          "description": "The colormap is given, or it is picked by an input of kind choice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/colormap"
+            },
+            {
+              "$ref": "#/$defs/colormapByChoice"
+            }
+          ]
+        },
+        "range": {
+          "description": "This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "truncate": {
+          "description": "The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
     "colorSpec": {
       "description": "A color is a fixed color, a colormap over a parameter or a channel, or a color by thresholds of a channel.",
       "anyOf": [
@@ -984,50 +1037,7 @@
           "$ref": "#/$defs/color"
         },
         {
-          "description": "Each trajectory takes one color from a colormap over a parameter.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "parameter",
-            "colormap"
-          ],
-          "properties": {
-            "parameter": {
-              "description": "The colormap is taken over the parameter with this name, which the set of the layer carries.",
-              "$ref": "#/$defs/name"
-            },
-            "colormap": {
-              "description": "The colormap is given, or it is picked by an input of kind choice.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/colormap"
-                },
-                {
-                  "$ref": "#/$defs/colormapByChoice"
-                }
-              ]
-            },
-            "range": {
-              "description": "This interval of values is mapped onto the colormap. It is the extent of the values over the set by default.",
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "truncate": {
-              "description": "The part [a, b] of the colormap onto which the range is mapped lies within [0, 1], and it is [0, 1] by default. With a > b, the colormap is read in reverse.",
-              "type": "array",
-              "items": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          }
+          "$ref": "#/$defs/colorByParameter"
         },
         {
           "description": "Each sample takes a color from a colormap over a channel, hence the color varies along the trajectory.",
@@ -1846,31 +1856,63 @@
           }
         },
         {
-          "description": "In a morph layer, curves and regions deform continuously along a parametric conformal homotopy over the timeline. (rule `morph`)",
+          "description": "In a morph layer, curves and regions deform continuously along a homotopy over the timeline. (rule `morph`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
             "kind",
             "map",
             "alpha",
-            "period",
             "items"
           ],
+          "if": {
+            "required": [
+              "map"
+            ],
+            "properties": {
+              "map": {
+                "const": "zeta"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "terms"
+            ],
+            "not": {
+              "required": [
+                "period"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "period"
+            ],
+            "not": {
+              "required": [
+                "terms"
+              ]
+            }
+          },
           "properties": {
             "kind": {
               "description": "The kind is \"morph\".",
               "const": "morph"
             },
             "map": {
-              "description": "The conformal rolling-ribbon homotopy is \"conformal_exp\". (rule `morph`)",
-              "const": "conformal_exp"
+              "description": "The homotopy is the conformal rolling-ribbon homotopy \"conformal_exp\", which needs a period, or the linear homotopy to the truncated Riemann zeta function \"zeta\", which needs terms. (rule `morph`)",
+              "enum": [
+                "conformal_exp",
+                "zeta"
+              ]
             },
             "alpha": {
               "description": "The normalized morph parameter in [0, 1], given as a number or keyframes. (rule `morph`)",
               "$ref": "#/$defs/opacity"
             },
             "period": {
-              "description": "The sampling period T > 0 is given as a positive number or by an input of kind number. (rule `morph`)",
+              "description": "The sampling period T > 0 of the map \"conformal_exp\" is given as a positive number or by an input of kind number. (rule `morph`)",
               "anyOf": [
                 {
                   "type": "number",
@@ -1880,6 +1922,12 @@
                   "$ref": "#/$defs/inputRef"
                 }
               ]
+            },
+            "terms": {
+              "description": "The number of terms of the sum that gives the map \"zeta\" is an integer from 1 to 400. (rule `morph`)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 400
             },
             "items": {
               "description": "The lines and regions deformed by the homotopy.",
@@ -2812,6 +2860,96 @@
               "exclusiveMaximum": 1
             }
           }
+        }
+      }
+    },
+    "parameterPanel": {
+      "description": "A parameter panel plots one parameter against another for the members of trajectory sets, one point per member. (rule `parameter-panel`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "x",
+        "y",
+        "layers"
+      ],
+      "properties": {
+        "kind": {
+          "description": "The kind is \"parameters\".",
+          "const": "parameters"
+        },
+        "label": {
+          "description": "The name shown in the header of the panel is plain text, and the id of the panel by default.",
+          "type": "string"
+        },
+        "x": {
+          "description": "The parameter of the horizontal axis is given by its name or by an input of kind choice whose values are names of parameters.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "$ref": "#/$defs/inputRef"
+            }
+          ]
+        },
+        "y": {
+          "description": "The parameter of the vertical axis is given by its name or by an input of kind choice whose values are names of parameters.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "$ref": "#/$defs/inputRef"
+            }
+          ]
+        },
+        "log": {
+          "description": "The axis of each parameter named here is logarithmic, and the list is empty by default.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "layers": {
+          "description": "The layers are drawn in the order of this list.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameterLayer"
+          }
+        }
+      }
+    },
+    "parameterLayer": {
+      "description": "A layer of a parameter panel plots every member of the trajectory sets that its set query matches. (rule `parameter-panel`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sets"
+      ],
+      "properties": {
+        "sets": {
+          "description": "Every member of every trajectory set that this query matches is plotted.",
+          "$ref": "#/$defs/setQuery"
+        },
+        "input": {
+          "description": "The member that the shared input of kind parameter with this id shows is marked, and a pick of a member sets this input.",
+          "$ref": "#/$defs/id"
+        },
+        "color": {
+          "description": "The points take this fixed color or a colormap over a parameter, and the color of the theme's lines by default.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/color"
+            },
+            {
+              "$ref": "#/$defs/colorByParameter"
+            }
+          ]
+        },
+        "line": {
+          "description": "With true, the default, the members of each set are joined by a line in the order of their indices.",
+          "type": "boolean"
         }
       }
     },

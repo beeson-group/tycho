@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riemann zeta function</title>
+<style>
+  :root { color-scheme: dark; --bg: #050505; --fg: #f2f2ef; --dim: #9a9a94; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 "Helvetica Neue", Arial, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 16px; min-height: 40px; padding: 0 16px; }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .terms { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .terms span { color: var(--dim); }
+  .terms output { font-variant-numeric: tabular-nums; }
+  .info { position: relative; display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); cursor: help; }
+  .info:hover, .info:focus-visible { color: var(--fg); }
+  .info svg { width: 14px; height: 14px; }
+  @media (hover: none), (pointer: coarse) { .info::after { content: ""; position: absolute; inset: -10px; } }
+  #tip { position: fixed; z-index: 10; max-width: min(320px, calc(100vw - 16px)); margin: 0; padding: 6px 9px; border-radius: 4px; background: var(--fg); color: var(--bg); font-size: 12px; pointer-events: none; }
+  #tip[hidden] { display: none; }
+  tycho-viewer { display: block; flex: 1; min-height: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Riemann zeta function</h1>
+  <div class="terms">
+    <span>Truncation order, n [terms]</span>
+    <output>{{TERMS}}</output>
+    <button type="button" class="info" aria-label="About the truncation order" aria-describedby="tip"
+      data-tip="The Riemann zeta function is the sum of k to the power of minus s over k = 1, 2, 3, and so on, where the real part of s exceeds 1, and its analytic continuation elsewhere. The page evaluates it from n terms of an alternating version of this series, with the weights of Borwein&#39;s algorithm. Where the real part of s is at least 1/2, the sum is accurate while the absolute value of the imaginary part of s stays below about n, and it needs more terms to the left, where it has no value below a real part of about −10 for 40 terms. The sum has no value near the points 1 + 2πjk / ln 2 for whole numbers k either, the pole s = 1 included, and the grid keeps clear of them."></button>
+  </div>
+</header>
+{{VIEWER}}
+<div id="tip" role="tooltip" hidden></div>
+<script>{{RUNTIME}}</script>
+<script>
+  const info = document.querySelector('.info');
+  const tip = document.getElementById('tip');
+  info.append(tycho.icon('info'));
+  function show() {
+    tip.textContent = info.dataset.tip;
+    tip.hidden = false;
+    tip.style.left = '0px';
+    const box = info.getBoundingClientRect();
+    const { width } = tip.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(box.right - width, innerWidth - width - 8))}px`;
+    tip.style.top = `${box.bottom + 6}px`;
+  }
+  const hide = () => (tip.hidden = true);
+  info.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && show());
+  info.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hide());
+  info.addEventListener('focus', () => info.matches(':focus-visible') && show());
+  info.addEventListener('blur', hide);
+  info.addEventListener('click', (event) => (event.pointerType !== 'mouse' && !tip.hidden ? hide() : show()));
+  document.addEventListener('pointerdown', (event) => event.target.closest('.info') || hide(), true);
+  document.addEventListener('keydown', (event) => event.key === 'Escape' && hide());
+</script>
+</body>
+</html>

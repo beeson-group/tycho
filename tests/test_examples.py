@@ -34,6 +34,7 @@ def _example(name: str):
         "broucke/build.py",
         "manifolds/build.py",
         "s-to-z/build.py",
+        "zeta/build.py",
         "board/build.py",
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
@@ -68,9 +69,18 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     layers = out["panels"]["inertial"]["layers"]
     assert len(layers[0]["members"]) == len(layers[1]["members"]) == 3
     assert layers[4]["members"][0]["head"] is not None
-    assert sorted(doc["panels"]) == sorted(build.PANELS)
+    assert sorted(doc["panels"]) == sorted([*build.PANELS, "members"])
+    chart = out["panels"]["members"]
+    assert chart["x"] == {"parameter": "eccentricity", "log": False}
+    assert chart["y"] == {"parameter": "closure_error", "log": True}
+    (plotted,) = chart["layers"][0]["sets"]
+    assert plotted["set"] == "family-11-periapsis"
+    assert plotted["x"] == container.array("family-11-periapsis/parameters/eccentricity").tolist()
+    assert plotted["current"] == out["panels"]["inertial"]["layers"][4]["members"][0]["index"]
+    assert doc["requires"] == ["panels.parameters"]
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
-    assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values() if panel.get("kind") != "parameters")
+    assert "camera_switch" not in doc["panels"]["members"]
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape
     assert float(rho.min()) > 0.0
@@ -230,3 +240,49 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
         assert "roc" not in surfs[0]
     slide_html = slide_html_path.read_text(encoding="utf-8")
     assert '<tycho-viewer minimal="slide">' in slide_html
+
+
+def test_zeta_example_builds_a_valid_scene(tmp_path):
+    build = _example("zeta")
+    runtime = None if (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file() else ""
+    html_path = build.build(tmp_path, write_page=True, runtime=runtime)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    assert doc["version"] == "0.6"
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.validate(doc, SCHEMA)
+    assert doc["panels"]["zeta"]["camera_switch"] is False
+    layer = doc["panels"]["zeta"]["layers"][1]
+    assert (layer["map"], layer["terms"]) == ("zeta", build.TERMS)
+    data = Container.read(tmp_path / "zeta.tyd")
+    frames = doc["clock"]["frame_count"]
+    plane = evaluate(doc, data, doc["initial"], 0)["panels"]["zeta"]["layers"][1]["items"]
+    image = evaluate(doc, data, doc["initial"], frames - 1)["panels"]["zeta"]["layers"][1]["items"]
+    assert len(plane) == len(image) == len(layer["items"])
+    thickest = max((i for i, item in enumerate(layer["items"]) if item["kind"] == "line"), key=lambda i: layer["items"][i]["width"])
+    omega = np.linspace(-build.LIMIT, build.LIMIT, len(plane[thickest]["points"]))
+    assert np.allclose(np.array(plane[thickest]["points"])[:, :2], np.column_stack([np.full_like(omega, 0.5), omega]))
+    near_zero = np.abs(omega - 14.134725141734693) < 0.02
+    assert np.abs(np.array(image[thickest]["points"])[near_zero, :2]).max() < 0.05
+    html = html_path.read_text(encoding="utf-8")
+    assert 'data-tycho="scene"' in html
+    assert "<script src=" not in html
+    assert not any(placeholder in html for placeholder in ("{{TERMS}}", "{{VIEWER}}", "{{RUNTIME}}"))
+    assert f"<output>{build.TERMS}</output>" in html
+    assert '<tycho-viewer theme="dark">' in html
+
+
+def test_the_zeta_example_shows_the_whole_plane_first_and_the_image_by_the_middle_of_its_loop(tmp_path):
+    build = _example("zeta")
+    build.build(tmp_path, write_page=False)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    seconds = doc["clock"]["seconds"]
+    steps = {step["id"]: step["at"] for step in doc["steps"]}
+    layer = doc["panels"]["zeta"]["layers"][1]
+    ramp = layer["alpha"]["keyframes"]
+    assert (ramp[0][0], ramp[-1][0], ramp[-1][1]) == (0.0, steps["image"], 1.0)
+    assert steps["image"] <= seconds / 2
+    for item in layer["items"]:
+        assert item["reveal"]["keyframes"][-1][0] <= steps["morph"]
+    first = doc["panels"]["zeta"]["camera"]["keyframes"][0]
+    assert first["width"] / 1.9 >= 2 * 16.8
+    assert doc["panels"]["zeta"]["camera"]["keyframes"][-1]["at"] == steps["image"]

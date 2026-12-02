@@ -1,8 +1,10 @@
 import type { DataStore } from './container.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
+import { ZETA_MAX_TERMS } from './evaluate/complex.js';
 import { Frames } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
+import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
 import {
@@ -23,6 +25,7 @@ import {
   SCENE_MINOR,
   SUPPORTED_FEATURES,
   TOP_LEVEL_KEYS,
+  isParameterPanel,
   type ConstantScalar,
   type Layout,
   type MemberRef,
@@ -42,6 +45,7 @@ import {
   type LayerClock,
   type Marker,
   type ColorSpec,
+  type ParameterPanel,
   type Control,
   type TrajectorySet,
   type TextPart,
@@ -73,6 +77,8 @@ const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'sc
 const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
 const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'reference', 'layers', 'opacity', 'margin'];
+const PARAMETER_PANEL_KEYS = ['kind', 'label', 'x', 'y', 'log', 'layers'];
+const PARAMETER_LAYER_KEYS = ['sets', 'input', 'color', 'line'];
 const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
 const CAMERA_3D_KEYS = ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'];
 const TEXT_KEYS = ['align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity'];
@@ -106,7 +112,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
-  morph: ['kind', 'map', 'alpha', 'period', 'items', 'opacity', 'visible'],
+  morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
@@ -400,22 +406,32 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   checkColor(scene, id, layer.color);
 }
 
-function morphCoord(c: MorphCoord, id: string): void {
+function morphCoord(c: MorphCoord, id: string, nyquist: boolean): void {
   if (typeof c === 'number') {
     if (!Number.isFinite(c)) fail('morph', `panel ${id}: a morph coordinate is ${String(c)}, not finite`);
     return;
   }
+  if (!nyquist) fail('morph', `panel ${id}: a Nyquist multiple needs the period of a conformal_exp morph`);
   if (c === null || typeof c !== 'object' || !('nyquist' in c) || !finite(c.nyquist))
     fail('morph', `panel ${id}: a morph coordinate is ${JSON.stringify(c)}, not a finite number or {nyquist}`);
 }
 
 function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
-  if (layer.map !== 'conformal_exp') fail('morph', `panel ${id}: morph map is ${JSON.stringify(layer.map)}, not conformal_exp`);
+  if (layer.map !== 'conformal_exp' && layer.map !== 'zeta') fail('morph', `panel ${id}: morph map is ${JSON.stringify(layer.map)}, not conformal_exp or zeta`);
   checkKeyframed(layer.alpha, `panel ${id}: a morph layer's alpha`, isOpacity, 'morph');
-  if (typeof layer.period === 'number') {
-    if (!finite(layer.period) || layer.period <= 0) fail('morph', `panel ${id}: morph period ${layer.period} is not positive`);
+  const conformal = layer.map === 'conformal_exp';
+  if (conformal) {
+    if (layer.terms !== undefined) fail('morph', `panel ${id}: a conformal_exp morph has terms`);
+    if (layer.period === undefined) fail('morph', `panel ${id}: a conformal_exp morph lacks a period`);
+    else if (typeof layer.period === 'number') {
+      if (!finite(layer.period) || layer.period <= 0) fail('morph', `panel ${id}: morph period ${layer.period} is not positive`);
+    } else {
+      checkInputRef(scene, layer.period.input, 'number', 'morph');
+    }
   } else {
-    checkInputRef(scene, layer.period.input, 'number', 'morph');
+    if (layer.period !== undefined) fail('morph', `panel ${id}: a zeta morph has a period`);
+    if (!Number.isInteger(layer.terms) || layer.terms! < 1 || layer.terms! > ZETA_MAX_TERMS)
+      fail('morph', `panel ${id}: a zeta morph has terms ${JSON.stringify(layer.terms)}, not an integer from 1 to ${ZETA_MAX_TERMS}`);
   }
   checkKeyframed(layer.opacity, `panel ${id}: a morph layer's opacity`, isOpacity, 'morph');
   if (!Array.isArray(layer.items)) fail('morph', `panel ${id}: morph items is not a list`);
@@ -423,8 +439,8 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
     if (item.visible !== undefined) checkInputRef(scene, item.visible.input, 'toggle', 'visible');
     checkKeyframed(item.opacity, `panel ${id}: morph item opacity`, isOpacity, 'morph');
     if (item.kind === 'line') {
-      item.from.forEach((c) => morphCoord(c, id));
-      item.to.forEach((c) => morphCoord(c, id));
+      item.from.forEach((c) => morphCoord(c, id, conformal));
+      item.to.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Number.isInteger(item.samples) || item.samples < 2))
         fail('morph', `panel ${id}: morph line samples ${item.samples} is less than 2`);
       if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph line color ${item.color} is not #rrggbb`);
@@ -433,8 +449,8 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
         fail('morph', `panel ${id}: morph line dash is invalid`);
       checkKeyframed(item.reveal, `panel ${id}: morph line reveal`, isOpacity, 'morph');
     } else if (item.kind === 'region') {
-      item.u.forEach((c) => morphCoord(c, id));
-      item.v.forEach((c) => morphCoord(c, id));
+      item.u.forEach((c) => morphCoord(c, id, conformal));
+      item.v.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Array.isArray(item.samples) || item.samples.length !== 2 || item.samples.some((s) => !Number.isInteger(s) || s < 1)))
         fail('morph', `panel ${id}: morph region samples are invalid`);
       if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph region color ${item.color} is not #rrggbb`);
@@ -442,7 +458,7 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
       if (item.reveal_origin !== undefined) {
         if (!Array.isArray(item.reveal_origin) || item.reveal_origin.length !== 2)
           fail('morph', `panel ${id}: morph region reveal_origin must be a 2-element list`);
-        item.reveal_origin.forEach((c) => morphCoord(c, id));
+        item.reveal_origin.forEach((c) => morphCoord(c, id, conformal));
       }
     } else fail('morph', `panel ${id}: unknown morph item kind ${JSON.stringify((item as { kind: unknown }).kind)}`);
   }
@@ -574,6 +590,31 @@ function colorData(pid: string, id: string, set: TrajectorySet, color: ColorSpec
     fail('panel', `panel ${pid}: trajectory set ${id} lacks parameter ${color.parameter} for a layer's color`);
 }
 
+function checkParameterPanel(scene: Scene, id: string, panel: ParameterPanel): void {
+  if ((panel.kind as unknown) !== 'parameters') fail('version', `panel ${id}: panel kind ${JSON.stringify(panel.kind)} is not implemented`);
+  if (panel.x === undefined || panel.y === undefined || !Array.isArray(panel.layers)) fail('parameter-panel', `parameter panel ${id} lacks x, y, or layers`);
+  for (const key of ['x', 'y'] as const) {
+    const axis: unknown = panel[key];
+    if (typeof axis === 'string') continue;
+    const input = axis !== null && typeof axis === 'object' ? (axis as { input?: unknown }).input : undefined;
+    if (typeof input !== 'string') fail('parameter-panel', `the ${key} axis of parameter panel ${id} is ${JSON.stringify(axis)}, not a parameter or an input`);
+    checkInputRef(scene, input, 'choice', 'parameter-panel');
+  }
+  if (panel.log !== undefined && !(Array.isArray(panel.log) && panel.log.every((name) => typeof name === 'string')))
+    fail('parameter-panel', `the log of parameter panel ${id} is ${JSON.stringify(panel.log)}, not a list of parameters`);
+  for (const layer of panel.layers) {
+    if (layer === null || typeof layer !== 'object' || layer.sets === undefined) fail('parameter-panel', `a layer of parameter panel ${id} lacks sets`);
+    checkQuery(scene, layer.sets);
+    layerInput({ scene }, id, layer);
+    const color: unknown = layer.color;
+    if (typeof color === 'string' ? !COLOR.test(color) : color !== undefined && !(color !== null && typeof color === 'object' && 'parameter' in color))
+      fail('parameter-panel', `panel ${id}: the color of a layer is ${JSON.stringify(color)}, not a #rrggbb color or a colormap over a parameter`);
+    checkColor(scene, id, layer.color);
+    if (layer.line !== undefined && typeof layer.line !== 'boolean')
+      fail('parameter-panel', `panel ${id}: the line of a layer is ${JSON.stringify(layer.line)}, not a boolean`);
+  }
+}
+
 /** Checks a scene, and its data and a state when given. Returns the warnings. */
 export function validate(scene: Scene, data?: DataStore, state?: State): string[] {
   const warnings: string[] = [];
@@ -594,6 +635,11 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   }
   for (const [id, s] of Object.entries(scene.trajectory_sets)) unknownKeys(s, SET_KEYS, `trajectory set ${id}`, warnings);
   for (const [id, v] of Object.entries(scene.panels)) {
+    if (isParameterPanel(v!)) {
+      unknownKeys(v, PARAMETER_PANEL_KEYS, `panel ${id}`, warnings);
+      for (const layer of Array.isArray(v.layers) ? v.layers : []) unknownKeys(layer, PARAMETER_LAYER_KEYS, `a layer of panel ${id}`, warnings);
+      continue;
+    }
     unknownKeys(v, PANEL_KEYS, `panel ${id}`, warnings);
     if (v!.camera !== undefined) unknownKeys(v!.camera, v!.camera.kind === '3d' ? CAMERA_3D_KEYS : CAMERA_2D_KEYS, `the camera of panel ${id}`, warnings);
     for (const layer of v!.layers)
@@ -716,6 +762,10 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     fail('clock', `the clock seconds are ${JSON.stringify(clock.seconds)}, not a positive finite number`);
   clockRevolutions(clock);
   for (const [id, panel] of Object.entries(scene.panels)) {
+    if (isParameterPanel(panel!)) {
+      checkParameterPanel(scene, id, panel);
+      continue;
+    }
     if (typeof panel!.frame === 'string') {
       if (!isFrame(panel!.frame)) fail('panel', `panel ${id} displays ${panel!.frame}, which is not a frame`);
     } else {
@@ -849,18 +899,22 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     checkParts(scene, r.parts, 'a readout');
   }
 
+  let sets: SetCache | undefined;
   if (data !== undefined) {
     for (const [id, b] of Object.entries(scene.bodies ?? {})) {
       if (b!.image === undefined) continue;
       if (!data.has(b!.image)) fail('body', `body ${id} has image ${JSON.stringify(b!.image)}, which the data container does not hold`);
       if (data.array(b!.image).dtype !== 'uint8') fail('body', `body ${id} has image ${b!.image}, which is not an array of uint8 bytes`);
     }
-    const sets = new SetCache(scene, data);
+    const cache = new SetCache(scene, data);
+    sets = cache;
     const layerChannels = new Set<string>();
-    for (const v of Object.values(scene.panels))
+    for (const v of Object.values(scene.panels)) {
+      if (isParameterPanel(v!)) continue;
       for (const l of v!.layers) if ('clock' in l && l.clock !== undefined && l.clock.channel !== INDEX_CHANNEL) layerChannels.add(l.clock.channel);
+    }
     for (const id of Object.keys(scene.trajectory_sets)) {
-      const s = sets.get(id);
+      const s = cache.get(id);
       for (const name of Object.keys(s.def.channels ?? {})) s.channel(name);
       for (const name of Object.keys(s.def.parameters ?? {})) {
         const p = s.parameter(name);
@@ -886,11 +940,11 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       }
     }
   }
-  for (const st of state === undefined ? [scene.initial] : [scene.initial, state]) validateState(scene, frames, st, warnings);
+  for (const st of state === undefined ? [scene.initial] : [scene.initial, state]) validateState(scene, frames, st, warnings, sets);
   return warnings;
 }
 
-function validateState(scene: Scene, frames: Frames, state: State, warnings: string[]): void {
+function validateState(scene: Scene, frames: Frames, state: State, warnings: string[], sets?: SetCache): void {
   checkState(scene, state);
   for (const id of layoutIds(state.layout)) checkId(id, 'panel');
   const ratios = (node: Layout): void => {
@@ -908,7 +962,19 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       parts: r.parts.filter((p): p is Exclude<typeof p, string> => typeof p !== 'string' && ('parameter' in p || 'attr' in p || 'channel' in p)),
     }))
     .filter((r) => r.parts.length > 0);
-  const first = layoutIds(state.layout)[0];
+  const shown = layoutIds(state.layout);
+  const first = shown.find((pid) => !isParameterPanel(scene.panels[state.panels[pid]!.panel]!));
+  const sliders = (scope: PanelScope) => {
+    for (const c of scene.controls ?? []) {
+      if (c.kind !== 'slider' || c.domain === undefined) continue;
+      const sel = inputDef(scene, c.input);
+      if (sel?.kind !== 'parameter' || sel.parameter === INDEX_PARAMETER) continue;
+      for (const setId of querySets(scope, c.domain)) {
+        if (!Object.hasOwn(scene.trajectory_sets[setId]!.parameters ?? {}, sel.parameter))
+          fail('control', `the slider over ${c.input} has trajectory set ${setId} in its domain, which lacks parameter ${sel.parameter}`);
+      }
+    }
+  };
   for (const [pid, panel] of Object.entries(state.panels)) {
     for (const id of Object.keys(panel!.inputs ?? {})) {
       const v = inputDef(scene, id);
@@ -916,6 +982,11 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
     }
     const declared = scene.panels[panel!.panel]!;
     const scope: PanelScope = { scene, state, panel: panel! };
+    if (isParameterPanel(declared)) {
+      checkShownParameterPanel(scope, declared, sets);
+      if (pid === shown[0]) sliders(scope);
+      continue;
+    }
     const display = displayFrame(scope, declared);
     const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
       const set = scene.trajectory_sets[setId]!;
@@ -1043,18 +1114,29 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         }
       }
     }
-    if (pid === first) {
-      for (const c of scene.controls ?? []) {
-        if (c.kind !== 'slider' || c.domain === undefined) continue;
-        const sel = inputDef(scene, c.input);
-        if (sel?.kind !== 'parameter' || sel.parameter === INDEX_PARAMETER) continue;
-        for (const setId of querySets(scope, c.domain)) {
-          if (!Object.hasOwn(scene.trajectory_sets[setId]!.parameters ?? {}, sel.parameter))
-            fail('control', `the slider over ${c.input} has trajectory set ${setId} in its domain, which lacks parameter ${sel.parameter}`);
-        }
-      }
+    if (pid === shown[0]) sliders(scope);
+  }
+}
+
+function checkShownParameterPanel(scope: PanelScope, panel: ParameterPanel, sets?: SetCache): void {
+  const pid = scope.panel.panel;
+  const axes = (['x', 'y'] as const).map((key) => ({ key, parameter: parameterAxis(scope, panel, key).parameter }));
+  for (const layer of panel.layers) {
+    const input = layerInput(scope, pid, layer);
+    const def = input === undefined ? undefined : inputDef(scope.scene, input);
+    for (const id of querySets(scope, layer.sets)) {
+      const set = scope.scene.trajectory_sets[id]!;
+      const lacks = (name: string) => name !== INDEX_PARAMETER && !Object.hasOwn(set.parameters ?? {}, name);
+      for (const axis of axes)
+        if (lacks(axis.parameter))
+          fail('parameter-panel', `trajectory set ${id} lacks parameter ${JSON.stringify(axis.parameter)} for the ${axis.key} axis of panel ${pid}`);
+      if (def?.kind === 'parameter' && lacks(def.parameter))
+        fail('parameter-panel', `trajectory set ${id} lacks parameter ${JSON.stringify(def.parameter)} for input ${input} of panel ${pid}`);
+      if (typeof layer.color === 'object' && 'parameter' in layer.color && !Object.hasOwn(set.parameters ?? {}, layer.color.parameter))
+        fail('parameter-panel', `panel ${pid}: trajectory set ${id} lacks parameter ${layer.color.parameter} for a layer's color`);
     }
   }
+  if (sets !== undefined) plotted(scope, panel, sets);
 }
 
 function edgesUsed(frames: Frames, scene: Scene, from: string, to: string, stack: string[] = []): Set<string> {

@@ -1325,6 +1325,23 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       // the pause of 300 ms lies in the last second, and it would be a late draw during playback
       expect(events().at(-1)!.detail).toMatchObject({ late: 0 });
     });
+
+    it('counts the draws of a page over the viewer with countDraw, and a frame drawn by both of them once', async () => {
+      const { v, fps, events, drag } = await metered();
+      for (let i = 0; i < 51; i++) {
+        vi.advanceTimersByTime(20);
+        v.countDraw(performance.now());
+      }
+      expect(fps.textContent).toBe('51 fps');
+      // the callbacks of requestAnimationFrame in one frame are given the same time
+      for (let i = 0; i < 51; i++) {
+        drag(20);
+        v.countDraw(performance.now());
+      }
+      v.countDraw(performance.now() - 5);
+      expect(fps.textContent).toBe('51 fps');
+      expect(events().at(-1)!.detail).toEqual({ drawn: 51, late: 0, refresh: 20 });
+    });
   });
 
   describe('the event tycho-input and setInput', () => {

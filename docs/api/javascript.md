@@ -116,6 +116,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `goto(step)` | shows a step, given by its id or its index, paused, and throws for a step the scene does not have |
 | `playTo(step)` | plays from the time shown and pauses at the time of a step. A step behind the time shown is reached in the next loop |
 | `next()`, `previous()` | plays to the next step, or shows the step before the time shown, and returns its id, or `null` when there is none |
+| `countDraw(now)` | counts a draw of the page over the viewer in the frame rate, as described below |
 | `time`, `currentStep` | the time shown in seconds, and the id of the last step at or before it |
 
 The viewer fires the event `tycho-step` when playback reaches a step, with `detail: {id, index, at}`, and the event bubbles out of a shadow root.
@@ -128,6 +129,8 @@ document.querySelector('#next').addEventListener('click', () => viewer.next());
 ```
 
 Every draw of the viewer is counted in the frame rate of the Playback group, during playback and outside it, e.g. during a drag of a camera, of a slider, or on a colorbar.
+A page that draws over the viewer, e.g. on a canvas over the panel area, counts each of its draws in the rate with `countDraw(now)`, where `now` is the time given to its callback of `requestAnimationFrame`.
+A time at or before the last counted draw is not counted, hence a frame drawn by both the page and the viewer is counted once.
 The viewer fires the event `tycho-fps` when the text of the rate changes, with `detail: {drawn, late, refresh}`, and with `detail: null` once a second has passed without a draw.
 The rate is shown after about a second of draws.
 The event bubbles out of a shadow root, as `tycho-step` does, and it is fired under `minimal` and `kiosk` as well, under which the rate is hidden.

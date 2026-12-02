@@ -245,6 +245,22 @@ function buildRegionGeometry(nu: number, nv: number, images: Float64Array | null
   return g;
 }
 
+/**
+ * The images of the items of a zeta layer, summed once for as long as the layer lives, hence a new draw of the same layer, as after
+ * `updateArrays`, a change of the theme, or the restore of a lost context, does not sum them again.
+ */
+const imageCache = new WeakMap<MorphLayer, WeakMap<MorphItem, { terms: number; images: Float64Array }>>();
+
+function cachedImages(layer: MorphLayer, item: MorphItem, compute: () => Float64Array): Float64Array {
+  let items = imageCache.get(layer);
+  if (items === undefined) imageCache.set(layer, (items = new WeakMap()));
+  const hit = items.get(item);
+  if (hit !== undefined && hit.terms === layer.terms) return hit.images;
+  const images = compute();
+  items.set(item, { terms: layer.terms!, images });
+  return images;
+}
+
 /** The images of the vertices of a region of a zeta layer at alpha = 1, in the order of `buildRegionGeometry`. */
 function regionImages(layer: MorphLayer, item: RegionItem, nu: number, nv: number): Float64Array {
   const [u0, u1] = [resolveMorphCoord(item.u[0], Number.NaN), resolveMorphCoord(item.u[1], Number.NaN)];
@@ -339,7 +355,7 @@ export class MorphDraw implements Draw {
       const rgb = hexRgb(themed(item.color ?? fg, ctx.theme));
       if (item.kind === 'region') {
         const [nu, nv] = item.samples ?? [24, 24];
-        const images = zeta ? regionImages(layer, item, Math.max(1, nu), Math.max(1, nv)) : null;
+        const images = zeta ? cachedImages(layer, item, () => regionImages(layer, item, Math.max(1, nu), Math.max(1, nv))) : null;
         const geometry = buildRegionGeometry(Math.max(1, nu), Math.max(1, nv), images);
         const material = new THREE.ShaderMaterial({
           vertexShader: regionVs(this.map),
@@ -366,7 +382,7 @@ export class MorphDraw implements Draw {
       } else {
         const samples = Math.max(2, item.samples ?? 64);
         const dash = item.dash;
-        const images = zeta ? lineImages(layer, item, samples) : null;
+        const images = zeta ? cachedImages(layer, item, () => lineImages(layer, item, samples)) : null;
         const { geometry, distAttr, distArr } = buildLineGeometry(samples, dash !== undefined, images);
         const material = new THREE.ShaderMaterial({
           vertexShader: lineVs(this.map),
@@ -483,7 +499,7 @@ export class MorphDraw implements Draw {
         entry.to = [tx, ty];
         (u.uFrom!.value as THREE.Vector2).set(fx, fy);
         (u.uTo!.value as THREE.Vector2).set(tx, ty);
-        if (entry.distArr !== null && entry.distAttr !== null && (coordsChanged || alpha !== entry.lastAlpha || period !== entry.lastPeriod)) {
+        if (entry.distArr !== null && entry.distAttr !== null && (coordsChanged || alpha !== entry.lastAlpha || !Object.is(period, entry.lastPeriod))) {
           entry.lastAlpha = alpha;
           entry.lastPeriod = period;
           const segs = entry.samples - 1;

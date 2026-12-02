@@ -1,8 +1,3 @@
-// Tests the parameter panel (rule `parameter-panel`, #97) in a headless Google Chrome, at the size of a desktop and of a phone. The page
-// shows a family of circles, with the parameter panel before a panel of the orbits, and a slider over the shared input `r` of kind
-// parameter. A click, a drag, a tap, and the arrow keys on the plot set `r`, the menus of the header choose the parameter of each axis,
-// and none of these changes moves another part of the page (hard invariant 7). The test runs where Chrome is found, and fails in CI when it
-// is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,10 +11,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the parameter panel test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-// The page reads its hash as `#<members>,<row or col>,<panels>,<color>,<area>`. The panels are `both`, `plot` for the parameter panel alone,
-// `orbits` for the panel of the orbits alone, or `strip` for the layout of the Broucke example, in which the parameter panel is a strip
-// under five panels, with the labels of the header of the example. The color is the parameter of the colormap of the plot, of which `phase` goes up and down along the family. The area
-// is the height of the panels in pixels, which is the one of the Broucke page at the size of the screen.
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 html, body { margin: 0; height: 100%; background: #000; }
@@ -107,7 +98,6 @@ const frame = () => new Promise((r) => requestAnimationFrame(r));
 const frames = async (n = 2) => { for (let i = 0; i < n; i++) await frame(); };
 const plot = () => viewer.shadowRoot.querySelector('canvas.plot');
 const q = (selector) => viewer.shadowRoot.querySelector(selector);
-// the place of member k on the page, with the radius on the horizontal axis and the period, which is logarithmic, on the vertical axis
 function member(k) {
   const c = plot().getBoundingClientRect();
   const header = q('.pheader').offsetHeight;
@@ -119,13 +109,10 @@ function member(k) {
   const ty = Math.log10(PERIODS[k] / PERIODS[0]) / Math.log10(PERIODS[N - 1] / PERIODS[0]);
   return { x: c.left + box.left + (0.04 + 0.92 * tx) * (box.right - box.left), y: c.top + box.bottom - (0.04 + 0.92 * ty) * (box.bottom - box.top) };
 }
-// the color of the plot at a place of the page, as [r, g, b, a]
 function pixel(x, y) {
   const c = plot(), r = c.getBoundingClientRect(), s = c.width / r.width;
   return [...c.getContext('2d').getImageData(Math.round((x - r.left) * s), Math.round((y - r.top) * s), 1, 1).data];
 }
-// the time in milliseconds that the plot takes for its picks, for its draws, and for what the viewer resolves for it after a change of
-// the state, and the count of its fills, its strokes, and its filled rectangles
 const spent = { work: 0, calls: { pick: 0, draw: 0, syncPlot: 0 }, fills: 0, strokes: 0, rects: 0 };
 function measure() {
   const P = tycho.ParameterPlot.prototype;
@@ -138,13 +125,11 @@ function measure() {
     };
   }
 }
-// counts the fills, the strokes, and the filled rectangles of the plot, which costs time of its own
 function countPaints() {
   const C = CanvasRenderingContext2D.prototype;
   for (const [name, key] of [['fill', 'fills'], ['stroke', 'strokes'], ['fillRect', 'rects']]) {
     const f = C[name];
     C[name] = function (...args) {
-      // the plot paints its members on a canvas that is not on the page
       if (this.canvas === plot() || !this.canvas.isConnected) spent[key]++;
       return f.apply(this, args);
     };
@@ -174,7 +159,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-parameters-'));
-    // the plot is exported beside the runtime, so that the page can time its picks and its draws
     await build({
       stdin: { contents: `export * from './index'; export { ParameterPlot } from './runtime/parameters';`, resolveDir: join(root, 'web/src'), loader: 'ts' },
       bundle: true,
@@ -225,10 +209,8 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       it('plots the members, titles the axes, and marks the current member', async () => {
         await open(s);
         expect(await label()).toBe('Parameter panel, Period, T [TU] against Radius, r [DU]. Current member: Radius, r 0.2 DU, Period, T 0.561985 TU.');
-        // the marker of the current member is drawn in the foreground of the dark palette, and the place of another member in its color
         const at = await member(0);
         expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-        // the ring of the marker, 8 pixels from the member, is drawn in the foreground as well
         const ring = await chrome.evaluate<number[]>(`pixel(${at.x - 8}, ${at.y})`);
         expect(ring.slice(0, 3).every((v) => v > 230)).toBe(true);
         expect(ring[3]).toBeGreaterThan(150);
@@ -236,7 +218,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         const [r, g, b, a] = await chrome.evaluate<number[]>(`pixel(${other.x}, ${other.y})`);
         expect(a).toBe(255);
         expect([r, g, b]).not.toEqual([0xf2, 0xf2, 0xef]);
-        // the plot is inside its panel, below the header, and the page does not scroll sideways
         const fit = await chrome.evaluate<{ inside: boolean; wide: boolean; error: string }>(`(() => {
           const c = plot().getBoundingClientRect(), p = q('.panel').getBoundingClientRect();
           return {
@@ -323,7 +304,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: -400 });
         await settle();
         expect(await chrome.evaluate<boolean>(`${home}.disabled`)).toBe(false);
-        // the member under the pointer keeps its place, and a member far from it leaves the plot
         expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).not.toEqual([0, 0, 0, 0]);
         const far = await member(39);
         expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0, 0, 0, 0]);
@@ -334,7 +314,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
       it('plots the parameter that a menu of the header chooses for an axis', async () => {
         await open(s);
-        // a parameter panel does not have a camera, hence its header leaves the camera switch out, while the other panel has one
         expect(
           await chrome.evaluate<number[]>(`['p1', 'p2'].map((id) => viewer.shadowRoot.querySelectorAll('.panel[data-id="' + id + '"] .cam').length)`),
         ).toEqual([0, 1]);
@@ -404,17 +383,14 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
             return { fills: spent.fills, strokes: spent.strokes, rects: spent.rects };
           })()`);
         await chrome.evaluate(`countPaints()`);
-        // the plot has 64 colors. the grid and the markers take the rest of the strokes, and the markers the fills
         const whole = await count(`viewer.fitAll()`);
         expect(whole.rects).toBe(5000);
         expect(whole.fills).toBeLessThan(8);
         expect(whole.strokes).toBeLessThan(100);
-        // every member is painted, the first and the last one of a color alike
         for (const k of [1, 2, 2500, 4998]) {
           const at = await member(k);
           expect(await chrome.evaluate<number>(`pixel(${at.x}, ${at.y})[3]`)).toBe(255);
         }
-        // another current member leaves the picture of the members as it is, and only its markers are painted
         const moved = await count(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
         expect(moved.fills + moved.strokes).toBeGreaterThan(0);
         expect(moved.fills + moved.strokes + moved.rects).toBeLessThan(8);
@@ -426,7 +402,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         await open(s, 5000, 'plot', ',phase');
         const [from, to] = [await member(500), await member(4500)];
         await chrome.evaluate(`measure()`);
-        // the time that the plot took since the last call, in milliseconds
         const lap = () => chrome.evaluate<number>(`(() => { const work = spent.work; spent.work = 0; return work; })()`);
         const at = (list: number[], part: number) => [...list].sort((a, b) => a - b)[Math.floor(part * list.length)]!;
         const drag: number[] = [];
@@ -446,7 +421,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           expect(await radius()).toBeCloseTo(RADIUS(4500, 5000), 3);
           const calls = await chrome.evaluate<Record<string, number>>(`spent.calls`);
           expect(Math.min(calls.pick!, calls.syncPlot!, calls.draw!)).toBeGreaterThanOrEqual(30);
-          // each step of a zoom paints every member again
           await lap();
           for (let k = 1; k <= 20; k++) {
             await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY: k <= 10 ? -40 : 40 });
@@ -456,9 +430,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         } finally {
           await chrome.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         }
-        // a drag of the current member stays under a frame of 60 Hz, and a step of a zoom, which paints every member again, under two
         const frame = 1000 / 60;
-        // a step of a drag can take less than the resolution of the clock of the page, and a step of a zoom cannot
         expect(Math.min(...zoom)).toBeGreaterThan(0);
         const times = `the steps of the drag took ${drag.map((t) => t.toFixed(1)).join(', ')} ms, and those of the zoom ${zoom.map((t) => t.toFixed(1)).join(', ')} ms`;
         expect(at(drag, 0.5), times).toBeLessThan(frame);
@@ -471,7 +443,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   it('names the member under the pointer of a mouse, and keeps the name after a click', async () => {
     await open(SIZES[0]);
-    // the values of the member are written above it and to its right, on the background at four fifths of its opacity
     const named = () => chrome.evaluate<number>(`pixel(${at.x + 12}, ${at.y - 30})[3]`);
     const at = await member(12);
     expect(await named()).toBe(0);
@@ -487,7 +458,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   it('is drawn in a video export', async () => {
     await open(SIZES[0], 40, 'plot');
-    // the last members of the family are drawn in the yellow end of viridis, which nothing else of the picture has
     const yellow = await chrome.evaluate<number>(`(async () => {
       const stop = new AbortController();
       let count = 0;
@@ -508,7 +478,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await open({ ...SIZES[1], height: 400 });
     expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
     expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
-    // the plot reaches the left edge of the panel, where the numbers of the vertical axis are otherwise
     const first = await member(0);
     expect(first.x).toBeLessThan(40);
     expect(await chrome.evaluate<number>(`pixel(${first.x}, ${first.y})[3]`)).toBe(255);
@@ -520,7 +489,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     };
     await tap(at);
     expect(await radius()).toBeCloseTo(RADIUS(18), 12);
-    // the ring of the marker is whole at the top of the plot, where the last member is
     const last = await member(39);
     await tap(last);
     expect(await radius()).toBeCloseTo(RADIUS(39), 12);
@@ -535,7 +503,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await touch('touchEnd', []);
     await settle();
     expect(await radius()).toBeCloseTo(RADIUS(18), 12);
-    // the two fingers are at the bottom right of the plot, out of the reach of every member
     const [first, last] = [await member(0), await member(39)];
     const c = { x: last.x - 90, y: first.y - 4 };
     const pair = (d: number) => [
@@ -573,7 +540,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   it('moves a zoomed view with one finger that comes down farther than 22 pixels from every member, without a pick', async () => {
     await open(SIZES[1]);
-    // the place is 32 pixels from the family, beside member 20, within the reach of a mouse and out of the reach of a finger
     const [a, m, b] = [await member(19), await member(20), await member(21)];
     const along = Math.hypot(b.x - a.x, b.y - a.y);
     const from = { x: m.x + (32 * (a.y - b.y)) / along, y: m.y + (32 * (b.x - a.x)) / along };
@@ -625,14 +591,11 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     const [from, to] = [await member(5), await member(25)];
     await mouse('mousePressed', from, 1);
     await settle();
-    // the move and the release reach the page between two frames
     await Promise.all([mouse('mouseMoved', to, 1), mouse('mouseReleased', to)]);
     await settle();
     expect(await radius()).toBeCloseTo(RADIUS(25), 12);
   });
 
-  // in portrait, the page gives the panels the height that they have on the Broucke page. On a phone on its side, the panels take the
-  // whole height of the viewer
   for (const [name, width, height, area] of [
     ['portrait', 375, 667, 321],
     ['landscape', 667, 375, 375],
@@ -644,7 +607,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         wide: document.documentElement.scrollWidth > innerWidth,
       })`);
       expect(box).toEqual({ area, strip: expect.any(Number), header: expect.any(Number), wide: false });
-      // the strip has one third of the panels, less its part of the gap between them, and the header leaves room for the plot below it
       expect(box.strip).toBeGreaterThan(0.31 * area);
       expect(box.strip).toBeLessThan(0.33 * area);
       expect(box.strip - box.header - 16).toBeGreaterThan(24);
@@ -653,7 +615,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const far = await member(39);
       expect(await chrome.evaluate<number>(`pixel(${far.x}, ${far.y})[3]`)).toBe(255);
-      // the slider moves the marker of the plot, and a tap on a member below the header makes it current
       await chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
       expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const tapped = await member(12);
@@ -688,7 +649,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     const handle = `[...viewer.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === 'Family')`;
     expect(await plots()).toEqual([null]);
 
-    // a click on its panel handle adds the parameter panel
     const grip = () =>
       chrome.evaluate<{ x: number; y: number }>(
         `(() => { const r = ${handle}.querySelector('.body').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
@@ -712,7 +672,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await settle();
     expect(await radius()).toBeCloseTo(RADIUS(12), 12);
 
-    // the keys F and fitAll show every member of a zoomed plot again
     const zoomed = async () => {
       const m = await member(20);
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.x, y: m.y, deltaX: 0, deltaY: -400 });
@@ -729,7 +688,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await chrome.evaluate(`viewer.fitAll(); frames(3)`);
     expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
 
-    // a drag of its header onto the far edge of the other panel moves it there, with its zoom
     await zoomed();
     const first = await shown();
     const other = await center('.panel[data-id="p2"]');
@@ -746,14 +704,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
     expect(await errors()).toBe('');
 
-    // a drop of its panel handle on the center of the other panel replaces the panel of the orbits by a second parameter panel
     await drag(await grip(), await center('.panel[data-id="p2"] .pbody'));
     expect(Object.values((await shown()).panels).map((p) => p.panel)).toEqual(['chart', 'chart']);
     expect(await plots()).toEqual(['Parameter panel', 'Parameter panel']);
     expect(await errors()).toBe('');
     expect(await chrome.evaluate<string>(`q('.stats .readout dd b').textContent`)).toBe('—');
 
-    // a parameter panel is closed by the button of its header
     await chrome.evaluate(`q('.panel[data-id="p2"] button[aria-label="Close panel"]').click(); frames(3)`);
     expect(Object.keys((await shown()).panels)).toEqual([pid]);
     expect(await plots()).toEqual(['Parameter panel']);
@@ -770,7 +726,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       await settle();
     };
     const whole = () => chrome.evaluate<boolean>(`${HOME}.disabled`);
-    // a scene with another slider has other controls, hence the panels of the page are built again for it
     const other = `{ ...scene, controls: [{ kind: 'slider', input: 'r', label: 'r', domain: { set: 'family' } }, { kind: 'playback' }] }`;
     const titled = `{ ...scene, title: 'Another title' }`;
     await zoom();

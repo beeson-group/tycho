@@ -1,8 +1,3 @@
-"""Writes the scene reference page, docs/reference.md, from the descriptions of spec/scene.schema.json.
-
-docs/conf.py calls :func:`write` at every build, hence the page is not tracked in git.
-"""
-
 from __future__ import annotations
 
 import json
@@ -22,17 +17,14 @@ The raw schema is published at {{ schema_link }}.
 
 
 def anchor(*names: str) -> str:
-    """Returns the HTML id of a section or a key, e.g. ``layer-trajectories-width``."""
     return re.sub(r"[^a-z0-9]+", "-", "-".join(names).lower()).strip("-")
 
 
 def words(items: list[str]) -> str:
-    """Joins items with the serial comma, e.g. ``a, b, and c``."""
     return items[0] if len(items) == 1 else " and ".join(items) if len(items) == 2 else ", ".join(items[:-1]) + ", and " + items[-1]
 
 
 def type_of(node: dict[str, Any]) -> str:
-    """Returns the type of a schema node as Markdown, with a link for each reference to a definition."""
     if "$ref" in node:
         name = node["$ref"].rsplit("/", 1)[-1]
         return f"[{name}](#{anchor('ref', name)})"
@@ -53,7 +45,6 @@ def type_of(node: dict[str, Any]) -> str:
 
 
 def rows(node: dict[str, Any], section: str, prefix: str = "") -> list[str]:
-    """Returns the table rows of the properties of node, with nested objects flattened into dotted keys."""
     out = []
     required = set(node.get("required", []))
     for key, prop in node.get("properties", {}).items():
@@ -70,13 +61,11 @@ def rows(node: dict[str, Any], section: str, prefix: str = "") -> list[str]:
 
 
 def table(node: dict[str, Any], section: str) -> list[str]:
-    """Returns the property table of node, or nothing when node does not have properties."""
     body = rows(node, section)
     return ["", "| Key | Type | Required | Description |", "| --- | --- | --- | --- |", *body] if body else []
 
 
 def section(name: str, node: dict[str, Any]) -> list[str]:
-    """Returns the section of one definition, with a subsection for each variant that has properties."""
     out = ["", f"({anchor('ref', name)})=", f"## {name}", "", node.get("description", ""), "", f"The type is {type_of(node)}."]
     out += table(node, name)
     for variant in node.get("oneOf", []) + node.get("anyOf", []):
@@ -92,7 +81,6 @@ def section(name: str, node: dict[str, Any]) -> list[str]:
 
 
 def render(schema: dict[str, Any]) -> str:
-    """Returns the Markdown of the reference page for schema."""
     lines = [INTRO.rstrip(), "", "(ref-scene)=", "## Scene", "", "The scene document is a JSON object with the keys below."]
     lines += table(schema, "scene")
     for name, node in schema["$defs"].items():
@@ -101,7 +89,6 @@ def render(schema: dict[str, Any]) -> str:
 
 
 def write(dest: Path, schema_path: Path = SCHEMA) -> None:
-    """Writes the reference page to dest, and leaves the file untouched when its text is unchanged."""
     text = render(json.loads(schema_path.read_text(encoding="utf-8")))
     if not dest.is_file() or dest.read_text(encoding="utf-8") != text:
         dest.write_text(text, encoding="utf-8")

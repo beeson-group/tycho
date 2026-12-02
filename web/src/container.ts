@@ -1,11 +1,3 @@
-/**
- * Reader for the TyCHO data container, data.tyd, version 2 (spec/tycho-scene.md, section 1).
- * The file holds a 12-byte preamble, a JSON header, and the payload. Each array is stored raw, as its
- * typed bytes aligned to 8, or as shuffle-delta-deflate, in chunks of rows that the native DecompressionStream inflates.
- * Raw arrays are zero-copy over the caller's buffer where the platform is little endian and the
- * buffer is aligned to the item size, and copied otherwise. Encoded arrays are decoded by
- * `Container.parse`, so that reading an array stays synchronous.
- */
 import { fail, TychoError } from './errors.js';
 
 export type Dtype = 'int8' | 'uint8' | 'int16' | 'uint16' | 'int32' | 'uint32' | 'float32' | 'float64';
@@ -55,7 +47,7 @@ export interface DataHeader {
 }
 
 export const DATA_VERSION = 2;
-const MAGIC = [0x54, 0x59, 0x43, 0x44]; // "TYCD"
+const MAGIC = [...'TYCD'].map((c) => c.charCodeAt(0));
 const PREAMBLE = 12;
 const ARRAY_KEYS: Record<string, Set<string>> = {
   raw: new Set(['dtype', 'shape', 'encoding', 'offset', 'length']),
@@ -93,7 +85,6 @@ export function itemSize(dtype: Dtype): number {
 const isCount = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
 const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 
-/** Reads `count` little-endian items starting at `byteOffset`, copying through a DataView. */
 function copyLittleEndian(bytes: DataView, byteOffset: number, count: number, dtype: Dtype): TypedArray {
   const out = new CONSTRUCTORS[dtype](count);
   const size = itemSize(dtype);
@@ -111,14 +102,14 @@ function copyLittleEndian(bytes: DataView, byteOffset: number, count: number, dt
   return out;
 }
 
-/** Inflates one zlib stream into `out`, and throws a TychoError that gives `where` unless the stream inflates to as many bytes as `out` holds (rule `shuffle-delta-deflate`). */
+const reportedOnReadableSide = (): void => {};
+
 async function inflate(src: Uint8Array, out: Uint8Array, where: string): Promise<void> {
   const expected = out.length;
   const stream = new DecompressionStream('deflate');
   const writer = stream.writable.getWriter();
-  // errors surface on the readable side, where they are reported
-  writer.write(src as Uint8Array<ArrayBuffer>).catch(() => {});
-  writer.close().catch(() => {});
+  writer.write(src as Uint8Array<ArrayBuffer>).catch(reportedOnReadableSide);
+  writer.close().catch(reportedOnReadableSide);
   const reader = stream.readable.getReader();
   let at = 0;
   try {
@@ -140,12 +131,6 @@ async function inflate(src: Uint8Array, out: Uint8Array, where: string): Promise
   if (at !== expected) fail('shuffle-delta-deflate', `${where} inflates to ${at} bytes, not the ${expected} of its rows`);
 }
 
-/**
- * Undoes the shuffle and the delta of one chunk of `m` rows of `w` elements of `size` bytes, from
- * the inflated bytes `t`, into `out` at `byteOffset`. The values are built from their bytes
- * arithmetically and stored through unsigned arrays, which wrap, so that the result is in the
- * host's byte order.
- */
 function restore(t: Uint8Array, m: number, w: number, size: number, out: ArrayBuffer, byteOffset: number): void {
   const n = m * w;
   if (size === 1) {
@@ -167,7 +152,6 @@ function restore(t: Uint8Array, m: number, w: number, size: number, out: ArrayBu
       o[e] = e < w ? v : v + o[e - w]!;
     }
   } else {
-    // each element is two 32-bit halves, the low one first in memory on a little-endian host
     const o = new Uint32Array(out, byteOffset, 2 * n);
     const lo = LITTLE_ENDIAN_HOST ? 0 : 1;
     const hi = 1 - lo;
@@ -185,16 +169,10 @@ function restore(t: Uint8Array, m: number, w: number, size: number, out: ArrayBu
   }
 }
 
-/** The size in bytes of an array's longest chunk once inflated. */
-function chunkBytes(info: EncodedArrayInfo): number {
+function longestChunkBytes(info: EncodedArrayInfo): number {
   return Math.min(info.chunk_rows, info.shape[0]!) * info.shape.slice(1).reduce((a, b) => a * b, 1) * itemSize(info.dtype);
 }
 
-/**
- * Decodes a shuffle-delta-deflate array into a new array, one chunk after another, each inflated
- * into `scratch` (rule `shuffle-delta-deflate`). In Chrome, decoding one chunk at a time is as fast as decoding every chunk
- * at once, and it leaves less garbage behind.
- */
 async function decodeArray(name: string, info: EncodedArrayInfo, payload: Uint8Array, scratch: Uint8Array): Promise<TypedArray> {
   const size = itemSize(info.dtype);
   const rows = info.shape[0]!;
@@ -210,7 +188,6 @@ async function decodeArray(name: string, info: EncodedArrayInfo, payload: Uint8A
   return new CONSTRUCTORS[info.dtype](out, 0, rows * width);
 }
 
-/** Checks one array's record against rules `array-dtype`, `array-keys`, and `shuffle-delta-deflate`, given the payload's size. */
 function checkArray(name: string, v: unknown, payloadSize: number): asserts v is ArrayInfo {
   if (!isObject(v)) fail('container', `array ${name} is not an object`);
   const keys = typeof v.encoding === 'string' && Object.hasOwn(ARRAY_KEYS, v.encoding) ? ARRAY_KEYS[v.encoding]! : null;
@@ -281,8 +258,6 @@ export class Container implements DataStore {
     const headerLength = bytes.getUint32(8, true);
     if (PREAMBLE + headerLength > size) fail('container', `the header length ${headerLength} runs past the end of the file`);
 
-    // The stated length covers the JSON alone and does not include the zero padding after it. A byte order mark
-    // is kept by the decoder, so that JSON.parse rejects it (section 1).
     let header: DataHeader;
     try {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes.buffer, bytes.byteOffset + PREAMBLE, headerLength));
@@ -308,7 +283,7 @@ export class Container implements DataStore {
     if (encoded.length > 0) {
       if (typeof DecompressionStream === 'undefined') fail('shuffle-delta-deflate', 'this runtime lacks DecompressionStream, which encoded arrays need');
       const payload = new Uint8Array(bytes.buffer, bytes.byteOffset + payloadStart, payloadSize);
-      const scratch = new Uint8Array(Math.max(...encoded.map(([, info]) => chunkBytes(info))));
+      const scratch = new Uint8Array(Math.max(...encoded.map(([, info]) => longestChunkBytes(info))));
       for (const [name, info] of encoded) {
         const data = await decodeArray(name, info, payload, scratch);
         container.cache.set(name, { name, dtype: info.dtype, shape: [...info.shape], data });
@@ -346,25 +321,15 @@ export class Container implements DataStore {
 export type ArrayInput = TypedArray | { readonly data: TypedArray; readonly shape: readonly number[] };
 
 const DTYPE_OF = new Map(Object.entries(CONSTRUCTORS).map(([dtype, c]) => [c.name, dtype as Dtype]));
-/**
- * The getter of Symbol.toStringTag on the prototype of the typed arrays. It returns the type of a typed array of any realm, also of one
- * whose own Symbol.toStringTag differs, and undefined for any other value.
- */
 const TYPED_ARRAY_NAME = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag)!.get!;
 
-/** The dtype of a typed array of this or of another realm, or undefined for any other value. */
 function dtypeOf(v: unknown): Dtype | undefined {
   return DTYPE_OF.get(TYPED_ARRAY_NAME.call(v) ?? '');
 }
 
-/**
- * Arrays held in memory, which a page gives in place of a data.tyd. The typed arrays are read where they are, without a copy,
- * hence a reader sees what the page writes into them later.
- */
 export class MemoryArrays implements DataStore {
   private readonly arrays: Map<string, DataArray>;
 
-  /** Takes the arrays of `arrays` over those of `base`. Throws a TychoError for a value that is not an array of rules `array-dtype` and `array-keys`. */
   constructor(arrays: Readonly<Record<string, ArrayInput>>, base?: MemoryArrays) {
     if (!isObject(arrays)) fail('container', 'the arrays are not an object that maps names to arrays');
     this.arrays = new Map(base?.arrays);
@@ -375,14 +340,13 @@ export class MemoryArrays implements DataStore {
       if (dtype === undefined) fail('array-dtype', `array ${name} is not a typed array of one of ${Object.keys(CONSTRUCTORS).join(', ')}`);
       const length = (data as TypedArray).length;
       const given = bare ? [length] : (v as { shape?: unknown }).shape;
-      // a copy, since every and reduce skip the holes of an array
-      const shape = Array.isArray(given) ? [...given] : given;
-      if (!Array.isArray(shape) || shape.length === 0 || !shape.every(isCount)) {
-        fail('array-keys', `array ${name} has shape ${JSON.stringify(shape)}, not a nonempty list of counts`);
+      const shapeWithoutHoles = Array.isArray(given) ? [...given] : given;
+      if (!Array.isArray(shapeWithoutHoles) || shapeWithoutHoles.length === 0 || !shapeWithoutHoles.every(isCount)) {
+        fail('array-keys', `array ${name} has shape ${JSON.stringify(shapeWithoutHoles)}, not a nonempty list of counts`);
       }
-      const size = shape.reduce((a: number, b: number) => a * b, 1);
-      if (size !== length) fail('array-keys', `array ${name} has ${length} elements, while shape [${shape.join(', ')}] takes ${size}`);
-      this.arrays.set(name, { name, dtype, shape: [...shape], data: data as TypedArray });
+      const size = shapeWithoutHoles.reduce((a: number, b: number) => a * b, 1);
+      if (size !== length) fail('array-keys', `array ${name} has ${length} elements, while shape [${shapeWithoutHoles.join(', ')}] takes ${size}`);
+      this.arrays.set(name, { name, dtype, shape: [...shapeWithoutHoles], data: data as TypedArray });
     }
   }
 
@@ -401,7 +365,6 @@ export class MemoryArrays implements DataStore {
   }
 }
 
-/** Decodes base64 text, ignoring whitespace. */
 export function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
   const bin = atob(text.replace(/\s+/g, ''));
   const out = new Uint8Array(new ArrayBuffer(bin.length));

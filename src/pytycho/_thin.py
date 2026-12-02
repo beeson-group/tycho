@@ -1,8 +1,3 @@
-"""The sample selection behind ``TrackSet.thin``. It selects among the stored samples and does not create new ones.
-
-The caller, ``TrackSet.thin``, passes the positions already taken into each frame of interest by ``FrameTree`` of ``_evaluate.py``.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -12,7 +7,6 @@ import numpy as np
 
 
 def _extent(trajectories: Sequence[np.ndarray]) -> float:
-    """The diagonal of the bounding box of every trajectory of the trajectory set, in one frame."""
     allpoints = np.vstack(trajectories)
     if not np.all(np.isfinite(allpoints)):
         raise ValueError("the positions are not all finite")
@@ -23,8 +17,7 @@ def _forced(m: int, keep: Sequence[int] | None) -> set[int]:
     forced = {0, m - 1}
     for k in keep if keep is not None else ():
         if isinstance(k, bool) or not isinstance(k, (int, np.integer)):
-            # The error is a ValueError, not a TypeError, since TrackSet.thin turns every ValueError into a SceneError.
-            raise ValueError(f"kept index {k!r} is not an integer")  # noqa: TRY004
+            raise TypeError(f"kept index {k!r} is not an integer")
         i = int(k)
         if not 0 <= i < m:
             raise ValueError(f"kept index {i} is outside a trajectory of {m} samples")
@@ -39,13 +32,6 @@ def select(
     tolerance: float | None = None,
     keep: Sequence[Sequence[int]] | Callable[[int], Sequence[int]] | None = None,
 ) -> list[np.ndarray]:
-    """Returns, for every trajectory, the strictly increasing indices of the samples to keep.
-
-    ``frames[f][t]`` holds the positions of trajectory ``t`` in frame ``f``, of shape ``(m, 3)``. One of ``n`` and
-    ``tolerance`` is given, but not both. ``n`` selects count mode, by blended arclength, and ``tolerance``
-    selects the Douglas-Peucker algorithm, relative to the extent of each frame. Both endpoints and every
-    index in ``keep`` are always kept, even when they number more than ``n``.
-    """
     if (n is None) == (tolerance is None):
         raise ValueError(f"n is {n!r} and tolerance is {tolerance!r}, and thinning takes one of the two")
     if n is not None and (isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 2):
@@ -59,8 +45,7 @@ def select(
     for t in range(len(frames[0])):
         m = len(frames[0][t])
         k = keep(t) if callable(keep) else (keep[t] if keep is not None else None)
-        # the ty type checker types keep(t) as object when keep is a sequence that is also callable. _forced checks every index anyway
-        forced = _forced(m, k)  # ty: ignore[invalid-argument-type]
+        forced = _forced(m, k)
         pts = [trajectories[t] for trajectories in frames]
         if n is not None:
             out.append(_count(pts, extents, m, n, forced))
@@ -83,7 +68,6 @@ def _count(pts, extents, m, n, forced):
     def snapped(count):
         targets = np.linspace(0.0, s[-1], count)
         j = np.clip(np.searchsorted(s, targets), 1, m - 1)
-        # take the nearest stored sample, and the lower one on a tie
         j = np.where(targets - s[j - 1] <= s[j] - targets, j - 1, j)
         return set(j.tolist()) | forced
 
@@ -103,7 +87,6 @@ def _segment_distance(p, a, b):
 
 def _tolerance(pts, extents, tolerance, forced):
     kept = set(forced)
-    # repeat until a pass does not add a point in any frame, so that every dropped sample is within tolerance in every frame
     while True:
         added = set()
         anchors = sorted(kept)

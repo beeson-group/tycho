@@ -16,8 +16,6 @@ import {
 } from '../src/runtime/state';
 import { loadCorpus } from './corpus';
 
-// the two-panels scene has one declared panel v, the clock channels t and @index, and the inputs frame (choice, per panel),
-// k (parameter input over @index, per panel), e (parameter input, shared), and group (choice, shared).
 const scene = (): Scene => loadCorpus('two-panels').scene;
 
 const stored = (over: Partial<State> = {}): State => ({
@@ -103,7 +101,6 @@ describe('repair (section 2.8)', () => {
   });
 
   it('keeps the keys of a split, so that a restored layout still moves with the timeline (section 2.11)', () => {
-    // the first panel takes the whole row, then gives 0.4 of it to the others, which split their column with a hold
     const outer = [
       [0, 1],
       [2, 1],
@@ -119,11 +116,9 @@ describe('repair (section 2.8)', () => {
     const r = repair(scene(), s);
     expect(r.layout).toEqual(copy.layout);
     expect(s).toEqual(copy);
-    // the keys are copied, hence a change of the restored layout cannot reach the stored one
     const keys = (r.layout as Extract<Layout, { kind: 'split' }>).keyframes!;
     expect(keys).not.toBe(outer);
     expect(keys[0]).not.toBe(outer[0]);
-    // a split that loses a side goes with its keys, and the split left in its place keeps its own
     s.panels.p1 = { panel: 'gone' };
     expect(repair(scene(), s).layout).toEqual({
       kind: 'split',
@@ -172,7 +167,6 @@ describe('repair (section 2.8)', () => {
 });
 
 describe('the camera of a shown panel (rule camera-switch)', () => {
-  // the declared panel v of two-panels has the default camera, a 2d camera of the plane xy, and w is a copy of it without the switch
   const withFlat = (): Scene => {
     const s = scene();
     s.panels.w = { ...s.panels.v!, camera_switch: false };
@@ -186,7 +180,6 @@ describe('the camera of a shown panel (rule camera-switch)', () => {
     expect(xz.panels.p2).toBe(s.initial.panels.p2);
     expect(withCamera(s, xz, 'p1', 'xz')).toBe(xz);
     expect(withCamera(s, s.initial, 'p1', 'xy')).toBe(s.initial);
-    // back at the declared camera, the panel does not hold the key
     expect(withCamera(s, xz, 'p1', 'xy').panels.p1).toEqual(s.initial.panels.p1);
     expect(withCamera(s, xz, 'p1', '3d').panels.p1!.camera).toBe('3d');
   });
@@ -218,7 +211,6 @@ describe('the camera of a shown panel (rule camera-switch)', () => {
     expect(copied.panels.p3).toEqual({ panel: 'v', inputs: s.initial.panels.p2!.inputs, camera: 'xz' });
     const replaced = withDrop(s, xz, 'p2', 'centre', { kind: 'declared', panel: 'w' });
     expect(replaced.panels.p2).toEqual({ panel: 'w', inputs: s.initial.panels.p2!.inputs });
-    // a swap of two panels moves each with its camera
     expect(withDrop(s, xz, 'p1', 'centre', { kind: 'panel', id: 'p2' }).panels).toBe(xz.panels);
   });
 });
@@ -294,7 +286,6 @@ describe('the inputs whose values differ between two states', () => {
     expect(inputChanges(s, s.initial, withInput(s, s.initial, 'e', 0.2))).toEqual([]);
     expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'e', value: 0.2, panel: null });
     expect(inputChanges(s, stored(), s.initial).some((c) => c.id === 'group')).toBe(false);
-    // p2 of stored() holds no k, and p2 of the initial state holds 2.5 in place of the default 0
     expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'k', value: 2.5, panel: 'p2' });
   });
 
@@ -328,7 +319,6 @@ describe('the inputs whose values differ between two states', () => {
 });
 
 describe('drops on a panel', () => {
-  // the initial state splits a row at 0.5 into p1 (frame shift, k 0.5) and p2 (frame tilt, k 2.5)
   it('a declared panel on an edge makes a copy of the target there when the target shows it', () => {
     const s = scene();
     const st = withDrop(s, s.initial, 'p2', 'bottom', { kind: 'declared', panel: 'v' });

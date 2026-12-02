@@ -147,7 +147,6 @@ describe('nearestHit', () => {
 
 describe('traceMembers', () => {
   const box = plotBox(400, 300, 30);
-  // a context that records the calls of a trace, each as its name and its arguments, with the style that was set before it
   const recorder = () => {
     const calls: string[] = [];
     const g = {
@@ -178,7 +177,6 @@ describe('traceMembers', () => {
     const order = Uint32Array.from({ length: n }, (_, i) => i);
     traceMembers(g, px, py, new Uint8Array(n), order, ['a'], true, box);
     const [lines, points] = [calls.filter((c) => c.startsWith('M') || c.startsWith('L')), calls.filter((c) => c.startsWith('R'))];
-    // the segment that leaves the plot is drawn, and the clip of the plot cuts it
     expect(lines).toEqual([`M ${px[n - 3]} 100`, 'L 1000 100']);
     expect(points).toHaveLength(n - 2);
   });
@@ -296,7 +294,6 @@ describe('steppedValue', () => {
     expect(steppedValue(over([1, 1, 2, 2, 3], 2), 1)?.value).toBe(3);
     expect(steppedValue(over([1, 1, 2, 2, 3], 4), -1)?.value).toBe(2);
     expect(steppedValue(over([1, 1, 2, 2, 3], 2), -1)?.value).toBe(1);
-    // the last two members repeat the values of the first two, hence the third member is the last that the input shows
     expect(steppedValue(over([1, 2, 3, 2, 1], 2), 1)?.value).toBe(3);
     expect(steppedValue(over([1, 2, 3, 2, 1], 2), -1)?.value).toBe(2);
     expect(steppedValue(over([6, 6, 6], 0), 1)?.value).toBe(6);

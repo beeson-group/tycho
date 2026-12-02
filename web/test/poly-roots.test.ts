@@ -9,7 +9,6 @@ const sorted = (roots: [number, number][]) => [...roots].sort((a, b) => a[0] - b
 
 describe('the zeros of the numerator of a rational surface in z', () => {
   it('finds the roots of a polynomial with ascending complex coefficients', () => {
-    // (z - 1) (z - 2) = 2 - 3 z + z^2
     const real = sorted(
       polyRoots([
         [2, 0],
@@ -19,7 +18,6 @@ describe('the zeros of the numerator of a rational surface in z', () => {
     );
     expect(real[0]![0]).toBeCloseTo(1, 10);
     expect(real[1]![0]).toBeCloseTo(2, 10);
-    // z^2 + 1, and a leading coefficient of zero, which lowers the degree
     const pair = sorted(
       polyRoots([
         [1, 0],
@@ -31,7 +29,6 @@ describe('the zeros of the numerator of a rational surface in z', () => {
     expect(pair).toHaveLength(2);
     expect(pair[0]![1]).toBeCloseTo(-1, 10);
     expect(pair[1]![1]).toBeCloseTo(1, 10);
-    // a double root at 0.5 and a root at 0: z (z - 0.5)^2
     const double = sorted(
       polyRoots([
         [0, 0],
@@ -73,7 +70,6 @@ describe('the zeros of the numerator of a rational surface in z', () => {
   it('marks these zeros on a rational surface in z, and not the images of the zeros of the s-plane', () => {
     const { scene } = loadCorpus('complex-domains');
     const layer = structuredClone(scene.panels.main!.layers.find((l) => l.kind === 'surface' && l.source.kind === 'rational_z')) as SurfaceLayer;
-    // cos(1.6 t) exp(-0.3 t), whose transform at T = 1 vanishes at 0 and at exp(-0.3) cos(1.6)
     const state: Scene['initial'] = {
       ...scene.initial,
       inputs: {

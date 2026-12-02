@@ -1,12 +1,3 @@
-/**
- * Video export. An export freezes a state snapshot and steps the frame index through whole loops at the rate live playback uses.
- * Each frame is a picture that the viewer lays out at the size of the video in CSS pixels and paints onto a canvas at the pixel
- * ratio of the video, i.e. what a viewer of that size shows on the page, with the cameras at the fit the panels start with. The
- * frames are encoded as H.264 through WebCodecs and muxed into an MP4 file with mp4-muxer. VP9 is not used as a fallback, because
- * QuickTime, and with it every Mac, does not open VP9 in an MP4. A size or a browser that H.264 cannot serve is therefore refused.
- *
- * Everything above the comment `// in the browser`, from the schedule to the muxing in Mp4Writer, is pure and runs under Node.
- */
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import type { Clock } from '../scene.js';
 import { REVOLUTION_SECONDS, loopPosition, loopSeconds, positionIndex, positionProgress } from './readouts.js';
@@ -22,25 +13,14 @@ export const EXPORT_FPS = [24, 30, 60] as const;
 export const EXPORT_LOOPS = [1, 2, 3, 4] as const;
 
 export interface Schedule {
-  /** The number of output frames. */
   count: number;
-  /** The length of the video in seconds. */
   duration: number;
-  /** The frame index shown at output frame `k`, which its readouts' clock parts show. */
   index(k: number): number;
-  /** The progress drawn at output frame `k`, between two frame indices as live playback draws it. */
   progress(k: number): number;
 }
 
-/**
- * Every output frame, as live playback would draw it at the time of the frame. A loop of `frameCount` frames lasts
- * `seconds / speed`, where `seconds` is the clock's loopSeconds. Output frame `k` is drawn at time
- * `k / fps`, at the progress reached then, with the integer part of the loop position as its index.
- */
 export function frameSchedule(frameCount: number, fps: number, loops: number, speed = 1, start = 0, seconds = REVOLUTION_SECONDS): Schedule {
   const count = Math.round((loops * seconds * fps) / speed);
-  // exact while k * frameCount * speed stays an integer below 2^53, which a ceiling of a few thousand
-  // frames and the speeds of a binary fraction keep
   const at = (k: number) => loopPosition(start, k, fps, frameCount, speed, seconds);
   return {
     count,
@@ -50,7 +30,6 @@ export function frameSchedule(frameCount: number, fps: number, loops: number, sp
   };
 }
 
-/** Why an export of `count` frames at `fps` is refused under `limits`, or null when it is not. */
 export function checkExport(count: number, fps: number, limits: ExportLimits = EXPORT_LIMITS): string | null {
   if (!(count >= 1)) return `the frame count of the export is ${count}, not a count of at least one`;
   if (count > limits.frames) {
@@ -62,10 +41,6 @@ export function checkExport(count: number, fps: number, limits: ExportLimits = E
   return null;
 }
 
-/**
- * The frame rate an export row starts at, i.e. the highest of EXPORT_FPS at which one loop at
- * `speed` stays within EXPORT_LIMITS, or null when every rate in EXPORT_FPS exceeds them.
- */
 export function defaultExportFps(frameCount: number, speed: number, seconds = REVOLUTION_SECONDS): number | null {
   for (const fps of [...EXPORT_FPS].reverse()) if (checkExport(frameSchedule(frameCount, fps, 1, speed, 0, seconds).count, fps) === null) return fps;
   return null;
@@ -102,7 +77,6 @@ export function sizePreset(preset: SizePreset, panelArea = { w: 1280, h: 720 }, 
   return size;
 }
 
-/** The H.264 levels, each as its number, maximum frame size, and maximum rate, in 16 by 16 macroblocks. */
 const AVC_LEVELS: [number, number, number][] = [
   [30, 1620, 40500],
   [31, 3600, 108000],
@@ -114,18 +88,12 @@ const AVC_LEVELS: [number, number, number][] = [
   [52, 36864, 2073600],
 ];
 
-/**
- * The widest side an export takes. The H.264 hardware encoder of macOS does not accept a wider side (VideoToolbox
- * does not open a session at 4352 by 2160), and Chrome there falls back to software beyond it.
- */
 export const AVC_MAX_SIDE = 4096;
 
-/** Whether H.264 holds a size and rate, i.e. whether both sides are even, a level up to 5.2 holds them, and neither side exceeds AVC_MAX_SIDE. */
 export function avcFits(width: number, height: number, fps: number): boolean {
   return width % 2 === 0 && height % 2 === 0 && Math.max(width, height) <= AVC_MAX_SIDE && avcCodec(width, height, fps) !== null;
 }
 
-/** The H.264 codec string for a size and rate, at the lowest level that holds them, or null past level 5.2. */
 export function avcCodec(width: number, height: number, fps: number, profile: 'high' | 'main' | 'baseline' = 'high'): string | null {
   const wm = Math.ceil(width / 16);
   const hm = Math.ceil(height / 16);
@@ -136,15 +104,10 @@ export function avcCodec(width: number, height: number, fps: number, profile: 'h
   return `avc1.${p}${level[0].toString(16).padStart(2, '0')}`;
 }
 
-/** A target bitrate of 0.08 bits per pixel per frame, ample for lines on a plain background, within 1 to 40 Mbit/s. */
 export function exportBitrate(width: number, height: number, fps: number): number {
   return Math.round(Math.min(40e6, Math.max(1e6, 0.08 * width * height * fps)));
 }
 
-/**
- * MP4 muxing of encoded H.264 chunks, through mp4-muxer's raw path, so that it runs without
- * WebCodecs. The moov box goes before the media data.
- */
 export class Mp4Writer {
   private readonly muxer: Muxer<ArrayBufferTarget>;
 
@@ -153,12 +116,10 @@ export class Mp4Writer {
     this.muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
   }
 
-  /** Adds one encoded frame. Times are in microseconds. */
   add(data: Uint8Array, key: boolean, timestamp: number, duration: number, meta?: EncodedVideoChunkMetadata): void {
     const config = meta?.decoderConfig;
     if (config !== undefined) {
       if (!config.codec.startsWith('avc1.')) throw new Error(`an MP4 export holds H.264 only, not ${config.codec}`);
-      // an Annex B stream comes without the avcC record, and mp4-muxer would write it empty
       if (config.description === undefined) throw new Error('the H.264 encoder did not give an avcC record. Configure it with avc: { format: "avc" }');
     }
     this.muxer.addVideoChunkRaw(data, key ? 'key' : 'delta', timestamp, duration, meta);
@@ -169,8 +130,6 @@ export class Mp4Writer {
     return new Uint8Array(this.muxer.target.buffer);
   }
 }
-
-// in the browser
 
 export interface ExportOptions {
   /** A preset, or an explicit size. Defaults to 720p. */
@@ -201,19 +160,14 @@ export interface ExportOptions {
   signal?: AbortSignal;
 }
 
-/** A picture laid out at a size, which an export draws at each frame. */
 export interface Picture {
-  /** Draws frame index `index` at progress `q` onto `g`, whose transform maps the picture's CSS pixels to the canvas. */
   draw(g: CanvasRenderingContext2D, index: number, q: number): void;
   close(): void;
 }
 
-/** What an export draws, as the viewer gives it. */
 export interface ExportSource {
   clock: Clock;
-  /** The size of the picture on the page in CSS pixels, which the `panels` preset starts from. */
   panelArea: { w: number; h: number };
-  /** Lays out the picture at w by h CSS pixels, to be drawn at `ratio` video pixels per CSS pixel, and resolves once it can be drawn. */
   open(w: number, h: number, ratio: number): Promise<Picture>;
 }
 
@@ -222,10 +176,6 @@ export function webCodecsMissing(): string | null {
   return null;
 }
 
-/**
- * The first H.264 configuration this browser's encoder accepts, at the lowest level that holds the
- * size and rate. The profiles high, main, and baseline are tried in turn, in the avc format used in an MP4.
- */
 export async function chooseConfig(
   width: number,
   height: number,
@@ -246,11 +196,25 @@ export async function chooseConfig(
   throw new Error(`this browser does not have an H.264 encoder for ${width} by ${height} at ${fps} fps, and an MP4 that QuickTime opens needs H.264`);
 }
 
-/**
- * Exports a video of `source` and resolves to an MP4 blob of H.264. Rejects with an AbortError
- * when `options.signal` aborts, and with an Error that gives the reason when WebCodecs is missing, when
- * the browser does not have an H.264 encoder for the size, or when the export would exceed its limits.
- */
+const ENCODER_QUEUE_LIMIT = 4;
+
+const yieldToPage = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function blackCanvasWithoutSubpixelText(width: number, height: number): { frame: HTMLCanvasElement; g: CanvasRenderingContext2D } {
+  const frame = document.createElement('canvas');
+  frame.width = width;
+  frame.height = height;
+  const g = frame.getContext('2d', { willReadFrequently: true })!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, width, height);
+  return { frame, g };
+}
+
+function fullRangeVideoFrame(g: CanvasRenderingContext2D, width: number, height: number, time: { timestamp: number; duration: number }): VideoFrame {
+  const pixels = g.getImageData(0, 0, width, height).data;
+  return new VideoFrame(pixels, { format: 'RGBX', codedWidth: width, codedHeight: height, ...time });
+}
+
 export async function exportVideo(source: ExportSource, options: ExportOptions = {}): Promise<Blob> {
   const missing = webCodecsMissing();
   if (missing !== null) throw new Error(missing);
@@ -290,29 +254,19 @@ export async function exportVideo(source: ExportSource, options: ExportOptions =
   let picture: Picture | null = null;
   try {
     picture = await source.open(width / ratio, height / ratio, ratio);
-    const frame = document.createElement('canvas');
-    frame.width = width;
-    frame.height = height;
-    // an opaque canvas would get subpixel text in Chrome on Linux, which the page does not draw, hence the canvas keeps its alpha and starts black
-    const g = frame.getContext('2d', { willReadFrequently: true })!;
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, width, height);
+    const { frame, g } = blackCanvasWithoutSubpixelText(width, height);
     for (let k = 0; k < schedule.count; k++) {
       if (signal?.aborted) throw aborted();
       if (failure !== null) throw failure;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
       picture.draw(g, schedule.index(k), schedule.progress(k));
       options.onFrame?.(frame, k);
-      // a frame of the canvas itself is encoded by Chrome in limited range, which PowerPoint draws a level dark
-      const pixels = g.getImageData(0, 0, width, height).data;
-      const time = { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) };
-      const video = new VideoFrame(pixels, { format: 'RGBX', codedWidth: width, codedHeight: height, ...time });
+      const video = fullRangeVideoFrame(g, width, height, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(video, { keyFrame: k % keyEvery === 0 });
       video.close();
       options.onProgress?.(k + 1, schedule.count);
-      // keep a few frames in the encoder, and let the page breathe between frames
-      while (encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 1));
-      await new Promise((r) => setTimeout(r, 0));
+      while (encoder.encodeQueueSize > ENCODER_QUEUE_LIMIT) await yieldToPage(1);
+      await yieldToPage(0);
     }
     await encoder.flush();
     if (failure !== null) throw failure;

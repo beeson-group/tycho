@@ -7,7 +7,6 @@ name = "pytycho"
 dynamic = ["version"]
 description = "Animated, interactive astrodynamics visualizations in a single HTML file"
 readme = "README.md"
-# the wheel carries the runtime bundle, which contains three.js and mp4-muxer (both MIT)
 license = "Apache-2.0 AND MIT"
 license-files = ["LICENSE", "NOTICE", "AUTHORS", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.10"
@@ -44,7 +43,7 @@ Changelog = "https://github.com/beeson-group/tycho/blob/main/CHANGELOG.md"
 [dependency-groups]
 test = [
   "pytest>=9",
-  "jsonschema>=4.18",  # validates written scenes against spec/scene.schema.json
+  "jsonschema>=4.18",
 ]
 docs = [
   "sphinx>=9.1",
@@ -56,18 +55,17 @@ docs = [
 ]
 dev = [
   { include-group = "test" },
-  "nox>=2025.5",  # for an editor to resolve the imports of noxfile.py. `uvx nox` does not need it
-  "hatchling>=1.27",  # for an editor to resolve the imports of hatch_build.py. builds get it from build-system anyway
+  "nox>=2025.5",
+  "hatchling>=1.27",
 ]
 
 [tool.uv.dependency-groups]
-docs = { requires-python = ">=3.12" }  # Sphinx 9.1 and sphinx-autodoc-typehints 3.13 need Python 3.12
+docs = { requires-python = ">=3.12" }
 
 [tool.hatch]
 version.path = "src/pytycho/__init__.py"
 
 [tool.hatch.build]
-# the gitignored runtime bundle, built by `npm --prefix web run build`, is listed here for the sdist and the wheel to carry it
 artifacts = ["src/pytycho/_static/tycho.js"]
 
 [tool.hatch.build.targets.sdist]
@@ -86,46 +84,21 @@ testpaths = ["tests"]
 markers = ["pydylan: requires a built PyDyLAN"]
 
 [tool.ruff]
-line-length = 140  # the width of the code base. the default of 88 would rewrap most of it
+line-length = 140
 show-fixes = true
-src = ["src", "tests"]  # the helpers in tests/ are imported as first-party
+src = ["src", "tests"]
 
 [tool.ruff.lint]
-# E and W, plus a subset of the rules that the Scientific Python Development Guide recommends. EM (flake8-errmsg) is left out, since
-# the messages of pytycho put the rule number in an f-string by design
-extend-select = [
-  "E",    # pycodestyle errors, E501 at the line length above
-  "W",    # pycodestyle warnings
-  "B",    # flake8-bugbear
-  "I",    # isort
-  "ARG",  # flake8-unused-arguments
-  "C4",   # flake8-comprehensions
-  "EXE",  # flake8-executable
-  "ICN",  # flake8-import-conventions
-  "ISC",  # flake8-implicit-str-concat
-  "NPY",  # NumPy-specific rules
-  "PGH",  # pygrep-hooks
-  "PIE",  # flake8-pie
-  "PL",   # pylint
-  "PT",   # flake8-pytest-style
-  "RET",  # flake8-return
-  "RUF",  # Ruff-specific
-  "SIM",  # flake8-simplify
-  "T20",  # flake8-print
-  "UP",   # pyupgrade
-  "YTT",  # flake8-2020
-]
-ignore = [
-  "PLC0415",  # import outside top level, which the lazy optional imports (e.g. jsonschema) need
-  "PLR09",    # too many arguments, branches, or statements
-  "PLR2004",  # magic value in a comparison
-]
+extend-select = ["E", "W", "B", "I", "ARG", "C4", "EXE", "ICN", "ISC", "NPY", "PGH", "PIE", "PL", "PT", "RET", "RUF", "SIM", "T20", "UP", "YTT"]
+ignore = ["PLC0415", "PLR09", "PLR2004"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20"]
 "examples/**" = ["T20"]
 "spec/conformance/*.py" = ["T20"]
 "noxfile.py" = ["T20"]
+"docs/conf.py" = ["E402"]
+"hatch_build.py" = ["ARG002"]
 
 [tool.pyright]
 include = ["src", "tests", "examples"]
@@ -133,5 +106,5 @@ pythonVersion = "3.10"
 typeCheckingMode = "standard"
 
 [tool.codespell]
-ignore-words-list = ["afterall", "inout", "istall", "useg"]  # a hook of vitest, an OpenGL Shading Language keyword, isTall, and a shader uniform in web/src/runtime
+ignore-words-list = ["afterall", "inout", "istall", "useg"]
 skip = ["web/package-lock.json"]

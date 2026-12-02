@@ -1,12 +1,10 @@
-"""The Scene API: ``rotating-loop`` rebuilt through it gives the corpus answers, and ``thin`` keeps its contract."""
-
 from __future__ import annotations
 
 import base64
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -14,7 +12,7 @@ import pytest
 import pytycho as ty
 from pytycho._evaluate import evaluate
 from pytycho.scene import Input
-from test_conformance import compare  # tests/ is on sys.path in pytest's prepend import mode
+from test_conformance import compare
 
 CORPUS = Path(__file__).resolve().parents[1] / "spec" / "conformance"
 
@@ -87,6 +85,14 @@ def test_the_layout_shows_a_declared_panel_that_was_not_shown():
         small()[0].to_document()
 
 
+def test_thin_raises_a_scene_error_for_a_kept_index_that_is_not_an_integer():
+    scene = ty.Scene()
+    ts = scene.trajectory_set("s", frame=scene.frame("rot"), dtype="float64")
+    ts.add(np.column_stack([np.linspace(0, 1, 10), np.zeros(10)]))
+    with pytest.raises(ty.SceneError, match=r"kept index 1\.5 is not an integer"):
+        ts.thin(5, keep=[[cast(Any, 1.5)]])
+
+
 def test_thin_selects_stored_samples_in_other_frames():
     scene = ty.Scene()
     rot = scene.frame("rot")
@@ -98,7 +104,6 @@ def test_thin_selects_stored_samples_in_other_frames():
     kept = ts.thin(20, frames=["rot", "inertial"], keep=[[7], []])
     assert all(len(k) <= 20 and k[0] == 0 and k[-1] == 299 for k in kept)
     assert 7 in kept[0]
-    # the returned list is a copy, thus editing it cannot break the stored selection
     kept[0][1] = 0
     assert ts.kept is not None
     assert ts.kept[0][1] != 0
@@ -118,7 +123,7 @@ def test_kept_must_count_the_trajectories():
     ts.add(np.column_stack([f, f]), channels={"f": f})
     ts.thin(10)
     assert ts.kept is not None
-    ts.kept = ts.kept[:1]  # a selection that lost a trajectory is a two-samples failure, not a silently shorter container
+    ts.kept = ts.kept[:1]
     scene.clock(channels=["f"], frame_count=4)
     scene.panel("v", frame="rot", reference=ty.reference(ts, 0), layers=[])
     scene.show("p", panel="v")
@@ -175,7 +180,6 @@ def test_clock_channel_carried_only_a_set_that_is_read_needs_the_clock_channels(
 
 
 def breathing(driver_channels=("t", "rho")):
-    """A reference trajectory in a scaled frame, and a grid of the unscaled frame without any channel."""
     scene = ty.Scene()
     pulsating = scene.frame("pulsating")
     rot = scene.frame("rot", parent=pulsating, scale=ty.channel("rho"))
@@ -195,7 +199,6 @@ def test_a_layer_read_from_the_reference_reads_the_frame_edges_on_the_reference_
     doc, data = scene.to_document(), scene.to_container()
     assert (doc["version"], doc["requires"]) == ("0.6", ["layers.read_from"])
     assert doc["panels"]["v"]["layers"][0]["read_from"] == "reference"
-    # at frame 1 of 4 the reference trajectory reads t = 0.5, halfway between rho = 1 and rho = 2 (rules `body-layer` and `read-from`)
     line = evaluate(doc, data, doc["initial"], 1)["panels"]["p"]["layers"][0]["members"][0]["line"]
     assert np.allclose(line, [[1.5, 0.0, 0.0], [1.5, 1.5, 0.0]])
     scene, orbit, grid = breathing()
@@ -217,7 +220,6 @@ def test_a_layer_read_from_the_reference_is_checked():
     assert "requires" not in scene.to_document()
     with pytest.raises(ty.SceneError, match="read-from: a trajectories layer's read_from"):
         scene.panel("w", frame="pulsating", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid, read_from="sample")])
-    # a head reads the clock channel, which the grid lacks also in the reference trajectory's context (rule `clock-channel-carried`)
     scene, orbit, grid = breathing()
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid, read_from="reference", head=True)])
     scene.show("p", panel="v")
@@ -244,7 +246,6 @@ def test_cross_references_fail_at_the_write_all_at_once():
     scene, moving, _ = small()
     scene.toggle("show")
     scene.parameter("e", parameter="e")
-    # ids given as strings are checked at the write, and handles of the wrong kind at the call
     scene.panel(
         "v",
         frame="nowhere",
@@ -326,13 +327,12 @@ def test_a_panel_leaves_the_camera_switch_out_and_a_shown_panel_starts_with_a_ch
     scene.show("q", panel="flat")
     doc = scene.to_document()
     jsonschema.Draft202012Validator(schema).validate(doc)
-    # the key is written only when it leaves the switch out
     assert "camera_switch" not in doc["panels"]["v"]
     assert doc["panels"]["flat"]["camera_switch"] is False
     assert doc["initial"]["panels"] == {"p": {"panel": "v", "camera": "xz"}, "q": {"panel": "flat"}}
     evaluate(doc, scene.to_container(), doc["initial"], 0)
     with pytest.raises(ty.SceneError, match=r"camera-switch: the camera_switch of panel 'w' is 'off', not True or False"):
-        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch="off")  # pyright: ignore[reportArgumentType]
+        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=cast(Any, "off"))
     with pytest.raises(ty.SceneError, match=r"state: the camera of shown panel 'r' is 'zx', not one of 3d, xy, xz, yz"):
         scene.show("r", panel="v", camera="zx")
     scene.show("r", panel="flat", camera="xy")
@@ -552,8 +552,6 @@ def clocked(time, **kwargs):
 
 
 def test_a_clock_in_seconds_past_j2000_is_stored_as_float64():
-    # 1e6 samples from 2026 to 2028 in seconds past J2000. float32 steps of 64 s at this magnitude would make the clock nonmonotone (rule
-    # monotone-clock-channel)
     time = 8.2e8 + np.linspace(0.0, 2 * 365.25 * 86400.0, 1_000_000)
     scene = clocked(time)
     scene.to_document()
@@ -577,7 +575,6 @@ def test_channel_dtypes_win():
     assert data.array("s/channels/time").dtype == np.float64
     assert data.array("s/channels/rho").dtype == np.float64
     assert data.array("s/positions").dtype == np.float32
-    # rule `monotone-clock-channel` holds on the stored values, thus a forced float32 clock that rounds to repeated values is refused
     scene = clocked(8.2e8 + np.linspace(0.0, 1000.0, 1000), channel_dtypes={"time": "float32"})
     with pytest.raises(ty.SceneError, match="monotone-clock-channel: clock channel 'time' of trajectory set 's' is not strictly monotone"):
         scene.to_document()
@@ -588,7 +585,7 @@ def test_a_bad_channel_dtypes_mapping_is_refused():
     root = scene.frame("root")
     for bad in ({"time": "int32"}, {"time": np.float64}, ["time"], {"@index": "float64"}):
         with pytest.raises(ty.SceneError, match="array-dtype: channel"):
-            scene.trajectory_set("s", frame=root, channel_dtypes=bad)  # pyright: ignore[reportArgumentType]
+            scene.trajectory_set("s", frame=root, channel_dtypes=cast(Any, bad))
     ts = scene.trajectory_set("s", frame=root, channel_dtypes={"tim": "float64"})
     with pytest.raises(ty.SceneError, match=r"array-dtype: channel_dtypes of trajectory set 's' names channels \['tim'\]"):
         ts.add(np.zeros((2, 2)), channels={"time": [0.0, 1.0]})
@@ -602,7 +599,6 @@ def test_write_html_embeds_both_files_and_reports_sizes(tmp_path):
     assert 'data-tycho="data"' in page
     assert page.count('data-encoding="base64"') == 2
     assert "console.log('tycho')" in page
-    # the stored size is below five rows of two float32 values, since the encoding makes it smaller
     assert sizes["loop/positions"] == ty.Container(scene.to_container()).stored_size("loop/positions") < 5 * 2 * 4
     assert sizes["page"] == len(page.encode("utf-8"))
     with pytest.raises(ValueError, match="closing script tag"):
@@ -772,7 +768,6 @@ def test_a_full_document_with_controls_readouts_theme_and_camera_validates_again
 
 
 def periodic_pair(**clock_kw):
-    """Two trajectory sets told apart by a choice, one periodic and one not, and a clock with the given keywords."""
     scene = ty.Scene()
     root = scene.frame("root")
     for sid, periodic in (("closed", True), ("open", False)):
@@ -793,7 +788,6 @@ def test_revolutions_are_for_a_fraction_clock_and_periodic_read_sets():
     scene, kind = periodic_pair(revolutions=3)
     assert scene._clock is not None
     assert scene._clock["revolutions"] == 3
-    # drawn whole and never read, a trajectory set that is not periodic is accepted, and has one revolution
     scene.panel(
         "v", frame="root", reference=ty.reference("closed", 0), layers=[ty.trajectories("open"), ty.trajectories("closed", trail=0.5)]
     )
@@ -823,7 +817,7 @@ def test_members_evenly_spaced_names_a_sparse_reference():
     with pytest.raises(ty.SceneError, match="members: a member count is 0"):
         ty.evenly_spaced(0)
     with pytest.raises(ty.SceneError, match="members"):
-        ty.evenly_spaced(2.5)  # pyright: ignore[reportArgumentType]
+        ty.evenly_spaced(cast(Any, 2.5))
     with pytest.raises(
         ty.SceneError, match="members: the reference trajectory's member is a count, but a reference trajectory resolves to one trajectory"
     ):
@@ -911,7 +905,7 @@ def test_drawing_options_kernel_taper_head_axes_and_grid():
         (lambda: ty.trajectories("closed", trail={"fraction": 0.3, "taper": (0, 0)}, taper=(0, 0)), "given twice"),
         (lambda: ty.trajectories("closed", head={"size": 0}), "head: a head size is 0.0, not positive"),
         (lambda: ty.trajectories("closed", head={"colour": "#ffffff"}), "head: a head has unknown keys"),
-        (lambda: ty.trajectories("closed", head="yes"), "head"),  # pyright: ignore[reportArgumentType]
+        (lambda: ty.trajectories("closed", head=cast(Any, "yes")), "head"),
         (
             lambda: ty.trajectories("closed", highlight={"input": e, "kernel": {"width": 0.0, "opacity": 0.5}}),
             r"kernel's width is 0.0, not in \(0, 1\]",
@@ -919,7 +913,7 @@ def test_drawing_options_kernel_taper_head_axes_and_grid():
         (lambda: ty.trajectories("closed", highlight={"input": e, "kernel": {"width": 0.1, "opacity": 1.5}}), "kernel's opacity"),
         (lambda: ty.trajectories("closed", highlight={"input": e, "kernel": {"width": 0.1}}), "a dict of width and opacity"),
         (lambda: ty.axes(span="half"), "an axes layer's span"),
-        (lambda: ty.grid(labels="yes"), "labels is 'yes', not a boolean"),  # pyright: ignore[reportArgumentType]
+        (lambda: ty.grid(labels=cast(Any, "yes")), "labels is 'yes', not a boolean"),
     ):
         with pytest.raises(ty.SceneError, match=match):
             call()
@@ -930,12 +924,10 @@ def test_drawing_options_kernel_taper_head_axes_and_grid():
         layers=[ty.trajectories("closed", highlight={"input": k, "kernel": {"width": 0.1, "opacity": 0.5}})],
     )
     scene.show("p", panel="v")
-    # a kernel over @index brightens the members whose numbers are close to the number of the highlighted member
     assert scene.to_document()["panels"]["v"]["layers"][0]["highlight"] == {"input": "k", "kernel": {"width": 0.1, "opacity": 0.5}}
 
 
 def arrows_scene() -> ty.Scene:
-    """The scene of the corpus directory ``arrows``, built through the API."""
     scene = ty.Scene()
     rot = scene.frame("rot")
     scene.frame("inertial", parent=rot, rotation=ty.rotation("z", ty.channel("th")))
@@ -972,7 +964,6 @@ def test_arrows_through_the_api_give_the_corpus_answers():
 
 
 def inset_boxes_scene() -> ty.Scene:
-    """The scene of the corpus directory ``inset-boxes`` without its panel ``lost``, built through the API."""
     scene = ty.Scene()
     rot = scene.frame("rot")
     scene.frame("zoom", parent=rot, origin=[ty.channel("mx"), ty.channel("my"), 0.0], scale=ty.channel("k"))
@@ -1017,7 +1008,7 @@ def test_a_trajectories_layer_left_out_of_the_fit():
     assert ty.trajectories("s", fit=False)["fit"] is False
     assert "fit" not in ty.trajectories("s")
     with pytest.raises(ty.SceneError, match=r"panel: a trajectories layer's fit is 'no', not a boolean"):
-        ty.trajectories("s", fit="no")  # pyright: ignore[reportArgumentType]
+        ty.trajectories("s", fit=cast(Any, "no"))
     scene = inset_boxes_scene()
     scene._panels["closeup"]["layers"].append(ty.trajectories("drv", fit=False))
     jsonschema = pytest.importorskip("jsonschema")
@@ -1053,7 +1044,6 @@ def test_an_inset_box_layer_fails_at_the_call_and_at_the_write():
         scene._panels["rot"] = {**scene._panels["rot"], **patch}
         with pytest.raises(ty.SceneError, match=message):
             scene.to_document()
-    # the reference trajectory of the panel rot lacks the channel my of the origin of the target frame zoom (rule `transform-channels`)
     scene = inset_boxes_scene()
     other = scene.trajectory_set("other", frame="rot", tags={"g": "other"}, dtype="float64")
     other.add([[1.0, 0.0], [0.0, 1.0]], channels={"t": [0.0, 2.0], "mx": [0.0, 0.0], "k": [1.0, 1.0]})
@@ -1076,8 +1066,6 @@ def test_an_arrow_layer_fails_at_the_call_and_at_the_write():
     ):
         with pytest.raises(ty.SceneError, match=message):
             ty.arrow("vel", **{"vector": ("vx", "vy"), **kwargs})
-    # the set of the arrows lacks vz, the clock channel t, and the attribute of the scale (rules `arrow`, `clock-channel-carried`, and
-    # `transform-channels`)
     scene, moving, still = small()
     scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[ty.arrow(still, ("vx", "vz"), scale=ty.attr("k"))])
     scene.show("p", panel="v")
@@ -1092,7 +1080,6 @@ def test_an_arrow_layer_fails_at_the_call_and_at_the_write():
 
 
 def parameter_panel_scene() -> ty.Scene:
-    """The corpus scene ``parameter-panel`` through the Scene API."""
     scene = ty.Scene()
     frame = scene.frame("F")
     columns = {
@@ -1232,10 +1219,8 @@ def test_a_parameter_panel_fails_at_the_write():
     assert "parameter-panel: the y axis of parameter panel 'p' names 'e', which is a parameter, not a choice" in broken(
         panel(y={"input": "e"})
     )
-    # the set lone carries the period alone
     lacks = broken(panel(layers=[ty.parameter_layer("lone")]))
     assert "parameter-panel: panel 'p': trajectory set 'lone' lacks parameter 'ecc' for the y axis" in lacks
-    # every value of a choice over an axis is checked, and so is every value of a choice in a set query
     lacks = broken(lambda scene: scene.parameter_panel("p", x=Input("xaxis", "choice"), y="period", layers=[ty.parameter_layer("lone")]))
     assert "parameter-panel: panel 'p' with {'xaxis': 'energy'}: trajectory set 'lone' lacks parameter 'energy' for the x axis" in lacks
     assert "{'xaxis': '@index'}" not in lacks
@@ -1308,7 +1293,6 @@ def test_a_parameter_panel_alone_is_a_scene():
     document = scene.to_document()
     assert list(document["initial"]["panels"]) == ["chart"]
     evaluate(document, scene.to_container(), document["initial"], 0)
-    # a parameter panel does not have a reference trajectory, hence a part over it is not read, and it is not checked (section 2.9)
     scene.readout("caption", {"parameter": "gone"})
     scene.readout("panel", {"channel": "gone"})
     assert len(scene.to_document()["readouts"]) == 3

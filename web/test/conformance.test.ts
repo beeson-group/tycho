@@ -1,4 +1,3 @@
-// Runs every case of spec/conformance/*/cases.json, compared as described in spec/conformance/README.md.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +27,6 @@ interface Rejection {
   frame_index?: number;
 }
 
-/** A deep merge of `patch` into a copy of `base`, where an object is merged recursively, a null deletes the key, and any other value replaces it. */
 function merge(base: unknown, patch: unknown): unknown {
   if (base === null || typeof base !== 'object' || Array.isArray(base) || patch === null || typeof patch !== 'object' || Array.isArray(patch)) return patch;
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
@@ -39,7 +37,6 @@ function merge(base: unknown, patch: unknown): unknown {
   return out;
 }
 
-/** The differences between `actual` and `expected`, as paths. Numbers must agree within `tol`, and every other value must be equal. */
 export function compare(actual: unknown, expected: unknown, tol: number, path = '$', out: string[] = []): string[] {
   if (typeof expected === 'number') {
     if (typeof actual !== 'number' || !(Math.abs(actual - expected) <= tol)) out.push(`${path}: ${String(actual)} != ${expected}`);
@@ -63,7 +60,6 @@ export function compare(actual: unknown, expected: unknown, tol: number, path = 
   return out;
 }
 
-/** Compares only the panels a case lists, and skips layers written as null. */
 function compareCase(actual: { panels: Record<string, unknown> }, expected: Case['expected'], tol: number): string[] {
   const out: string[] = [];
   for (const [pid, ep] of Object.entries(expected.panels)) {

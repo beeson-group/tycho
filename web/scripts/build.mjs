@@ -1,5 +1,3 @@
-// Builds the runtime into web/dist/tycho.js (IIFE), web/dist/tycho.esm.js, and src/pytycho/_static/tycho.js,
-// each headed by the third-party notices. esbuild is called from JavaScript, so that no npm script depends on the shell.
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';

@@ -1,24 +1,3 @@
-/**
- * One WebGL renderer for the whole panel area. Every panel is a scissor rectangle of the one canvas,
- * with a camera and a three.js scene per panel, and one redraw draws them all. A frame is a
- * function of the state snapshot, the frame index, the panel area size, and the pixel scale, plus
- * whatever the user did to a camera after it was fitted.
- *
- * A trajectory layer draws from the static buffers of geometry.ts, one pass per revolution (rule `revolutions` of
- * spec/tycho-scene.md). Its shader compares each segment's two readings with the revealed range of
- * its trajectory. Each range is read from a small float texture with one texel per trajectory, so that the
- * reveals `none`, `grow`, and `trail` differ only in this range (rules `polyline`, `trail-wrap` and `revolutions`). The ranges
- * are per trajectory rather than uniforms because in `value` mode every trajectory has a separate reading
- * (rule `clock-mode`). A second texel per trajectory holds the opacity a highlight's kernel gives it. A line of
- * width 1 is a GL line. A wider one is a quad per segment, offset in screen space by half the width
- * in CSS pixels on each side, and along a trail the width and the opacity taper from the head to
- * the tail. The CPU draws the pieces at the ends of the range, the heads (rule `head`), and the bodies
- * and their trails (rule `body-layer`) with the evaluator's functions. A layer in the reference trajectory's context (rule `read-from`)
- * keeps its buffers in the frame of its set, and its group's matrix is the affine map into the display
- * frame at the reference trajectory's reading, i.e. the blend of the maps in the contexts of two reference samples.
- * Under a 2d camera the axes and the grid follow the visible rectangle and give their tick
- * numbers and titles as panel labels.
- */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fail, TychoError } from '../errors.js';
@@ -137,29 +116,19 @@ import { GridPlane } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
-/** Width of the gutter between two panels, in CSS pixels. */
 export const GUTTER = 6;
 const HEAD_SIZE = 9;
-/** The length of an arrowhead in CSS pixels when the layer does not set one, and its width as a fraction of its length. */
-const ARROWHEAD_SIZE = 10;
-const ARROWHEAD_WIDTH = 0.8;
+const DEFAULT_ARROWHEAD_SIZE = 10;
+const ARROWHEAD_WIDTH_PER_LENGTH = 0.8;
 const BODY_SIZE = 8;
-/** The least width and height of an outline on the screen, in CSS pixels, when its layer does not set min_size. */
-const OUTLINE_MIN_SIZE = 8;
-/** Along a trail, the width and the opacity at the tail, as fractions of those at the head, when the layer does not set a taper. */
-const TAPER_WIDTH = 0.25;
-const TAPER_OPACITY = 0.35;
-/** The zoomSpeed of OrbitControls at which a drag of dy CSS px zooms by 2 ** (dy / 100), where three zooms by 0.95 ** (zoomSpeed * dy / 100). */
-const DRAG_ZOOM_SPEED = Math.log(2) / -Math.log(0.95);
+const DEFAULT_OUTLINE_MIN_SIZE = 8;
+const DEFAULT_TAPER_WIDTH = 0.25;
+const DEFAULT_TAPER_OPACITY = 0.35;
+const ZOOM_SPEED_DOUBLING_PER_100_PX = Math.log(2) / -Math.log(0.95);
 
 const HIDDEN = 'vec4(2.0, 2.0, 2.0, 1.0)';
 
-/**
- * The comparison of rules `polyline`, `trail-wrap` and `revolutions`. A segment of revolution uRevolution is shown when both its readings
- * lie inside its trajectory's range, whose texel holds the revolution and the within-revolution reading of each end.
- * Along a trail, `along` is 1 at the head and falls to 0 one trail behind it, in loop readings.
- */
-const REVEAL_GLSL = /* glsl */ `
+const REVEAL_GLSL = `
 attribute vec2 useg;
 attribute float trajectory;
 uniform highp sampler2D uRanges;
@@ -190,13 +159,7 @@ float alphaOf(float tr) {
 }
 `;
 
-/**
- * A corner of a segment's quad, where position.x is the side, -1 or 1, and position.y the end, 0 or 1.
- * In a perspective view, a segment reaching behind the camera is first trimmed to end between the
- * camera plane and the near plane, as LineMaterial in three.js does, so that its screen direction stays
- * meaningful. A segment wholly behind the camera is not drawn.
- */
-const QUAD_GLSL = /* glsl */ `
+const QUAD_GLSL = `
 uniform vec2 uResolution;
 void trimSegment(const in vec4 start, inout vec4 end) {
   float nearEstimate = -0.5 * projectionMatrix[3][2] / projectionMatrix[2][2];
@@ -223,10 +186,9 @@ vec4 corner(vec3 a, vec3 b, float w) {
 }
 `;
 
-/** A GL line per segment. Its two vertices are 2j and 2j + 1, hence the parity of a vertex gives its end. */
 const NARROW_VERTEX =
   REVEAL_GLSL +
-  /* glsl */ `
+  `
 #ifdef USE_TRAJECTORY_COLOR
 attribute vec3 tcolor;
 #endif
@@ -257,7 +219,6 @@ void main() {
   vec3 rgb = uColor;
 #endif
 #ifdef DASH
-  // the pattern starts again where the trajectory last entered the panel area
   vDist = dist - restartAt(float(gl_VertexID / 2));
 #endif
   vColor = vec4(rgb, uFade * alphaOf(trajectory) * mix(uTaperOpacity, 1.0, s));
@@ -268,7 +229,7 @@ void main() {
 const WIDE_VERTEX =
   REVEAL_GLSL +
   QUAD_GLSL +
-  /* glsl */ `
+  `
 attribute vec3 instanceStart;
 attribute vec3 instanceEnd;
 #ifdef USE_TRAJECTORY_COLOR
@@ -315,7 +276,7 @@ void main() {
 
 const PIECE_VERTEX =
   QUAD_GLSL +
-  /* glsl */ `
+  `
 attribute vec3 instanceStart;
 attribute vec3 instanceEnd;
 attribute vec4 colorStart;
@@ -338,11 +299,7 @@ void main() {
 }
 `;
 
-/**
- * The shaft of an arrow, or its head under the define HEAD, laid out in CSS pixels between the projected base and tip. The head is
- * shortened to the arrow's length on screen, and an arrow whose ends coincide on screen, or that has an end behind a perspective camera, is not drawn.
- */
-const ARROW_VERTEX = /* glsl */ `
+const ARROW_VERTEX = `
 uniform vec2 uResolution;
 uniform vec4 uColor;
 uniform float uWidth;
@@ -370,15 +327,14 @@ void main() {
 #ifdef HEAD
   vec2 p = position.y > 0.5 ? b : neck + nrm * position.x * 0.5 * uHeadWidth * head;
 #else
-  // the shaft runs half a pixel into the head, so that the two do not leave a seam
-  vec2 p = (position.y > 0.5 ? neck + dir * min(0.5, head) : a) + nrm * position.x * 0.5 * uWidth;
+  float seamOverlap = min(0.5, head);
+  vec2 p = (position.y > 0.5 ? neck + dir * seamOverlap : a) + nrm * position.x * 0.5 * uWidth;
 #endif
   gl_Position = vec4(p / half_, 0.0, 1.0);
 }
 `;
 
-/** The vertices of an outline, laid out on the CPU in normalized device coordinates. */
-const OUTLINE_VERTEX = /* glsl */ `
+const OUTLINE_VERTEX = `
 uniform vec4 uColor;
 varying vec4 vColor;
 void main() {
@@ -387,7 +343,7 @@ void main() {
 }
 `;
 
-const FRAGMENT = /* glsl */ `
+const FRAGMENT = `
 varying vec4 vColor;
 #ifdef DASH
 varying float vDist;
@@ -396,7 +352,6 @@ uniform vec2 uDash;
 #endif
 void main() {
 #ifdef DASH
-  // a dash of uDash.x and a gap of uDash.y pixels along the screen, from the arclength in the display frame
   if (mod(vDist * uPixels, uDash.x + uDash.y) > uDash.x) discard;
 #endif
   gl_FragColor = vColor;
@@ -416,7 +371,6 @@ function discTexture(): THREE.Texture {
   return t;
 }
 
-/** A pleasant round step near `range / target`, which is 1, 2 or 5 times a power of ten. */
 export function niceStep(range: number, target = 6): number {
   if (!(range > 0) || !Number.isFinite(range)) return 1;
   const raw = range / target;
@@ -425,7 +379,6 @@ export function niceStep(range: number, target = 6): number {
   return (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag;
 }
 
-/** The screen axes of a camera (right, up, and toward the user) in the display frame. */
 function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; normal: THREE.Vector3 } {
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   if (cam.kind === '2d') {
@@ -433,7 +386,6 @@ function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; no
     if (cam.plane === 'yz') return { right: v(0, 1, 0), up: v(0, 0, 1), normal: v(1, 0, 0) };
     return { right: v(1, 0, 0), up: v(0, 1, 0), normal: v(0, 0, 1) };
   }
-  // an oblique view, above the plane normal to `up`
   const [e1, e2, e3] =
     cam.up === 'x' ? [v(0, 1, 0), v(0, 0, 1), v(1, 0, 0)] : cam.up === 'y' ? [v(0, 0, 1), v(1, 0, 0), v(0, 1, 0)] : [v(1, 0, 0), v(0, 1, 0), v(0, 0, 1)];
   const normal = e1.clone().addScaledVector(e2, -1.6).addScaledVector(e3, 0.9).normalize();
@@ -441,12 +393,10 @@ function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; no
   return { right, up: e3, normal };
 }
 
-/** The factors by which a 3d camera stretches what it shows along x, y, and z, or 1 along each. */
 function stretchOf(cam: Camera): THREE.Vector3 {
   return cam.kind === '3d' && cam.stretch !== undefined ? new THREE.Vector3(...cam.stretch) : new THREE.Vector3(1, 1, 1);
 }
 
-/** The quad of a segment, with four corners and two triangles, drawn once per instance. */
 function quadGeometry(): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
@@ -468,11 +418,6 @@ const material = (vertexShader: string, uniforms: Record<string, THREE.IUniform>
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
-/**
- * Makes a material blend each pixel, or each sample of a multisampled pixel, once per layer, as a translucent path of a plot
- * does (section 2.11): a fragment passes only where the stencil does not hold the layer's mark yet, and leaves the mark. The
- * stencil is cleared with each frame, and two flat layers of a panel carry different marks.
- */
 export function flatten(mat: THREE.Material, mark: number): void {
   mat.stencilWrite = true;
   mat.stencilRef = mark;
@@ -482,9 +427,6 @@ export function flatten(mat: THREE.Material, mark: number): void {
   mat.stencilZPass = THREE.ReplaceStencilOp;
 }
 
-// buffers shared by every panel
-
-/** Arrays, GPU buffers, and geometries built once and shared by every pass that draws them, kept while the renderer draws the scene they were built from. */
 export class Shared {
   private readonly cache = new Map<string, unknown>();
 
@@ -497,13 +439,11 @@ export class Shared {
     return v;
   }
 
-  /** Has three upload `array` again, which was written again in place. */
   touch(array: Float32Array): void {
     for (const v of this.cache.values())
       if ((v instanceof THREE.BufferAttribute || v instanceof THREE.InterleavedBuffer) && v.array === array) v.needsUpdate = true;
   }
 
-  /** Disposes of the geometries. three deletes a buffer on the GPU only with a geometry that holds it and that it drew on the WebGL context. */
   dispose(): void {
     for (const v of this.cache.values()) if (v instanceof THREE.BufferGeometry) v.dispose();
   }
@@ -517,26 +457,17 @@ export interface DrawContext {
   disc: THREE.Texture;
 }
 
-// what a panel draws, resolved from the state
-
 export interface TrajectoryPlan {
   kind: 'trajectories';
   index: number;
   layer: TrajectoriesLayer;
   set: SetData | null;
-  /** The members of rule `members`, in increasing order. */
   members: number[];
-  /** The highlighted member, when the highlight's parameter input resolves to one of the members. */
   highlight: number | null;
-  /** The trajectory that the highlight's parameter input resolves to in the set, a member or not, which is the center of its kernel. */
   selected: number | null;
-  /** The clock channel the layer reads, or null when it does not take a reading. */
   channel: string | null;
-  /** The layer's color, where a colormap keyed on a choice is resolved to the colormap that the panel's value of the choice maps to (section 2.7). */
   color: ColorSpec | undefined;
-  /** The context its samples are transformed in (rule `read-from`). */
   readFrom: 'own' | 'reference';
-  /** The clock the layer reads, the scene's or its own (rule `layer-clock`). */
   clock: Clock;
 }
 
@@ -556,11 +487,8 @@ export interface ArrowPlan {
   kind: 'arrow';
   index: number;
   layer: ArrowLayer;
-  /** Null when the set query does not match any trajectory set. */
   set: SetData | null;
-  /** The clock channel the layer reads. */
   channel: string;
-  /** The clock the layer reads, the scene's or its own (rule `layer-clock`). */
   clock: Clock;
 }
 
@@ -568,11 +496,8 @@ export interface PointsPlan {
   kind: 'points';
   index: number;
   layer: PointsLayer;
-  /** Null when the set query does not match any trajectory set. */
   set: SetData | null;
-  /** The members of rule `members`, in increasing order. */
   members: number[];
-  /** The marker's color, where a colormap keyed on a choice is resolved as for a trajectories layer. */
   color: ColorSpec | undefined;
 }
 
@@ -580,7 +505,6 @@ export interface LabelPlan {
   kind: 'label';
   index: number;
   layer: LabelLayer;
-  /** The set of an anchor at a member, or null. */
   set: SetData | null;
 }
 
@@ -605,10 +529,8 @@ export interface SurfacePlan {
 export type LayerPlan = TrajectoryPlan | ArrowPlan | InsetBoxPlan | BodyPlan | MarkPlan | PointsPlan | LabelPlan | MorphPlan | SurfacePlan;
 
 export interface PanelPlan {
-  /** The id of the declared panel that the shown panel shows. */
   declaredId: string;
   declared: Panel;
-  /** The camera that the shown panel shows, which is the declared camera unless another one was chosen with the camera switch. */
   camera: Camera;
   display: string;
   scope: PanelScope;
@@ -616,7 +538,6 @@ export interface PanelPlan {
   layers: LayerPlan[];
 }
 
-/** A layer's color with a colormap keyed on a choice (section 2.7) resolved by the panel's value of the choice (rule `input-scope`). */
 export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): ColorSpec | undefined {
   if (spec === undefined || typeof spec === 'string' || isThreshold(spec) || !isByChoice(spec.colormap)) return spec;
   const by = spec.colormap;
@@ -627,11 +548,6 @@ export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): Co
   return { ...spec, colormap: name };
 }
 
-/**
- * The camera that a shown panel shows (rule `camera-switch`). It is the declared camera, unless a camera of another name was chosen with
- * the camera switch. A chosen plane keeps the aspect of a declared 2d camera. Over a declared 3d camera that stretches differently along
- * the two axes of the plane, the aspect of the chosen plane is free.
- */
 export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
   const spec: Camera = declared.camera ?? { kind: '2d', plane: 'xy' };
   const name = shownCamera(declared, shown);
@@ -642,7 +558,6 @@ export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
   return free ? { kind: '2d', plane: name, aspect: 'free' } : { kind: '2d', plane: name };
 }
 
-/** What a panel of a state draws: its display frame, its reference, and its visible layers resolved. */
 export function planPanel(scene: Scene, geometry: GeometryCache, state: State, pid: string): PanelPlan {
   const panel = state.panels[pid]!;
   const declared = scene.panels[panel.panel]!;
@@ -704,7 +619,6 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
   return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
 }
 
-/** What the camera fit depends on: the declared panel, the display frame, the reference trajectory's trajectory set, and the trajectory sets of the trajectory layers. */
 export function contentKey(plan: PanelPlan): string {
   return [
     plan.declaredId,
@@ -716,10 +630,8 @@ export function contentKey(plan: PanelPlan): string {
 
 type Box6 = [number, number, number, number, number, number];
 
-/** An affine map p -> A p + b, as the rows of A followed by b. */
 type Affine = Float64Array;
 
-/** The affine map of rule `frame-path` from frame `from` to frame `to` in one context, read off the images of the origin and the three unit points. */
 export function affineAt(frames: Frames, from: string, to: string, ctx: Context): Affine {
   const o = frames.transform([0, 0, 0], from, to, ctx);
   const m = new Float64Array(12);
@@ -731,10 +643,6 @@ export function affineAt(frames: Frames, from: string, to: string, ctx: Context)
   return m;
 }
 
-/**
- * The affine map from frame `from` into the display frame at the reference trajectory's reading (rule `read-from`), i.e. the maps in the
- * contexts of the reference trajectory's samples k and k + 1 blended by the weight w, as a matrix of three.js.
- */
 export function referenceMatrix(
   env: LayerEnv,
   from: string,
@@ -749,15 +657,9 @@ export function referenceMatrix(
   return out.set(m[0]!, m[1]!, m[2]!, m[9]!, m[3]!, m[4]!, m[5]!, m[10]!, m[6]!, m[7]!, m[8]!, m[11]!, 0, 0, 0, 1);
 }
 
-/** Above this many products of a sample and a reference context, the fit of a layer in the reference trajectory's context maps the corners of its box. */
 const REFERENCE_FIT_BUDGET = 4_000_000;
+const BOX_CORNERS = 8;
 
-/**
- * The box of a layer in the reference trajectory's context, which holds its members as they are drawn at every sample of the
- * reference's trajectory in every revolution (rule `read-from`). A point between two reference samples is a blend of the two images, and
- * the box holds it too. For a layer of more than 8 points over the budget, the 8 corners of its box in its own frame are mapped instead,
- * and their images bound it.
- */
 function referenceFitBox(
   l: TrajectoryPlan & { set: SetData },
   reference: NonNullable<Reference>,
@@ -769,17 +671,16 @@ function referenceFitBox(
   const from = l.set.def.frame;
   const own = geometry.geometry(l.set.id, from);
   const revolutions = reference.set.periodic ? clockRevolutions(geometry.scene.clock) : 1;
-  // without a channel on the path, every context of the reference trajectory's trajectory gives the same map
-  const varies = frames.requirements(from, display).channels.size > 0;
-  const m = varies ? reference.set.count(reference.trajectory) : 1;
+  const mapVaries = frames.requirements(from, display).channels.size > 0;
+  const m = mapVaries ? reference.set.count(reference.trajectory) : 1;
   let points = l.members.length === l.set.trajectories ? own.positions : Float64Array.from(l.members.flatMap((t) => [...own.trajectory(t, 0)]));
-  // points holds 3 numbers per point, and the 8 corners save work only on a layer of more than 8 points
-  if (points.length > 24 && (points.length / 3) * m * (varies ? revolutions : 1) > budget) {
+  const pointCount = points.length / 3;
+  if (pointCount > BOX_CORNERS && pointCount * m * (mapVaries ? revolutions : 1) > budget) {
     const [x0, y0, z0, x1, y1, z1] = own.bounds();
     points = Float64Array.from([x0, y0, z0, x1, y0, z0, x0, y1, z0, x1, y1, z0, x0, y0, z1, x1, y0, z1, x0, y1, z1, x1, y1, z1]);
   }
   const box: Box6 = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (let revolution = 0; revolution < (varies ? revolutions : 1); revolution++) {
+  for (let revolution = 0; revolution < (mapVaries ? revolutions : 1); revolution++) {
     for (let i = 0; i < m; i++) {
       const a = affineAt(frames, from, display, { set: reference.set, trajectory: reference.trajectory, sample: i, shifted: false, revolution });
       for (let j = 0; j < points.length; j += 3) {
@@ -797,12 +698,6 @@ function referenceFitBox(
   return box;
 }
 
-/**
- * The box a panel's camera fits, which holds every member of every trajectory layer without `fit: false`, whole, in every revolution
- * from 0 to the top, in the display frame. A layer in the reference trajectory's context is held at every sample of
- * the reference trajectory's trajectory. The box is given as minimum then maximum x, y, z, and is null when the trajectory
- * layers do not draw anything. A test passes a small `budget` in place of REFERENCE_FIT_BUDGET, to force the fit by the corners.
- */
 export function fitBox(plan: PanelPlan, geometry: GeometryCache, budget = REFERENCE_FIT_BUDGET): Box6 | null {
   let box: Box6 | null = null;
   for (const l of plan.layers) {
@@ -822,15 +717,11 @@ export function fitBox(plan: PanelPlan, geometry: GeometryCache, budget = REFERE
   return box;
 }
 
-/** Whether a camera is a 2d camera with a free aspect, under which the two axes of its plane are scaled separately in the fit (section 2.7). */
 const freeAspect = (cam: Camera): boolean => cam.kind === '2d' && cam.aspect === 'free';
 
-/**
- * An orthographic fit, given as the center of the box and half the view's width and height, for a viewport
- * whose width over height is `aspect`. A tenth of margin is added. One world unit is as long across the
- * screen as up it, unless the camera has a free aspect. The box is then fitted in each direction separately,
- * and along an axis on which the box is flat the half size is the one of the equal fit.
- */
+const ROUNDING_OF_MAGNITUDE = 1e-9;
+const FIT_MARGIN = 1.1;
+
 export function orthoFit(box: THREE.Box3, cam: Camera, aspect: number): { center: THREE.Vector3; halfWidth: number; halfHeight: number } {
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
@@ -839,46 +730,43 @@ export function orthoFit(box: THREE.Box3, cam: Camera, aspect: number): { center
   const abs = (v: THREE.Vector3) => new THREE.Vector3(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));
   const hw = cam.kind === '2d' ? size.dot(abs(right)) / 2 : radius;
   const hh = cam.kind === '2d' ? size.dot(abs(up)) / 2 : radius;
-  const half = Math.max(hh, hw / aspect) * 1.1;
+  const half = Math.max(hh, hw / aspect) * FIT_MARGIN;
   const halfHeight = half > 1e-12 ? half : Math.max(radius, 1);
   if (!freeAspect(cam)) return { center, halfWidth: halfHeight * aspect, halfHeight };
-  // an axis is flat when its extent is within the rounding of its values, i.e. below a billionth of their magnitude, e.g. the
-  // height of a horizontal line, while a residual of 1e-13 against an iteration count is still solid
   const magnitude = (v: THREE.Vector3) => Math.max(Math.abs(box.min.dot(v)), Math.abs(box.max.dot(v)));
-  const solid = (extent: number, m: number) => extent > 0 && extent > 1e-9 * m;
-  return { center, halfWidth: solid(hw, magnitude(right)) ? hw * 1.1 : halfHeight * aspect, halfHeight: solid(hh, magnitude(up)) ? hh * 1.1 : halfHeight };
+  const solid = (extent: number, m: number) => extent > 0 && extent > ROUNDING_OF_MAGNITUDE * m;
+  return {
+    center,
+    halfWidth: solid(hw, magnitude(right)) ? hw * FIT_MARGIN : halfHeight * aspect,
+    halfHeight: solid(hh, magnitude(up)) ? hh * FIT_MARGIN : halfHeight,
+  };
 }
 
-/** The opacity of a member at parameter distance `d` from the center of a highlight's kernel (section 2.7). */
 export function kernelOpacity(floor: number, kernel: { width: number; opacity: number }, extent: number, d: number): number {
   const ratio = extent > 0 ? d / (kernel.width * extent) : 0;
   return Math.max(floor, kernel.opacity * Math.exp(-ratio * ratio));
 }
 
-/** The part of the display plane a 2d camera shows, and the steps of its ticks. */
 export interface PlaneView {
-  /** The visible rectangle along the camera's right and up axes, in display-frame units. */
   x0: number;
   x1: number;
   y0: number;
   y1: number;
-  /** The panel's size in CSS pixels. */
   w: number;
   h: number;
   stepX: number;
   stepY: number;
 }
 
-/** What a panel of a 2d camera showed at its last frame. */
 export interface PanelPlane {
   view: PlaneView;
-  /** The part of the panel area that the camera draws into, in CSS pixels. */
   rect: Rect;
-  /** The id of the display frame. */
   frame: string;
 }
 
-/** What an orthographic camera under a 2d camera shows, with a tick about every 110 pixels across and 70 up. */
+const TICK_SPACING_ACROSS = 110;
+const TICK_SPACING_UP = 70;
+
 export function planeView(camera: THREE.OrthographicCamera, cam: Camera & { kind: '2d' }, w: number, h: number): PlaneView {
   const { right, up } = cameraBasis(cam);
   const cx = camera.position.dot(right);
@@ -892,12 +780,11 @@ export function planeView(camera: THREE.OrthographicCamera, cam: Camera & { kind
     y1: cy + hh,
     w,
     h,
-    stepX: niceStep(2 * hw, Math.max(3, w / 110)),
-    stepY: niceStep(2 * hh, Math.max(3, h / 70)),
+    stepX: niceStep(2 * hw, Math.max(3, w / TICK_SPACING_ACROSS)),
+    stepY: niceStep(2 * hh, Math.max(3, h / TICK_SPACING_UP)),
   };
 }
 
-/** The multiples of `step` in [a, b]. */
 function multiples(a: number, b: number, step: number): number[] {
   const out: number[] = [];
   const k1 = Math.floor(b / step);
@@ -905,35 +792,20 @@ function multiples(a: number, b: number, step: number): number[] {
   return out;
 }
 
-/** A tick number with as many decimals as its step, and a true minus. */
 function tickText(v: number, step: number): string {
   const decimals = Math.max(0, -Math.floor(Math.log10(step)));
   return (Math.abs(v) < step * 1e-9 ? 0 : v).toFixed(decimals).replace('-', '−');
 }
 
-/** A label's width in CSS pixels at the 12 px of a tick number, a little over the widest digit and the minus. */
 const tickWidth = (s: string): number => 7 * s.length - 3.5 * (s.split('.').length - 1);
 
-/**
- * A label's box in CSS pixels from the panel's corner, as [left, top, right, bottom]. Its length is estimated from its text as
- * `tickWidth` estimates a tick number, scaled to 13 px for a title and kept at 12 px for any other label, and its height is
- * the font size. The box is estimated rather than measured, so that the same titles are hidden in a page and in a video frame,
- * although their text is set in different fonts.
- */
 export function labelBox(l: PanelLabel): [number, number, number, number] {
   const size = l.kind === 'title' ? 13 : 12;
   const along = (tickWidth(plainText(l.text)) * size) / 12;
   const from = l.align === 'center' ? -along / 2 : l.align === 'end' ? -along : 0;
-  // a rotated label is set upward, hence its start is at the bottom of its box
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
 }
 
-/**
- * The box of the text of a label layer whose anchor is at (0, 0), in CSS pixels, as [left, top, right, bottom], or null for a text that is not
- * estimated. The box is moved by the offset of the layer, and it is grown by the pad of the layer's `box`. Its width is estimated as in `labelBox`, at the
- * size of the layer, from the strings, the subscripts, and the superscripts of the text. A part that shows a value is left out, since its text
- * is evaluated only where the panel area is painted.
- */
 export function layerLabelBox(layer: LabelLayer): [number, number, number, number] | null {
   const parts = typeof layer.text === 'string' ? [layer.text] : layer.text;
   const lines = parts
@@ -955,27 +827,20 @@ export function layerLabelBox(layer: LabelLayer): [number, number, number, numbe
   return [left - pad, top - pad, left + w + pad, top + h + pad];
 }
 
-/** A text with `suffix` appended, as a string or as runs. */
 const withSuffix = (t: PanelLabel['text'], suffix: string): PanelLabel['text'] => (typeof t === 'string' ? t + suffix : [...t, { text: suffix }]);
 
-/** The title of an axis of a frame, from the axis's static text and the frame's unit, which follows a nonempty title in brackets. */
 export function axisTitle(name: StaticText | undefined, unit: string | undefined): PanelLabel['text'] {
   if (name === undefined) return '';
   const t = typeof name === 'string' ? name : staticRuns(name);
   return unit && plainText(t) !== '' ? withSuffix(t, ` [${unit}]`) : t;
 }
 
-/** The text that each label span shows, by which `writeLabel` writes a span only when its text changes. */
-const written = new WeakMap<HTMLElement, string>();
+const lastWrittenKey = new WeakMap<HTMLElement, string>();
 
-/**
- * Writes the text of a label into its span. A sub or a sup run becomes a span at the size of a script, lowered or raised as `drawText` sets it on a
- * canvas. Its offset is relative, hence the line box of the label, and with it the label's place, does not change.
- */
 export function writeLabel(span: HTMLElement, text: PanelLabel['text']): void {
   const key = typeof text === 'string' ? text : '\u0002' + text.map((r) => `${r.shift ?? ''}\u0000${r.text}`).join('\u0001');
-  if (written.get(span) === key) return;
-  written.set(span, key);
+  if (lastWrittenKey.get(span) === key) return;
+  lastWrittenKey.set(span, key);
   if (typeof text === 'string') {
     span.textContent = text;
     return;
@@ -987,7 +852,6 @@ export function writeLabel(span: HTMLElement, text: PanelLabel['text']): void {
       if (r.shift !== undefined) {
         run.style.fontSize = `${SCRIPT_SIZE * 100}%`;
         run.style.position = 'relative';
-        // in units of the run's own size, a fraction SCRIPT_SIZE of the label's
         run.style.top = `${Number(((r.shift === 'sub' ? SUB_DROP : -SUP_RISE) / SCRIPT_SIZE).toFixed(4))}em`;
       }
       return run;
@@ -995,57 +859,36 @@ export function writeLabel(span: HTMLElement, text: PanelLabel['text']): void {
   );
 }
 
-/** True when two boxes, each given as [left, top, right, bottom], are overlapping or less than `clear` apart, and false when they are only touching. */
 function boxesOverlap(a: readonly number[], b: readonly number[], clear = 0): boolean {
   return a[0]! - clear < b[2]! && b[0]! - clear < a[2]! && a[1]! - clear < b[3]! && b[1]! - clear < a[3]!;
 }
 
-/** True when the boxes of two labels are overlapping, as `labelBox` estimates them, and false when they are only touching. */
 export function labelsOverlap(a: PanelLabel, b: PanelLabel): boolean {
   return boxesOverlap(labelBox(a), labelBox(b));
 }
 
-/**
- * The distance in CSS pixels by which a body label that was hidden under another body label must be clear of the shown body
- * labels before it is shown again. A label at the edge of an overlap thus does not flicker while the camera moves slowly.
- */
-const LABEL_CLEAR = 2;
+const LABEL_REVEAL_HYSTERESIS = 2;
 
-/** The height below which a panel does not have room for the x title under its tick row, and the width below which it does not have room for the y title. */
-const TITLE_ROOM = 160;
+const TITLE_MIN_PANEL_SIZE = 160;
 
-/** Half the height of a line of 12 px text in the overlay, whose line box is taller than the font size by the font's leading. */
-const HALF_LINE = 9;
+const HALF_LINE_HEIGHT = 9;
 
-/**
- * What covers a panel's drawing besides its labels, measured by the viewer: the height of the panel's header, and the box of its
- * colorbars, given by its distance from the panel's right edge, its top, its width, and its height, in CSS pixels.
- */
 export interface Clearance {
   header: number;
   bars: { right: number; top: number; width: number; height: number } | null;
 }
 
-/** The colorbars' box of `c` in a panel `w` pixels wide, as [left, top, right, bottom], grown by 2 px on each side. */
 export function barsBox(c: Clearance, w: number): [number, number, number, number] | null {
   const b = c.bars;
   return b === null || b.width <= 0 || b.height <= 0 ? null : [w - b.right - b.width - 2, b.top - 2, w - b.right + 2, b.top + b.height + 2];
 }
 
-/** True when the box of label `l`, as tall as its line of text, overlaps `box`, given as [left, top, right, bottom]. */
 export function labelOver(l: PanelLabel, box: [number, number, number, number]): boolean {
   const [ll, lt, lr, lb] = labelBox(l);
-  const grow = l.rotate ? [HALF_LINE - 6, 0] : [0, HALF_LINE - 6];
+  const grow = l.rotate ? [HALF_LINE_HEIGHT - 6, 0] : [0, HALF_LINE_HEIGHT - 6];
   return ll - grow[0]! < box[2] && box[0] < lr + grow[0]! && lt - grow[1]! < box[3] && box[1] < lb + grow[1]!;
 }
 
-/**
- * The labels of a plane view. Tick numbers run along the bottom and the left edges, clear of the corners
- * and below `top`, the bottom of the panel's header. The two axis titles sit at the bottom center and the left center, the second reading upward, each in a
- * separate row outside the tick numbers. The tick row is centered 28 px above the bottom edge and the x
- * title 10 px above it. The y title sits 10 px from the left edge, and the y tick column is right-aligned
- * clear of it at its widest number. A panel too short or too narrow for a title keeps its ticks.
- */
 export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0): PanelLabel[] {
   const out: PanelLabel[] = [];
   const sx = (x: number) => ((x - v.x0) / (v.x1 - v.x0)) * v.w;
@@ -1054,9 +897,8 @@ export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['t
     const left: PanelLabel[] = [];
     for (const y of multiples(v.y0, v.y1, v.stepY)) {
       const py = sy(y);
-      if (py > Math.max(22, top + HALF_LINE) && py < v.h - 44) left.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
+      if (py > Math.max(22, top + HALF_LINE_HEIGHT) && py < v.h - 44) left.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
     }
-    // the column ends where its widest number starts 22 px from the edge, clear of the y title
     const column = Math.max(44, 22 + Math.max(0, ...left.map((l) => tickWidth(plainText(l.text)))));
     for (const x of multiples(v.x0, v.x1, v.stepX)) {
       const px = sx(x);
@@ -1065,8 +907,9 @@ export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['t
     for (const l of left) out.push({ ...l, x: column });
   }
   if (titles !== null) {
-    if (plainText(titles[0]) !== '' && v.h >= TITLE_ROOM) out.push({ text: titles[0], x: v.w / 2, y: v.h - 10, align: 'center', kind: 'title' });
-    if (plainText(titles[1]) !== '' && v.w >= TITLE_ROOM) out.push({ text: titles[1], x: 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
+    if (plainText(titles[0]) !== '' && v.h >= TITLE_MIN_PANEL_SIZE) out.push({ text: titles[0], x: v.w / 2, y: v.h - 10, align: 'center', kind: 'title' });
+    if (plainText(titles[1]) !== '' && v.w >= TITLE_MIN_PANEL_SIZE)
+      out.push({ text: titles[1], x: 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
   }
   return out;
 }
@@ -1079,8 +922,6 @@ export interface Draw {
   dispose(): void;
 }
 
-// trajectory layers
-
 interface PassSpec {
   revolution: number;
   highlight: boolean;
@@ -1088,28 +929,19 @@ interface PassSpec {
   opacity: number;
 }
 
-/** The arrays a trajectory layer draws from, shared by its passes. */
 interface TrajectorySource {
   ctx: DrawContext;
   set: SetData;
   geo: TrajectoryGeometry;
   display: string;
-  /** The readings for the comparison, on the layer's channel, or on @index when the layer does not take a reading. */
   readings: TrajectoryReadings;
   colorKey: string;
   coloring: Coloring;
-  /** The base passes read each trajectory's opacity from the kernel's texel. */
   kernel: boolean;
-  /** For a dashed layer, the arclength of every sample from the first of its trajectory in the frame of the buffers, else null. */
   dist: Float32Array | null;
-  /** The arclengths of a free aspect as two vertices per segment, which are kept by this source alone, else null. */
   distPairs: Float32Array | null;
 }
 
-/**
- * One pass of a trajectory layer in one revolution. It draws the whole set from buffers that every panel shares, or
- * one trajectory from small per-trajectory buffers, as GL lines when the width is 1 and as quads when it is wider.
- */
 class Pass {
   readonly holder = new THREE.Object3D();
   readonly mat: THREE.ShaderMaterial;
@@ -1138,9 +970,7 @@ class Pass {
     this.mat = material(this.wide ? WIDE_VERTEX : NARROW_VERTEX, own, defines);
   }
 
-  /** Shows the whole set or one trajectory, or clears the pass when `what` is null. */
   show(what: 'set' | number | null): void {
-    // a pass of one trajectory reads its segments' dash starts from the trajectory's first segment on
     this.mat.uniforms.uSegBase!.value = typeof what === 'number' ? this.src.set.start(what) - what : 0;
     const key = what === null ? '' : String(what);
     if (key === this.shown) return;
@@ -1149,7 +979,6 @@ class Pass {
     if (what === null) return;
     const a = this.arrays(what);
     const build = () => (this.wide ? this.quads(what, a) : this.lines(what, a));
-    // the passes that draw the same arrays of the whole set in the same way draw one geometry
     const name = () => `${this.wide ? 'quads' : 'lines'}\0${Object.values(a).map((x) => x && keyOf(x))}`;
     const geometry = what === 'set' ? this.src.ctx.shared.get(name(), build) : build();
     this.obj = this.wide ? new THREE.Mesh(geometry, this.mat) : new THREE.LineSegments(geometry, this.mat);
@@ -1158,7 +987,6 @@ class Pass {
     this.holder.add(this.obj);
   }
 
-  /** The four arrays in pair layout, for the whole set (shared) or for one trajectory. */
   private arrays(what: 'set' | number): { pos: Float32Array; u: Float32Array; tr: Float32Array; col: Float32Array | null; dist: Float32Array | null } {
     const { ctx, set, geo, display, readings, coloring: c, colorKey, dist } = this.src;
     const revolution = this.spec.revolution;
@@ -1221,7 +1049,6 @@ class Pass {
     return g;
   }
 
-  /** Removes the current object, and disposes of the geometry of one trajectory. The cache of shared buffers disposes of the geometry of the whole set. */
   private clear(): void {
     if (this.obj === null) return;
     this.holder.remove(this.obj);
@@ -1235,22 +1062,19 @@ class Pass {
   }
 }
 
-/** A stable name for a shared array, so that its two GPU wrappers are built once each. */
-const ids = new WeakMap<Float32Array, number>();
+const arrayIds = new WeakMap<Float32Array, number>();
 let nextId = 0;
 function keyOf(a: Float32Array): number {
-  let id = ids.get(a);
+  let id = arrayIds.get(a);
   if (id === undefined) {
     id = nextId++;
-    ids.set(a, id);
+    arrayIds.set(a, id);
   }
   return id;
 }
 
-/** The floats of one end piece: its two ends, their colors with opacity, their widths, and their arclengths for a dash. */
-const PIECE = 18;
+const PIECE_FLOATS = 18;
 
-/** The end pieces of every drawn trajectory, computed on the CPU, as quads with a color, an opacity, and a width at each end. */
 class Pieces {
   readonly mesh: THREE.Mesh;
   private buffer: THREE.InstancedInterleavedBuffer;
@@ -1265,7 +1089,7 @@ class Pieces {
   }
 
   private allocate(capacity: number): THREE.InstancedInterleavedBuffer {
-    const b = new THREE.InstancedInterleavedBuffer(new Float32Array(PIECE * Math.max(1, capacity)), PIECE);
+    const b = new THREE.InstancedInterleavedBuffer(new Float32Array(PIECE_FLOATS * Math.max(1, capacity)), PIECE_FLOATS);
     b.setUsage(THREE.DynamicDrawUsage);
     return b;
   }
@@ -1285,9 +1109,8 @@ class Pieces {
     return g;
   }
 
-  /** The array to write `count` pieces into, grown when it is too small. */
   begin(count: number): Float32Array {
-    if (PIECE * count > this.buffer.array.length) {
+    if (PIECE_FLOATS * count > this.buffer.array.length) {
       this.mesh.geometry.dispose();
       this.buffer = this.allocate(2 * count);
       this.mesh.geometry = this.geometry();
@@ -1300,7 +1123,7 @@ class Pieces {
     (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.n;
     this.mesh.visible = this.n > 0;
     this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(0, PIECE * this.n);
+    this.buffer.addUpdateRange(0, PIECE_FLOATS * this.n);
     this.buffer.needsUpdate = true;
   }
 
@@ -1310,7 +1133,6 @@ class Pieces {
   }
 }
 
-/** A highlight's kernel over a layer's set, with the parameter input's parameter, its values, and their extent. */
 interface Kernel {
   parameter: string;
   width: number;
@@ -1331,13 +1153,6 @@ function kernelOf(ctx: DrawContext, layer: TrajectoriesLayer, set: SetData): Ker
   return { parameter: sel.parameter, width: k.width, opacity: k.opacity, values, extent: hi >= lo ? hi - lo : 0 };
 }
 
-/**
- * Where the dash pattern of each segment of a trajectory starts (section 2.11), as an arclength along the trajectory, written to `out` from
- * `at` on, one value per segment: where the trajectory last entered the rectangle `[x0, x1] x [y0, y1]` at or before the segment, or its
- * first sample when that lies in the rectangle, as matplotlib clips a line to its figure before it dashes it, which starts the
- * pattern again at each entry. `xy` holds the screen position of each of the `count` samples from `from`, two numbers per sample,
- * and `dist` the arclength of each. Before the trajectory first enters the rectangle, its segments start at its first sample.
- */
 export function dashRestarts(
   xy: ArrayLike<number>,
   dist: ArrayLike<number>,
@@ -1357,7 +1172,6 @@ export function dashRestarts(
     const ay = xy[2 * (from + i) + 1]!;
     const dx = xy[2 * (from + i + 1)]! - ax;
     const dy = xy[2 * (from + i + 1) + 1]! - ay;
-    // Liang-Barsky: the part of the segment inside the rectangle runs from t0 to t1
     let t0 = 0;
     let t1 = 1;
     let crosses = true;
@@ -1376,7 +1190,6 @@ export function dashRestarts(
       }
     }
     const inside = crosses && t0 <= t1;
-    // a segment that comes in from outside starts the pattern where it enters; one that goes on from inside keeps it
     if (inside && (t0 > 0 || !wasInside)) {
       const d0 = dist[from + i]!;
       restart = d0 + t0 * (dist[from + i + 1]! - d0);
@@ -1386,9 +1199,10 @@ export function dashRestarts(
   }
 }
 
-/** A float texture with one RGBA texel per trajectory, in rows of at most 2048. */
+const TEXELS_PER_ROW = 2048;
+
 function trajectoryTexture(trajectories: number): { data: Float32Array; texture: THREE.DataTexture; width: number } {
-  const width = Math.min(Math.max(trajectories, 1), 2048);
+  const width = Math.min(Math.max(trajectories, 1), TEXELS_PER_ROW);
   const height = Math.ceil(Math.max(trajectories, 1) / width);
   const data = new Float32Array(4 * width * height);
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
@@ -1398,10 +1212,6 @@ function trajectoryTexture(trajectories: number): { data: Float32Array; texture:
   return { data, texture, width };
 }
 
-/**
- * The arclength of every sample from the first of its trajectory, along the positions `pos` of x, y, z per sample, with the
- * component along axis `up` scaled by `ratio`, so that a free aspect, which scales the two axes of the plane apart, dashes evenly.
- */
 function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out: Float32Array = new Float32Array(set.samples)): Float32Array {
   const k = [1, 1, 1];
   k[up] = ratio;
@@ -1419,14 +1229,12 @@ function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out
   return out;
 }
 
-/** The sprites of a marker (section 2.11), drawn from a texture of its shape, in one color or tinted per point. */
 export class MarkerSprites {
   readonly points: THREE.Points;
   private readonly material: THREE.PointsMaterial;
   private readonly marker: Marker;
   private readonly tinted: boolean;
   private texSize = 0;
-  /** The width of the stroke the texture was drawn with, which may move with the timeline as the size does. */
   private texEdge = -1;
   private edgeWidth: number | undefined;
 
@@ -1449,10 +1257,6 @@ export class MarkerSprites {
     this.setSize(size);
   }
 
-  /**
-   * Sets the size of the sprites' shape in CSS pixels, and the width of its stroke when given, drawing the texture again when either
-   * moves, since the stroke is in CSS pixels and does not scale with the marker.
-   */
   setSize(size: number, edgeWidth = this.edgeWidth): void {
     this.edgeWidth = edgeWidth;
     const marker: Marker = { ...this.marker, edge_width: edgeWidth };
@@ -1474,7 +1278,6 @@ export class MarkerSprites {
     this.material.opacity = opacity;
   }
 
-  /** Room for `n` points. */
   grow(n: number): void {
     const have = this.points.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
     if (have !== undefined && have.count >= n) return;
@@ -1493,7 +1296,6 @@ export class MarkerSprites {
     return this.points.geometry.getAttribute('color') as THREE.BufferAttribute;
   }
 
-  /** Draws the first `n` points. */
   show(n: number): void {
     this.position.needsUpdate = true;
     this.color.needsUpdate = true;
@@ -1508,7 +1310,6 @@ export class MarkerSprites {
   }
 }
 
-/** A head's marker, from the layer's `head` (rule `head` and section 2.11). */
 function headMarker(layer: TrajectoriesLayer): Marker & { glow?: { channel: string; color?: string; size?: number; opacity?: number } } {
   const head = layer.head;
   return typeof head === 'object' && head !== null ? (head as Marker) : {};
@@ -1529,14 +1330,12 @@ export class TrajectoryDraw implements Draw {
   private readonly hiWidth: number;
   private readonly opacity: number;
   private readonly hiOpacity: number;
-  /** Along a trail, the loop readings over which the taper falls, else 0, and the width and opacity it falls to. */
   private readonly fraction: number;
   private readonly taperWidth: number;
   private readonly taperOpacity: number;
   private readonly kernel: Kernel | null;
   private readonly ranges: ReturnType<typeof trajectoryTexture>;
   private readonly alphas: ReturnType<typeof trajectoryTexture> | null;
-  /** For a dashed layer, the arclength at which each segment's dash pattern starts on the panel area (section 2.11), else null. */
   private readonly dashFrom: ReturnType<typeof trajectoryTexture> | null;
   private dashScreen = new Float64Array(0);
   private restartOut: number[] = [];
@@ -1544,7 +1343,6 @@ export class TrajectoryDraw implements Draw {
   private readonly uniforms: Record<string, THREE.IUniform>;
   private readonly baseHolder = new THREE.Object3D();
   private readonly hiHolder = new THREE.Object3D();
-  /** The passes built so far, by revolution and kind, each built the first time its revolution shows anything. */
   private readonly passes = new Map<string, Pass>();
   private readonly pieces: Pieces;
   private heads: MarkerSprites | null = null;
@@ -1553,11 +1351,8 @@ export class TrajectoryDraw implements Draw {
   private readonly headColor: Rgb | null;
   private fill: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
   private fillBuffer = new Float32Array(0);
-  /** False for a layer that draws its heads alone (section 2.11). */
-  private readonly line: boolean;
-  /** The stencil mark of a flat layer, whose lines blend each pixel once (section 2.11), else 0. */
+  private readonly drawsLine: boolean;
   private readonly flatMark: number;
-  /** True when the layer's opacity or its head's size or opacity moves with the timeline, hence it is drawn every frame. */
   private readonly keyframed: boolean;
   private members: number[] = [];
   private highlight: number | null = null;
@@ -1565,7 +1360,6 @@ export class TrajectoryDraw implements Draw {
   private baseWhat: 'set' | number | null = null;
   private skip = -1;
   private filled = false;
-  /** True for a layer in the reference trajectory's context (rule `read-from`), whose buffers are in the frame of its set and whose group's matrix moves them. */
   readonly referenceContext: boolean;
   private readonly geometry: GeometryCache;
 
@@ -1586,9 +1380,9 @@ export class TrajectoryDraw implements Draw {
     this.color = plan.color;
     const color = coloring(themedSpec(plan.color, ctx.theme), set, hexRgb(ctx.theme.foreground));
     this.kernel = kernelOf(ctx, layer, set);
-    this.line = layer.line !== false;
+    this.drawsLine = layer.line !== false;
     this.flatMark = layer.group_opacity === true ? (plan.index % 255) + 1 : 0;
-    const dashed = layer.dash !== undefined && this.line;
+    const dashed = layer.dash !== undefined && this.drawsLine;
     this.src = {
       ctx,
       set,
@@ -1606,8 +1400,8 @@ export class TrajectoryDraw implements Draw {
     this.opacity = typeof layer.opacity === 'number' ? layer.opacity : 1;
     this.hiOpacity = layer.highlight?.opacity ?? 1;
     this.fraction = this.spec.reveal === 'trail' ? this.spec.revolutions * this.spec.fraction : 0;
-    this.taperWidth = layer.trail?.taper?.width ?? TAPER_WIDTH;
-    this.taperOpacity = layer.trail?.taper?.opacity ?? TAPER_OPACITY;
+    this.taperWidth = layer.trail?.taper?.width ?? DEFAULT_TAPER_WIDTH;
+    this.taperOpacity = layer.trail?.taper?.opacity ?? DEFAULT_TAPER_OPACITY;
     const marker = themedMarker(headMarker(layer), ctx.theme);
     this.keyframed =
       typeof layer.opacity === 'object' || typeof marker.size === 'object' || typeof marker.opacity === 'object' || typeof marker.edge_width === 'object';
@@ -1651,10 +1445,8 @@ export class TrajectoryDraw implements Draw {
       this.fill.frustumCulled = false;
       this.group.add(this.fill);
     }
-    // the fill lies under the line, as it does in matplotlib
     this.group.add(this.baseHolder, this.hiHolder);
 
-    // the end pieces computed on the CPU, at most two per trajectory
     this.pieces = new Pieces(2 * Math.min(set.trajectories, 64), this.resolution, dash);
     if (this.flatMark > 0) flatten(this.pieces.mesh.material as THREE.Material, this.flatMark);
     this.group.add(this.pieces.mesh);
@@ -1677,15 +1469,8 @@ export class TrajectoryDraw implements Draw {
     this.resolution.value.set(Math.max(1, w), Math.max(1, h));
   }
 
-  /** The ratio of the pixels per unit up the screen to those across it, for which the arclengths of a dash were computed. */
   private dashRatio = 1;
 
-  /**
-   * Sets the pixels per unit of the display frame across and up the screen, which a dash is measured in. Under a free aspect the two
-   * differ, and the arclengths are computed again, and the passes built again, when their ratio changes. The arclengths of a free aspect
-   * are kept in arrays of this layer alone. They are written again into the same arrays, so that three uploads them into the same buffers.
-   * Returns whether the passes were removed, which update builds again.
-   */
   setPixels(across: number, up: number): boolean {
     const s = this.src;
     if (this.uniforms.uPixels === undefined || s.dist === null) return false;
@@ -1709,7 +1494,6 @@ export class TrajectoryDraw implements Draw {
     return true;
   }
 
-  /** The color of a vertex of trajectory `t`, which is the layer's color or a blend of the colors of two samples. */
   private colorAt(t: number, v: Vertex, out: Float32Array, o: number): void {
     const c = this.src.coloring;
     if (c.kind === 'constant') {
@@ -1724,7 +1508,6 @@ export class TrajectoryDraw implements Draw {
     for (let k = 0; k < 3; k++) out[o + k] = (1 - v.w) * c.rgb[3 * (s + v.k) + k]! + v.w * c.rgb[3 * (s + v.k + 1) + k]!;
   }
 
-  /** The arclength of a vertex of trajectory `t` for a dash, from where the trajectory's pattern starts. */
   private distAt(t: number, v: Vertex): number {
     const d = this.src.dist;
     if (d === null) return 0;
@@ -1735,11 +1518,6 @@ export class TrajectoryDraw implements Draw {
     return (1 - v.w) * d[s + v.k]! + v.w * d[s + v.k + 1]! - from;
   }
 
-  /**
-   * Starts the dash pattern of each trajectory where it enters the panel area, of `width` by `height` CSS pixels widened by `margin`, as
-   * matplotlib clips a line to its figure before it dashes it (section 2.11). The panel draws with `camera` in `rect` of the panel area.
-   * The dashes of a line that the camera follows then stay where they are on the screen rather than crawl along it.
-   */
   placeDash(camera: THREE.Camera, rect: { x: number; y: number; w: number; h: number }, width: number, height: number, margin: number): void {
     const from = this.dashFrom;
     const dist = this.src.dist;
@@ -1778,7 +1556,6 @@ export class TrajectoryDraw implements Draw {
     if (changed) from.texture.needsUpdate = true;
   }
 
-  /** Each trajectory's opacity under the highlight's kernel, around the selected trajectory's parameter value. */
   private fillKernel(): void {
     const k = this.kernel;
     if (k === null || this.alphas === null) return;
@@ -1803,7 +1580,6 @@ export class TrajectoryDraw implements Draw {
         { revolution, highlight, width: highlight ? this.hiWidth : this.width, opacity: highlight ? this.hiOpacity : this.opacity },
         this.uniforms,
       );
-      // the highlight is drawn over a flat layer as over any other
       if (this.flatMark > 0 && !highlight) flatten(p.mat, this.flatMark);
       (highlight ? this.hiHolder : this.baseHolder).add(p.holder);
       this.passes.set(key, p);
@@ -1812,23 +1588,17 @@ export class TrajectoryDraw implements Draw {
     return p;
   }
 
-  /** Shows the passes of the revolutions that draw a segment, building the ones not built yet, and hides the others. */
   private syncPasses(base: [number, number], hi: [number, number]): void {
     for (const p of this.passes.values()) p.holder.visible = false;
-    if (!this.line) return;
+    if (!this.drawsLine) return;
     if (this.baseWhat !== null) for (let revolution = base[0]; revolution <= base[1]; revolution++) this.pass(revolution, false).holder.visible = true;
     if (this.highlight !== null) for (let revolution = hi[0]; revolution <= hi[1]; revolution++) this.pass(revolution, true).holder.visible = true;
   }
 
-  /**
-   * True when the layer does not take a reading, is not in the reference trajectory's context, and does not move with the timeline, so that
-   * what it draws changes only with its members, its highlight, and its selection.
-   */
   get isStatic(): boolean {
     return this.clocks === null && !this.referenceContext && !this.keyframed;
   }
 
-  /** Moves a layer in the reference trajectory's context into the display frame at the reference trajectory's reading, or hides it when the reference does not match a set (rule `read-from`). */
   place(env: LayerEnv, reference: Reference): void {
     this.group.visible = reference !== null;
     if (reference === null) return;
@@ -1836,7 +1606,6 @@ export class TrajectoryDraw implements Draw {
     this.group.matrixWorldNeedsUpdate = true;
   }
 
-  /** Fades the layer as a whole by the keyframes of its opacity at time `s` (section 2.11), and returns the factor, 1 for an opacity that is a number. */
   private fade(s: number): number {
     const layer = this.layer;
     const fade = typeof layer.opacity === 'object' ? opacityAt(layer.opacity, s) : 1;
@@ -1850,7 +1619,6 @@ export class TrajectoryDraw implements Draw {
     return fade;
   }
 
-  /** Returns whether the picture changed through new members, a new highlight or selection, or a first fill. */
   update(plan: TrajectoryPlan, scene: Scene, q: number): boolean {
     const s = timeAt(scene.clock, q);
     const fadeNow = this.fade(s);
@@ -1875,7 +1643,7 @@ export class TrajectoryDraw implements Draw {
       this.filled = false;
     }
     if (this.clocks === null && this.filled) return false;
-    const P = this.pieces.begin(this.line ? 2 * plan.members.length : 0);
+    const P = this.pieces.begin(this.drawsLine ? 2 * plan.members.length : 0);
     const hp = this.heads?.position;
     const hc = this.heads?.color;
     const gp = this.glow?.position;
@@ -1891,8 +1659,6 @@ export class TrajectoryDraw implements Draw {
       const rev = revealTrajectory(tc, this.clock, q, this.spec, Math.fround);
       this.ranges.data.set(rev.range, 4 * t);
       const isHi = t === h;
-      // every revolution draws, also where all revolutions have the same positions and coincide, as the
-      // line that the evaluator returns holds every revolution (rule `revolutions`)
       if (rev.revolutions !== null) {
         const r = isHi ? hi : base;
         r[0] = Math.min(r[0], rev.revolutions[0]);
@@ -1901,9 +1667,9 @@ export class TrajectoryDraw implements Draw {
       const width = isHi ? this.hiWidth : this.width;
       const alpha = fadeNow * (isHi ? this.hiOpacity : this.alphas !== null ? this.alphas.data[4 * t]! : this.opacity);
       const tapered = this.fraction > 0 && rev.loop !== null;
-      if (this.line) {
+      if (this.drawsLine) {
         for (const piece of rev.pieces) {
-          const o = PIECE * this.pieces.n++;
+          const o = PIECE_FLOATS * this.pieces.n++;
           piece.forEach((v, e) => {
             this.geo.vertex(t, v, P, o + 3 * e);
             this.colorAt(t, v, P, o + 6 + 4 * e);
@@ -1921,7 +1687,6 @@ export class TrajectoryDraw implements Draw {
         heads++;
         if (gp !== undefined && glowValues !== null) {
           const v = rev.head;
-          // the head sits on sample k, or on k + 1 at the end of its segment, e.g. at the end of the trajectory
           const k = 'sample' in v ? v.sample : v.w >= 1 ? v.k + 1 : v.k;
           if (glowValues[this.set.start(t) + k]! > 0) this.geo.vertex(t, v, gp.array as Float32Array, 3 * glows++);
         }
@@ -1938,7 +1703,6 @@ export class TrajectoryDraw implements Draw {
     return true;
   }
 
-  /** The vertices of the drawn polyline of trajectory `t`, as rules `polyline`, `trail-wrap`, and `revolutions` give them, for a fill. */
   private fillTrajectory(t: number, tc: TrajectoryClock | null, loop: number | null, out: number[]): void {
     const spec = this.spec;
     const n = spec.revolutions;
@@ -1958,7 +1722,6 @@ export class TrajectoryDraw implements Draw {
     }
   }
 
-  /** The two axes of the plane the fill is laid out in, set by the panel's camera. */
   planeAxes: [number, number] = [0, 1];
 
   private setFill(verts: number[]): void {
@@ -1988,7 +1751,6 @@ export class TrajectoryDraw implements Draw {
 
   extend(): void {}
 
-  /** The colorbar of a colormapped layer, with the highlighted or single member marked on it, and the kernel's band. */
   colorbar(): Colorbar | null {
     const spec = this.color;
     if (spec === undefined || typeof spec === 'string' || isThreshold(spec)) return null;
@@ -2024,7 +1786,6 @@ export class TrajectoryDraw implements Draw {
   }
 }
 
-/** Appends the triangles that shade the part of the segment from `a` to `b` above the line y = base, as x, y pairs. */
 export function fillSegment(a: [number, number], b: [number, number], base: number, out: number[]): void {
   const [x0, y0] = a;
   const [x1, y1] = b;
@@ -2036,25 +1797,18 @@ export function fillSegment(a: [number, number], b: [number, number], base: numb
     quad(x0, y0, x1, y1);
     return;
   }
-  // the segment crosses the base line between its ends
   const xc = x0 + ((base - y0) / (y1 - y0)) * (x1 - x0);
   if (up0) out.push(x0, base, x0, y0, xc, base);
   else out.push(xc, base, x1, y1, x1, base);
 }
 
-// points layers
-
-/** A points layer (rule `points`): the drawn samples of its members as markers, from the evaluator's answer at each frame. */
 class PointsDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
   private readonly sprites: MarkerSprites;
   private readonly layer: PointsLayer;
-  /** The color of every point, or of each sample of the set by its index in storage, three floats per sample. */
   private readonly coloring: Coloring;
-  /** True when what the layer draws does not change with the clock. */
   readonly isStatic: boolean;
-  /** The members that the points were filled for, or null before the first fill. */
   private members: number[] | null = null;
 
   constructor(ctx: DrawContext, plan: PointsPlan & { set: SetData }, key: string) {
@@ -2063,7 +1817,6 @@ class PointsDraw implements Draw {
     this.layer = layer;
     const m = layer.marker ?? {};
     this.coloring = coloring(themedSpec(plan.color, ctx.theme), plan.set, hexRgb(ctx.theme.foreground));
-    // a fixed color is drawn into the texture, and a color per sample tints a white texture
     const fill = plan.color === undefined ? ctx.theme.foreground : typeof plan.color === 'string' ? plan.color : undefined;
     const tinted = this.coloring.kind === 'sample';
     this.sprites = new MarkerSprites(themedMarker({ ...m, color: fill }, ctx.theme), typeof m.size === 'number' ? m.size : 4, tinted);
@@ -2084,7 +1837,6 @@ class PointsDraw implements Draw {
     this.sprites.setOpacity(opacityAt(this.layer.opacity, s) * opacityAt(m.opacity, s));
     if (typeof m.size === 'object' || typeof m.edge_width === 'object')
       this.sprites.setSize(sizeAt(m.size, s, 4), m.edge_width === undefined ? undefined : numberAt(m.edge_width, s, 0));
-    // a layer that the clock does not change is filled again only for new members, e.g. after a slider moved the member that an input selects
     const old = this.members;
     const same = old !== null && (plan.members === old || (plan.members.length === old.length && plan.members.every((t, i) => t === old[i])));
     if (this.isStatic && same) return;
@@ -2119,18 +1871,12 @@ class PointsDraw implements Draw {
   }
 }
 
-// label layers
-
-/** A label layer (rule `label`). It does not draw anything in GL, and the panel area paints its text at the anchor that `update` finds. */
 class LabelDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
   readonly layer: LabelLayer;
-  /** The anchor in the display frame at the last frame, or null on the screen or when it does not resolve. */
   at: THREE.Vector3 | null = null;
-  /** The box of the text about its anchor, as `layerLabelBox` estimates it. */
   readonly box: [number, number, number, number] | null;
-  /** The opacity of the text at the last frame. */
   opacity = 1;
 
   constructor(layer: LabelLayer, key: string) {
@@ -2150,35 +1896,27 @@ class LabelDraw implements Draw {
   dispose(): void {}
 }
 
-// body layers
+const imageDecodes = new WeakMap<Uint8Array, Promise<THREE.Texture>>();
+const decodedTextures = new WeakMap<Uint8Array, THREE.Texture>();
 
-/** The textures of body images. A file is decoded once per typed array that holds its bytes, and its texture is kept for the page's life. */
-const images = new WeakMap<Uint8Array, Promise<THREE.Texture>>();
-/** The textures of `images` that are decoded, which a draw shows from its first frame. */
-const decoded = new WeakMap<Uint8Array, THREE.Texture>();
-
-/** Decodes the image file held by an array of `uint8` bytes (section 2.11) into a texture. */
 function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
-  let t = images.get(bytes);
+  let t = imageDecodes.get(bytes);
   if (t === undefined) {
     t = (async () => {
       const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      // a Blob does not take a view of a SharedArrayBuffer, e.g. of the memory of a WebAssembly module that threads share
-      const unshared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
-      const bitmap = await createImageBitmap(new Blob([unshared], { type }), { imageOrientation: 'flipY' });
+      const notShared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
+      const bitmap = await createImageBitmap(new Blob([notShared], { type }), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
-      // Sampled pixel by pixel from one level, as matplotlib draws a photograph: an image about the size it is shown at stays as
-      // crisp as its own pixels wherever the body falls between two device pixels, where a linear blend would soften it.
       texture.generateMipmaps = false;
       texture.minFilter = THREE.NearestFilter;
       texture.magFilter = THREE.NearestFilter;
       texture.flipY = false;
       texture.colorSpace = THREE.NoColorSpace;
       texture.needsUpdate = true;
-      decoded.set(bytes, texture);
+      decodedTextures.set(bytes, texture);
       return texture;
     })();
-    images.set(bytes, t);
+    imageDecodes.set(bytes, t);
   }
   return t;
 }
@@ -2188,9 +1926,7 @@ class BodyDraw implements Draw {
   readonly group = new THREE.Group();
   readonly label: string | null;
   readonly size: number;
-  /** The body's position at the last frame, for its label, or null when the reference does not match any set. */
   at: THREE.Vector3 | null = null;
-  /** True when the body's label was hidden under the label or the disc of another body when the labels were last placed. */
   collided = false;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
@@ -2198,9 +1934,7 @@ class BodyDraw implements Draw {
   private readonly scratch = new Float64Array(3);
   private capacity = 0;
   private readonly layer: BodyLayer;
-  /** Resolves when the body's image is ready to draw or could not be read, or at once for a body without an image. */
   readonly ready: Promise<void>;
-  /** Why the body's image could not be read, which `update` throws at every frame, or null. */
   private imageError: TychoError | null = null;
 
   constructor(ctx: DrawContext, layer: BodyLayer, key: string, onImage: () => void = () => undefined) {
@@ -2231,12 +1965,11 @@ class BodyDraw implements Draw {
     this.point.frustumCulled = false;
     const image = body?.image;
     if (image !== undefined) {
-      // the image is drawn in place of the disc, once it is decoded (section 2.11)
       const m = this.point.material as THREE.PointsMaterial;
       m.color.setRGB(1, 1, 1);
       m.alphaTest = 0.01;
       const bytes = ctx.geometry.bytes(image);
-      m.map = decoded.get(bytes) ?? null;
+      m.map = decodedTextures.get(bytes) ?? null;
       if (m.map === null) {
         this.point.visible = false;
         this.ready = imageTexture(bytes).then(
@@ -2260,11 +1993,6 @@ class BodyDraw implements Draw {
     this.group.add(this.trail, this.point);
   }
 
-  /**
-   * Rule L4 as `bodyLayer` in evaluate/layers.ts evaluates it, from the positions kept per revolution by the
-   * geometry cache. A frame blends the point and the two trail ends, copies the samples between them,
-   * and uploads only the vertices it draws.
-   */
   update(env: LayerEnv, layer: BodyLayer, reference: PanelPlan['reference']): void {
     if (this.imageError !== null) throw this.imageError;
     const opacity = opacityAt(this.layer.opacity, timeAt(env.clock, env.q));
@@ -2317,7 +2045,6 @@ class BodyDraw implements Draw {
     if (this.at !== null) box.expandByPoint(this.at);
   }
 
-  /** Hides a body drawn as an image while its position is outside the view, as matplotlib clips an annotation box (section 2.11). */
   clip(camera: THREE.Camera): void {
     if (!this.hasImage || this.at === null) return;
     const v = this.at.clone().project(camera);
@@ -2338,9 +2065,6 @@ class BodyDraw implements Draw {
   }
 }
 
-// arrow layers
-
-/** The arrows of an arrow layer, as a shaft and a head per member, drawn in screen space from instance buffers shared by both. */
 class ArrowDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -2360,8 +2084,8 @@ class ArrowDraw implements Draw {
         value: new THREE.Vector4(...hexRgb(themed(layer.color ?? ctx.theme.foreground, ctx.theme)), typeof layer.opacity === 'number' ? layer.opacity : 1),
       },
       uWidth: { value: layer.width ?? 1 },
-      uHead: { value: layer.head?.size ?? ARROWHEAD_SIZE },
-      uHeadWidth: { value: ARROWHEAD_WIDTH },
+      uHead: { value: layer.head?.size ?? DEFAULT_ARROWHEAD_SIZE },
+      uHeadWidth: { value: ARROWHEAD_WIDTH_PER_LENGTH },
     };
     this.buffer = this.allocate(plan.set.trajectories);
     const head = new THREE.InstancedBufferGeometry();
@@ -2383,7 +2107,6 @@ class ArrowDraw implements Draw {
     return g;
   }
 
-  /** Rule L7 as `arrowLayer` in evaluate/layers.ts evaluates it, on the clocks that the geometry cache keeps for the set. */
   update(env: LayerEnv, plan: ArrowPlan & { set: SetData }): void {
     if (typeof plan.layer.opacity === 'object')
       (this.shaft.material.uniforms.uColor!.value as THREE.Vector4).w = opacityAt(plan.layer.opacity, timeAt(env.clock, env.q));
@@ -2426,13 +2149,6 @@ class ArrowDraw implements Draw {
   }
 }
 
-// inset boxes
-
-/**
- * The corners, in CSS pixels from the host panel's top left corner, of what a 2d camera shows in the target panel, i.e. the rectangle `view` in
- * the target panel's display frame, mapped by `map` into the host's display frame, stretched as the host camera stretches it, and projected by the
- * host camera onto a panel of `w` by `h` pixels. Null when a corner is behind a perspective camera.
- */
 export function outlineCorners(
   map: InsetBoxLayerResult & { origin: Vec3; axes: [Vec3, Vec3, Vec3] },
   view: PlaneView,
@@ -2463,11 +2179,6 @@ export function outlineCorners(
   return out as [[number, number], [number, number], [number, number], [number, number]];
 }
 
-/**
- * An inset box, the outline of what another panel shows (rule `inset-box`). Its map from the target frame is evaluated at the clock in `update`, and the ring is laid out
- * in `place` from the target camera's visible rectangle at the same frame, after every camera of the panel area has moved.
- */
-/** The id of the shown panel whose window an inset box outlines, or null when the layout does not show its declared panel or the reference does not resolve. */
 export function insetBoxShownPanel(map: InsetBoxLayerResult | null): string | null {
   return map?.origin == null ? null : map.shown_panel;
 }
@@ -2496,19 +2207,17 @@ class InsetBoxDraw implements Draw {
     this.map = insetBoxLayer(env, this.layer, reference);
   }
 
-  /** The shown panel whose window the inset box outlines, or null when the layout does not show its declared panel or the reference does not resolve to a trajectory. */
   get target(): string | null {
     return insetBoxShownPanel(this.map);
   }
 
-  /** Lays the ring out on panel `host` from what the target panel `target` shows, or hides it when `target` is not a 2d camera's panel. */
   place(host: PanelRender, target: PanelRender | undefined): void {
     const map = this.map;
     let tri: number[] = [];
     const { w, h } = host.rect;
     if (map?.origin != null && map.axes !== null && target?.view != null && target.error === null && target.cameraSpec.kind === '2d') {
       const corners = outlineCorners({ ...map, origin: map.origin, axes: map.axes }, target.view, target.cameraSpec, host.drawn, host.cameraSpec, w, h);
-      const look = { width: this.layer.width ?? 1, minSize: this.layer.min_size ?? OUTLINE_MIN_SIZE, dash: this.layer.dash };
+      const look = { width: this.layer.width ?? 1, minSize: this.layer.min_size ?? DEFAULT_OUTLINE_MIN_SIZE, dash: this.layer.dash };
       if (corners !== null) tri = outlineTriangles(corners, w, h, look);
     }
     const n = tri.length / 2;
@@ -2540,34 +2249,19 @@ class InsetBoxDraw implements Draw {
   }
 }
 
-// axes and grid
-
-/**
- * Lines of an axes or a grid layer. Under a 2d camera, axes spanning the view and every grid
- * follow the visible rectangle and are laid out again whenever it moves. Under a 3d camera the
- * grid is a plane without an edge, see grid.ts. The three axes are laid out from the origin and
- * the fitted box, both ways when they span the view.
- */
 class MarkDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
   readonly kind: 'axes' | 'grid';
-  /** Laid out from the visible rectangle of a 2d camera, on every camera change. */
   readonly follows: boolean;
-  /** Axes drawn both ways through the origin. */
   readonly full: boolean;
-  /** True when the mark gives tick numbers under a 2d camera, i.e. for axes spanning the view or a grid with labels. */
   readonly ticks: boolean;
-  /** An axes layer with `"span": "box"`, which the panel area paints around the plot rather than in GL (section 2.11). */
   readonly box: MarkLayer | null;
   private readonly theme: Theme;
   private readonly lines: THREE.LineSegments;
   private shown = '';
-  /** A grid without numbers under an equal aspect, whose cells are square. */
   private readonly square: boolean;
-  /** The grid under a 3d camera. */
   readonly plane: GridPlane | null;
-  /** Axis tips, for the labels of axes laid out from the box. */
   tips: THREE.Vector3[] = [];
 
   constructor(ctx: DrawContext, layer: MarkLayer, cam: Camera, key: string) {
@@ -2613,11 +2307,9 @@ class MarkDraw implements Draw {
       col.push(...rgb, alpha, ...rgb, alpha);
     };
     if (this.kind === 'axes') {
-      // under a free aspect each axis is as long as a round fraction of the box along it, or of the box's largest side where it is flat.
-      // The lengths are taken in the stretched box and divided by the stretch, which the scene's scale applies again
       const seen = size.clone().multiply(stretch);
       const most = Math.max(seen.x, seen.y, seen.z, 1e-9);
-      const len = (e: number) => niceStep(freeAspect(cam) && e > 1e-9 * most ? e : most, 2);
+      const len = (e: number) => niceStep(freeAspect(cam) && e > ROUNDING_OF_MAGNITUDE * most ? e : most, 2);
       const fg = hexRgb(this.theme.foreground);
       this.tips = [
         new THREE.Vector3(len(seen.x) / stretch.x, 0, 0),
@@ -2627,17 +2319,16 @@ class MarkDraw implements Draw {
       for (const tip of this.tips) add(this.full ? tip.clone().negate() : new THREE.Vector3(), tip, fg, 0.8);
     } else if (this.plane !== null && cam.kind === '3d') {
       const { right, up, normal } = cameraBasis({ kind: '2d', plane: cam.up === 'x' ? 'yz' : cam.up === 'y' ? 'xz' : 'xy' });
-      // the grid lies at 0 along the normal axis when the data spans 0 there, else through the center of the data
       const k = Math.abs(normal.x) > 0.5 ? 'x' : Math.abs(normal.y) > 0.5 ? 'y' : 'z';
       const axis = new THREE.Vector3();
       axis[k] = 1;
-      this.plane.place(right, up, axis, box.min[k] <= 0 && box.max[k] >= 0 ? 0 : center[k], niceStep(ext, 8), stretch);
+      const spansZero = box.min[k] <= 0 && box.max[k] >= 0;
+      this.plane.place(right, up, axis, spansZero ? 0 : center[k], niceStep(ext, 8), stretch);
       return;
     }
     this.set(pos, col);
   }
 
-  /** Lays the lines out across a 2d camera's visible rectangle, unless they are already laid out for it. */
   follow(v: PlaneView, cam: Camera & { kind: '2d' }): void {
     if (!this.follows) return;
     const stepX = this.square ? Math.min(v.stepX, v.stepY) : v.stepX;
@@ -2676,22 +2367,9 @@ class MarkDraw implements Draw {
   }
 }
 
-// panels
+const DRAG_REBUILD_GAP_MS = 100;
+const REFINE_AFTER_DRAG_MS = 150;
 
-/**
- * A quad over the viewport that copies a panel's region of the underlay back pixel for pixel. The
- * fragment at window position (x, y) takes the texel at (x, y), hence sampling and filtering cannot
- * shift or blur it.
- */
-/** Two underlay rebuilds closer than this, in milliseconds, are a drag. */
-const DRAG_MS = 100;
-/** How long after the last coarse rebuild the underlays are drawn again with antialiasing, in milliseconds. */
-const REFINE_MS = 150;
-
-/**
- * A render target of `width` by `height` device pixels for copies pixel for pixel, multisampled when `samples` is above 0. It
- * has a stencil, for flat layers, which three attaches together with a depth buffer.
- */
 function pixelTarget(width: number, height: number, samples: number): THREE.WebGLRenderTarget {
   return new THREE.WebGLRenderTarget(width, height, {
     samples,
@@ -2720,10 +2398,6 @@ function blitPass(): { scene: THREE.Scene; camera: THREE.Camera; material: THREE
   return { scene, camera: new THREE.OrthographicCamera(), material };
 }
 
-/**
- * Whether a camera's world or projection matrix differs from `seen`, which then holds both. The test
- * covers any pan, zoom, rotation, fit, or change of aspect, however the camera was moved.
- */
 export function cameraMoved(camera: THREE.Camera, seen: Float64Array): boolean {
   camera.updateMatrixWorld();
   const a = camera.matrixWorld.elements;
@@ -2736,7 +2410,6 @@ export function cameraMoved(camera: THREE.Camera, seen: Float64Array): boolean {
   return moved;
 }
 
-/** Whether two regions (x, y, width, height) of the underlay share a pixel. A region that was never set, at -1, shares none. */
 export function overlaps(a: THREE.Vector4, b: THREE.Vector4): boolean {
   return a.x < b.x + b.z && b.x < a.x + a.z && a.y < b.y + b.w && b.y < a.y + a.w;
 }
@@ -2745,78 +2418,46 @@ type AnyCamera = THREE.OrthographicCamera | THREE.PerspectiveCamera;
 
 class PanelRender {
   readonly id: string;
-  /** The layers that move with the clock, drawn every frame. */
   readonly scene = new THREE.Scene();
-  /**
-   * The bottom run of layers that do not take a reading, drawn once into `underlay` and copied back
-   * every frame until the camera, the panel's size, or the layers' members, highlight, or selection change, or another panel draws
-   * its own static layers over the panel's region of the underlay.
-   */
   readonly staticScene = new THREE.Scene();
-  /** The panel's region of the panel area's underlay, in device pixels, when its static layers were last copied there. */
   readonly underlay = new THREE.Vector4(-1, -1, -1, -1);
   underlayDirty = true;
-  /** The keys of the draws in `staticScene`, to detect a change of the run when the panel is planned again. */
   staticKey = '';
-  /** When the underlay was last drawn again, in milliseconds. */
   rebuiltAt = -Infinity;
-  /** The underlay was drawn without antialiasing, during a drag, and is drawn again with it once the drag stops. */
   coarse = false;
-  /** The camera's world and projection matrices when the underlay was drawn. */
   readonly cameraSeen = new Float64Array(32);
   camera: AnyCamera = new THREE.OrthographicCamera();
   cameraSpec: Camera = { kind: '2d', plane: 'xy' };
   controls: OrbitControls | null = null;
   element: HTMLElement | null = null;
-  /** Text over the panel: tick numbers, axis titles, and body labels. */
   labels: HTMLElement | null = null;
-  /** The header and the colorbars over the panel, which its labels are kept clear of. */
   clearance: Clearance = { header: 0, bars: null };
   plan: PanelPlan | null = null;
   error: string | null = null;
   readonly draws = new Map<number, Draw>();
-  /** The part of the panel the camera draws into, inside the declared panel's margin, in pixels of the panel area. */
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  /** The panel's tile on the panel area, margin included. */
   outer: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  /** The window of a camera with keyframes at the last frame, or null. */
   window: CameraWindow | null = null;
-  /** The camera was moved to a window of its keyframes and has not been fitted since. */
   atWindow = false;
-  /** What the panel draws, as far as the fit depends on it. A change refits the camera. */
   content = '';
-  /** Whether the next plan leaves the camera where it is when what the panel draws changed, as for a scene shown with its views kept. */
   keepView = false;
   needsFit = true;
   userMoved = false;
   fitting = false;
-  /** Half the width and half the height of the orthographic view, at zoom 1. */
   halfWidth = 1;
   halfHeight = 1;
-  /** The box the camera was last fitted to, before a 3d camera's stretch. */
   box: THREE.Box3 | null = null;
-  /** The point the fit aimed the camera at, which a 3d camera turns about while it has no controls. */
   readonly target = new THREE.Vector3();
-  /** The angle in radians by which the clock has turned a 3d camera since the fit. */
   turned = 0;
-  /** What a 2d camera showed at the last frame, or null under a 3d camera. */
   view: PlaneView | null = null;
-  /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
   board = false;
-  /**
-   * Where the user left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again.
-   * The views are forgotten by `refit`, hence by a scene that is shown without `keepView`, and when the panel shows another declared panel
-   * or gets another camera without the camera switch.
-   */
   readonly keptViews = new Map<string, KeptView>();
-  /** The transition of the camera switch that is running, or null. */
   transition: Transition | null = null;
 
   constructor(id: string) {
     this.id = id;
   }
 
-  /** The camera that the panel is drawn with, which is the camera of the transition of the camera switch while it runs. */
   get drawn(): AnyCamera {
     return this.transition?.camera ?? this.camera;
   }
@@ -2824,7 +2465,32 @@ class PanelRender {
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
 
-/** A camera that the user moved, as it is kept while the panel shows another camera of the camera switch. */
+function keepOtherPointerKindFromControls(c: OrbitControls): void {
+  const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
+  const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
+  const kept = new Set<number>();
+  let touch = false;
+  own._onPointerDown = (e) => {
+    if (own._pointers.length === 0) touch = e.pointerType === 'touch';
+    else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
+    kept.delete(e.pointerId);
+    down(e);
+  };
+  own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
+  own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+}
+
+function raiseZoomSpeedForDragAlone(c: OrbitControls): void {
+  const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
+  const dolly = controls._handleMouseMoveDolly?.bind(c);
+  if (dolly === undefined) return;
+  controls._handleMouseMoveDolly = (e) => {
+    c.zoomSpeed = ZOOM_SPEED_DOUBLING_PER_100_PX;
+    dolly(e);
+    c.zoomSpeed = 1;
+  };
+}
+
 interface KeptView {
   camera: AnyCamera;
   target: THREE.Vector3;
@@ -2834,39 +2500,25 @@ interface KeptView {
   atWindow: boolean;
 }
 
-/** What a camera shows, in the terms that are blended between two cameras in the transition of the camera switch. */
 interface TransitionView {
-  /** The point that the camera looks at, in the display frame, i.e. before the stretch. */
   center: THREE.Vector3;
   quaternion: THREE.Quaternion;
-  /** Half the height of the view at the center. */
   half: number;
-  /** The width of the view over its width under an equal aspect, which is not 1 under a free aspect. */
   across: number;
-  /** The vertical field of view in degrees. An orthographic camera is taken as a perspective camera of `ORTHO_FOV`. */
   fov: number;
   stretch: THREE.Vector3;
 }
 
 interface Transition {
   from: TransitionView;
-  /** The time of the first frame in milliseconds, or null before it. */
   start: number | null;
-  /** What the last frame showed, or null before the first frame. */
   view: TransitionView | null;
   camera: THREE.PerspectiveCamera;
 }
 
-/** How long the transition of the camera switch takes, in milliseconds. */
 export const TRANSITION_MS = 300;
-/**
- * The field of view, in degrees, of the perspective camera that is drawn with in place of an orthographic camera during a transition. A
- * point that is as far in front of the center as the view is high is then drawn within a thousandth of the height of the view from its
- * place.
- */
-const ORTHO_FOV = 0.02;
+const ORTHO_STAND_IN_FOV = 0.02;
 
-/** What `camera` shows of a panel whose width over height is `aspect`, when it looks at `target` and the scenes are scaled by `stretch`. */
 function transitionView(camera: AnyCamera, target: THREE.Vector3, stretch: THREE.Vector3, aspect: number): TransitionView {
   camera.updateMatrixWorld();
   const sight = camera.getWorldDirection(new THREE.Vector3());
@@ -2879,10 +2531,9 @@ function transitionView(camera: AnyCamera, target: THREE.Vector3, stretch: THREE
   }
   const half = (camera.top - camera.bottom) / (2 * camera.zoom);
   const across = (camera.right - camera.left) / (2 * camera.zoom * half * aspect);
-  return { center, quaternion, half, across, fov: ORTHO_FOV, stretch: stretch.clone() };
+  return { center, quaternion, half, across, fov: ORTHO_STAND_IN_FOV, stretch: stretch.clone() };
 }
 
-/** The view at the fraction `s` of the way from `a` to `b`. */
 function blendViews(a: TransitionView, b: TransitionView, s: number): TransitionView {
   return {
     center: a.center.clone().lerp(b.center, s),
@@ -2894,10 +2545,6 @@ function blendViews(a: TransitionView, b: TransitionView, s: number): Transition
   };
 }
 
-/**
- * Places `camera` to show `view` on a panel whose width over height is `aspect`. Everything within `reach` of the center lies between its
- * near and far planes.
- */
 function showView(camera: THREE.PerspectiveCamera, view: TransitionView, aspect: number, reach: number): void {
   const dist = view.half / Math.tan((view.fov * Math.PI) / 360);
   const sight = new THREE.Vector3(0, 0, -1).applyQuaternion(view.quaternion);
@@ -2908,78 +2555,43 @@ function showView(camera: THREE.PerspectiveCamera, view: TransitionView, aspect:
   camera.near = Math.max(dist - reach, dist / 1000);
   camera.far = dist + reach;
   camera.updateProjectionMatrix();
-  // under a free aspect the width of the view is scaled alone
   camera.projectionMatrix.elements[0]! /= view.across;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   camera.updateMatrixWorld();
 }
 
-/** A 3d camera turns with the clock when it has a nonzero turn. */
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
-/** The largest elevation in radians at which a 3d camera with keyframes stands (rule `camera-keyframes-3d`). */
-const POLE = Math.PI / 2 - 1e-10;
+const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
+const LOOK_AT_POLE_NUDGE = 1e-4;
 
 export class PanelAreaRenderer implements ContextHolder {
-  /**
-   * The canvas drawn on. A canvas keeps its first WebGL context for good, hence a later context is made on a new canvas, which
-   * takes this one's place in the page.
-   */
   canvas: HTMLCanvasElement;
-  /** Called when the panel area should be drawn again, e.g. when the user moves a camera. */
   onChange: () => void = () => undefined;
-  /** Called when the browser takes the WebGL context, or gives back one that it took. */
   onContext: () => void = () => undefined;
-  /** three's renderer on the WebGL context of `canvas`, or null before the first draw and after a release. */
   private gl: THREE.WebGLRenderer | null = null;
-  /** Whether `canvas` was given a WebGL context. */
   private canvasUsed = false;
   private readonly preserveDrawingBuffer: boolean;
   private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
-  /** The draws and the shared buffers of the scene drawn before `setScene`, which are disposed of after the next frame. */
   private readonly retired: { dispose(): void }[] = [];
   private lastState: State | null = null;
   private size = { w: 0, h: 0, ratio: 0 };
   private readonly background: THREE.Color;
 
-  /**
-   * Draws each panel's bottom run of layers that do not take a reading once, and copies it back every
-   * frame. When it is off, every layer is drawn every frame, as the reference the cache is compared with.
-   */
   cacheStatic: boolean;
-  /**
-   * Draws an underlay without antialiasing when it was drawn again less than DRAG_MS before, as
-   * every frame of a slider or camera drag does, and with antialiasing REFINE_MS after the drag stops.
-   * It is off for a video export, whose frames must all be finished.
-   */
   coarseDrags: boolean;
-  /**
-   * Moves the camera of a panel from one choice of the camera switch to the next in a transition of TRANSITION_MS. It is off for a video
-   * export, whose frames are functions of the state, and for a person who asked for reduced motion.
-   */
   transitions: boolean;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly blit: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
-  /** Every panel's static layers, each panel in a separate region at the same pixels as on the canvas. */
   private underlay: THREE.WebGLRenderTarget | null = null;
-  /**
-   * Where a panel's static layers are drawn with antialiasing before they are copied into the
-   * underlay, as large as the largest panel. Reading the antialiased canvas back instead gives, in
-   * Chrome, the right pixels only for the last panel drawn in a frame, and stale pixels for the others.
-   */
   private scratch: THREE.WebGLRenderTarget | null = null;
   private readonly viewport = new THREE.Vector4();
-  /** The canvas's viewport and scissor in CSS pixels, as they were set for the panel being drawn. */
   private readonly cssViewport = new THREE.Vector4();
   private readonly cssScissor = new THREE.Vector4();
   private readonly buffer = new THREE.Vector2();
   private readonly region = new THREE.Box2();
   private readonly corner = new THREE.Vector2();
 
-  /**
-   * The option `preserveDrawingBuffer` is set for a canvas that is read back after the frame, as in a
-   * video export. It is left off for a page, which spares the compositor a copy of the canvas every frame.
-   */
   constructor(
     canvas: HTMLCanvasElement,
     scene: Scene,
@@ -2987,7 +2599,6 @@ export class PanelAreaRenderer implements ContextHolder {
     options: { preserveDrawingBuffer?: boolean; cacheStatic?: boolean; coarseDrags?: boolean; transitions?: boolean; theme?: Theme } = {},
   ) {
     this.canvas = canvas;
-    // colors are sRGB as the page gives them, written unconverted
     THREE.ColorManagement.enabled = false;
     this.preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
     this.cacheStatic = options.cacheStatic ?? true;
@@ -2999,20 +2610,14 @@ export class PanelAreaRenderer implements ContextHolder {
     this.ctx = { scene, geometry, shared: new Shared(), theme, disc: discTexture() };
   }
 
-  /** Whether the renderer holds a WebGL context, which may be lost. */
   get connected(): boolean {
     return this.gl !== null;
   }
 
-  /** Whether the renderer holds a WebGL context that is not lost, i.e. whether a draw reaches the canvas. */
   get live(): boolean {
     return this.gl !== null && !this.gl.getContext().isContextLost();
   }
 
-  /**
-   * Makes a WebGL context to draw on, unless the renderer holds one that is not lost. The panels keep their cameras, their controls,
-   * and their draws, which three uploads to the new context at the next draw. Throws when the browser cannot make a WebGL context.
-   */
   connect(): void {
     if (this.live) return;
     this.release();
@@ -3022,14 +2627,10 @@ export class PanelAreaRenderer implements ContextHolder {
       this.canvas = fresh;
     }
     this.canvasUsed = true;
-    // the stencil serves flat layers (section 2.11)
     const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, stencil: true, preserveDrawingBuffer: this.preserveDrawingBuffer });
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.autoClear = false;
     const canvas = this.canvas;
-    // The browser may take the context, e.g. for a newer one beyond its limit. Every draw and the shared geometries are disposed of while
-    // the context is lost, and the next frame builds the draws again. Disposed of later, on the context that the browser gave back, three
-    // would delete their buffers and textures of the lost one, which is a WebGL error. three draws a geometry again after it was disposed of.
     canvas.addEventListener('webglcontextlost', () => {
       if (this.canvas !== canvas || this.gl === null) return;
       this.retireDraws();
@@ -3037,8 +2638,6 @@ export class PanelAreaRenderer implements ContextHolder {
       this.ctx.shared.dispose();
       this.onContext();
     });
-    // The browser may give a context back, e.g. once another one on the page is collected. three restores it without the targets made
-    // on it, hence every underlay is drawn again. A context given back after the renderer let go of it would be held until collection.
     canvas.addEventListener('webglcontextrestored', () => {
       if (this.canvas !== canvas || this.gl === null) {
         canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -3052,25 +2651,21 @@ export class PanelAreaRenderer implements ContextHolder {
     this.size = { w: 0, h: 0, ratio: 0 };
   }
 
-  /** Frees the WebGL context, and with it everything the panels hold on the GPU, for `connect` to make a new one. */
   release(): void {
     const gl = this.gl;
     if (gl === null) return;
     this.gl = null;
     this.dropTargets();
     gl.dispose();
-    // free the context now rather than at collection, since a page may hold only a few
     if (!gl.getContext().isContextLost()) gl.forceContextLoss();
   }
 
-  /** Forgets the underlay and the scratch target, which went with the context, so that the next draw makes them and every panel's static layers again. */
   private dropTargets(): void {
     this.underlay = null;
     this.scratch = null;
     for (const p of this.panels.values()) p.underlayDirty = true;
   }
 
-  /** Draws with `theme` from the next frame on. The cameras stay, and the next plan rebuilds only the draws that take a color from the theme. */
   setTheme(theme: Theme): void {
     this.ctx.theme = theme;
     this.background.setRGB(...hexRgb(theme.background));
@@ -3078,13 +2673,6 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const p of this.panels.values()) p.underlayDirty = true;
   }
 
-  /**
-   * Draws `scene` over `geometry` from the next frame on, in place of the scene drawn so far. The WebGL context, the panels, their
-   * cameras, and their controls stay. The next frame builds every draw again, and the draws of the scene drawn so far are disposed
-   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, as do the
-   * views of `keptViews`, unless its panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted
-   * to what it draws.
-   */
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
     this.retireDraws();
     for (const p of this.panels.values()) {
@@ -3095,7 +2683,6 @@ export class PanelAreaRenderer implements ContextHolder {
     this.ctx = { ...this.ctx, scene, geometry, shared: new Shared() };
   }
 
-  /** Moves the draws of every panel to `retired`, for the next frame to build them again. */
   private retireDraws(): void {
     for (const p of this.panels.values()) {
       for (const d of p.draws.values()) {
@@ -3122,7 +2709,6 @@ export class PanelAreaRenderer implements ContextHolder {
     return p;
   }
 
-  /** Gives a panel the element its camera controls listen on and its labels are written into, or takes it away. */
   bind(pid: string, element: HTMLElement | null): void {
     const p = this.panel(pid);
     if (p.element === element) return;
@@ -3138,12 +2724,10 @@ export class PanelAreaRenderer implements ContextHolder {
     }
   }
 
-  /** Sets the header and the colorbars over a panel, as the viewer measured them, for the labels drawn from the next frame on. */
   setClearance(pid: string, clearance: Clearance): void {
     this.panel(pid).clearance = clearance;
   }
 
-  /** Fits a panel's camera to what it draws at the next frame. How the user moved the camera and the other cameras of the camera switch is forgotten. */
   refit(pid: string): void {
     const p = this.panels.get(pid);
     if (p) {
@@ -3157,26 +2741,15 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const pid of this.panels.keys()) this.refit(pid);
   }
 
-  /**
-   * Whether the viewer has panned or zoomed a panel whose camera has keyframes (rule `camera-keyframes`), so that the panel no longer follows them. A
-   * refit hands the camera back to its keyframes.
-   */
   offKeys(pid: string): boolean {
     const p = this.panels.get(pid);
     return p !== undefined && p.userMoved && p.cameraSpec.keyframes !== undefined;
   }
 
-  /** The panels with a 3d camera and its controls, i.e. those that the keys of a 3d camera move. */
   orbitPanels(): string[] {
     return [...this.panels.values()].filter((p) => p.cameraSpec.kind === '3d' && p.controls !== null).map((p) => p.id);
   }
 
-  /**
-   * Shows a panel of a 3d camera from the side `sign` of the axis `axis` of its display frame, at the distance of the camera
-   * from its target, with the up axis of the camera up the screen. Seen along the up axis, the second axis of the camera's basis
-   * runs up the screen and the first to the right, as in a plot of them, e.g. y and x under the up axis z: the camera then stands
-   * off the axis by a hair, where three's lookAt is undefined.
-   */
   viewFrom(pid: string, axis: 'x' | 'y' | 'z', sign: 1 | -1): void {
     const p = this.panels.get(pid);
     if (p === undefined || p.cameraSpec.kind !== '3d' || p.controls === null) return;
@@ -3185,20 +2758,18 @@ export class PanelAreaRenderer implements ContextHolder {
     const unit = (a: string) => new THREE.Vector3(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
     const dir = unit(axis).multiplyScalar(sign);
     const up = p.cameraSpec.up ?? 'z';
-    if (axis === up) dir.addScaledVector(unit({ x: 'z', y: 'x', z: 'y' }[up]), -sign * 1e-4).normalize();
+    if (axis === up) dir.addScaledVector(unit({ x: 'z', y: 'x', z: 'y' }[up]), -sign * LOOK_AT_POLE_NUDGE).normalize();
     p.camera.position.copy(target).addScaledVector(dir, distance);
     p.camera.lookAt(target);
     p.controls.update();
   }
 
-  /** Turns a panel of a 3d camera about its up axis through its target by `degrees`, as a drag to the right turns it. */
   turnBy(pid: string, degrees: number): void {
     const p = this.panels.get(pid);
     if (p === undefined || p.cameraSpec.kind !== '3d' || p.controls === null) return;
     p.controls.rotateLeft((degrees * Math.PI) / 180);
   }
 
-  /** Disposes of a panel's controls, and keeps the point that they turn the camera about for the controls made next. */
   private dropControls(p: PanelRender): void {
     if (p.controls === null) return;
     p.target.copy(p.controls.target);
@@ -3209,50 +2780,24 @@ export class PanelAreaRenderer implements ContextHolder {
   private makeControls(p: PanelRender): void {
     this.dropControls(p);
     if (p.element === null) return;
-    // the controls take the axis they turn about from the camera's up when they are made, and three makes a camera with up +y
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
     const c = new OrbitControls(p.camera);
-    // three keeps the position of a finger alone, and pairs a finger with any other pressed pointer, whose position it then lacks. a
-    // pointer that is a finger while the first pressed one is not, or the reverse, as a finger during a pull of a pen, is kept from them
-    const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
-    const [down, move, up] = [own._onPointerDown, own._onPointerMove, own._onPointerUp];
-    const kept = new Set<number>();
-    let touch = false;
-    own._onPointerDown = (e) => {
-      if (own._pointers.length === 0) touch = e.pointerType === 'touch';
-      else if ((e.pointerType === 'touch') !== touch) return void kept.add(e.pointerId);
-      kept.delete(e.pointerId);
-      down(e);
-    };
-    own._onPointerMove = (e) => kept.has(e.pointerId) || move(e);
-    own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
+    keepOtherPointerKindFromControls(c);
     c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
     c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
-    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone, and a three without the method zooms a drag at its own speed
-    const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
-    const dolly = controls._handleMouseMoveDolly?.bind(c);
-    if (dolly !== undefined) {
-      controls._handleMouseMoveDolly = (e) => {
-        c.zoomSpeed = DRAG_ZOOM_SPEED;
-        dolly(e);
-        c.zoomSpeed = 1;
-      };
-    }
+    raiseZoomSpeedForDragAlone(c);
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;
-      // the controls follow every pointer from its press on, hence two fingers pan and zoom also when one finger does not
       c.mouseButtons.LEFT = p.board ? null : THREE.MOUSE.PAN;
       c.touches = { ONE: p.board ? null : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
-    // new controls aim the camera at the origin, and a camera that is kept, as across setScene, looks at its target again
     c.target.copy(p.target);
     c.update();
     c.addEventListener('change', () => {
       if (p.fitting) return;
-      // a 3d camera that leaves its keyframes turns about its up axis again
       if (p.cameraSpec.kind === '3d' && p.cameraSpec.keyframes !== undefined) p.camera.up.copy(cameraBasis(p.cameraSpec).up);
       p.userMoved = true;
       this.endTransition(p);
@@ -3261,7 +2806,6 @@ export class PanelAreaRenderer implements ContextHolder {
     p.controls = c;
   }
 
-  /** Leaves the left mouse button and one finger on a panel of a 2d camera to the board of the viewer, or gives them back to the camera. */
   setBoard(pid: string, on: boolean): void {
     const p = this.panel(pid);
     p.board = on;
@@ -3270,17 +2814,12 @@ export class PanelAreaRenderer implements ContextHolder {
     p.controls.touches.ONE = on ? null : THREE.TOUCH.PAN;
   }
 
-  /** What the 2d camera of a panel showed at the last frame, or null for a 3d camera and for a panel that is not drawn yet. */
   plane(pid: string): PanelPlane | null {
     const p = this.panels.get(pid);
     if (p === undefined || p.plan === null || p.view === null || p.rect.w < 1 || p.rect.h < 1) return null;
     return { view: p.view, rect: p.rect, frame: p.plan.display };
   }
 
-  /**
-   * Gives a panel the camera `spec`. With `switched`, the camera was chosen with the camera switch: the camera shown so far is kept
-   * where the user left it, the new camera returns to where the user left it before, and the transition between the two starts.
-   */
   private setCamera(p: PanelRender, spec: Camera, switched = false): void {
     this.dropControls(p);
     const aspect = p.rect.w / Math.max(1, p.rect.h);
@@ -3319,7 +2858,6 @@ export class PanelAreaRenderer implements ContextHolder {
     this.makeControls(p);
   }
 
-  /** Ends the transition of the camera switch on a panel, which is then drawn with its camera. */
   private endTransition(p: PanelRender): void {
     if (p.transition === null) return;
     p.transition = null;
@@ -3329,10 +2867,6 @@ export class PanelAreaRenderer implements ContextHolder {
     p.underlayDirty = true;
   }
 
-  /**
-   * Moves the camera that a panel is drawn with along the transition of the camera switch, at the time `now` in milliseconds. The
-   * transition ends after TRANSITION_MS.
-   */
   private runTransition(p: PanelRender, now = performance.now()): void {
     const f = p.transition;
     if (f === null) return;
@@ -3355,14 +2889,9 @@ export class PanelAreaRenderer implements ContextHolder {
     p.staticScene.scale.copy(view.stretch);
   }
 
-  /**
-   * Draws a panel's static layers into the viewport just set, copied back from the underlay, which
-   * is drawn again first when anything they depend on changed.
-   */
   private drawStatic(p: PanelRender): void {
     if (p.staticScene.children.length === 0) return;
     const gl = this.gl!;
-    // a camera that the clock turns moves at every frame, which would draw the underlay coarse as during a drag
     if (!this.cacheStatic || turns(p.cameraSpec)) {
       gl.render(p.staticScene, p.drawn);
       return;
@@ -3371,7 +2900,6 @@ export class PanelAreaRenderer implements ContextHolder {
     if (this.underlay === null || this.underlay.width !== size.x || this.underlay.height !== size.y) {
       this.underlay?.dispose();
       this.underlay = pixelTarget(size.x, size.y, 0);
-      // the texture of the underlay must exist before a copy into it
       gl.initRenderTarget(this.underlay);
       for (const q of this.panels.values()) q.underlayDirty = true;
     }
@@ -3384,27 +2912,24 @@ export class PanelAreaRenderer implements ContextHolder {
     if (p.underlayDirty) {
       p.underlayDirty = false;
       const now = performance.now();
-      p.coarse = this.coarseDrags && now - p.rebuiltAt < DRAG_MS;
+      p.coarse = this.coarseDrags && now - p.rebuiltAt < DRAG_REBUILD_GAP_MS;
       p.rebuiltAt = now;
       if (p.coarse) {
         this.drawCoarse(p, this.underlay, vp);
         this.scheduleRefine();
       } else this.drawFine(p, this.underlay, vp);
-      // The draw covers the regions of the panels that lay here before, e.g. those that a split with keyframes hid or moved (section 2.11),
-      // which draw their static layers again before they next copy them back, rather than copy this panel's. A panel drawn earlier in
-      // this frame copied its region back before, and the tiles of one frame do not overlap, hence a further frame is not needed.
       for (const q of this.panels.values()) if (q !== p && overlaps(q.underlay, vp)) q.underlayDirty = true;
-      // Leaving a render target, three floors the canvas's viewport and scissor in device pixels, where setViewport and setScissor
-      // round them. At a fractional pixel ratio the rest of the panel would then be drawn a pixel shorter, and shifted by half a
-      // pixel, at every frame that draws the underlay again, hence the panel's own viewport and scissor are set once more.
-      gl.setViewport(gl.getViewport(this.cssViewport));
-      gl.setScissor(gl.getScissor(this.cssScissor));
+      this.restoreViewportFlooredByThree(gl);
     }
     this.blit.material.uniforms.uUnderlay!.value = this.underlay.texture;
     gl.render(this.blit.scene, this.blit.camera);
   }
 
-  /** Draws a panel's static layers straight into its region of `target`, which is not multisampled. */
+  private restoreViewportFlooredByThree(gl: THREE.WebGLRenderer): void {
+    gl.setViewport(gl.getViewport(this.cssViewport));
+    gl.setScissor(gl.getScissor(this.cssScissor));
+  }
+
   private drawCoarse(p: PanelRender, target: THREE.WebGLRenderTarget, r: THREE.Vector4): void {
     const gl = this.gl!;
     target.viewport.copy(r);
@@ -3416,7 +2941,6 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setRenderTarget(null);
   }
 
-  /** Draws every coarse underlay again with antialiasing once REFINE_MS pass without a coarse one. */
   private scheduleRefine(): void {
     if (this.refineTimer !== null) clearTimeout(this.refineTimer);
     this.refineTimer = setTimeout(() => {
@@ -3427,13 +2951,9 @@ export class PanelAreaRenderer implements ContextHolder {
         q.rebuiltAt = -Infinity;
       }
       this.onChange();
-    }, REFINE_MS);
+    }, REFINE_AFTER_DRAG_MS);
   }
 
-  /**
-   * Draws a panel's static layers with antialiasing into the scratch target, which three resolves
-   * after the draw, and copies them into the panel's region `r` of `target`.
-   */
   private drawFine(p: PanelRender, target: THREE.WebGLRenderTarget, r: THREE.Vector4): void {
     const gl = this.gl!;
     let s = this.scratch;
@@ -3449,7 +2969,6 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.render(p.staticScene, p.drawn);
     gl.setRenderTarget(null);
     this.region.min.set(0, 0);
-    // at a fractional pixel ratio, the viewport is rounded up past the end of the drawing buffer
     this.region.max.set(Math.min(r.z, target.width - r.x), Math.min(r.w, target.height - r.y));
     gl.copyTextureToTexture(s.texture, target.texture, this.region, this.corner.set(r.x, r.y));
   }
@@ -3462,7 +2981,6 @@ export class PanelAreaRenderer implements ContextHolder {
     this.panels.delete(p.id);
   }
 
-  /** Re-resolves a panel against a new state, rebuilding only the draws whose inputs changed. */
   private replan(p: PanelRender, state: State): void {
     const scene = this.ctx.scene;
     let plan: PanelPlan;
@@ -3480,10 +2998,8 @@ export class PanelAreaRenderer implements ContextHolder {
     const spec = plan.camera;
     const same = prev !== null && prev.declaredId === plan.declaredId;
     if (!same) p.keptViews.clear();
-    // another camera of the same declared panel of the same scene was chosen with the camera switch
     const switched = same && prev.scope.scene === scene;
     if (!same || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
-    // a new display frame, reference's trajectory set, or trajectory layer's trajectory set refits the camera. otherwise the camera stays where the user left it
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
@@ -3499,7 +3015,6 @@ export class PanelAreaRenderer implements ContextHolder {
         if (lp.kind === 'trajectories') {
           if (lp.set === null) continue;
           const color = `${JSON.stringify(lp.color ?? null)}\0${theme}`;
-          // a fill is laid out in the plane of the camera, and so are the arclengths of a dash under a free aspect
           const free = spec.kind === '2d' && spec.aspect === 'free';
           const plane = lp.layer.fill !== undefined || (lp.layer.dash !== undefined && free) ? String(spec.kind === '2d' ? planeAxes(spec) : [0, 1]) : '';
           key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}\0${plane}`;
@@ -3516,7 +3031,6 @@ export class PanelAreaRenderer implements ContextHolder {
         } else if (lp.kind === 'morph' || lp.kind === 'surface') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
         } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}`;
-        // the axes and the grid are made for the kind and the plane of the camera
         else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
         keep.add(lp.index);
         const old = p.draws.get(lp.index);
@@ -3550,7 +3064,6 @@ export class PanelAreaRenderer implements ContextHolder {
                         : lp.kind === 'surface'
                           ? new SurfaceDraw(this.ctx, lp.layer, key)
                           : new MarkDraw(this.ctx, lp.layer, p.cameraSpec, key);
-        // layers stack in their order, and within a layer its objects in the order they were added
         draw.group.renderOrder = lp.index;
         let k = 0;
         for (const o of draw.group.children) o.renderOrder = 256 * lp.index + k++;
@@ -3570,15 +3083,14 @@ export class PanelAreaRenderer implements ContextHolder {
       d.dispose();
       p.draws.delete(index);
     }
-    // the bottom run of layers that do not take a reading is cached. a static layer above a moving one is drawn live
     const keys: string[] = [];
-    let below = true;
+    let inStaticRun = true;
     for (const lp of plan.layers) {
       const d = p.draws.get(lp.index);
       if (d === undefined) continue;
-      below &&= d instanceof TrajectoryDraw && d.isStatic;
-      (below ? p.staticScene : p.scene).add(d.group);
-      if (below) keys.push(d.key);
+      inStaticRun &&= d instanceof TrajectoryDraw && d.isStatic;
+      (inStaticRun ? p.staticScene : p.scene).add(d.group);
+      if (inStaticRun) keys.push(d.key);
     }
     const staticKey = keys.join('\n');
     if (staticKey !== p.staticKey) {
@@ -3587,7 +3099,6 @@ export class PanelAreaRenderer implements ContextHolder {
     }
   }
 
-  /** Updates a panel's draws for progress `q`. */
   private advance(p: PanelRender, state: State, q: number): void {
     const plan = p.plan;
     if (plan === null) return;
@@ -3616,7 +3127,6 @@ export class PanelAreaRenderer implements ContextHolder {
     }
   }
 
-  /** Fits the camera to every trajectory layer's members (fitBox), or to the bodies when the trajectory layers do not draw anything. */
   private fit(p: PanelRender): void {
     const box = new THREE.Box3();
     const b = p.plan === null ? null : fitBox(p.plan, this.ctx.geometry);
@@ -3626,7 +3136,6 @@ export class PanelAreaRenderer implements ContextHolder {
         if ((d instanceof BodyDraw && d.group.visible) || d instanceof PointsDraw || d instanceof MorphDraw || d instanceof SurfaceDraw) d.extend(box);
     if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
     const spec = p.cameraSpec;
-    // the camera sees the box as stretched by the scale of the panel's scenes
     const k = stretchOf(spec);
     const seen = new THREE.Box3(box.min.clone().multiply(k), box.max.clone().multiply(k));
     const center = seen.getCenter(new THREE.Vector3());
@@ -3644,7 +3153,6 @@ export class PanelAreaRenderer implements ContextHolder {
       cam.zoom = 1;
       cam.position.copy(center).addScaledVector(normal, dist);
     } else {
-      // the narrower half angle of view, which is the horizontal one in a panel taller than wide
       const vertical = (cam.fov * Math.PI) / 360;
       const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
       const dist = (radius / Math.sin(half)) * 1.08;
@@ -3668,10 +3176,6 @@ export class PanelAreaRenderer implements ContextHolder {
     p.atWindow = false;
   }
 
-  /**
-   * Keeps one world unit the same length across and up the screen in an orthographic view. Under a free
-   * aspect the visible rectangle is kept instead, and it is stretched with the panel.
-   */
   private aspect(p: PanelRender): void {
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     const cam = p.camera;
@@ -3685,10 +3189,6 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.updateProjectionMatrix();
   }
 
-  /**
-   * Turns a 3d camera about its up axis through its target to its `auto_rotate` in degrees times the
-   * progress `q` of the loop. The turn adds to where the viewer moved the camera.
-   */
   private autoRotate(p: PanelRender, q: number): void {
     const spec = p.cameraSpec;
     if (spec.kind !== '3d' || spec.auto_rotate === undefined) return;
@@ -3702,7 +3202,6 @@ export class PanelAreaRenderer implements ContextHolder {
     p.turned = angle;
   }
 
-  /** What a 2d camera shows now, and the marks that follow it laid out across it. */
   private follow(p: PanelRender): void {
     const spec = p.cameraSpec;
     p.view = spec.kind === '2d' && p.camera instanceof THREE.OrthographicCamera ? planeView(p.camera, spec, p.rect.w, p.rect.h) : null;
@@ -3710,11 +3209,6 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const d of p.draws.values()) if (d instanceof MarkDraw) d.follow(p.view, spec);
   }
 
-  /**
-   * Draws every panel of `state` at progress `q` in [0, 1) on a panel area of `width` by `height` CSS
-   * pixels. A frame index i sits at q = i / frame_count, and playback draws between two of them. Returns the
-   * message of every panel that could not be drawn.
-   */
   renderAt(state: State, q: number, width: number, height: number, pixelRatio: number): Map<string, string> {
     const gl = this.gl;
     if (gl === null) return new Map();
@@ -3727,7 +3221,6 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const s = timeAt(this.ctx.scene.clock, q);
     const tiles = tile(layoutAt(state.layout, s), { x: 0, y: 0, w, h }, GUTTER);
-    // a parameter panel (rule `parameter-panel`) is drawn by the viewer on a canvas of its own
     const drawn = [...tiles.panels].filter(([pid]) => !isParameterPanel(this.ctx.scene.panels[state.panels[pid]!.panel]!));
     for (const p of [...this.panels.values()]) if (!drawn.some(([pid]) => pid === p.id)) this.disposePanel(p);
     const replan = state !== this.lastState;
@@ -3738,11 +3231,9 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setClearColor(this.background, 1);
     gl.clear();
     gl.setScissorTest(true);
-    // every camera is moved before any panel is drawn, since an outline on one panel shows what another panel's camera shows at this frame
     for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
       const replanned = replan || p.plan === null;
-      // a camera kept across setScene is not fitted at a resize either, e.g. when the new scene changes the margin of its panel
       const kept = replanned && p.keepView;
       if (replanned) this.replan(p, state);
       const rect = inset(outer, p.plan?.declared.margin);
@@ -3765,10 +3256,8 @@ export class PanelAreaRenderer implements ContextHolder {
       for (const lp of p.plan?.layers ?? []) {
         const d = p.draws.get(lp.index);
         if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
-        // the passes of a new aspect are filled in this frame, since a paused viewer is not drawn again
         if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
       }
-      // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
     }
     for (const [pid] of drawn) {
@@ -3778,7 +3267,6 @@ export class PanelAreaRenderer implements ContextHolder {
         errors.set(pid, p.error);
         continue;
       }
-      // a panel faded out entirely is not drawn, rather than drawn under a cover whose edge may fall between two device pixels
       if (rect.w < 1 || rect.h < 1 || opacityAt(p.plan?.declared.opacity, s) <= 0) continue;
       for (const d of p.draws.values()) d.resize?.(rect.w, rect.h);
       for (const d of p.draws.values()) if (d instanceof InsetBoxDraw) d.place(p, d.target === null ? undefined : this.panels.get(d.target));
@@ -3791,7 +3279,6 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     gl.setScissorTest(false);
     this.dropRetired();
-    // a transition of the camera switch is drawn again at the next frame
     for (const [pid] of tiles.panels) {
       if (this.panels.get(pid)?.transition == null) continue;
       this.onChange();
@@ -3800,27 +3287,13 @@ export class PanelAreaRenderer implements ContextHolder {
     return errors;
   }
 
-  /**
-   * The labels of a panel at the last frame, in CSS pixels from the panel's corner. They are the tick
-   * numbers and axis titles of a 2d camera, the axis titles at the tips of axes laid out from the
-   * box, and the body labels beside their discs. A tick number or an axis title under a shown body label is hidden,
-   * since the body label is the name of the disc beside it. One under the shown text of a label layer is hidden as well, since the place of
-   * this text is set in the scene. The title of an axis along the line of sight is hidden, since its tip is drawn
-   * beside the origin. A body label that would cover the colorbars
-   * moves to the other side of its disc, and a label still over them is hidden, since neither text could be read.
-   * A body is ranked above another by its larger disc, or by its earlier body layer when the two discs have the same size. A body label
-   * over the label or the disc of a body ranked above is hidden, and is shown again once it is `LABEL_CLEAR` px clear of both.
-   */
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
-    // the labels are placed by the camera of the panel, which a transition of the camera switch does not draw with
     if (p.plan === null || p.transition !== null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
-    // the tick numbers and the axis titles, which are hidden under a shown body label and under the shown text of a label layer
-    const under: Item[] = [];
+    const ticksAndTitles: Item[] = [];
     const bodies: { item: Item; disc: number[] | null; draw: BodyDraw; index: number }[] = [];
-    // the boxes of the shown texts of the label layers, which the panel area paints
-    const texts: number[][] = [];
+    const labelLayerBoxes: number[][] = [];
     const frame = this.ctx.scene.frames[p.plan.display];
     const names: StaticText[] = frame?.axes ?? ['x', 'y', 'z'];
     const sight = p.camera.getWorldDirection(new THREE.Vector3());
@@ -3846,7 +3319,7 @@ export class PanelAreaRenderer implements ContextHolder {
       for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy)) {
         const item = { ...l, x: l.x + ox, y: l.y + oy, hidden: false };
         items.push(item);
-        under.push(item);
+        ticksAndTitles.push(item);
       }
     }
     for (const [index, d] of p.draws) {
@@ -3855,13 +3328,12 @@ export class PanelAreaRenderer implements ContextHolder {
           const name = axisTitle(names[i], undefined);
           const factor = k.getComponent(i);
           const title = plainText(name) !== '' && factor !== 1 ? withSuffix(name, ` ×${Number(factor.toPrecision(4))}`) : name;
-          under.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
+          ticksAndTitles.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
         const item = add(d.label, d.at, d.size / 2 + 3, false);
         const r = d.size / 2;
         const cx = item.x - r - 3;
-        // a disc is left out when its body is behind the camera or its label is off the panel
         const disc = item.hidden ? null : [cx - r, item.y - r, cx + r, item.y + r];
         if (bars !== null && labelOver(item, bars)) {
           items.pop();
@@ -3871,7 +3343,7 @@ export class PanelAreaRenderer implements ContextHolder {
         } else bodies.push({ item, disc, draw: d, index });
       } else if (d instanceof LabelDraw && d.box !== null && d.opacity > 0 && p.error === null) {
         const a = this.labelAnchor(p, d, k);
-        if (a !== null) texts.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
+        if (a !== null) labelLayerBoxes.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
@@ -3879,26 +3351,21 @@ export class PanelAreaRenderer implements ContextHolder {
     const above: (readonly number[])[] = [];
     for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
       const box = labelBox(item);
-      const clear = draw.collided ? LABEL_CLEAR : 0;
+      const clear = draw.collided ? LABEL_REVEAL_HYSTERESIS : 0;
       draw.collided = !item.hidden && (shown.some((s) => boxesOverlap(box, s, clear)) || above.some((s) => boxesOverlap(box, s, clear)));
       if (draw.collided) item.hidden = true;
       else if (!item.hidden) shown.push(box);
       if (disc !== null) above.push(disc);
     }
-    shown.push(...texts);
+    shown.push(...labelLayerBoxes);
     if (shown.length > 0)
-      for (const t of under) {
+      for (const t of ticksAndTitles) {
         const box = labelBox(t);
         if (shown.some((s) => boxesOverlap(box, s))) t.hidden = true;
       }
     return items;
   }
 
-  /**
-   * The anchor of a label layer at the last frame, in CSS pixels from the corner of the panel's `rect`, or null while its text is not drawn.
-   * `k` is the stretch of the panel's camera. A text at a point is not drawn while its anchor does not resolve, is behind the camera, or
-   * is outside the plot, as matplotlib clips an annotation.
-   */
   private labelAnchor(p: PanelRender, d: LabelDraw, k: THREE.Vector3): [number, number] | null {
     const at = d.layer.at as { screen?: [number, number] };
     if (at !== null && typeof at === 'object' && 'screen' in at && at.screen !== undefined) return [at.screen[0] * p.rect.w, at.screen[1] * p.rect.h];
@@ -3909,7 +3376,6 @@ export class PanelAreaRenderer implements ContextHolder {
     return v.z > -1 && v.z < 1 && x >= -0.5 && x <= p.rect.w + 0.5 && y >= -0.5 && y <= p.rect.h + 0.5 ? [x, y] : null;
   }
 
-  /** The labels a panel shows at the last frame, for a page or a video frame to write as text. */
   labels(pid: string): PanelLabel[] {
     const p = this.panels.get(pid);
     return p === undefined
@@ -3919,7 +3385,6 @@ export class PanelAreaRenderer implements ContextHolder {
           .map(({ hidden: _, ...l }) => l);
   }
 
-  /** The colorbars a panel shows, the identical ones merged. */
   colorbars(pid: string): Colorbar[] {
     const p = this.panels.get(pid);
     const bars: Colorbar[] = [];
@@ -3949,11 +3414,6 @@ export class PanelAreaRenderer implements ContextHolder {
     });
   }
 
-  /**
-   * Moves a 2d camera with keyframes to its window at progress `q` (rule `camera-keyframes`), or back to its fit when the keyframes do not give a window
-   * then, unless the viewer has moved the camera since its last fit. The window's height is its own under a free aspect, and
-   * the width over the panel's aspect ratio otherwise.
-   */
   private keyed(p: PanelRender, state: State, q: number): void {
     const spec = p.cameraSpec;
     p.window = null;
@@ -3976,7 +3436,6 @@ export class PanelAreaRenderer implements ContextHolder {
       return;
     }
     if (win === null) {
-      // a camera without a window at this time shows its fit (section 2.11)
       if (p.atWindow) this.fit(p);
       return;
     }
@@ -3987,7 +3446,6 @@ export class PanelAreaRenderer implements ContextHolder {
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     const hw = win.width / 2;
     const hh = win.height !== null ? win.height / 2 : hw / aspect;
-    // the camera keeps its depth along the normal, and moves in the plane to the window's center
     const depth = cam.position.dot(normal);
     const center = right.clone().multiplyScalar(win.center[0]).addScaledVector(up, win.center[1]);
     const target = center.clone().addScaledVector(normal, p.target.dot(normal));
@@ -4011,10 +3469,6 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
   }
 
-  /**
-   * Moves a 3d camera with keyframes to its view at progress `q` (rule `camera-keyframes-3d`), unless the viewer has moved the camera
-   * since its last fit.
-   */
   private keyed3d(p: PanelRender, q: number): void {
     const spec = p.cameraSpec;
     if (spec.kind !== '3d' || spec.keyframes === undefined || p.userMoved) return;
@@ -4025,14 +3479,12 @@ export class PanelAreaRenderer implements ContextHolder {
     const a = (view.azimuth * Math.PI) / 180;
     const e = (view.elevation * Math.PI) / 180;
     const flat = u1.clone().multiplyScalar(Math.cos(a)).addScaledVector(u2, Math.sin(a));
-    // the camera stands a hair off its up axis, since the controls read the azimuth from where it stands once the viewer moves it
-    const stand = Math.max(-POLE, Math.min(POLE, e));
+    const stand = Math.max(-MAX_KEYFRAME_ELEVATION, Math.min(MAX_KEYFRAME_ELEVATION, e));
     const toward = flat.clone().multiplyScalar(Math.cos(stand)).addScaledVector(u3, Math.sin(stand));
     const up = flat.clone().multiplyScalar(-Math.sin(e)).addScaledVector(u3, Math.cos(e));
     const center = new THREE.Vector3(...view.center).multiply(stretchOf(spec));
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     const hw = view.width / 2;
-    // far enough to keep everything that the fit saw between the near and the far plane
     const radius =
       (p.box === null || p.box.isEmpty() ? 0 : p.box.getSize(new THREE.Vector3()).multiply(stretchOf(spec)).length()) + center.length() + view.width;
     const cam = p.camera;
@@ -4059,19 +3511,16 @@ export class PanelAreaRenderer implements ContextHolder {
     cam.lookAt(center);
     cam.updateProjectionMatrix();
     p.target.copy(center);
-    // the controls are not updated here, since their update would turn a view down the up axis back to their own azimuth
     if (p.controls) p.controls.target.copy(center);
     p.fitting = false;
   }
 
-  /** Resolves once every body image of the drawn panels is decoded, so that a video does not start without them. */
   async ready(): Promise<void> {
     const waits: Promise<void>[] = [];
     for (const p of this.panels.values()) for (const d of p.draws.values()) if (d instanceof BodyDraw) waits.push(d.ready);
     await Promise.all(waits);
   }
 
-  /** What the panel area paints over a panel at the last frame (section 2.11), in pixels of the panel area, or null for a panel that is not drawn. */
   paintInfo(pid: string): PanelPaint | null {
     const p = this.panels.get(pid);
     if (p === undefined || p.plan === null || p.error !== null) return null;
@@ -4080,7 +3529,6 @@ export class PanelAreaRenderer implements ContextHolder {
     const labels: PanelPaint['labels'] = [];
     let box: PanelPaint['box'] = null;
     let boxTitles: PanelPaint['boxTitles'];
-    // the texts and the box are placed by the camera of the panel, hence they are left out during a transition of the camera switch
     for (const lp of p.transition === null ? p.plan.layers : []) {
       const d = p.draws.get(lp.index);
       if (d instanceof LabelDraw) {
@@ -4119,20 +3567,15 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 }
 
-/** What the panel area paints over a panel (section 2.11): its labels at their anchors, the box of an axes layer, and the panel's opacity. */
 export interface PanelPaint {
   outer: Rect;
   rect: Rect;
   opacity: Panel['opacity'];
-  /** The titles of the box's axes layer, when it gives its own (section 2.11). */
   boxTitles?: MarkLayer extends never ? never : Extract<MarkLayer, { kind: 'axes' }>['titles'];
-  /** The labels that are drawn, at their anchors. */
   labels: { layer: LabelLayer; x: number; y: number }[];
-  /** The box of an axes layer, with the opacity of the layer, which the panel area reads at the time of the timeline. */
   box: (Omit<BoxPaint, 'opacity'> & { opacity: MarkLayer['opacity'] }) | null;
 }
 
-/** A rectangle less a panel's margin, given as fractions of its height and width (section 2.11). */
 export function inset(r: Rect, margin: Panel['margin']): Rect {
   if (margin === undefined) return r;
   const l = Math.round((margin.left ?? 0) * r.w);
@@ -4142,7 +3585,6 @@ export function inset(r: Rect, margin: Panel['margin']): Rect {
   return { x: r.x + l, y: r.y + t, w: Math.max(0, r.w - l - rt), h: Math.max(0, r.h - t - b) };
 }
 
-/** The layout at time `s` of the timeline, each split with keyframes at the ratio its keyframes gives then, clamped into [0, 1] (section 2.11). */
 export function layoutAt(layout: Layout, s: number): Layout {
   if (layout.kind === 'panel') return layout;
   const a = layoutAt(layout.a, s);

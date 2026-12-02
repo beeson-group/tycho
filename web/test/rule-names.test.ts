@@ -12,7 +12,6 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The rule names that the runtime raises, as the first argument of fail() or as the default of a parameter named rule. */
 function runtimeRules(): Map<string, string> {
   const found = new Map<string, string>();
   for (const path of sources(join(root, 'web/src'))) {
@@ -22,7 +21,6 @@ function runtimeRules(): Map<string, string> {
   return found;
 }
 
-/** The rule names that the conformance corpus expects, from every rejections.json. */
 function corpusRules(): Map<string, string> {
   const found = new Map<string, string>();
   const corpus = join(root, 'spec/conformance');
@@ -39,7 +37,6 @@ function corpusRules(): Map<string, string> {
   return found;
 }
 
-/** The rule names that the specification defines, each as a bullet that opens with the name in backticks and a full stop. */
 function specRules(): Set<string> {
   const text = readFileSync(join(root, 'spec/tycho-scene.md'), 'utf8');
   return new Set([...text.matchAll(/^- `([^`]+)`\./gm)].map((m) => m[1]!));

@@ -1,6 +1,6 @@
 # The periodic orbit catalog
 
-The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page and its variant for a slide of a talk are built, and where their input is downloaded from, is described in the docstring of [`build.py`](build.py).
+The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page and its variant for a slide of a talk are built, and where their input is downloaded from, is described below under [Building the page](#building-the-page).
 
 [`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
 
@@ -92,7 +92,7 @@ For a branch of 1000 members, the search takes 190 to 290 ms in Chrome with the 
 
 ## Bifurcations
 
-In the parameter panel of the page, each tangent bifurcation and each simple fold bifurcation of the family is marked by a small diamond, and its type is shown in its tooltip. The families born at a marked bifurcation are drawn dashed in the same axes, and the axes are fitted to the shown family alone. Each period-doubling bifurcation is marked by a diamond as well. Each period-tripling and period-quadrupling bifurcation is marked by a hollow circle, which is shown only while "Period-tripling and -quadrupling" is ticked in the settings. Each collision, described below, is marked by a cross, whichever the switch. Every marker is drawn at its place. A marker whose center lies under the button of another marker has no button of its own, and the tooltip of this button lists both. A family with two, three, or four times the period starts at such a bifurcation, and the marked family keeps its period. The bifurcations are computed by [`pack.py`](pack.py) from all members of every branch, with [`bifurcations.py`](bifurcations.py), whose docstring describes the method. They are stored in the input of the page, and `build.py` places them among the members that it keeps, without integrating.
+In the parameter panel of the page, each tangent bifurcation and each simple fold bifurcation of the family is marked by a small diamond, and its type is shown in its tooltip. The families born at a marked bifurcation are drawn dashed in the same axes, and the axes are fitted to the shown family alone. Each period-doubling bifurcation is marked by a diamond as well. Each period-tripling and period-quadrupling bifurcation is marked by a hollow circle, which is shown only while "Period-tripling and -quadrupling" is ticked in the settings. Each collision, described below, is marked by a cross, whichever the switch. Every marker is drawn at its place. A marker whose center lies under the button of another marker has no button of its own, and the tooltip of this button lists both. A family with two, three, or four times the period starts at such a bifurcation, and the marked family keeps its period. The bifurcations are computed by [`pack.py`](pack.py) from all members of every branch, with [`bifurcations.py`](bifurcations.py), by the method described under [Finding the bifurcations](#finding-the-bifurcations). They are stored in the input of the page, and `build.py` places them among the members that it keeps, without integrating.
 
 I checked the computation against JPL's data and against known bifurcations of the Earth-Moon system. For the 3918 members of the L1 Lyapunov family, the largest computed stability index differs from the index in the input, which is JPL's or PyDyLAN's, by $1.2 \times 10^{-9}$ in the median, relative to it. The L1 and L2 Lyapunov families bifurcate into the L1 and L2 halo families at C = 3.1744 and C = 3.1521, respectively, where JPL's halo families start. They bifurcate into the L1 and L2 axial families at C = 3.0214 and C = 3.0138, and the L1 and L2 vertical families meet the axial families at C = 2.9918 and C = 2.9671.
 
@@ -101,3 +101,119 @@ In the whole catalog, 957 bifurcations are found, and a family born there is fou
 ## Tests
 
 The module is tested in `web/test/periodic-orbit-catalog.test.ts`, and the page in `web/test/periodic-orbit-catalog-page.test.ts`, in a headless Chrome at the size of a desktop and of a phone.
+
+## Building the page
+
+JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN, as one TyCHO page.
+
+[`build.py`](build.py) reads `periodic-orbit-catalog-input.tyd`, which holds every member of every family branch of the seven systems of the catalog, and thins every branch to at most `MEMBERS` members. It writes the thinned catalog as `periodic-orbit-catalog.tyd` and the page `periodic-orbit-catalog.html` next to `build.py`. It imports only NumPy, pytycho, and the standard library, and it loads `pack.py` and `bifurcations.py` from the same directory.
+
+### Input
+
+Download `periodic-orbit-catalog-input.tyd` from the latest GitHub Release next to `build.py`:
+
+```sh
+gh release download --repo beeson-group/tycho --pattern periodic-orbit-catalog-input.tyd --dir examples/periodic-orbit-catalog
+```
+
+The file is packed from JPL's answers and the members computed with PyDyLAN. Its layout is described under [Packing the input](#packing-the-input).
+
+### Thinning
+
+By default, the members nearest to equal intervals of arc length in the space of `pack.normalized` are kept. The arc is measured with each step capped at one interval. With `--rule every`, every k-th member is kept. Both rules keep the two ends of a branch. With `--compare KEY`, the script prints which members of the branch `KEY` each rule keeps.
+
+### Page
+
+The page is one HTML file without a template. The script writes into it `page.css`, the thinned catalog as base64, the TyCHO runtime, and one module of `catalog.js` followed by `page.js`, and the body is built by `page.js`. Before it joins the two files, the script removes the keyword `export` from the declarations of `catalog.js` and the import of `./catalog.js` from `page.js`. It stops at any other `import` or `export`. Top-level declarations are checked for shared names at column zero. Destructuring declarations are outside this check.
+
+### Bifurcations
+
+The bifurcations and collisions of every branch are read from its entry in the meta of the input, where `pack.py` stores them. The build of the page DOES NOT integrate. The place `at` of a bifurcation is a fractional index among all members of the branch in the input, and among the kept members in the thinned catalog. `on_kept` describes how one is turned into the other, and which bifurcations are left out.
+
+### Sample
+
+The folder `sample` holds a few of JPL's answers of the Earth-Moon system, trimmed to about 40 members each, whose origin is recorded in `sample/manifest.json`. With `--sample OUT`, the script packs them with `pack.py`, their bifurcations included, and builds a small page from the result into `OUT`, without the input file.
+
+### Slide
+
+With `--slide`, the script writes only `periodic-orbit-catalog-slide.html`, a page for a slide of a talk. Its `<tycho-viewer minimal="slide">` is written in its HTML, so that a host page can set `autoplay` and `noexport` on it. The page does not hold the catalog, the side panel, or `page.js`. The viewer shows the branch `SLIDE` in the colors of the dark page, in the rotating frame. Its camera looks from where the camera of the page looks at first, and it frames the family in a panel of 16:9. The `SLIDE_MEMBERS` members that the page previews are drawn faint. They are taken from the members that the page built with the same `--members` and `--rule` keeps. The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock. The script integrates these members with the integrator of `bifurcations.py` and samples them as the page does. It reads the colors, the clock, the tolerances, and the numbers of samples from `page.js` and `catalog.js`.
+
+## Packing the input
+
+Packs JPL's Three-Body Periodic Orbit Catalog, and the members that continue it, into one TyCHO data container.
+
+[`pack.py`](pack.py) reads the answers that `fetch.py` keeps, one JSON file per family branch, and writes `periodic-orbit-catalog-input.tyd` next to `pack.py`. This file is attached to the GitHub Release, and `build.py` reads it:
+
+```sh
+uv run python examples/periodic-orbit-catalog/pack.py --jpl examples/periodic-orbit-catalog/data/jpl --added FOLDER
+```
+
+With `--added FOLDER`, the members that PyDyLAN computed past the ends of JPL's families are attached. One JSON file is read per continued branch, named as JPL's answer. The answer must contain members of the same branch. For each end, the file gives the index of the starting row in JPL's answer, the reason why the family ends, and the added members. The reason is a short phrase, and its detail is written in sentences. The page shows both. The starting row must map to the first or last member in the packer's order. Each end can be continued once. If the branch has one member, the first continuation in the file goes at the first end and the second at the last. The added members run outward from the starting row. Without `--added`, only JPL's members are packed.
+
+### Order
+
+JPL sorts the members of a family by the Jacobi constant. Where this constant has a turning point along the family, two parts of the family are interleaved in this order. Every branch is therefore ordered along the family curve, in the normalized space of `normalized`. The members are joined by a minimum spanning tree, and the longest path of this tree is taken, with every member off this path inserted where it lengthens the path the least. Where a family has a gap, this path can enter a piece of the family in its middle, hence a stretch between two jumps (see `jumps`) is reversed while this shortens the path. Of this path and JPL's order, untangled in the same way, the shorter one is kept. It starts at the end that comes first in JPL's data. The branch is split at every long step that turns away from its neighbors.
+
+### Duplicates
+
+A member whose Jacobi constant, period, and state agree with an earlier member within `DUPLICATE` is removed. A member that agrees with the mirror image of another one in the xy plane is a second initial state of the same orbit, and of the two the one with the larger `vz` is kept.
+
+### Mirror images
+
+The southern halo, butterfly, and dragonfly branches are reflected in the xy plane. The families of L5 are reflected in the xz plane with time reversed. A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances. Every orbit of the families reflected in the xy plane is its own mirror image in the xz plane, with time reversed. A southern branch is also computed from its partner when its JPL members match the partner reflected in the xz plane within `MIRROR`. Its JPL members are then the northern orbits, as in JPL's answer for the southern L1 halo family of Saturn-Titan. The added members and end reasons of a mirrored branch are those of its partner.
+
+### Bifurcations
+
+The bifurcations and collisions of every branch, and the families born at each bifurcation, are computed from all its members with `bifurcations.py`, by the method described under [Finding the bifurcations](#finding-the-bifurcations). They are written into the entry of the branch in the meta, as `bifurcations`. The place `at` of a bifurcation is a fractional index among all members of the branch. The script runs the integrations in a pool of processes. For the whole catalog, they take about 25 minutes on a laptop with 18 cores.
+
+### Layout
+
+Every stored branch has a key `<system>/<family>[/L<n>][/<branch>]`. Its members are stored in the order of continuation in the arrays `<key>/state` (float64, n by 6, in the nondimensional rotating frame), `<key>/period`, `<key>/jacobi`, and `<key>/stability` (float64), and `<key>/source` (uint8, 0 for JPL and 1 for PyDyLAN). The systems, the families, and every branch, mirrored ones included, are described in the object `catalog` of the meta. The SHA-256 of every answer of JPL is kept in its object `answers`.
+
+The script imports only NumPy, pytycho, and the standard library, and it loads `bifurcations.py` from the same directory.
+
+## Fetching JPL's answers
+
+Downloads JPL's Three-Body Periodic Orbit Catalog, one request at a time, and keeps every answer as a file.
+
+The catalog is served by the API `https://ssd-api.jpl.nasa.gov/periodic_orbits.api` of NASA/JPL Solar System Dynamics, which is documented at `https://ssd-api.jpl.nasa.gov/doc/periodic_orbits.html`. [`fetch.py`](fetch.py) asks for every family branch of the seven systems, i.e. for 294 answers of about 160 MB together. Each answer is written unchanged to `<cache>/<system>_<family>[_L<point>][_<branch>].json`. A file that is already in the cache is not asked for again, hence a run that was stopped continues where it ended. The address, the time of the download, the member count, and the SHA-256 of every answer are written to `<cache>/manifest.json`. An answer missing from the manifest is recorded using the modification time of its cached file.
+
+The rules that JPL sets for its APIs are kept. One request is sent at a time, with a pause between two requests. After an error the script waits, at first for 10 s and then twice as long each time, and it stops after five errors in a row. It stops at once when the API refuses a request as bad (status 400), and it does not keep this answer. The User-Agent header names `fetch.py`, the version of pytycho, and the address of the TyCHO repository. A person who runs the script may add a contact with the environment variable `TYCHO_FETCH_CONTACT`, whose value is appended to the header. The page of the example never calls the API.
+
+The script imports only pytycho, for its version, and the standard library:
+
+```sh
+uv run python examples/periodic-orbit-catalog/fetch.py
+```
+
+Python checks the certificate of the API against the certificate bundle of the system. Where this bundle lacks the root of the certificate, as it did on macOS 27 in December 2026, the script stops and says so. The bundle of the package certifi has this root, and Python reads the path of another bundle from the environment variable `SSL_CERT_FILE`:
+
+```sh
+SSL_CERT_FILE=$(uv run --with certifi python -m certifi) uv run --with certifi python examples/periodic-orbit-catalog/fetch.py
+```
+
+## Finding the bifurcations
+
+The bifurcations and collisions of the family branches of the periodic orbit catalog, for the parameter panel of its page.
+
+This module is imported by `pack.py`, which calls `find` once per system with all members of every branch, and stores the result in the input of `build.py`. The module imports only NumPy.
+
+### Monodromy
+
+The state of every member and its state transition matrix are integrated over one period in the circular restricted three-body problem (CR3BP), with the 5(4) pair of Dormand and Prince in adaptive steps. The members of a branch are integrated together, each with its own steps, in the time divided by the period. The state transition matrix after one period is the monodromy matrix.
+
+### Stability indices
+
+The eigenvalues of the monodromy matrix are a trivial pair, 1 twice, and two pairs of a value and its reciprocal. Each of the two nontrivial pairs gives one stability index, half the sum of its two values. The right eigenvector of the trivial pair is the vector field at the initial state, and its left eigenvector is the gradient of the Jacobi constant. The errors of the integration move the trivial pair off 1 along both, and most of all along a near-Keplerian family. The monodromy matrix is therefore projected off both, which leaves its nontrivial eigenvalues and two zeros. Both indices are computed from the traces of the projected matrix and of its square, as in the stability diagram of [Broucke 1969](https://doi.org/10.2514/3.5267), without eigenvalues. Of a member of a planar family, the monodromy matrix has two decoupled blocks, in the plane and out of it. Where the two indices are near each other, the errors of the integration can turn them into a complex pair. The indices of a planar member are therefore taken from the two blocks (see `indices` in `bifurcations.py`).
+
+### Crossings
+
+A bifurcation is found where one of the two indices crosses one of the critical values of `CRITICAL` along a branch. The product of the differences of both indices from the critical value changes its sign there, and it is followed in place of the two indices. The two indices of a planar member are real, and along a near-Keplerian family both can cross a critical value between the same two members, where the product keeps its sign. Each index of a planar member is therefore followed on its own, with its difference from the critical value in place of the product. Along a near-Keplerian family, an index can stay on 1 within the error of the integration, and the sign of the product is then noise. A member is therefore on a side of the critical value only when its product is farther from zero than `NOISE` times the scatter of the product along the branch (see `scatter` in `bifurcations.py`). The error of such an index also drifts slowly along the family, which the scatter does not show. A member is therefore on a side only when its index nearer to the critical value is also farther than `DEPTH` from it. An index that reaches the critical value and turns back, as where a family passes through the family it is born from, then stays on one side. A crossing is found between two members on opposite sides with no member on a side between them, so a crossing that is shallower than the noise or than `DEPTH` is not found. The place of the crossing is a fractional index along the branch, interpolated linearly in the product between the two neighboring members where its sign changes. A crossing of a critical value other than 1 is left out where the index that crosses changes by more than `COARSE` between these two members (see `step` in `bifurcations.py`), since the members are too far apart to place it. A tangent bifurcation where the Jacobi constant turns along the family is a fold. Crossings over a gap between two pieces of a branch are left out. Of a run of crossings of one type, each within `MERGE` members of the one before, only the first is kept. The catalog gives one stability index for every member (see `catalog_index` in `bifurcations.py`). A member for which the same index, computed from its monodromy matrix, differs from the catalog by more than `AGREEMENT` is left out, since its monodromy matrix is not accurate.
+
+### Collisions
+
+A nontrivial pair of eigenvalues is elliptic when its index is inside (-1, 1), i.e. when both eigenvalues are on the unit circle, and hyperbolic when its index is outside [-1, 1]. The two nontrivial pairs collide where the two indices become equal, and turn from two real indices into a complex pair or back. The square of half the difference of the two indices is real. It is positive for two real indices and negative for a complex pair, and it is followed in place of the two indices, as the product is followed at a crossing. Along a near-Keplerian family, the errors of the integration make the two indices a complex pair with a tiny imaginary part. A member is therefore on a side only when half the difference is larger than `COLLISION` in size. The indices of a planar member are real, so its in-plane and out-of-plane indices pass each other without a collision. At a collision, both indices are equal to half their sum, which is interpolated linearly to the place of the collision. Where half the sum is inside (-1, 1), two elliptic pairs collide, and the collision is a Krein collision, of the type `krein`. Otherwise two hyperbolic pairs collide, and the collision is of the type `hyperbolic`. Collisions are placed, and runs of collisions of one type are kept as their first, as crossings are. No family is born at a collision.
+
+### Families
+
+At a period-multiplying bifurcation of multiple n, a family with about n times the period starts, and the followed family keeps its period. The families born at a bifurcation of multiple n are the other branches of the same system with a member that lies on the bifurcating orbit within `MATCH[n]`, and whose period is n times its period within the relative `PERIOD`. Near the bifurcation, the members of a born family differ from the bifurcating orbit more in their state than in their period, so `PERIOD` is tighter than the bound in the state of a tangent bifurcation. The bounds in the state of the multiples 2 to 4 are tighter, since many families of the catalog have a period near a multiple of another one. The bifurcating orbit is the orbit of the member nearest to the crossing. The distance of a state from the orbit is taken in the position and in the velocity, each divided by its largest range over the orbit. Where a planar member crosses with its out-of-plane index (see `indices` in `bifurcations.py`), the born family leaves the plane, and only spatial branches are born there. Where it crosses with its other index, only planar branches are born. A branch that is the mirror image of another one is tested with its mirrored states, and it is not born at the bifurcations of this other branch. A fold where a family is born is a tangent bifurcation.

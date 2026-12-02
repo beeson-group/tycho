@@ -26,7 +26,6 @@ const TYPED: Record<Dtype, TypedArray> = {
   float64: Float64Array.of(0.5, 2),
 };
 
-/** The arrays of `baseScene`: one trajectory of `n` samples along the x axis. */
 const baseArrays = (n = 3): Record<string, ArrayInput> => ({
   off: Uint32Array.of(0, n),
   pos: { data: Float64Array.from({ length: 3 * n }, (_, i) => (i % 3 === 0 ? i / 3 : 0)), shape: [n, 3] },
@@ -72,7 +71,6 @@ describe('arrays in memory', () => {
     for (const shape of [[], [2.5, 2], [-6], 'six', undefined, [4], [2, 2], [3, 2, 2]]) {
       expect(rule(() => new MemoryArrays({ a: { data, shape: shape as never } }))).toBe('array-keys');
     }
-    // a shape with a hole, which every and reduce skip
     expect(rule(() => new MemoryArrays({ a: { data: new Float64Array(1), shape: new Array(1) } }))).toBe('array-keys');
   });
 

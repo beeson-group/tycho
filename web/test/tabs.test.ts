@@ -1,8 +1,3 @@
-// Tests in a headless Google Chrome that every tab of a tabs control can be reached, also on a page narrower than the tabs in one row,
-// and that a row of tabs which is too wide does not widen the panels past the page. The pages show the corpus scene broucke-mini with a
-// choice of seven values, with a choice of two values, one of whose labels is wider than a phone, or with a choice of nine values, which
-// is shown as a compact select, and one of whose labels is wider than a phone. The test runs where Chrome is found, and fails in CI when
-// it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +17,6 @@ const NAMES: [string, ...string[]] = ['first', 'second', 'third', 'fourth', 'fif
 const LONG = 'a label of a tab that is longer than the screen of a phone is wide, and is wrapped within its tab';
 const NINE: [string, ...string[]] = [...NAMES, 'eighth', 'ninth'];
 
-/** A box in CSS pixels of the page. */
 interface Box {
   left: number;
   top: number;
@@ -48,7 +42,6 @@ describe.skipIf(chromePath === null)('a row of tabs', () => {
     const data = new Uint8Array(readFileSync(join(corpus, 'data.tyd')));
     const block = (kind: string, bytes: Uint8Array) =>
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
-    /** Writes a page whose tabs control picks one of `values`, shown as `labels`. */
     const page = async (name: string, values: [string, ...string[]], labels: string[]) => {
       const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
       scene.inputs = { ...scene.inputs, line: { kind: 'choice', values, labels, default: values[0] } };
@@ -79,7 +72,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The boxes of the tabs, of the panels, and of the selects and their chevrons on page `name` at a size of `width` by `height`. */
   async function boxes(width: number, height: number, name = 'page.html'): Promise<{ tabs: Box[]; panels: Box[]; selects: Box[]; chevrons: Box[] }> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });

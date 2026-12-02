@@ -1,12 +1,8 @@
-// Tests that the icons of the viewer are offered to a host page in the bundle of the runtime, as `tycho.icon(name)`. The bundle is built
-// as a page loads it, i.e. as an immediately invoked function expression (IIFE) with the global name `tycho`, and it is run under Node
-// with the stand-in for the DOM of dom-shim.ts.
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type FakeElement, installDom } from './dom-shim';
 
-// the paths of Lucide's `info`, `search` (here magnifier), `pencil`, `settings`, and `undo-2` (here undo), with each circle written as two arcs, since a glyph of icons.ts has only path data
 const PATHS: Record<string, string[]> = {
   info: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'],
   magnifier: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34'],

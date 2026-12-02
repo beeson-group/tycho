@@ -18,7 +18,6 @@ const rule = (f: () => unknown): string => {
 type Points = Extract<Input, { kind: 'points_2d' }>;
 type Picker = Extract<Control, { kind: 'points_2d' }>;
 
-/** The scene of the corpus with its rational surfaces, whose inputs `poles` and `zeros` are changed by `edit`. */
 function surfaces(edit: (poles: Points, zeros: Points, scene: Scene) => void = () => {}) {
   const { scene, data } = loadCorpus('complex-domains');
   edit(scene.inputs!.poles as Points, scene.inputs!.zeros as Points, scene);

@@ -1,13 +1,4 @@
 /**
- * The icons of the viewer's controls, as inline SVG built with createElementNS from path strings, so that
- * the browser neither parses markup nor fetches a file. The icons house, chevron-down, grip-vertical, x,
- * rotate-ccw, undo and redo (here turnLeft and turnRight), undo-2 (here undo), plus, download, pencil, info, search (here magnifier), and
- * settings are taken from Lucide, on its 24 px grid with a 2 px stroke (the dots of grip-vertical and the circles of info, search, and
- * settings are written as paths). The icons play and pause are drawn here on a 16 px grid and filled. The icons undo, info, magnifier, and
- * settings are not shown in the viewer. They are meant for the pages around it, where every icon is built with the function `icon` of index.ts.
- */
-
-/**
  * @license Lucide, https://lucide.dev, ISC License
  *
  * Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
@@ -76,7 +67,6 @@ export const GLYPHS = {
 
 export type IconName = keyof typeof GLYPHS;
 
-/** An icon as an `<svg>` that takes the text color. It is hidden from assistive technology, since its button carries the label. */
 export function icon(name: IconName, cls?: string): SVGSVGElement {
   const g: Glyph = GLYPHS[name];
   const svg = document.createElementNS(NS, 'svg');

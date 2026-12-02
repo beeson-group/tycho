@@ -1,7 +1,3 @@
-// Tests of the catalog module of the example page examples/periodic-orbit-catalog: the equations of motion, the integrator, the mirror
-// images, the filters, the spread of members, the choice of a slot, the units, the CSV text, and the distance of a sketch from the
-// members. The members of the fixture are rows of
-// JPL's Three-Body Periodic Orbit Catalog, three per family branch, with JPL's Jacobi constant, period, and stability index.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -29,23 +25,18 @@ interface Fixture {
 }
 const fixture = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.fixture.json', import.meta.url), 'utf-8')) as Fixture;
 
-/** Orbits that PyDyLAN propagated, each with its state after half the period and after the full period. */
 interface Reference {
   orbits: { system: string; family: string; source: string; mass_ratio: number; state: number[]; period: number; half_state: number[]; full_state: number[] }[];
 }
 const reference = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.pydylan.json', import.meta.url), 'utf-8')) as Reference;
 
-/** The mass ratio of the system of a branch of the fixture. */
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
 
-// JPL's southern halo branch and its vertical branch of L5 are not stored. the catalog computes them as mirror images, and the test
-// compares them with JPL's rows
 const MIRRORS: Record<string, { mirror_of: string; mirror: string }> = {
   'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', mirror: 'z' },
   'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', mirror: 'y' },
 };
 
-/** A catalog over the fixture, through an object with the three members of a container that the catalog reads. */
 function catalog(): Catalog {
   const arrays = new Map<string, { data: Float64Array | Uint8Array }>();
   const branches = fixture.branches.map((b) => {
@@ -72,7 +63,6 @@ function catalog(): Catalog {
   return new Catalog({ header: { meta }, has: (name: string) => arrays.has(name), array: (name: string) => arrays.get(name)! });
 }
 
-/** The distance between the positions of the first and of the last sample of a propagated orbit. */
 function closure(orbit: { time: Float64Array; states: Float64Array }): number {
   const last = 6 * (orbit.time.length - 1);
   return Math.hypot(orbit.states[last]! - orbit.states[0]!, orbit.states[last + 1]! - orbit.states[1]!, orbit.states[last + 2]! - orbit.states[2]!);
@@ -149,12 +139,10 @@ describe('the integrator', () => {
     const [row, mu] = [b.rows[2]!, massRatio(b.key)];
     const whole = propagate(row, mu, row[7]!);
     expect(whole.steps).toBeGreaterThan(200);
-    // between the bounds, the samples are the ends of the steps
     const free = propagate(row, mu, row[7]!, { minSamples: 10, maxSamples: 100000 });
     expect(Array.from(free.time)).toEqual(Array.from(whole.time));
     expect(Array.from(free.states)).toEqual(Array.from(whole.states));
 
-    // above the cap, sample j lies at the step position j * steps / (n - 1), and the first and the last state stay exact
     const capped = propagate(row, mu, row[7]!, { minSamples: 30, maxSamples: 60 });
     expect(capped.time.length).toBe(60);
     expect(closure(capped)).toBe(closure(whole));
@@ -164,13 +152,11 @@ describe('the integrator', () => {
       expect(capped.time[j]).toBeCloseTo(whole.time[step]! + (position - step) * (whole.time[step + 1]! - whole.time[step]!), 12);
     }
 
-    // below the least number, every step is cut into equal parts
     const coarse = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7 });
     const refined = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7, minSamples: 4 * coarse.steps + 1, maxSamples: 100000 });
     expect(refined.time.length).toBe(4 * coarse.steps + 1);
     for (let r = 0; r < coarse.time.length; r++) expect(refined.time[4 * r]).toBe(coarse.time[r]);
 
-    // with both bounds, the number of samples lies between them for orbits of few and of many steps
     const counts = new Set<string>();
     for (const branch of fixture.branches) {
       for (const member of branch.rows) {
@@ -183,8 +169,6 @@ describe('the integrator', () => {
   });
 
   it('samples inside a step by the dense output, near the error of the step', () => {
-    // every step of an orbit is propagated again from its start at the default tolerance, to its middle and to its end. the sample
-    // of the dense output in the middle is about as far from this as the end of the step is
     for (const [key, member] of [
       ['earth-moon/dro', 1],
       ['earth-moon/halo/L1/N', 0],
@@ -211,7 +195,6 @@ describe('the integrator', () => {
   });
 
   it('gives the states of PyDyLAN after half a period and after a period within 1e-9, for JPL members and for members that PyDyLAN added', () => {
-    // PyDyLAN propagated these orbits with its Dormand-Prince 8(7) method at a tolerance of 1e-13
     expect(reference.orbits.filter((o) => o.source === 'jpl').length).toBeGreaterThan(20);
     expect(reference.orbits.filter((o) => o.source === 'pydylan').length).toBeGreaterThan(10);
     expect(new Set(reference.orbits.map((o) => o.system)).size).toBe(7);
@@ -234,7 +217,6 @@ describe('the integrator', () => {
 });
 
 describe('an orbit repeated over the period of another', () => {
-  // a circle of the given period, sampled at equal times, with the first state again at the end
   const circular = (period: number, samples: number) => {
     const time = Float64Array.from({ length: samples + 1 }, (_, k) => (k * period) / samples);
     const states = new Float64Array(6 * (samples + 1));
@@ -252,10 +234,8 @@ describe('an orbit repeated over the period of another', () => {
         expect(tiled.states.length).toBe(6 * tiled.time.length);
         expect(increasing(tiled.time)).toBe(true);
         expect(tiled.time.at(-1)).toBe(ratio * period);
-        // each repeated revolution keeps the samples of a closed curve
         const first = tiled.time.findIndex((t) => t >= period * (1 - 1e-12));
         expect(first === -1 ? tiled.time.length : first).toBeGreaterThanOrEqual(Math.min(128, Math.floor(ratio * samples)));
-        // 63 revolutions of 128 samples are the most that the cap holds
         expect(tiled.rests).toBe(ratio > 63);
         expect(tiled.revolutions).toBe(Math.min(Math.ceil(ratio), 63));
       }
@@ -274,7 +254,6 @@ describe('an orbit repeated over the period of another', () => {
   });
 
   it('repeats only the first revolutions of a much shorter orbit, and then rests at the initial state', () => {
-    // the periods of a long-period orbit and of a low prograde orbit of the Sun and Mars
     const tiled = tile(circular(0.0056, 2048), 4263);
     const n = tiled.time.length;
     expect(tiled.rests).toBe(true);
@@ -282,7 +261,6 @@ describe('an orbit repeated over the period of another', () => {
     expect(n).toBeLessThanOrEqual(8192);
     expect(tiled.time[n - 2]).toBeCloseTo(63 * 0.0056, 12);
     expect(Array.from(tiled.states.subarray(6 * (n - 2)))).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
-    // the revolutions before are whole, and not the initial position at every sample
     const xs = new Set(Array.from({ length: n }, (_, k) => tiled.states[6 * k].toFixed(6)));
     expect(xs.size).toBeGreaterThan(60);
   });
@@ -296,14 +274,12 @@ describe('the catalog', () => {
       const rows = fixture.branches.find((b) => b.key === key)!.rows;
       expect(branch.count).toBe(3);
       expect(branch.record.mirror_of).toBe(MIRRORS[key]!.mirror_of);
-      // a zero that changed sign is still the zero of JPL's row
       for (const [i, row] of rows.entries()) {
         expect(branch.member(i).state.map((v: number) => v + 0)).toEqual(row.slice(0, 6).map((v) => v + 0));
         expect(branch.period[i]).toBe(row[7]);
         expect(Math.abs(branch.jacobi[i]! - row[6]!)).toBeLessThan(1e-13);
         expect(closure(branch.orbit(i))).toBeLessThan(1e-7);
       }
-      // the limits and the ends of a mirror image are those of the mirrored branch
       expect(branch.record.limits).toEqual(c.branch(MIRRORS[key]!.mirror_of).record.limits);
       expect(branch.record.ends).toEqual(c.branch(MIRRORS[key]!.mirror_of).record.ends);
     }
@@ -336,7 +312,6 @@ describe('the catalog', () => {
     expect(Array.from(branch.filter({ jacobi: [1, null] as unknown as number[] }))).toEqual([1, 2]);
     expect(Array.from(branch.filter({ jacobi: [1, 9], stability: [0, 200] }))).toEqual([1]);
     expect(Array.from(branch.filter({ stability: [2000, 3000] }))).toEqual([]);
-    // a bound that is not a finite number is not a bound
     expect(Array.from(branch.filter({ jacobi: [Infinity, undefined] as unknown as number[], period: [NaN, -Infinity] }))).toEqual([0, 1, 2]);
   });
 
@@ -362,7 +337,6 @@ describe('a slot', () => {
     expect(slot.choices().branches).toEqual(['N', 'S']);
     slot.choose({ branch: 'S' });
     expect(slot.record.key).toBe('earth-moon/halo/L1/S');
-    // the vertical family does not have branches, and the libration point 1 does not exist for it in the fixture
     slot.choose({ family: 'vertical' });
     expect(slot.record.key).toBe('earth-moon/vertical/L4');
     expect(slot.choices()).toMatchObject({ points: [4, 5], branches: [] });
@@ -372,7 +346,6 @@ describe('a slot', () => {
     expect(slot.choices()).toMatchObject({ points: [], branches: [] });
     slot.choose({ family: 'resonant' });
     expect(slot.choices().branches).toEqual(['32']);
-    // the Sun-Earth system of the fixture lacks the resonant family, hence the slot moves to the first branch of this system
     slot.choose({ system: 'sun-earth' });
     expect(slot.record.key).toBe('sun-earth/halo/L2/N');
     expect(slot.choices().families.map((f: { id: string }) => f.id)).toEqual(['lyapunov', 'halo']);
@@ -394,7 +367,6 @@ describe('a slot', () => {
     expect([Array.from(slot.members), slot.member]).toEqual([[], 0]);
     slot.filter({});
     expect(Array.from(slot.spread(2))).toEqual([0, 2]);
-    // another branch clears the ranges
     slot.filter({ period: [0, 1] });
     slot.choose({ branch: 'S' });
     expect([slot.ranges, Array.from(slot.members), slot.member]).toEqual([{}, [0, 1, 2], 1]);
@@ -410,7 +382,6 @@ describe('the units and the CSV text', () => {
     expect(si).toMatchObject({ lengthUnit: 'km', velocityUnit: 'km/s', timeUnit: 'd' });
     expect(si.length).toBeCloseTo(389703.2648, 3);
     expect(si.velocity).toBeCloseTo(1.01755, 4);
-    // one revolution of the Moon, 2 pi time units, is a sidereal month
     expect(2 * Math.PI * si.time).toBeCloseTo(27.85, 1);
   });
 
@@ -423,7 +394,6 @@ describe('the units and the CSV text', () => {
     expect(lines[1]!.split(',')).toEqual(['1', ...rows[0]!.slice(0, 6).map(String), String(branch.jacobi[0]), String(rows[0]![7]), String(rows[0]![8]), 'JPL']);
     expect(lines[2]!.split(',').at(-1)).toBe('DyLAN');
     expect(lines[3]).toBe('');
-    // every number is written with the digits that give back the same float64
     expect(lines[1]!.split(',').slice(1, 7).map(Number)).toEqual(rows[0]!.slice(0, 6));
 
     const si = units(system, true);
@@ -454,15 +424,12 @@ describe('the units and the CSV text', () => {
 });
 
 describe('a sketch compared with the members', () => {
-  /** A circle around the origin as a closed curve of `n` points, from the angle `start` on, in the direction of the sign of `turn`. */
   const circle = (radius: number, n: number, start = 0, turn = 1): Float64Array =>
     Float64Array.from({ length: 2 * n }, (_, k) => {
       const angle = start + (turn * 2 * Math.PI * (k >> 1)) / n;
       return radius * (k % 2 === 0 ? Math.cos(angle) : Math.sin(angle));
     });
 
-  // without a secondary, the circular orbits around the primary are periodic in the rotating frame. this family of 41 circles has
-  // the radii 0.30, 0.31, and so on to 0.70
   const radii = Array.from({ length: 41 }, (_, i) => 0.3 + 0.01 * i);
   const circles = new Branch(
     { key: 'test/circles' },
@@ -474,14 +441,12 @@ describe('a sketch compared with the members', () => {
   );
 
   it('samples the closed spline of a sketch, and a curve at equal steps of its length', () => {
-    // the uniform cubic B-spline of the corners of a square passes through the middle of the points 1/6, 2/3, and 1/6 of three corners
     const square = splineCurve(Float64Array.of(1, 1, 0, -1, 1, 0, -1, -1, 0, 1, -1, 0), 3, 8);
     expect(square.length).toBe(2 * 4 * 8);
     expect(square[0]).toBeCloseTo((1 + 4 * -1 + -1) / 6, 14);
     expect(square[1]).toBeCloseTo((1 + 4 * 1 + -1) / 6, 14);
     expect(Array.from(splineCurve(Float64Array.of(1, 1, -1, 1, -1, -1, 1, -1), 2, 8))).toEqual(Array.from(square));
 
-    // a rectangle of the perimeter 12, from four corners to twelve points at steps of 1
     const steps = resample(Float64Array.of(0, 0, 4, 0, 4, 2, 0, 2), 12);
     const expected = [0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 4, 1, 4, 2, 3, 2, 2, 2, 1, 2, 0, 2, 0, 1];
     expected.forEach((value, k) => expect(steps[k]).toBeCloseTo(value, 12));
@@ -493,12 +458,10 @@ describe('a sketch compared with the members', () => {
     const { mean, largest } = curveDistance(inner, outer);
     expect(mean).toBeCloseTo(0.25, 4);
     expect(largest).toBeCloseTo(0.25, 4);
-    // the same points, from the point 100 on and in the other direction
     const turned = curveDistance(circle(1, 720, (2 * Math.PI * 100) / 720, -1), outer);
     expect(turned.mean).toBeCloseTo(mean, 12);
     expect(turned.largest).toBeCloseTo(largest, 12);
 
-    // a point of a square is at most half a diagonal minus the radius away from the circle inside it, and the circle touches its sides
     const box = resample(Float64Array.of(1, 1, -1, 1, -1, -1, 1, -1), 400);
     const boxed = curveDistance(box, inner);
     expect(boxed.largest).toBeCloseTo(Math.SQRT2 - 1, 4);
@@ -523,20 +486,17 @@ describe('a sketch compared with the members', () => {
   });
 
   it('finds the neighbor of a member from a scaled copy of it, at a distance of the right size', () => {
-    // member 15 has the radius 0.45, and its copy scaled to the radius 0.46 is member 16
     const scaled = resample(orbitCurve(circles.orbit(15, { minSamples: 512 })), 256).map((v) => (v * 0.46) / 0.45);
     const neighbor = circles.nearest(scaled);
     expect(neighbor.index).toBe(16);
     expect(neighbor.mean).toBeLessThan(2e-4);
 
-    // a circle between two members is found at the member nearer to it, at the difference of the radii, however it was drawn
     const found = circles.nearest(circle(0.4537, 256, 4, -1));
     expect(found.index).toBe(15);
     expect(found.mean).toBeCloseTo(0.0037, 4);
     expect(found.largest).toBeCloseTo(0.0037, 3);
     expect(circles.distance(16, circle(0.4537, 256)).mean).toBeCloseTo(0.0063, 4);
 
-    // the search does not stop at the members that the coarse pass ranks first
     expect(circles.nearest(circle(0.4537, 256), { refine: 1 }).index).toBe(15);
     expect(circles.nearest(circle(0.2, 256)).index).toBe(0);
     expect(circles.nearest(circle(0.9, 256)).index).toBe(40);
@@ -551,7 +511,6 @@ describe('a sketch compared with the members', () => {
       counts.push(step.value);
       step = search.next();
     }
-    // one step per compared member: every member coarsely, and then the best ones again
     expect(counts.length).toBeGreaterThan(circles.count);
     expect(counts.length).toBeLessThan(circles.count + 20);
     expect(counts).toEqual(counts.map((_, k) => k + 1));
@@ -560,7 +519,6 @@ describe('a sketch compared with the members', () => {
   });
 
   it('gives infinite distances for a branch whose members cannot be propagated', () => {
-    // the only member starts at the primary, where the equations of motion are singular
     const mu = 0.0121;
     const system = { id: 'test', mass_ratio: mu };
     const stuck = new Branch({ key: 'test/stuck' }, system, Float64Array.of(-mu, 0, 0, 0, 0, 0), Float64Array.of(1), Float64Array.of(1), new Uint8Array(1));
@@ -568,7 +526,6 @@ describe('a sketch compared with the members', () => {
   });
 
   it('measures the largest distance at the points of the curves only', () => {
-    // the two polygons have the same corners in another order. the middle of a side of one is 0.7071 from the other
     expect(curveDistance([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], [0, 0, 2, 0, 1, 1, 2, 2, 0, 2])).toEqual({ mean: 0, largest: 0 });
     const dense = curveDistance(resample([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], 400), resample([0, 0, 2, 0, 1, 1, 2, 2, 0, 2], 400));
     expect(dense.largest).toBeCloseTo(Math.SQRT1_2, 2);

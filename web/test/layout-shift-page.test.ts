@@ -1,10 +1,3 @@
-// Tests in a headless Google Chrome that no part of a page moves or changes size when another part changes (hard invariant 7, #131),
-// i.e. when the clock is played or paused, a frame is stepped, a control is used, or the data changes. Before and after each change,
-// the box of every element of the page and of the viewer's shadow root is recorded. An element whose box moved or resized by more than
-// half a pixel is an offender, unless the change wrote its text, its children, its style, or its attribute `hidden`, or those of an
-// ancestor. The pages show the corpus scene broucke-mini at 128 frames, with a control of each kind, readouts, steps, a colorbar, and a pencil in the header of each panel,
-// in a plain viewer, under `minimal="slide"`, and under `kiosk`, at the size of a desktop, of a phone, and of a phone in landscape. The environment variable TYCHO_LAYOUT_PAGES may give the paths of more
-// pages separated by commas, e.g. of the pages built from `examples/`. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -22,7 +15,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the layout shift test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-/** The corpus scene broucke-mini at 128 frames, with a control of each kind, caption and panel readouts, a colorbar, and three steps. */
 async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const dir = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
@@ -99,7 +91,6 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-/** A page with the scene of `testScene` in a viewer with `attributes`. */
 function page(scene: Scene, data: Uint8Array, attributes: string): string {
   const block = (kind: string, bytes: Uint8Array) =>
     `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
@@ -119,10 +110,6 @@ interface Offender {
   dh: number;
 }
 
-/**
- * A change of a page, with its name, a script that sets up the state before it, and a script or a function that makes it. The script
- * `when` returns whether the change applies to the page.
- */
 interface Change {
   name: string;
   setup?: string;
@@ -142,10 +129,8 @@ const has = (sel: string) => `!!${q(sel)}`;
 const visible = (sel: string) => `(() => { const e = ${q(sel)}; return !!e && e.getClientRects().length > 0; })()`;
 const expandPad = `if (${q('.picker.collapsed')}) ${q('.picker-toggle')}.click();`;
 const openExport = `if (${q('.exportbar')}.hidden) ${q('.disclose')}.click();`;
-// the arrays of the data shown, copied, which loadArrays and updateArrays take
 const memory = `Object.fromEntries(v.geometry.data.names().map((n) => { const a = v.geometry.data.array(n); return [n, { data: a.data.slice(), shape: a.shape }]; }))`;
 
-/** Drags the first live colorbar with the mouse from its bottom to its top. */
 async function dragColorbar(chrome: Chrome): Promise<void> {
   const r = await chrome.evaluate<{ x: number; top: number; bottom: number }>(
     `(() => { const r = ${q('.cbar-g.live')}.getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top + 2, bottom: r.bottom - 2 }; })()`,
@@ -157,7 +142,6 @@ async function dragColorbar(chrome: Chrome): Promise<void> {
   await mouse('mouseReleased', r.top, 0);
 }
 
-/** The changes made on every page. A change that does not apply to a page, e.g. a step on a page without steps, is left out there. */
 const CHANGES: Change[] = [
   { name: 'play with the button', when: visible('.icon.play'), setup: frame(5), act: `${q('.icon.play')}.click();` },
   { name: 'pause with the button', when: visible('.icon.play'), setup: `${frame(5)} v.play(); ${wait(1500)}`, act: `${q('.icon.play')}.click();` },
@@ -224,7 +208,6 @@ const CHANGES: Change[] = [
     setup: frame(5),
     act: pick('.pheader .handle select', 's.options[(s.selectedIndex + 1) % s.options.length].value'),
   },
-  // each camera is switched from another one, and the transition of the camera ends before the places are compared
   {
     name: 'switch the camera of a panel to a plane',
     when: visible('.pheader .cam select'),
@@ -331,7 +314,6 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Opens a page at a size, with its viewer paused and its stored state dropped. */
   async function open(path: string, s: (typeof SIZES)[number]): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
@@ -344,19 +326,16 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       }
       window.v = document.querySelector('tycho-viewer');
       window.audit = ${AUDIT};
-      // a state stored by an earlier change is dropped
       localStorage.clear();
       v.shadowRoot.querySelector('[aria-label="Reset scene"]').click();
       v.pause();
       await document.fonts.ready;
-      // the colorbars of a new state, e.g. the one of Reset scene, are built at its next draw (barsFor in element.ts)
       for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
     })()`);
   }
 
   const frames = `for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`;
 
-  /** Every offender of every change on a page at a size. */
   async function offenders(path: string, s: (typeof SIZES)[number]): Promise<{ found: string[]; skipped: string[] }> {
     const found: string[] = [];
     const skipped: string[] = [];
@@ -366,7 +345,6 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
         skipped.push(c.name);
         continue;
       }
-      // the transitions that the setup started, e.g. the turn of a chevron, end before the first record
       await chrome.evaluate(`(async () => {
         ${c.setup ?? ''} ${frames} ${wait(100)}
         await Promise.all([...document.getAnimations(), ...v.shadowRoot.getAnimations()].map((a) => a.finished.catch(() => {})));
@@ -386,7 +364,6 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       for (const p of pages) {
         const { found, skipped } = await offenders(p.path, s);
         report[p.page] = found;
-        // the plain page has a control of each kind, hence every change applies to it
         if (p.page === 'plain') expect(skipped).toEqual([]);
       }
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));

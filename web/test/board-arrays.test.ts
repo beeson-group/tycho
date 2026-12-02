@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome that a board is kept across loadArrays and updateArrays of its viewer, with its mode, its sketches, and
-// the gesture under way, and that a board whose panel is not declared anymore gives the pointer back to the camera. The page shows one
-// viewer with two panels over one trajectory set. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +11,6 @@ const chromePath = findChrome();
 if (chromePath === null && process.env.CI)
   throw new Error('the test of a board across arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
-// The upper half of the unit circle has 100 samples, and the whole circle has 400. A camera fitted to the half shows only a part of the lower half.
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; background: #000; }
 tycho-viewer { display: block; width: 1000px; height: 600px; }
@@ -103,7 +99,6 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
   const frames = (count = 2): Promise<void> => chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await frame(); })()`);
   const distance = (a: number[], b: number[]): number => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
 
-  /** A new page with the half circle, the board of p1 in the mode sketch, one sketch drawn, and the camera of p1 zoomed with the wheel. */
   async function open(): Promise<{ at: [number, number]; view: number[] }> {
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
     await chrome.evaluate(
@@ -128,7 +123,6 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
   }
 
   const ON: BoardState = { mode: 'sketch', left: null, one: null, css: true, sketches: 1 };
-  // the headers of the panels are built again for a scene with another title, and they stay for a scene with other layers
   const CALLS: [string, string, boolean][] = [
     ['loadArrays of the scene shown, with keepView', `viewer.loadArrays(scene('first'), whole(), { keepView: true })`, true],
     ['updateArrays', `viewer.updateArrays(whole())`, true],
@@ -151,14 +145,12 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
       const after = await chrome.evaluate<number[]>(`view('p1')`);
       if (keepView) expect(distance(after, view)).toBeLessThan(1e-9);
       else {
-        // the panel is fitted to the whole circle, to the same view whether the headers are built again or not
         expect(distance(after, view)).toBeGreaterThan(0.1);
         fitted.push(after);
         expect(distance(after, fitted[0]!)).toBeLessThan(1e-9);
       }
       expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
 
-      // a stroke with a call at every animation frame
       await mouse('mousePressed', [at[0] - 80, at[1] + 80]);
       for (let i = 1; i <= 12; i++) {
         await mouse('mouseMoved', [at[0] - 80 + 10 * i, at[1] + 80 + 3 * Math.sin(i)]);
@@ -171,7 +163,6 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
       expect(sketch.filter((e) => !e.live).map((e) => e.change)).toEqual(['add']);
       expect(await chrome.evaluate<number>(`viewer.sketches.p1.length`)).toBe(2);
 
-      // a pull with a call between two of its moves
       await chrome.evaluate(`viewer.setBoardMode('p1', 'pull')`);
       await mouse('mousePressed', at);
       await mouse('mouseMoved', [at[0] + 20, at[1]]);
@@ -183,7 +174,6 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
       await frames();
       const pull = await chrome.evaluate<{ phase: string; vector: number[] }[]>(`log.splice(0)`);
       expect(pull.map((e) => e.phase)).toEqual(['start', 'move', 'move', 'end']);
-      // the pull ends 80 px to the right of its origin and 40 px above it, at the scale that the panel shows after the calls
       const scale = await chrome.evaluate<number>(`((p) => p.width / (p.x1 - p.x0))(viewer.panelView('p1'))`);
       const end = pull[pull.length - 1]!.vector;
       expect(end[0]! * scale).toBeCloseTo(80, 6);
@@ -213,7 +203,6 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
       await mouse('mouseReleased', [at[0] + 80, at[1] + 100]);
       await chrome.evaluate(`settle()`);
       const after = await chrome.evaluate<number[]>(`view('p1')`);
-      // a drag to the right pans the view to the left, and the board does not send an event for it
       expect(after[0]! - before[0]!).toBeLessThan(-0.05);
       expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
     },

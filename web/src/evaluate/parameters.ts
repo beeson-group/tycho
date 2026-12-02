@@ -1,4 +1,3 @@
-/** The parameter panel, rule `parameter-panel`. */
 import type { TypedArray } from '../container.js';
 import { fail } from '../errors.js';
 import type { ParameterLayer, ParameterPanel } from '../scene.js';
@@ -6,7 +5,6 @@ import { inputDef, inputValue, parameterMember, querySets, type PanelScope } fro
 import type { SetCache, SetData } from './sets.js';
 import type { ParameterAxis, ParameterPanelResult } from './types.js';
 
-/** One trajectory set that is plotted in a layer, with the values of the two axes per member and the current member of the layer, if any. */
 export interface PlottedSet {
   set: SetData;
   x: TypedArray;
@@ -25,7 +23,6 @@ export interface Plotted {
   layers: PlottedLayer[];
 }
 
-/** The parameter and the scale of one axis of a parameter panel where it is shown. */
 export function parameterAxis(scope: PanelScope, panel: ParameterPanel, key: 'x' | 'y'): ParameterAxis {
   const where = `the ${key} axis of parameter panel ${scope.panel.panel}`;
   let name: unknown = panel[key];
@@ -39,7 +36,6 @@ export function parameterAxis(scope: PanelScope, panel: ParameterPanel, key: 'x'
   return { parameter: name, log: (panel.log ?? []).includes(name) };
 }
 
-/** The id of the shared input of kind parameter of a layer, or undefined for a layer without an input. */
 export function layerInput(scope: Pick<PanelScope, 'scene'>, pid: string, layer: ParameterLayer): string | undefined {
   if (layer.input === undefined) return undefined;
   const def = inputDef(scope.scene, layer.input);
@@ -48,7 +44,6 @@ export function layerInput(scope: Pick<PanelScope, 'scene'>, pid: string, layer:
   return layer.input;
 }
 
-/** The axes of a parameter panel in a shown panel, and the members that are plotted in each of its layers there. */
 export function plotted(scope: PanelScope, panel: ParameterPanel, sets: SetCache): Plotted {
   const pid = scope.panel.panel;
   if (panel.x === undefined || panel.y === undefined || !Array.isArray(panel.layers)) fail('parameter-panel', `parameter panel ${pid} lacks x, y, or layers`);
@@ -93,7 +88,6 @@ export function plotted(scope: PanelScope, panel: ParameterPanel, sets: SetCache
   return { x, y, layers };
 }
 
-/** The result of the evaluator for a shown panel of a parameter panel (section 3). */
 export function parameterPanel(scope: PanelScope, panel: ParameterPanel, sets: SetCache): ParameterPanelResult {
   const p = plotted(scope, panel, sets);
   return {

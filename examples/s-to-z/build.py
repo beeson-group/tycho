@@ -1,13 +1,3 @@
-"""The map ``z = exp(s * T)`` from the s-plane to the z-plane, as one TyCHO page.
-
-The page shows the conformal map from the continuous to the discrete domain, the magnitude surfaces of the Laplace
-transform and of the causal impulse-invariant Z-transform, the causal region of convergence, Fourier slices, and a
-pole-zero picker. The script writes ``s-to-z.tys``, ``s-to-z.tyd``, and ``s-to-z.html`` next to itself, or into the
-folder given by ``--out``. With ``--slide`` it writes the variant for a slide of a talk, ``s-to-z-slide.html``, under
-the viewer's ``minimal="slide"``. It does not read an input file, and it imports only NumPy, pytycho, and the standard
-library.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -65,7 +55,6 @@ PRESETS = [
 
 
 def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: bool) -> list[dict]:
-    """Build conformal grid lines and stability half-plane fills."""
 
     def kf_reveal(t0: float, t1: float):
         return ty.keyframes((t0, 0.0), (t1, 1.0, "smooth")) if animated else 1.0
@@ -87,7 +76,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
     omega_fracs = [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]
     items: list[dict] = []
 
-    # Half-plane fills revealed smoothly with radial iris spread
     items.append(
         ty.morph_region(
             [u_lo, 0.0],
@@ -114,7 +102,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
     )
 
     if include_aliasing:
-        # Aliasing strips (pi/T < |omega| <= 3 pi/T)
         for lo_k, hi_k in ((1, 3), (-3, -1)):
             items.append(
                 ty.morph_region(
@@ -142,7 +129,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
                 )
             )
 
-    # Base morphed coordinate axes visible while curving in and back from step 5
     morph_base_opacity = (
         ty.keyframes((0.0, 0.0), (12.0, 0.0), (12.5, 0.42, "smooth"), (20.2, 0.42), (20.9, 0.0, "smooth")) if animated else 0.35
     )
@@ -167,7 +153,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
         )
     )
 
-    # Constant-sigma vertical lines
     for i, sig in enumerate(sigma_stable):
         dt = 0.2 * i
         items.append(
@@ -197,7 +182,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             )
         )
 
-    # Constant-omega lines & Nyquist bounds
     for frac in omega_fracs:
         items.append(
             ty.morph_line(
@@ -225,7 +209,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
             )
         )
 
-    # Highlighted real axis & imaginary unit-circle boundary
     items.append(
         ty.morph_line(
             (u_lo, 0.0),
@@ -253,7 +236,6 @@ def _morph_items(toggles: dict[str, Any], *, animated: bool, include_aliasing: b
 
 
 def _floor_grid_items(x_range: tuple[float, float], y_range: tuple[float, float]) -> list[dict]:
-    """Build an outer Cartesian reference frame for the extended 3D base plane."""
     x0, x1 = x_range
     y0, y1 = y_range
     items: list[dict] = []
@@ -281,7 +263,6 @@ def _add_arrow_set(
     frame: Any,
     segments: list[tuple[tuple[float, float, float], tuple[float, float, float]]],
 ) -> ty.TrajectorySet:
-    """Create a static 2-sample trajectory set carrying displacement vectors for positive axis arrows."""
     ts = scene.trajectory_set(set_id, frame=frame)
     t_arr = np.array([0.0, 1.0], dtype=np.float64)
     for base, tip in segments:
@@ -303,7 +284,6 @@ def _add_arrow_set(
 
 
 def build_scene(*, slide: bool = False) -> ty.Scene:
-    """Construct the interactive Complex Domains (s to z) scene or its compact talk-slide variant."""
     theme = {"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"}
     scene = ty.Scene(title=None if slide else "Complex Domains: s to z", theme=theme)
 
@@ -322,7 +302,6 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
     for step_id, at_t, label in steps:
         scene.step(step_id, at_t, label=label)
 
-    # Inputs: keep the picker bounds compact inside the enlarged rendered surface and plane
     picker_x_bounds = [-2.4, 1.6]
     picker_y_bounds = [-3.2, 3.2]
     period = scene.number("T", min=0.25, max=2.0, step=0.05, default=1.0)
@@ -528,7 +507,6 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         frame=s_frame,
         reference=ref,
         camera=s_cam,
-        # the keyframes of the camera tell the story of the page, and the axes of the panel are not called x, y, and z
         camera_switch=False,
         layers=[s_morph, s_floor_3d, s_axes_xy_layer, s_axes_morph_z_layer, s_surface, s_axis_z_layer, *s_labels],
     )
@@ -554,7 +532,6 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         )
     )
 
-    # Controls staged along the storyboard timeline
     if not slide:
         scene.slider(period, label="T")
     scene.toggle_control(toggles_2d["stable"], label="\u03c3 < 0", color=VIOLET, show_range=(0.0, 20.99))
@@ -604,7 +581,6 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
 
 
 def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, runtime: str | None = None) -> Path:
-    """Build and write the s-to-z scene files into ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = "s-to-z-slide" if slide else "s-to-z"
     scene = build_scene(slide=slide)

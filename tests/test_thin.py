@@ -1,8 +1,3 @@
-"""The sample selection behind ``thin``.
-
-It returns indices only, and it keeps the endpoints, the forced indices, and otherwise at most ``n`` samples.
-"""
-
 from __future__ import annotations
 
 from itertools import pairwise
@@ -28,7 +23,7 @@ def test_count_mode_contract_on_ragged_trajectories():
     assert {3, 150} <= set(kept[0].tolist())
     assert len(kept[0]) <= 20
     assert len(kept[1]) <= 20
-    np.testing.assert_array_equal(kept[2], np.arange(5))  # a trajectory shorter than n is left whole
+    np.testing.assert_array_equal(kept[2], np.arange(5))
 
 
 def test_keep_may_force_more_than_n():

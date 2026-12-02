@@ -1,57 +1,3 @@
-"""Packs JPL's Three-Body Periodic Orbit Catalog, and the members that continue it, into one TyCHO data container.
-
-The script reads the answers that ``fetch.py`` keeps, one JSON file per family branch, and writes
-``periodic-orbit-catalog-input.tyd`` next to this script. This file is attached to the GitHub Release, and ``build.py`` reads it::
-
-    uv run python examples/periodic-orbit-catalog/pack.py --jpl examples/periodic-orbit-catalog/data/jpl --added FOLDER
-
-With ``--added FOLDER``, the members that PyDyLAN computed past the ends of JPL's families are attached.
-One JSON file is read per continued branch, named as JPL's answer.
-The answer must contain members of the same branch.
-For each end, the file gives the index of the starting row in JPL's answer, the reason why the family ends, and the added members.
-The reason is a short phrase, and its detail is written in sentences.
-The page shows both.
-The starting row must map to the first or last member in the packer's order.
-Each end can be continued once.
-If the branch has one member, the first continuation in the file goes at the first end and the second at the last.
-The added members run outward from the starting row.
-Without ``--added``, only JPL's members are packed.
-
-Order: JPL sorts the members of a family by the Jacobi constant. Where this constant has a turning point along the family, two parts
-of the family are interleaved in this order. Every branch is therefore ordered along the family curve, in the normalized space of
-``normalized``. The members are joined by a minimum spanning tree, and the longest path of this tree is taken, with every member off
-this path inserted where it lengthens the path the least. Where a family has a gap, this path can enter a piece of the family in its
-middle, hence a stretch between two jumps (see ``jumps``) is reversed while this shortens the path. Of this path and JPL's order,
-untangled in the same way, the shorter one is kept. It starts at the end that comes first in JPL's data.
-The branch is split at every long step that turns away from its neighbors.
-
-Duplicates: a member whose Jacobi constant, period, and state agree with an earlier member within ``DUPLICATE`` is removed. A member
-that agrees with the mirror image of another one in the xy plane is a second initial state of the same orbit, and of the two the one
-with the larger ``vz`` is kept.
-
-Mirror images: the southern halo, butterfly, and dragonfly branches are reflected in the xy plane.
-The families of L5 are reflected in the xz plane with time reversed.
-A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances.
-Every orbit of the families reflected in the xy plane is its own mirror image in the xz plane, with time reversed.
-A southern branch is also computed from its partner when its JPL members match the partner reflected in the xz plane within ``MIRROR``.
-Its JPL members are then the northern orbits, as in JPL's answer for the southern L1 halo family of Saturn-Titan.
-The added members and end reasons of a mirrored branch are those of its partner.
-
-Bifurcations: the bifurcations and collisions of every branch, and the families born at each bifurcation, are computed from all its
-members with ``bifurcations.py``, whose docstring describes how.
-They are written into the entry of the branch in the meta, as ``bifurcations``.
-The place ``at`` of a bifurcation is a fractional index among all members of the branch.
-The script runs the integrations in a pool of processes. For the whole catalog, they take about 25 minutes on a laptop with 18 cores.
-
-Layout: every stored branch has a key ``<system>/<family>[/L<n>][/<branch>]``. Its members are stored in the order of continuation
-in the arrays ``<key>/state`` (float64, n by 6, in the nondimensional rotating frame), ``<key>/period``, ``<key>/jacobi``, and
-``<key>/stability`` (float64), and ``<key>/source`` (uint8, 0 for JPL and 1 for PyDyLAN). The systems, the families, and every
-branch, mirrored ones included, are described in the object ``catalog`` of the meta. The SHA-256 of every answer of JPL is kept in
-its object ``answers``.
-
-The script imports only NumPy, pytycho, and the standard library, and it loads ``bifurcations.py`` from the same directory.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -71,7 +17,6 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "periodic-orbit-catalog-input.tyd"
 TITLE = "Three-Body Periodic Orbit Catalog"
 ADDRESS = "https://ssd.jpl.nasa.gov/tools/periodic_orbits.html"
-# each system maps to its name, its primary, its secondary, and the equatorial radius of the primary in km
 SYSTEMS = {
     "sun-earth": ("Sun-Earth", "Sun", "Earth", 695700.0),
     "sun-mars": ("Sun-Mars", "Sun", "Mars", 695700.0),
@@ -97,14 +42,11 @@ FAMILIES = {
 }
 PLANAR_FAMILIES = {"lyapunov", "longp", "short", "dro", "dpo", "lpo", "resonant"}
 FIELDS = ("x", "y", "z", "vx", "vy", "vz", "jacobi", "period", "stability")
-# each mirrored branch maps to its partner and to the plane of the mirror, "z" for the xy plane and "y" for the xz plane
 MIRRORS = {
     **{(f, None, "S"): ((f, None, "N"), "z") for f in ("butterfly", "dragonfly")},
     **{("halo", p, "S"): (("halo", p, "N"), "z") for p in (1, 2, 3)},
     **{(f, 5, None): ((f, 4, None), "y") for f in ("vertical", "axial", "longp", "short")},
 }
-# the largest difference of a state, a period, or a Jacobi constant, nondimensional, and the largest relative
-# difference of a stability index, between a branch and the mirror image of its partner
 MIRROR = 1e-7
 MIRROR_STABILITY = 1e-4
 DUPLICATE = 1e-10
@@ -114,12 +56,10 @@ NEIGHBORHOOD = 25
 
 
 def key_of(system: str, family: str, libr: int | None, branch: str | None) -> str:
-    """The key of a branch, ``<system>/<family>[/L<n>][/<branch>]``."""
     return "/".join([system, family] + ([f"L{libr}"] if libr else []) + ([branch] if branch else []))
 
 
 def parse_name(name: str) -> tuple[str, str, int | None, str | None]:
-    """The system, the family, the libration point, and the branch of an answer file named by ``fetch.py``."""
     system, family, *rest = Path(name).stem.split("_")
     libr = next((int(p[1:]) for p in rest if p[0] == "L" and p[1:].isdigit()), None)
     branch = next((p for p in rest if not (p[0] == "L" and p[1:].isdigit())), None)
@@ -127,18 +67,12 @@ def parse_name(name: str) -> tuple[str, str, int | None, str | None]:
 
 
 def mirror(state: np.ndarray, plane: str) -> np.ndarray:
-    """The mirror image of states in the xy plane (``"z"``), or in the xz plane with time reversed (``"y"``)."""
     out = np.array(state, dtype=float)
     out[:, [2, 5] if plane == "z" else [1, 3, 5]] *= -1
     return out
 
 
 def normalized(state: np.ndarray, period: np.ndarray) -> np.ndarray:
-    """The points of a branch in the space where it is ordered and thinned, one row per member.
-
-    The position, the velocity, and the period are each divided by their largest range over the branch. A coordinate
-    that is zero up to rounding, such as ``y`` of a halo orbit, thus stays near zero rather than being stretched.
-    """
 
     def scaled(block: np.ndarray) -> np.ndarray:
         span = float(np.ptp(block, axis=0).max()) if len(block) else 0.0
@@ -148,10 +82,6 @@ def normalized(state: np.ndarray, period: np.ndarray) -> np.ndarray:
 
 
 def deduplicate(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The rows of JPL's answer that are kept, and for every row the kept row that stands for it.
-
-    ``rows`` holds the fields of ``FIELDS``, sorted by the Jacobi constant.
-    """
     n = len(rows)
     stands_for = np.arange(n)
     jacobi = rows[:, 6]
@@ -174,7 +104,6 @@ def deduplicate(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def spanning_tree(points: np.ndarray) -> np.ndarray:
-    """The parent of every point in a minimum spanning tree of the points, by Prim's algorithm, with -1 at the root."""
     n = len(points)
     parent = np.full(n, -1)
     best = np.full(n, np.inf)
@@ -192,7 +121,6 @@ def spanning_tree(points: np.ndarray) -> np.ndarray:
 
 
 def _farthest(neighbors: list[list[tuple[int, float]]], start: int) -> tuple[int, np.ndarray]:
-    """The node of a tree farthest from ``start``, and the predecessor of every node on the way from ``start``."""
     n = len(neighbors)
     distance = np.full(n, -1.0)
     previous = np.full(n, -1)
@@ -209,25 +137,16 @@ def _farthest(neighbors: list[list[tuple[int, float]]], start: int) -> tuple[int
 
 
 def order_along_curve(points: np.ndarray) -> np.ndarray:
-    """The indices of the points in their order along the curve through them, starting at the end with the lower index.
-
-    Of two orders, the path through a minimum spanning tree and the order of the points as given, each untangled, the
-    one with the shorter path is returned.
-    """
     n = len(points)
     if n < 3:
         return np.arange(n)
     order = tree_path(points)
-    # JPL's order is untangled only when its path is shorter than twice the tree path. around a turning point of the Jacobi
-    # constant, JPL's order jumps at nearly every step, and untangling it is slow
     if steps(points).sum() < 2 * steps(points[order]).sum():
         order = min([order, untangle(points, np.arange(n))], key=lambda o: float(steps(points[o]).sum()))
     return order if order[0] < order[-1] else order[::-1]
 
 
 def tree_path(points: np.ndarray) -> np.ndarray:
-    """The longest path through a minimum spanning tree of the points, with every point off this path inserted where it
-    lengthens the path the least, and untangled."""
     n = len(points)
     parent = spanning_tree(points)
     neighbors: list[list[tuple[int, float]]] = [[] for _ in range(n)]
@@ -254,12 +173,10 @@ def tree_path(points: np.ndarray) -> np.ndarray:
 
 
 def steps(points: np.ndarray) -> np.ndarray:
-    """The distance between neighbors of an ordered branch."""
     return np.linalg.norm(np.diff(points, axis=0), axis=1)
 
 
 def jumps(points: np.ndarray) -> np.ndarray:
-    """The indices before steps that are long for their neighborhood and change direction."""
     delta = np.diff(points, axis=0)
     d = np.linalg.norm(delta, axis=1)
     if len(d) == 0:
@@ -273,10 +190,6 @@ def jumps(points: np.ndarray) -> np.ndarray:
 
 
 def untangle(points: np.ndarray, order: np.ndarray) -> np.ndarray:
-    """The order with the stretch between two jumps reversed, as long as one such reversal shortens the path.
-
-    The path through a minimum spanning tree can enter a piece of a family in its middle, where the family has a gap.
-    """
     n = len(order)
     for _ in range(n):
         p = points[order]
@@ -302,17 +215,14 @@ def untangle(points: np.ndarray, order: np.ndarray) -> np.ndarray:
 
 
 def pieces(points: np.ndarray) -> list[int]:
-    """The members of an ordered branch that start a new piece, i.e. that follow a jump."""
     return [int(i) + 1 for i in jumps(points)]
 
 
 def rows_of(members: list[list[float | None]]) -> np.ndarray:
-    """An array of the fields of ``FIELDS``, with NaN where a value is null."""
     return np.array([[np.nan if v is None else float(v) for v in row] for row in members], dtype=float).reshape(-1, len(FIELDS))
 
 
 def read_added(path: Path) -> dict:
-    """The continuation of the branch named in the file name, with columns in the order of ``FIELDS``."""
     added = json.loads(path.read_text())
     if tuple(added.get("fields", ())) != FIELDS:
         raise SystemExit(f"{path} has the fields {added.get('fields')}, not {list(FIELDS)}")
@@ -323,10 +233,6 @@ def read_added(path: Path) -> dict:
 
 
 def attach(rows: np.ndarray, source: np.ndarray, ends: list, start: np.ndarray, added: dict, name: str):
-    """The rows, the sources, and the ends of an ordered branch with the added members of ``added`` attached.
-
-    The representative of each row of JPL's answer is at the position given in ``start``.
-    """
     last = len(rows) - 1
     for end in added["ends"]:
         index = end.get("start_index")
@@ -348,7 +254,6 @@ def attach(rows: np.ndarray, source: np.ndarray, ends: list, start: np.ndarray, 
 
 
 def read_branch(path: Path) -> dict | None:
-    """The ordered members of a JPL branch, or None when the answer is empty."""
     answer = json.loads(path.read_text())
     data = rows_of(answer.get("data", []))
     if len(data) == 0:
@@ -378,11 +283,6 @@ def read_branch(path: Path) -> dict | None:
 
 
 def mirror_difference(branch: dict, partner: dict, plane: str) -> tuple[float, float]:
-    """The largest difference of a branch from the mirror image of its partner, and the largest relative difference of their stabilities.
-
-    The first difference is taken over the states, the periods, and the Jacobi constants of the JPL members. Both are infinite
-    when the two branches differ in the number of JPL members.
-    """
     a, b = branch["rows"], partner["rows"]
     if a.shape != b.shape or len(a) == 0:
         return np.inf, np.inf
@@ -393,12 +293,10 @@ def mirror_difference(branch: dict, partner: dict, plane: str) -> tuple[float, f
 
 
 def limits(rows: np.ndarray) -> dict[str, list[float]]:
-    """The smallest and the largest period, Jacobi constant, and stability index of a branch."""
     return {f: [float(np.nanmin(rows[:, i])), float(np.nanmax(rows[:, i]))] for f, i in (("period", 7), ("jacobi", 6), ("stability", 8))}
 
 
 def system_meta(system: str, answer: dict) -> dict:
-    """The properties of a system, from JPL's answer and from ``SYSTEMS``."""
     name, primary, secondary, radius = SYSTEMS[system]
     s = answer["system"]
     return {
@@ -416,11 +314,6 @@ def system_meta(system: str, answer: dict) -> dict:
 
 
 def find_bifurcations(branches: dict[str, dict], systems: dict[str, dict], map: Callable = map) -> dict[str, list[dict]]:
-    """The bifurcations of every branch, mirrored ones included, as ``find`` of ``bifurcations.py`` returns them for each system.
-
-    Each branch is given with all its members, and a mirrored one with the mirror image of the members of its partner. The module
-    ``bifurcations`` is imported by its name from the folder of this script, as the processes of a pool import it.
-    """
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     bifurcations = importlib.import_module("bifurcations")
@@ -456,10 +349,6 @@ def sort_key(path: Path) -> tuple:
 
 
 def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
-    """Packs the answers in ``jpl``, with the members in ``added`` attached, into the container ``out``, and returns its meta.
-
-    The integrations of ``bifurcations.py`` are run with ``map``, for which ``main`` passes the ``map`` of a process pool.
-    """
     manifest = json.loads((jpl / "manifest.json").read_text()) if (jpl / "manifest.json").is_file() else {}
     paths = sorted((p for p in jpl.glob("*.json") if p.name != "manifest.json"), key=sort_key)
     added_paths = {path.name: path for path in added.glob("*.json")} if added is not None else {}

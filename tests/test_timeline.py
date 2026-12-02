@@ -1,11 +1,8 @@
-"""The timeline of section 2.11: keyframes, clock and layer keyframes, cameras with keyframes, labels, points, and the keyframes for " ""
-"" "drawing only."""
-
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -31,9 +28,6 @@ def base(*, layers: Any = None, camera: Any = None, clock: dict[str, Any] | None
     scene.panel("v", frame=root, reference=ty.reference(a, 0), layers=layers if layers is not None else [ty.trajectories(a)], camera=camera)
     scene.show("p", panel="v")
     return scene, a
-
-
-# keyframes (rules `keyframes` and `ease`)
 
 
 def test_keyframes_and_fade_write_keyframes():
@@ -72,9 +66,6 @@ def test_in_out_above_one_half_and_keyframe_values():
         keyframe_list([[0, 0], [1, 1, "jump"]], "keyframes")
 
 
-# the clock (rules `clock-keyframes` and `layer-clock`)
-
-
 def test_clock_keyframes_and_requires():
     scene, _ = base()
     doc = scene.to_document()
@@ -100,7 +91,6 @@ def test_a_layer_clock_reads_its_own_channel():
     scene, _ = base(layers=[ty.trajectories("a", reveal="grow", head=True, clock=ty.layer_clock("tau", keyframes=[(0, 10), (5, 6)]))])
     doc, data = scene.to_document(), scene.to_container()
     assert doc["requires"] == ["clock.keyframes", "layers.clock"]
-    # at s = 2.5 the tau clock is at 8, hence t = 2 on both trajectories
     out = evaluate(doc, data, doc["initial"], 5)
     heads = [m["head"] for m in out["panels"]["p"]["layers"][0]["members"]]
     assert heads == [[2.0, 0.0, 0.0], [2.0, 1.0, 0.0]]
@@ -125,9 +115,6 @@ def test_a_layer_clock_needs_its_channel_and_not_the_scene_clock():
         scene.to_document()
     scene._panels["v"]["layers"] = [ty.trajectories(b, reveal="grow", clock=ty.layer_clock("@index", range=(0, 2)))]
     assert scene.to_document()["requires"] == ["layers.clock"]
-
-
-# cameras with keyframes (rule `camera-keyframes`)
 
 
 def test_camera_keyframe_checks_its_keyframes():
@@ -180,19 +167,14 @@ def test_a_camera_follows_the_midpoint_and_blends_geometrically():
     scene, _ = base(layers=[ty.trajectories("a", reveal="grow", head=True)], camera={"kind": "2d", "keyframes": keys})
     doc, data = scene.to_document(), scene.to_container()
     assert doc["requires"] == ["clock.keyframes", "camera.keyframes"]
-    # frame 4 is s = 2: the clock is at t = 4 smooth(0.4), x = 0.5 of the camera's linear segment
     t = 4 * 0.4 * 0.4 * (3 - 0.8)
     cam = evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["camera"]
     assert cam["center"] == pytest.approx([0.5 * t, 0.5 * 1.5])
     assert cam["width"] == pytest.approx(2.0)
     assert cam["height"] is None
-    # a key whose targets are all left out, here by a set query without a match, and that lacks a center gives no window
     doc["panels"]["v"]["layers"][0]["sets"] = {"tags": {"kind": "none"}}
     assert evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["camera"] is None
     assert evaluate(doc, data, doc["initial"], 9)["panels"]["p"]["camera"] is None
-
-
-# labels and points (rules `label` and `points`)
 
 
 def test_labels_take_parts_and_anchors():
@@ -244,7 +226,6 @@ def test_points_appear_as_the_reading_passes_them():
     doc, data = scene.to_document(), scene.to_container()
     assert "layers.points" in doc["requires"]
     layers = evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["layers"]
-    # s = 2 gives t = 4 smooth(0.4) = 1.408, past samples 0 and 1
     assert layers[0]["members"] == [{"index": 0, "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]}]
     assert len(layers[1]["members"][0]["points"]) == 5
     with pytest.raises(ty.SceneError, match=r"^points:"):
@@ -281,14 +262,10 @@ def test_points_take_the_colors_of_a_trajectories_layer():
     assert scene.to_document()["panels"]["v"]["layers"][0]["marker"]["color"] == {"colormap": "viridis", "parameter": "C"}
     with pytest.raises(ty.SceneError, match=r"^panel:"):
         ty.marker(color={"colormap": "jet", "channel": "t"})
-    # a head and a legend entry take a fixed color only
     with pytest.raises(ty.SceneError):
         ty.trajectories("a", head={"color": by_height})
     with pytest.raises(ty.SceneError):
         ty.entry("a", marker=ty.marker(color=by_height))
-
-
-# drawing only
 
 
 def test_drawing_keyframes_are_written_as_given():
@@ -352,7 +329,7 @@ def test_drawing_keyframes_are_checked():
     with pytest.raises(ty.SceneError, match=r"linespacing"):
         ty.label("a\nb", ty.at_screen(0.5, 0.5), linespacing=0)
     with pytest.raises(ty.SceneError, match=r"^timeline: a trajectories layer's group_opacity"):
-        ty.trajectories("a", group_opacity="yes")  # pyright: ignore[reportArgumentType]
+        ty.trajectories("a", group_opacity=cast(Any, "yes"))
     with pytest.raises(ty.SceneError, match=r"^keyframes:"):
         ty.trajectories("a", opacity=ty.keyframes((0, 0), (1, 2)))
     with pytest.raises(ty.SceneError, match=r"^timeline: .*@index"):

@@ -1,6 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { companionSystem, conformalExp, evalRationalS, evalRationalZ, evalTimeResponse, impulseInvariantZ, mapHeight, zeta } from '../src/evaluate/complex.js';
+import {
+  cDiv as divide,
+  companionSystem,
+  conformalExp,
+  cpx,
+  evalRationalS,
+  evalRationalZ,
+  evalTimeResponse,
+  impulseInvariantZ,
+  mapHeight,
+  zeta,
+} from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
 import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
@@ -77,6 +88,10 @@ function minimalScene06(): { scene: Scene; data: DataStore } {
 }
 
 describe('complex-domain evaluation and 0.6 controls', () => {
+  it('divides complex numbers whose squared magnitudes overflow a double, by the division of Smith', () => {
+    expect(divide(cpx(2 ** 1000, 2 ** 1000), cpx(2 ** 1000, 2 ** 1000))).toEqual({ re: 1, im: 0 });
+    expect(divide(cpx(1e300, 0), cpx(0, 1e300))).toEqual({ re: 0, im: -1 });
+  });
   it('evaluates conformalExp smoothly near alpha = 0 and matches exp(sT) at alpha = 1', () => {
     expect(conformalExp(-1.2, 0.9, 0.0, 0.7)).toEqual([-1.2, 0.9]);
     const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
@@ -94,14 +109,12 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(Math.hypot(...at(0.5, 14.134725141734693))).toBeLessThan(1e-9);
     expect(Math.hypot(...at(0.5, 21.022039638771555))).toBeLessThan(1e-9);
     expect(zeta(1, 0, terms)).toBeNull();
-    // the other zeros of 1 - 2^(1 - s), where the sum is 0 divided by 0, are poles of the sum too
     const sk = (2 * Math.PI) / Math.LN2;
     expect(zeta(1, sk, 30)).toBeNull();
     expect(zeta(1 + 5e-5, sk, 30)).toBeNull();
     expect(zeta(1, sk - 5e-5, 30)).toBeNull();
     expect(Math.hypot(...zeta(1 + 3e-4, sk, 30)!)).toBeLessThan(1e3);
     expect(zeta(0.5, 14, 400)).not.toBeNull();
-    // M of rule `morph` passes 1e12 near a real part of -10.1 for 40 terms, -7.3 for 100, and -4.9 for 400, and there the sum has no value
     for (const [n, last, first] of [
       [40, -10.0, -10.2],
       [100, -7.2, -7.4],
@@ -110,10 +123,8 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       expect(zeta(last, 0, n), `${n} terms at ${last}`).not.toBeNull();
       expect(zeta(first, 0, n), `${n} terms at ${first}`).toBeNull();
     }
-    // the cancelled sum is 7e29 at -21.08 for 400 terms, which is rounding noise, and the bound is far above 1e12
     expect(zeta(-21.08, 0, 400)).toBeNull();
     expect(zeta(-9.23, 0, 40)).not.toBeNull();
-    // the denominator overflows at -2000, however few the terms are
     expect(zeta(-2000, 0, 1)).toBeNull();
     expect(() => zeta(0.5, 14, 401)).toThrow(RangeError);
     expect(() => zeta(0.5, 14, 0)).toThrow(RangeError);
@@ -303,7 +314,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       const snapBox = byClass(picker.el as never, 'pz-snap')[0]!.children[0]!;
       expect(snapBox.checked).toBe(false);
 
-      // Default pole sits at [-0.8, 0] -> drag slightly off the real axis (3 px above oy = 86) with Snap OFF
       const [ox, oy] = [((0 - -3) / 5) * 224, ((3.5 - 0) / 7) * 172];
       const [pxPole, pyPole] = [((-0.8 - -3) / 5) * 224, oy];
       pad.dispatchEvent({ type: 'pointerdown', button: 0, clientX: pxPole, clientY: pyPole, pointerId: 1 });
@@ -312,7 +322,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       expect(unsnapped[0]![0]).not.toBe(0);
       expect(unsnapped[0]![1]).not.toBe(0);
 
-      // Check Snap ON and drag within 3 px of origin -> both coordinates snap cleanly to zero
       snapBox.checked = true;
       snapBox.dispatchEvent({ type: 'change' });
       pad.dispatchEvent({ type: 'pointermove', clientX: ox + 3, clientY: oy - 3, pointerId: 1, buttons: 1, shiftKey: false });
@@ -359,14 +368,12 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       const move = (pointerId: number, x: number, y: number, buttons = 1) =>
         pad.dispatchEvent({ type: 'pointermove', clientX: px(x), clientY: py(y), pointerId, buttons, shiftKey: false, stopPropagation() {} });
 
-      // a second finger does not move the pole that the first one holds
       down(1);
       move(2, 1, 2);
       expect(pole()).toEqual([-0.8, 0]);
       move(1, -1, 1);
       expect(pole()[0]).toBeCloseTo(-1);
       expect(pole()[1]).toBeCloseTo(1);
-      // the end of another pointer leaves the drag alone
       pad.dispatchEvent({ type: 'pointerup', pointerId: 2 });
       move(1, -1.5, 1);
       expect(pole()[0]).toBeCloseTo(-1.5);
@@ -380,7 +387,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
         expect(pole(), end).toEqual(before);
       }
 
-      // a release that the pad did not see, as when the viewer left the page during the drag, ends the drag at the next move
       const before = pole();
       down(1);
       move(1, 1, 2, 0);
@@ -428,7 +434,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
 
   it('keeps surface depth prepass materials in the transparent bucket with invariant position and slope offset', () => {
     const src = readFileSync(new URL('../src/runtime/surface.ts', import.meta.url), 'utf8');
-    const vsMatches = [...src.matchAll(/const SURFACE_(?:RATIONAL|GRID)_VS = \/\* glsl \*\/ `([\s\S]*?)`;/g)];
+    const vsMatches = [...src.matchAll(/const SURFACE_(?:RATIONAL|GRID)_VS = `([\s\S]*?)`;/g)];
     expect(vsMatches.length).toBe(2);
     for (const m of vsMatches) expect(m[1]).toContain('invariant gl_Position;');
     const blocks = [...src.matchAll(/this\.depthMat\s*=\s*new THREE\.ShaderMaterial\(\{([\s\S]*?)\}\);/g)];
@@ -475,9 +481,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
         ],
       };
 
-      const pickerNoop = new PoleZeroPicker(ctrl, false, () => {
-        // Store update can be a no-op when inputs already match; sync must not bail before syncing buttons/coords.
-      });
+      const pickerNoop = new PoleZeroPicker(ctrl, false, () => {});
       for (const cv of byClass(pickerNoop.el as never, 'pz-canvas')) cv.getContext = () => null;
       pickerNoop.sync({ scene, state: { ...scene.initial, inputs: { preset: 'p1' } }, panel: panelState }, theme);
       const noopAddPole = byClass(pickerNoop.el as never, 'pz-actions')[0]!.children[0]!;
@@ -531,7 +535,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
           { id: 'p2', label: 'two', poles: [[-0.3, 0]], zeros: [], gain: 1 },
         ],
       };
-      // what a reload from localStorage or the twin of an export starts from, i.e. a dragged pole and a moved gain under the choice 'p1'
       let state = { ...scene.initial, inputs: { preset: 'p1', poles: [[-1.5, 0]], gain: 4 } } as Scene['initial'];
       const picker = new PoleZeroPicker(ctrl, false, (updates) => {
         state = updates.reduce((acc, [id, val]) => withInput(scene, acc, id, val), state);
@@ -599,7 +602,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const sliceKeyMatch = src.match(/const sliceKey = ([^;]+);/);
     expect(sliceKeyMatch).not.toBeNull();
     expect(sliceKeyMatch![1]).not.toContain('grow');
-    const vsMatch = src.match(/const SLICE_VS = \/\* glsl \*\/ `([\s\S]*?)`;/);
+    const vsMatch = src.match(/const SLICE_VS = `([\s\S]*?)`;/);
     expect(vsMatch).not.toBeNull();
     expect(vsMatch![1]).toContain('uniform float uGrow;');
     expect(vsMatch![1]).toContain('attribute float aZOffset;');

@@ -1,7 +1,3 @@
-// Tests in a headless Google Chrome the grid plane of a 3d camera: it runs to the horizon at a low elevation, it covers the view of an
-// orthographic camera, it is drawn under the data, it is drawn in a video export, and a scene in km does not lose precision far from the
-// origin. Each scene shows a mid-gray grid on black and one trajectory, which is red where the test looks at it and transparent elsewhere.
-// The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +18,6 @@ html, body { margin: 0; background: #000; }
 tycho-viewer { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; }
 </style><script src="tycho.js"></script></head><body>
 <script>
-// a scene of one trajectory through the points pts under a 3d camera with one keyframe, drawn over a grid layer
 function scene(pts, view, projection, opacity) {
   return {
     format: 'tycho-scene', version: '0.6', requires: ['camera.keyframes_3d'], title: 'grid',
@@ -43,7 +38,6 @@ function arrays(pts) {
   return { off: Uint32Array.of(0, n), pos: { data: Float64Array.from(pts.flat()), shape: [n, 3] }, time: Float64Array.from(pts, (_, i) => i) };
 }
 const frame = () => new Promise((r) => requestAnimationFrame(r));
-// a new kiosk viewer, which shows the scene once it is drawn and refined
 async function show(pts, view, projection = 'perspective', opacity = 0) {
   document.querySelector('tycho-viewer')?.remove();
   const v = document.createElement('tycho-viewer');
@@ -56,23 +50,19 @@ async function show(pts, view, projection = 'perspective', opacity = 0) {
   for (let k = 0; k < 2; k++) await frame();
   return v;
 }
-// the pixels of a PNG in base64
 async function pixels(png) {
   const shot = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
   const c = new OffscreenCanvas(shot.width, shot.height).getContext('2d');
   c.drawImage(shot, 0, 0);
   return c.getImageData(0, 0, shot.width, shot.height);
 }
-// a pixel of the grid is gray and brighter than the black background
 const gray = (d, i) => d[i] > 6 && Math.abs(d[i] - d[i + 1]) < 4 && Math.abs(d[i] - d[i + 2]) < 4;
-// the row of the panel at which the plane z = 0 meets the horizon, seen along the direction in which the camera looks
 function horizon() {
   const cam = document.querySelector('tycho-viewer').renderer.panels.get('main').camera;
   const dir = cam.getWorldDirection(cam.position.clone());
   const far = cam.position.clone().addScaledVector(dir.setZ(0).normalize(), 1e7).setZ(0).project(cam);
   return ((1 - far.y) / 2) * ${H};
 }
-// the panel pixels at which the trajectory between its two points is drawn, at 41 fractions along it
 function along(a, b) {
   const p = document.querySelector('tycho-viewer').renderer.panels.get('main');
   const out = [];
@@ -86,7 +76,6 @@ function along(a, b) {
 }
 </script></body></html>`;
 
-/** A circle of radius r about (cx, cy, 0) in the plane z = 0, in 64 points. */
 const circle = (cx: number, cy: number, r: number) =>
   Array.from({ length: 65 }, (_, i) => [cx + r * Math.cos((i * Math.PI) / 32), cy + r * Math.sin((i * Math.PI) / 32), 0]);
 
@@ -118,7 +107,6 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Shows a scene in the page with `script`, and returns the screenshot of the viewer as a PNG in base64. */
   async function shot(script: string): Promise<string> {
     await chrome.evaluate(`(async () => { ${script}; })()`);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
@@ -138,7 +126,6 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
       const top = rows.findIndex((n) => n > 0);
       return { horizon: horizon(), top, gaps: rows.slice(top).filter((n) => n === 0).length };
     })()`);
-    // the box of the circle is 2 wide, hence a grid out to 2.5 times its side would end about 60 rows below the horizon
     expect(r.top - r.horizon, JSON.stringify(r)).toBeLessThan(30);
     expect(r.top - r.horizon, JSON.stringify(r)).toBeGreaterThan(-1);
     expect(r.gaps, JSON.stringify(r)).toBe(0);
@@ -201,7 +188,6 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
   }, 60000);
 
   it('draws the same picture near the Moon at 384400 km from the origin as 384000 km nearer to it', async () => {
-    // the lines are 5 km apart, a step whose multiples by powers of 10 up to 500 divide 384000, and the view is 30 km wide
     const near = async (x: number) => shot(`await show(${JSON.stringify(circle(x, 0, 20))}, { center: [${x}, 0, 0], width: 30, azimuth: -90, elevation: 30 })`);
     const [a, b] = [await near(400), await near(384400)];
     const r = await chrome.evaluate<{ mean: number; far: number; grid: number }>(`(async () => {

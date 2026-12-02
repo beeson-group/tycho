@@ -1,13 +1,3 @@
-"""The map ``s -> zeta(s)`` of the Riemann zeta function, as one TyCHO page.
-
-The page shows the plane of ``s = sigma + j omega`` morph into its image under the zeta function, which is summed from a finite number
-of terms. The grid lines of constant ``sigma`` and ``omega``, the critical strip, and the half plane in which the Dirichlet series
-converges are deformed together, and the camera zooms from the plane to the image. The script writes ``zeta.tys``, ``zeta.tyd``, and
-``zeta.html`` next to itself, or into the folder given by ``--out``. The page is the viewer inside ``page.html``, which holds the label
-of the truncation order with its explanation. The script does not read an input file, and it imports only NumPy, pytycho, and the
-standard library.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -42,18 +32,15 @@ STEPS = (
     ("image", MORPH[1], "Image under \u03b6"),
 )
 SECONDS = 14.0
-# the first window holds |omega| up to 16.8 at the aspect 1.9 of the panels of a 1440 by 900 page, and the last window holds the image
 PLANE_WIDTH = 64.0
 IMAGE_WIDTH = 13.0
 
 
 def _samples(lo: float, hi: float, step: float) -> int:
-    """The number of samples of a line from ``lo`` to ``hi`` whose consecutive samples are about ``step`` apart."""
     return round((hi - lo) / step) + 1
 
 
 def _grid_items() -> list[dict]:
-    """The lines and regions that the morph deforms, revealed one after the other while the plane is drawn."""
 
     def reveal(at: float, span: float = 1.4):
         return ty.keyframes((at, 0.0), (at + span, 1.0, "smooth"))
@@ -90,7 +77,6 @@ def _grid_items() -> list[dict]:
 
 
 def build_scene() -> ty.Scene:
-    """Constructs the scene of the page."""
     scene = ty.Scene(theme={"background": "#050505", "foreground": "#f2f2ef", "grid": "#232320"})
     frame = scene.frame("s", label="Complex plane", axes=("Re", "Im", "z"))
     origin = scene.trajectory_set("origin", frame=frame)
@@ -115,7 +101,6 @@ def build_scene() -> ty.Scene:
         frame=frame,
         reference=ty.reference(ty.by_id("origin"), 0),
         camera=camera,
-        # the keyframes of the camera tell the story, and the axes are the real and the imaginary part of s, not x, y, and z
         camera_switch=False,
         layers=[ty.axes(), ty.morph(map="zeta", terms=TERMS, alpha=alpha, items=_grid_items())],
     )
@@ -126,7 +111,6 @@ def build_scene() -> ty.Scene:
 
 
 def build(out_dir: Path, *, write_page: bool = True, runtime: str | None = None) -> Path:
-    """Writes the scene files into ``out_dir``, and the page unless ``write_page`` is false, and returns the path of the page."""
     out_dir.mkdir(parents=True, exist_ok=True)
     scene = build_scene()
     scene.write(out_dir / "zeta.tys", out_dir / "zeta.tyd")

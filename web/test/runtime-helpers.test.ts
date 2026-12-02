@@ -121,7 +121,6 @@ describe('slider stops (section 2.9)', () => {
 });
 
 describe('wall time to loop position', () => {
-  // `at` models live playback, with milliseconds since the anchor, 64 steps, and one revolution
   const at = (start: number, ms: number, speed = 1, seconds = 8) => loopPosition(start, ms, 1000, 64, speed, seconds);
   it('runs a revolution in 8 s at speed 1, and a loop of n revolutions in 8 n s', () => {
     expect(REVOLUTION_SECONDS).toBe(8);
@@ -147,7 +146,6 @@ describe('wall time to loop position', () => {
     expect([positionIndex(-1, 64), positionProgress(-1, 64)]).toEqual([63, 63 / 64]);
     expect([positionIndex(-0.5, 64), positionProgress(-0.5, 64)]).toEqual([63, 63.5 / 64]);
     expect([positionIndex(-129.25, 64), positionProgress(-129.25, 64)]).toEqual([62, 62.75 / 64]);
-    // a position a hair below a multiple of the loop wraps to a progress below 1
     expect(positionProgress(-1e-17, 64)).toBe(0);
   });
 });
@@ -258,7 +256,6 @@ describe('readouts (section 2.9)', () => {
   it('reads the reference trajectory, its channel at the reading, the clock, and the inputs', () => {
     const c = corpus();
     const st = c.scene.initial;
-    // p1 drives orbits trajectory 1 (k = 0.5 rounds to 1)
     const set = c.geometry.sets.get('orbits');
     const e = set.parameter('e')[1]!;
     const tc = c.geometry.readings('orbits', 't').clocks[1]!;
@@ -294,18 +291,14 @@ describe('readouts (section 2.9)', () => {
     expect(text).toBe('second on');
   });
   it("reads a channel in the reference trajectory's revolution (revolutions)", () => {
-    // the revolutions scene runs 3 revolutions of 24 steps over a loop whose channel a is 0, 0.5, 1, 1.5, 2.5, an advance of 2.5 per revolution
     const c = loadCorpus('revolutions');
     c.scene.readouts = [{ place: 'panel', parts: [{ channel: 'a' }] }];
     validate(c.scene, c.data);
     const geometry = new GeometryCache(c.scene, c.data);
     const read = (channel: string, frameIndex: number) =>
       readoutText({ scene: c.scene, geometry, state: { ...c.scene.initial, clock: { channel } }, panel: 'p1', frameIndex }, c.scene.readouts![0]!.parts);
-    // by @index, revolution 2 runs from frame 16, and frame 21 is halfway between samples 2 and 3 of revolution 2
     expect([4, 8, 12, 16, 20, 21, 22, 23].map((i) => read('@index', i))).toEqual(['1', '2.5', '3.5', '5', '6', '6.25', '6.5', '7']);
-    // read by channel a itself, the readout is the loop value 2.5 U = 7.5 q, with loop reading U and progress q
     for (const i of [17, 20, 23]) expect(read('a', i)).toBe(formatNumber((7.5 * i) / 24));
-    // during playback, the channel is read at the progress between frames 20 and 21, and the clock part shows the frame index
     const parts: Readout['parts'] = [{ channel: 'a' }, ' at ', { clock: 'frame_index' }];
     const st = { ...c.scene.initial, clock: { channel: '@index' } };
     expect(readoutText({ scene: c.scene, geometry, state: st, panel: 'p1', frameIndex: 20, progress: 20.5 / 24 }, parts)).toBe('6.125 at 20');

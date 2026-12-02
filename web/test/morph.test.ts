@@ -39,9 +39,7 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
       expect(m.stencilFunc).toBe(THREE.NotEqualStencilFunc);
       expect(m.stencilZPass).toBe(THREE.ReplaceStencilOp);
     }
-    // two lines carry different marks, so that the later line is still drawn over the earlier one where they cross
     expect(first!.stencilRef).not.toBe(second!.stencilRef);
-    // the marks of flat trajectories layers are the low ones
     expect(Math.min(first!.stencilRef, second!.stencilRef)).toBeGreaterThanOrEqual(128);
     expect(dashed!.stencilWrite).toBe(false);
     expect(region!.stencilWrite).toBe(false);
@@ -77,7 +75,6 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
     const [z1, z2, z3] = [image(0.5, 1), image(0.5, 2), image(0.5, 3)];
     expect([0, 1, 2, 3].map((i) => lineImage.getComponent(0, i))).toEqual([z1, z2].flat().map(Math.fround));
     expect([0, 1, 2, 3].map((i) => lineImage.getComponent(1, i))).toEqual([z2, z3].flat().map(Math.fround));
-    // a region of 2 by 1 cells has 3 by 2 vertices, in rows of constant v
     const regionImage = region!.getAttribute('aImage');
     expect(regionImage.itemSize).toBe(2);
     expect(regionImage.count).toBe(6);
@@ -87,7 +84,6 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
       expect([0, 1].map((i) => regionImage.getComponent(k, i))).toEqual(image(u, v).map(Math.fround));
     });
 
-    // at alpha = 0.5 the box holds the points halfway from each sample to its image, and nothing else
     draw.update(env, layer);
     const box = new THREE.Box3();
     draw.extend(box);
@@ -123,10 +119,8 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
     new MorphDraw(ctx, layer, 'key', 0).dispose();
     const summed = zetaCalls.n;
     expect(summed).toBe(3 + 6);
-    // a new draw of the same layer, as after updateArrays, a change of the theme, or the restore of a lost context
     new MorphDraw(ctx, layer, 'key', 0).dispose();
     expect(zetaCalls.n).toBe(summed);
-    // another layer sums its own images, and so does the same layer with other terms
     new MorphDraw(ctx, zetaLayer(), 'key', 0).dispose();
     expect(zetaCalls.n).toBe(2 * summed);
     new MorphDraw(ctx, { ...layer, terms: 25 }, 'key', 0).dispose();
@@ -142,7 +136,6 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
       }
       return null;
     };
-    // M overflows at s = -800 for 400 terms, and it is finite but above 1e12 at s = -100 + 3j
     for (const from of [-800, -100]) {
       const layer = zetaLayer({ terms: 400, items: [{ kind: 'line', from: [from, 3], to: [from + 1, 3], samples: 2 }] });
       const e = thrown(() => new MorphDraw(ctx, layer, 'key', 0));

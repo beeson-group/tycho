@@ -1,6 +1,3 @@
-// Tests in a headless Google Chrome that every viewer on a page with more viewers than Chrome keeps WebGL contexts, i.e. 16, draws
-// its scene whenever it is scrolled into view. The page shows the corpus scene broucke-mini in 20 viewers, one below the other, at
-// most one of which is fully in view. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +11,6 @@ const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of many viewers needs Google Chrome, which CI provides at /usr/bin/google-chrome');
 
 const VIEWERS = 20;
-/** The size of a viewer, in CSS pixels, and the gap below it, so that a viewer scrolled to the top of the page is the only one in view. */
 const W = 640;
 const H = 480;
 const GAP = 120;
@@ -64,25 +60,21 @@ ${viewer.repeat(VIEWERS)}
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Scrolls viewer `i` to the top of the page, and returns a screenshot of it as a PNG in base64, and whether its WebGL context is lost. */
   async function show(i: number): Promise<{ shot: string; lost: boolean }> {
     const { top, lost } = await chrome.evaluate<{ top: number; lost: boolean }>(`(async () => {
       const v = document.querySelectorAll('tycho-viewer')[${i}];
       window.scrollTo(0, v.offsetTop);
       const frame = () => new Promise((r) => requestAnimationFrame(r));
       for (let k = 0; k < 4; k++) await frame();
-      // the static layers of a panel drawn again shortly after a draw are refined 150 ms later
       await new Promise((r) => setTimeout(r, 250));
       for (let k = 0; k < 2; k++) await frame();
       return { top: window.scrollY, lost: v.shadowRoot.querySelector('canvas[data-engine]')?.getContext('webgl2')?.isContextLost() ?? true };
     })()`);
-    // the clip is given in pixels of the page, not of the viewport
     const clip = { x: 0, y: top, width: W, height: H, scale: 1 };
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip })) as { data: string };
     return { shot: data, lost };
   }
 
-  /** The fraction of the pixels of two screenshots that differ by more than 64 in a channel. */
   async function differ(a: string, b: string): Promise<number> {
     return chrome.evaluate<number>(`(async () => {
       const read = async (s) => {
@@ -104,7 +96,6 @@ ${viewer.repeat(VIEWERS)}
     for (let i = 0; i < VIEWERS; i++) down.push(await show(i));
     const up: { shot: string; lost: boolean }[] = [];
     for (let i = VIEWERS - 1; i >= 0; i--) up[i] = await show(i);
-    // every viewer shows the same scene in the same state, and the last one created is never the oldest context
     const reference = down[VIEWERS - 1]!.shot;
     const wrong: string[] = [];
     for (const [pass, shows] of [
@@ -122,7 +113,6 @@ ${viewer.repeat(VIEWERS)}
   it('keeps the camera and the time of a viewer whose context was released while the viewer was out of view', async () => {
     const last = VIEWERS - 1;
     await show(last);
-    // the last viewer is paused at 3 s of its timeline, and zoomed in at the middle of its panel
     const at = await chrome.evaluate<{ x: number; y: number }>(`(() => {
       const v = document.querySelectorAll('tycho-viewer')[${last}];
       v.seek(3);

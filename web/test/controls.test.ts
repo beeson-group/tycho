@@ -1,17 +1,14 @@
-// Tests the controls of a panel's camera under Node, with a stand-in for the element they listen on.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
 import type { Camera } from '../src/scene';
 
-/** An element that takes the listeners of the controls and never calls them. */
 function element(): object {
   const listens = { addEventListener() {}, removeEventListener() {} };
   return { ...listens, ownerDocument: listens, style: {} };
 }
 
-/** A panel with a camera of `spec` and its controls, aimed at `target` from `from`, as a fit aims it, and its renderer. */
 function panel(spec: Camera, from: [number, number, number], target: [number, number, number] = [0, 0, 0]) {
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { panels: new Map(), onChange() {} });
   const p = stage.panel('p');
@@ -26,7 +23,6 @@ function panel(spec: Camera, from: [number, number, number], target: [number, nu
   });
 }
 
-/** Where a point of the scene lies on the screen of a camera, as x to the right and y up, from -1 to 1. */
 function onScreen(camera: THREE.Camera, x: number, y: number, z: number): THREE.Vector3 {
   camera.updateMatrixWorld();
   return new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
@@ -44,7 +40,6 @@ describe('the controls of an 3d camera', () => {
       const before = p.camera.position.clone();
       p.controls.rotateLeft(0.7);
       const after = p.camera.position.clone();
-      // the camera moved, at the height and the distance from the up axis where it was
       expect(after.distanceTo(before)).toBeGreaterThan(1);
       expect(along(after, up)).toBeCloseTo(along(before, up), 9);
       expect(around(after, up)).toBeCloseTo(around(before, up), 9);
@@ -71,7 +66,6 @@ describe('the keys of an 3d camera', () => {
     expect(p.camera.position.x).toBeCloseTo(1 + distance, 9);
     expect(p.camera.position.y).toBeCloseTo(1, 9);
     expect(p.camera.position.z).toBeCloseTo(0, 9);
-    // z runs up the screen, and y to the right, as in a plot of y and z seen from +x
     expect(onScreen(p.camera, 1, 1, 1).y).toBeGreaterThan(onScreen(p.camera, 1, 1, 0).y);
     expect(onScreen(p.camera, 1, 2, 0).x).toBeGreaterThan(onScreen(p.camera, 1, 1, 0).x);
     p.stage.viewFrom('p', 'y', -1);
@@ -85,7 +79,6 @@ describe('the keys of an 3d camera', () => {
     const o = onScreen(p.camera, 0, 0, 0);
     expect(onScreen(p.camera, 1, 0, 0).x - o.x).toBeCloseTo(1, 3);
     expect(onScreen(p.camera, 0, 1, 0).y - o.y).toBeCloseTo(1, 3);
-    // from below, the second axis is still up the screen, and the first then runs to the left
     p.stage.viewFrom('p', 'z', -1);
     const b = onScreen(p.camera, 0, 0, 0);
     expect(onScreen(p.camera, 0, 1, 0).y - b.y).toBeCloseTo(1, 3);
@@ -113,8 +106,7 @@ describe('the keys of an 3d camera', () => {
 });
 
 describe('a drag that zooms a 3d camera', () => {
-  // the zoom of a drag is set through _handleMouseMoveDolly and the base 0.95 of _getZoomScale in OrbitControls, which a release of three may change
-  type Dolly = {
+  type OrbitControlsInternals = {
     _handleMouseMoveDolly(e: { clientX: number; clientY: number }): void;
     _handleMouseWheel(e: { clientX: number; clientY: number; deltaY: number }): void;
   };
@@ -122,7 +114,7 @@ describe('a drag that zooms a 3d camera', () => {
 
   it('zooms in by a factor of 2 for each 100 px up the panel, and out by as much down it', () => {
     const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
-    const controls = p.controls as unknown as Dolly & { zoomSpeed: number };
+    const controls = p.controls as unknown as OrbitControlsInternals & { zoomSpeed: number };
     const start = distance(p);
     controls._handleMouseMoveDolly({ clientX: 0, clientY: -100 });
     expect(start / distance(p)).toBeCloseTo(2, 9);
@@ -132,7 +124,7 @@ describe('a drag that zooms a 3d camera', () => {
   });
 
   it('still makes the controls when three no longer has the method', () => {
-    const proto = OrbitControls.prototype as unknown as Partial<Dolly>;
+    const proto = OrbitControls.prototype as unknown as Partial<OrbitControlsInternals>;
     const dolly = proto._handleMouseMoveDolly;
     delete proto._handleMouseMoveDolly;
     try {
@@ -145,7 +137,7 @@ describe('a drag that zooms a 3d camera', () => {
   it('leaves the wheel at the speed of three', () => {
     const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
     const start = distance(p);
-    (p.controls as unknown as Dolly)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
+    (p.controls as unknown as OrbitControlsInternals)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
     expect(start / distance(p)).toBeCloseTo(1 / 0.95, 9);
   });
 });

@@ -135,8 +135,8 @@ def derivative(y: np.ndarray, mu: float) -> np.ndarray:
 def integrate(y: np.ndarray, period: np.ndarray, mu: float, tol: float = TOLERANCE, record: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """The rows of ``y`` integrated over their periods, with NaN in a row that is not finished within ``MAX_STEPS`` steps.
 
-    The second array holds, with ``record``, the states of the first row at the ends of its accepted steps, the initial state
-    included. It is empty without ``record``.
+    The second array holds, with ``record``, the time divided by the period and the state of the first row at the ends of its
+    accepted steps, the initial state included, as rows of seven. It is empty without ``record``.
     """
     y = np.array(y, dtype=float)
     period = np.asarray(period, dtype=float)
@@ -144,7 +144,7 @@ def integrate(y: np.ndarray, period: np.ndarray, mu: float, tol: float = TOLERAN
     time, step, steps = np.zeros(n), np.full(n, 1e-3), np.zeros(n, dtype=int)
     active = np.flatnonzero(np.isfinite(y).all(1) & (period > 0))
     y[np.setdiff1d(np.arange(n), active)] = np.nan
-    states = [y[0, :6].copy()] if record else []
+    states = [np.r_[0.0, y[0, :6]]] if record else []
     while len(active):
         ya, h, scale = y[active], np.minimum(step[active], 1 - time[active]), period[active][:, None]
         k = [scale * derivative(ya, mu)]
@@ -159,7 +159,7 @@ def integrate(y: np.ndarray, period: np.ndarray, mu: float, tol: float = TOLERAN
         done = active[accepted]
         y[done], time[done], steps[done] = new[accepted], time[done] + h[accepted], steps[done] + 1
         if record and active[0] == 0 and accepted[0]:
-            states.append(new[0, :6].copy())
+            states.append(np.r_[time[0], new[0, :6]])
         step[active] = h * np.clip(0.9 * np.maximum(size, 1e-10) ** -0.2, 0.2, 5.0)
         failed = active[(steps[active] >= MAX_STEPS) | ~(step[active] > 1e-15)]
         y[failed] = np.nan
@@ -347,7 +347,7 @@ def born(samples: np.ndarray, period: float, multiple: int, branches: dict[str, 
 
 def orbit(state: np.ndarray, period: float, mu: float) -> np.ndarray:
     """The states of one member at the ends of the steps of its integration over one period, the initial state included."""
-    return integrate(state[None], np.array([period]), mu, record=True)[1]
+    return integrate(state[None], np.array([period]), mu, record=True)[1][:, 1:]
 
 
 def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Callable = map) -> dict[str, list[dict]]:

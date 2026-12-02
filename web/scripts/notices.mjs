@@ -1,9 +1,10 @@
-// Writes the third-party notices of the runtime bundle. Without an argument, it prints the comment that heads
-// tycho.js and tycho.esm.js (the build scripts pass it to esbuild's --banner:js), hence every page
-// that pytycho writes names what it carries. With --check, it fails unless ../NOTICE and
-// ../THIRD_PARTY_NOTICES.md name every bundled package at its installed version.
+// The function banner() returns the comment of third-party notices that heads tycho.js and tycho.esm.js,
+// hence every page that pytycho writes names what it carries. Run on its own, `node notices.mjs` prints
+// this comment, and with --check it fails unless ../NOTICE and ../THIRD_PARTY_NOTICES.md name every
+// bundled package at its installed version.
 // The package list comes from the metafile of esbuild, thus a newly bundled package cannot be missed.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -11,7 +12,7 @@ const own = JSON.parse(read('../package.json'));
 
 async function bundled() {
   const { metafile } = await build({
-    entryPoints: [new URL('../src/index.ts', import.meta.url).pathname],
+    entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
     bundle: true,
     write: false,
     metafile: true,
@@ -37,12 +38,20 @@ async function bundled() {
   });
 }
 
-const packages = await bundled();
+export async function banner() {
+  const lines = [
+    `TyCHO runtime ${own.version}, Apache-2.0, https://github.com/beeson-group/tycho`,
+    'This bundle contains:',
+    ...(await bundled()).map((p) => `${p.name} ${p.version}, ${p.license}, ${p.copyright}, ${p.source}`),
+    'Full license texts: https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md',
+  ];
+  return `/*! ${lines.join('\n * ')} */`;
+}
 
-if (process.argv.includes('--check')) {
+async function check() {
   const notice = read('../../NOTICE');
   const fullTexts = read('../../THIRD_PARTY_NOTICES.md');
-  const missing = packages.filter(({ name, version }) => {
+  const missing = (await bundled()).filter(({ name, version }) => {
     const label = name === 'three' ? 'three.js' : name;
     return !notice.includes(`${label} ${version}`) || !fullTexts.includes(`## ${label} ${version}`);
   });
@@ -50,12 +59,9 @@ if (process.argv.includes('--check')) {
     console.error(`NOTICE or THIRD_PARTY_NOTICES.md is stale for: ${missing.map((p) => `${p.name} ${p.version}`).join(', ')}`);
     process.exit(1);
   }
-} else {
-  const lines = [
-    `TyCHO runtime ${own.version}, Apache-2.0, https://github.com/beeson-group/tycho`,
-    'This bundle contains:',
-    ...packages.map((p) => `${p.name} ${p.version}, ${p.license}, ${p.copyright}, ${p.source}`),
-    'Full license texts: https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md',
-  ];
-  process.stdout.write(`/*! ${lines.join('\n * ')} */`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+  if (process.argv.includes('--check')) await check();
+  else process.stdout.write(await banner());
 }

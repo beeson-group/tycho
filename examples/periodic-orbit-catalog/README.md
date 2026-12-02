@@ -1,6 +1,6 @@
 # The periodic orbit catalog
 
-The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page is built, and where its input is downloaded from, is described in the docstring of [`build.py`](build.py).
+The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page and its variant for a slide of a talk are built, and where their input is downloaded from, is described in the docstring of [`build.py`](build.py).
 
 [`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
 

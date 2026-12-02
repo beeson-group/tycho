@@ -994,6 +994,9 @@ test('the verifier blames a moved heading that ties with a settled slide, and re
   assert.deepEqual(blamed([at(1, 140), at(2, 100)]), [2]);
   assert.deepEqual(blamed([at(1, 140), at(2, 100)], (s) => s.slideNo === 2), [1]);
   assert.deepEqual(blamed([at(1, 140), at(2, 140), at(3, 100)], (s) => s.slideNo === 3), [1, 2]);
+  const [offSettled] = headingProblems([at(1, 100), at(2, 100), at(3, 100), at(4, 140)], (s) => s.slideNo === 4);
+  assert.match(offSettled.text, /than on slide 4, which this check left as it was, whose heading is 100 px from the left and 140 px from the top: take the padding-top or the translate off whichever of these slides has one/);
+  assert.match(headingProblems([at(1, 140), at(2, 100), at(3, 100)])[0].text, /than on most slides of the layout content, whose heading/);
 
   const deck = (slides) => blankDeckHtml('Verify').replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`);
   const two = (style) => `<section><h2${style}>One</h2><p>A</p></section><section><h2>Two</h2><p>B</p></section>`;

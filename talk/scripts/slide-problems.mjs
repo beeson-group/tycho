@@ -171,12 +171,17 @@ export function headingProblems(slides, settled) {
   for (const [layout, group] of layouts) {
     const steady = settled ? group.filter(settled) : [];
     const places = Map.groupBy(steady.length ? steady : group, (slide) => `${Math.round(slide.heading.left)},${Math.round(slide.heading.top)}`);
-    const common = [...places.values()].reduce((most, same) => (same.length > most.length ? same : most))[0].heading;
+    const same = [...places.values()].reduce((most, same) => (same.length > most.length ? same : most));
+    const common = same[0].heading;
+    const where = steady.length
+      ? `on ${same.map((slide) => slide.name).join(', ')}, which this check left as ${same.length > 1 ? 'they were' : 'it was'}`
+      : `on most slides of the layout ${layout}`;
+    const fix = steady.length ? 'off whichever of these slides has one' : 'off the slide and its heading';
     for (const slide of group) {
       const dx = slide.heading.left - common.left;
       const dy = slide.heading.top - common.top;
       if (Math.max(Math.abs(dx), Math.abs(dy)) <= 1) continue;
-      problems.push({ slide, kind: 'heading', text: `the heading is ${shift(dx, dy)} than on most slides of the layout ${layout}, whose heading is ${Math.round(common.left)} px from the left and ${Math.round(common.top)} px from the top: take the padding-top or the translate off the slide and its heading, and fit the content under the heading` });
+      problems.push({ slide, kind: 'heading', text: `the heading is ${shift(dx, dy)} than ${where}, whose heading is ${Math.round(common.left)} px from the left and ${Math.round(common.top)} px from the top: take the padding-top or the translate ${fix}, and fit the content under the heading` });
     }
   }
   return problems;

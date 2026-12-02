@@ -89,6 +89,9 @@ The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-g
 The custom property `--tycho-sketch` of the host is the color in which [a board](#the-board) paints sketches and pulls.
 Without it, they are painted in the orange accent color of the controls.
 A page that draws its own trajectories in this orange sets the property to another color.
+The custom property `--tycho-accent-2` of the host replaces the violet of what the pointer or the keyboard touches, e.g. a dragged panel handle and its drop marker.
+The viewer draws text in this color as well, and the tint of the drop marker is the color at 16% opacity.
+The viewer reads the custom properties of the host again when the `theme` attribute changes, hence a page may set one value for each theme, e.g. under the selector `tycho-viewer[theme="light"]`.
 Text in HTML inherits the font of the host, and text that the viewer draws on a canvas is set in `--tycho-font` when this property is set.
 A video export uses the same fonts as the page.
 The clock runs only while the element intersects the viewport and the page is visible, and it resumes from where it paused.

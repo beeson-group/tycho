@@ -11,6 +11,7 @@ import type { SetCache } from '../evaluate/sets.js';
 import type { Control, Panel, Scene, SetQuery, State, TextPart } from '../scene.js';
 import { clockValue, timeAt, keyframesValue, type Keyframe } from '../evaluate/timeline.js';
 import { channelAtReading, type GeometryCache } from './geometry.js';
+import { colorbarLabel } from './overlay.js';
 
 const MINUS = '−';
 
@@ -375,15 +376,14 @@ export interface ColorbarLink {
   domain: SetQuery;
 }
 
-/** The labels a colorbar over a parameter can carry, written as the renderer writes them, with the label or the name, then the unit. */
+/** The labels a colorbar over a parameter can carry, as the renderer writes them. */
 function parameterLabels(scene: Scene, param: string): Set<string> {
   const out = new Set<string>([param]);
   for (const set of Object.values(scene.trajectory_sets)) {
     const params = set?.parameters;
     if (params === undefined || !Object.hasOwn(params, param)) continue;
     const def = params[param]!;
-    const label = def.label ?? param;
-    out.add(def.unit ? `${label}, ${def.unit}` : label);
+    out.add(colorbarLabel(def.label ?? param, def.unit));
   }
   return out;
 }

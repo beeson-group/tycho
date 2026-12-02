@@ -130,7 +130,7 @@ import {
 import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
-import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
+import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
 /** Width of the gutter between two panels, in CSS pixels. */
@@ -1981,7 +1981,7 @@ export class TrajectoryDraw implements Draw {
       const half = 1.5 * k.width * k.extent;
       band = [at(v - half), at(v + half)];
     }
-    return { label: def?.unit ? `${label}, ${def.unit}` : label, gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
+    return { label: colorbarLabel(label, def?.unit), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
   }
 
   dispose(): void {

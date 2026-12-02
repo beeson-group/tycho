@@ -260,7 +260,7 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
         scene.tabs(case, label="orbit")
         scene.toggle_control(stable, label="stable manifold")
         scene.toggle_control(unstable, label="unstable manifold")
-        scene.slider(departure, label="departure, TU", domain=ty.by_tags(case=case, kind="manifold"))
+        scene.slider(departure, label="departure [TU]", domain=ty.by_tags(case=case, kind="manifold"))
         scene.tabs(frame, label="frame")
         scene.playback()
         scene.readout(

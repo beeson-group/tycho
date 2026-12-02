@@ -17,7 +17,7 @@ const scene = {
   trajectory_sets: {
     family: {
       frame: 'a', trajectories: RADII.length, offsets: 'family/offsets', positions: 'family/positions',
-      channels: { time: { array: 'family/time' } }, parameters: { radius: { array: 'family/radius', label: 'radius' } },
+      channels: { time: { array: 'family/time' } }, parameters: { radius: { array: 'family/radius', label: 'radius', unit: 'DU' } },
     },
     orbit: { frame: 'a', trajectories: 1, offsets: 'orbit/offsets', positions: 'orbit/positions', channels: { time: { array: 'orbit/time' } } },
   },

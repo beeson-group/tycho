@@ -35,6 +35,11 @@ export interface Colorbar {
   band: [number, number] | null;
 }
 
+/** The label of a colorbar over a parameter, from the label or the name of the parameter and its unit, which follows in brackets. */
+export function colorbarLabel(label: string, unit: string | undefined): string {
+  return unit ? `${label} [${unit}]` : label;
+}
+
 /** The bars of a panel with the identical ones merged, keeping the first marker and band any of them has. */
 export function mergeColorbars(bars: readonly Colorbar[]): Colorbar[] {
   const out = new Map<string, Colorbar>();

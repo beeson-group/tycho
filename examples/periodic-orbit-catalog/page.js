@@ -9,6 +9,8 @@ const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
+// every member is drawn over one loop of the clock
+const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
 // turbo, sampled at ten equal steps
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
@@ -410,13 +412,12 @@ function sceneOf(arrays) {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
     },
-    clock: { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 },
+    clock: CLOCK,
     panels: {
       rotating: panel('rotating', 'rotating', false),
       'inertial-primary': panel(`inertial, ${primary}`, 'inertial-primary', true),
       'inertial-secondary': panel(`inertial, ${secondary}`, 'inertial-secondary', true),
     },
-    readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
     initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
   };
 }
@@ -429,6 +430,7 @@ const FIT = 3;
 const stale = { level: FIT, frame: 0, busy: false, waiting: [] };
 let viewer = null;
 let loaded = false;
+let following = false;
 
 function mark(level) {
   stale.level = Math.max(stale.level, level);
@@ -457,6 +459,8 @@ async function flush() {
   }
   drawChart();
   syncPlay();
+  syncClock();
+  placeClock();
   stale.busy = false;
   if (stale.level > 0) mark(0);
   else rest();
@@ -739,8 +743,8 @@ function buildFilters() {
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
 }
 
-/** The button that plays and pauses the clock of the viewer, which is without its Playback capsule. */
-function buildPlay() {
+/** The bar that plays, pauses, and scrubs the clock of the viewer, which is without its Playback capsule, with the time on its right. */
+function buildClock() {
   ui.play = el('button', {
     type: 'button',
     name: 'play',
@@ -750,16 +754,63 @@ function buildPlay() {
       syncPlay();
     },
   });
+  ui.scrub = el('input', {
+    type: 'range',
+    name: 'scrub',
+    min: '0',
+    max: String(CLOCK.frame_count - 1),
+    step: '1',
+    value: '0',
+    'aria-label': 'Time',
+    oninput: () => {
+      viewer.seek((Number(ui.scrub.value) / CLOCK.frame_count) * CLOCK.seconds);
+      syncPlay();
+      syncClock();
+    },
+  });
+  ui.time = el('span', { class: 'time' });
+  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time);
   syncPlay();
-  return ui.play;
+  return ui.clock;
 }
 
 function syncPlay() {
   const word = viewer?.playing ? 'Pause' : 'Play';
+  if (viewer?.playing) follow();
   if (ui.play.title === word) return;
   ui.play.title = word;
   ui.play.setAttribute('aria-label', word);
   ui.play.replaceChildren(tycho.icon(viewer?.playing ? 'pause' : 'play'));
+}
+
+/** Moves the slider of the bar with the clock, and writes the time of the current member, for as long as the clock runs. */
+function follow() {
+  if (following) return;
+  following = true;
+  const tick = () => {
+    syncClock();
+    if (viewer?.playing) requestAnimationFrame(tick);
+    else following = false;
+  };
+  requestAnimationFrame(tick);
+}
+
+function syncClock() {
+  if (!loaded) return;
+  const q = viewer.time / CLOCK.seconds;
+  const scrub = String(Math.round(q * CLOCK.frame_count));
+  if (ui.scrub.value !== scrub) ui.scrub.value = scrub;
+  const { time } = boldOrbit();
+  const u = unit();
+  const text = `t = ${fixed((time[0] + q * (time[time.length - 1] - time[0])) * u.time, 4)} ${u.timeUnit}`;
+  if (ui.time.textContent !== text) ui.time.textContent = text;
+}
+
+/** Ends the bar at the View group of the viewer, which is at the right end of the row of the bar. A phone has no View group. */
+function placeClock() {
+  const group = viewer.shadowRoot?.querySelector('.cap.view');
+  const room = group?.getClientRects().length ? viewer.getBoundingClientRect().right - group.getBoundingClientRect().left + 12 : null;
+  ui.clock.style.right = room === null ? '' : `${Math.round(room)}px`;
 }
 
 function buildMember() {
@@ -1328,7 +1379,7 @@ const COLUMNS = [
 const CHECK_WIDTH = 56;
 
 function buildTable() {
-  ui.tableCount = el('span', { class: 'count' });
+  ui.tableCount = el('span', { class: 'count', style: 'visibility: hidden' });
   ui.head = el('tr');
   ui.rows = el('tbody');
   const widths = [CHECK_WIDTH, ...COLUMNS.map((c) => c.width)];
@@ -1358,7 +1409,10 @@ function buildTable() {
   const title = el(
     'h2',
     {},
-    disclosure('table', 'Table', ui.scroller, () => syncTable(false)),
+    disclosure('table', 'Table', ui.scroller, (open) => {
+      ui.tableCount.style.visibility = open ? '' : 'hidden';
+      syncTable(false);
+    }),
   );
   return el(
     'section',
@@ -1604,7 +1658,7 @@ function makeViewer() {
   return made;
 }
 
-/** Moves the View group of the viewer to the right end of its row, since the button that plays the clock is at the left end. */
+/** Moves the View group of the viewer to the right end of its row, since the bar of the clock is at the left end. */
 function placeView() {
   viewer.shadowRoot?.querySelector('footer')?.style.setProperty('justify-content', 'flex-end');
 }
@@ -1615,7 +1669,7 @@ document.body.append(
     'main',
     { id: 'first' },
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
-    el('div', { id: 'stage' }, makeViewer(), buildPlay()),
+    el('div', { id: 'stage' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
   ),
   buildTable(),

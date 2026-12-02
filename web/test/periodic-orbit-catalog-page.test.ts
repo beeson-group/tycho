@@ -1192,7 +1192,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
       });
 
-      it('closes the table at first, and opens it at the current member, with a download icon and an info icon on each file', async () => {
+      it('closes the table at first, and opens it at the current member, with the count beside it only while it is open, and a download icon and an info icon on each file', async () => {
         await open(width, height, phone);
         const seen = await run<{
           rows: number;
@@ -1204,16 +1204,19 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           gaps: number[][];
           closed: number;
           about: number[];
+          counted: string[];
         }>(`
           const { slot } = catalogPage;
+          const counted = () => getComputedStyle(catalogPage.ui.tableCount).visibility;
           await set(control('member'), Math.floor(slot.members.length * 0.7));
           const toggle = document.querySelector('#table button[name=table]');
           const rows = () => document.querySelectorAll('#table tr[data-member]').length;
           const about = () => document.querySelector('#about').getBoundingClientRect().top + scrollY;
-          const out = { rows: rows(), member: slot.member, about: [about()] };
+          const out = { rows: rows(), member: slot.member, about: [about()], counted: [counted()] };
           toggle.click();
           await settle();
           out.open = rows();
+          out.counted.push(counted());
           out.selected = document.querySelector('#table tr.current')?.dataset.member;
           out.about.push(about());
           out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
@@ -1229,6 +1232,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           out.closed = rows();
           out.about.push(about());
+          out.counted.push(counted());
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.rows).toBe(0);
@@ -1244,6 +1248,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(next! / own!).toBeGreaterThan(2);
         }
         expect(seen.closed).toBe(0);
+        // the count of the selected members is beside the title only while the table is open
+        expect(seen.counted).toEqual(['hidden', 'visible', 'hidden']);
         expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
         expect(seen.about[2]).toBe(seen.about[0]);
       });
@@ -1579,7 +1585,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(dragged.thumb).toBeGreaterThan(100);
       });
 
-      it('plays and pauses the clock from one button of the page, and shows the viewer without its Playback capsule', async () => {
+      it('plays, pauses, and scrubs the clock from a bar of the page, with the time on its right, and shows the viewer without its Playback capsule and its readouts', async () => {
         await open(width, height, phone);
         interface Clock {
           playing: boolean;
@@ -1587,27 +1593,48 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           title: string;
           icons: number[];
           time: number;
+          scrub: number;
+          t: string;
+          expected: number;
         }
         const seen = await run<{
           capsules: number;
+          readouts: number;
           states: Clock[];
           moved: string[];
           inside: boolean;
+          below: boolean;
           over: number;
           ends: number[][];
+          gap: number | null;
+          widths: number[];
+          blue: boolean;
           touch: (boolean | string)[];
         }>(`
           const v = document.querySelector('tycho-viewer');
-          const button = document.querySelector('#stage button[name=play]');
-          const read = () => ({
-            playing: v.playing,
-            label: button.getAttribute('aria-label'),
-            title: button.title,
-            icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
-            time: v.time,
-          });
+          const bar = document.querySelector('#stage #clock');
+          const button = bar.querySelector('button[name=play]');
+          const scrub = bar.querySelector('input[name=scrub]');
+          const read = () => {
+            const time = catalogPage.drawn.bold.orbit.time;
+            return {
+              playing: v.playing,
+              label: button.getAttribute('aria-label'),
+              title: button.title,
+              icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
+              time: v.time,
+              scrub: Number(scrub.value),
+              t: bar.querySelector('.time').textContent,
+              expected: time[0] + (v.time / 12) * (time[time.length - 1] - time[0]),
+            };
+          };
           const before = places();
-          const out = { capsules: v.shadowRoot.querySelectorAll('.cap.playback').length, states: [read()] };
+          const visible = (e) => e.getClientRects().length > 0;
+          const out = {
+            capsules: v.shadowRoot.querySelectorAll('.cap.playback').length,
+            readouts: [...v.shadowRoot.querySelectorAll('.stats *')].filter((e) => visible(e) && e.children.length === 0 && e.textContent.trim() !== '').length,
+            states: [read()],
+          };
           button.click();
           await new Promise((r) => setTimeout(r, 400));
           out.states.push(read());
@@ -1618,43 +1645,62 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           button.click();
           await settle();
           out.states.push(read());
+          await set(scrub, 360);
+          out.states.push(read());
           out.moved = moved(before);
-          const [b, s] = [button, document.querySelector('#stage')].map((e) => e.getBoundingClientRect());
+          const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
           out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
-          // the button is not over a readout or a capsule of the viewer
+          out.below = b.top >= p.bottom - 0.5;
+          // the bar is not over a capsule of the viewer
           const hit = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
-          const texts = [...v.shadowRoot.querySelectorAll('.stats *')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '');
-          out.over = [...texts, ...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
-          // the distances of the button, and of the View group of the viewer, from the left and from the right end of the viewer
+          out.over = [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
+          // the distances of the bar, and of the View group of the viewer, from the left and from the right end of the viewer
           const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
-          const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter((e) => e.getClientRects().length > 0);
+          const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter(visible);
           out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
+          out.gap = group.length > 0 ? group[0].getBoundingClientRect().left - b.right : null;
+          out.widths = [scrub.getBoundingClientRect().width];
+          out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
           // what the pointer touches in the viewer is in the accent of the page
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
           out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.capsules).toBe(0);
-        const [first, played, changed, paused] = seen.states as [Clock, Clock, Clock, Clock];
-        expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: first.time });
-        expect(played).toEqual({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1], time: played.time });
-        expect(played.time).not.toBe(first.time);
+        expect(seen.readouts).toBe(0);
+        const [first, played, changed, paused, scrubbed] = seen.states as [Clock, Clock, Clock, Clock, Clock];
+        const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
+        expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        expect(played).toMatchObject({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1] });
+        expect(played.time).toBeGreaterThan(0);
+        expect(played.scrub).toBeGreaterThan(0);
         expect(changed.playing).toBe(true);
         expect(changed.label).toBe('Pause');
-        expect(paused).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: paused.time });
+        expect(paused).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0] });
+        // a paused clock shows the time of the current member at the place of the slider, to four digits
+        for (const clock of [paused, scrubbed]) {
+          expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
+          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
+        }
+        expect(scrubbed.playing).toBe(false);
+        expect(scrubbed.time).toBeCloseTo(6, 6);
         expect(seen.moved).toEqual([]);
         expect(seen.inside).toBe(true);
+        expect(seen.below).toBe(true);
         expect(seen.over).toBe(0);
-        const [button, group] = seen.ends as [number[], number[] | undefined];
+        expect(seen.widths[0]).toBeGreaterThan(150);
+        expect(seen.blue).toBe(true);
+        const [bar, group] = seen.ends as [number[], number[] | undefined];
+        expect(bar[0]).toBeLessThan(20);
         if (phone) {
-          // a phone has no View group, and the button is at the right end, since the readout of the time is at the left end
+          // a phone has no View group, and the bar spans the width of the viewer
           expect(group).toBeUndefined();
-          expect(button[1]).toBeLessThan(20);
+          expect(bar[1]).toBeLessThan(20);
         } else {
-          // the button is at the left end of the row, and the View group at its right end
-          expect(button[0]).toBeLessThan(20);
+          // the bar runs from the left end of the row to the View group, which is at the right end
           expect(group![1]).toBeLessThan(20);
-          expect(group![0]).toBeGreaterThan(button[0]! + 100);
+          expect(seen.gap).toBeGreaterThanOrEqual(8);
+          expect(seen.gap).toBeLessThanOrEqual(24);
         }
         expect(seen.touch[0]).toBe(true);
         expect(seen.touch[1]).toMatch(/0\.16\)$/);

@@ -274,12 +274,33 @@ input[type='checkbox'] {
   min-height: 0;
 }
 
-/* the button that plays the clock is in a lower corner of the viewer: on the left of the row of its View group, which the page moves
-   to the right, and on the right on a phone, where the viewer has no View group and its readout of the time is on the left */
-button[name='play'] {
+/* the bar of the clock is in the row of the View group of the viewer, which the page moves to the right. page.js ends the bar at
+   the View group. a phone has no View group, and the bar is in its own row under the viewer */
+#clock {
   position: absolute;
   left: 14px;
-  bottom: 12px;
+  right: 14px;
+  bottom: 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#clock input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* the time has a width of its own, so that the slider does not change its length with the digits */
+#clock .time {
+  flex: none;
+  width: 13ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #look {
@@ -938,9 +959,13 @@ tbody td button {
 }
 
 @media (max-width: 760px) {
-  button[name='play'] {
-    right: 12px;
-    left: auto;
+  #stage {
+    flex-direction: column;
+  }
+
+  #clock {
+    position: static;
+    padding: 0 12px 10px;
   }
 
   body {

@@ -85,8 +85,10 @@ A parameter panel plots one parameter of the members of trajectory sets against 
 The marker, a dot in a ring on a crosshair, shows the current member, i.e. the member that a shared parameter input shows.
 A click or a drag near a member sets the input to the value of this member, as a slider over this input does.
 Among several members with one value, the input shows the first, hence the marker is drawn on the first of them.
+A member is reached by a press of a mouse within 48 pixels of it, and by a finger within 22 pixels.
 With a mouse, the values of the member under the pointer are written beside it.
 A drag that starts away from the members, or a drag with the middle button, moves the view, and the wheel, a pinch, or a drag with the right button zooms it.
+A second finger takes back the member that the first finger made current, so that a pinch does not change the current member.
 Over the numbers of an axis, the wheel zooms this axis alone.
 With the plot focused, the arrow keys go to the next and to the previous member with another value, `+` and `-` zoom, and `0` resets the view.
 The menus `x` and `y` in the header of the panel pick the parameter of an axis, when the scene gives the axis by a choice.

@@ -177,6 +177,11 @@ describe('plotData', () => {
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
     expect(data('chart', state).layers[0]!.colors).toEqual([PALETTES.dark.foreground]);
   });
+  it('gives the value of the input of a layer, which a second pointer writes back', () => {
+    expect(data('chart').layers.map((l) => l.value)).toEqual([0.3125, null]);
+    const state: State = { ...scene.initial, inputs: { e: 0.5 }, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
+    expect(data('chart', state).layers.map((l) => l.value)).toEqual([0.5, null, 1]);
+  });
   it('writes the index of a member into an input over @index', () => {
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
     const k = data('chart', state).layers[2]!;

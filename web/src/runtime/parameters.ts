@@ -2,7 +2,7 @@
  * The plot of a parameter panel (rule `parameter-panel`), i.e. one parameter of the members of trajectory sets against another, on a
  * canvas of its own. `plotData` resolves what a shown panel plots, and a `ParameterPlot` draws it and answers the pointer and the keys.
  * A press near a member of a layer with an input makes this member the current one, and a drag moves the current member. A press
- * elsewhere moves the view, as two pointers and the wheel zoom it.
+ * elsewhere moves the view, as two pointers and the wheel zoom it. A second pointer takes a press near a member back.
  */
 import type { TypedArray } from '../container.js';
 import { plotted } from '../evaluate/parameters.js';
@@ -21,8 +21,11 @@ const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 /** The zoom of a drag with the right button, as the logarithm of its factor per pixel. As in a panel with a camera, 100 px zoom by two. */
 const ZOOM_DRAG = Math.LN2 / 100;
-/** The distance in CSS pixels within which a press picks a member. */
-const REACH = 48;
+/**
+ * The distance in CSS pixels within which a press picks a member. It is shorter for a finger, which moves the view by a drag from any
+ * place farther from the members.
+ */
+const REACH = { mouse: 48, coarse: 22 } as const;
 /** The count of colors into which the colormap of a layer is divided, so that the members of one color are painted together. */
 const SHADES = 64;
 /** The name of the parameter that holds the index of each member (rule `index-channel`), and its title on an axis. */
@@ -134,7 +137,7 @@ export function plotBox(width: number, height: number, header: number): Box {
 }
 
 /** The index of the member in the box that is nearest to (x, y), when one is within `reach` pixels, and -1 otherwise. */
-export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: number, y: number, box: Box, reach = REACH): number {
+export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: number, y: number, box: Box, reach: number = REACH.mouse): number {
   let best = -1;
   let d2 = reach * reach;
   for (let k = 0; k < px.length; k++) {
@@ -172,6 +175,8 @@ export interface PlotSet {
 
 export interface PlotLayer {
   input: string | null;
+  /** The value of the input, or null for a layer without an input. */
+  value: number | null;
   line: boolean;
   /** One CSS color, or the colors of a colormap from its low end to its high end. */
   colors: string[];
@@ -240,8 +245,10 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
       const [from, to] = mapped.truncate ?? [0, 1];
       colors = Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
     }
+    const value = input === null ? null : inputValue(scope, input);
     return {
       input,
+      value: typeof value === 'number' ? value : null,
       line: l.layer.line ?? true,
       colors,
       sets: l.sets.map((s): PlotSet => {
@@ -355,19 +362,19 @@ export class ParameterPlot {
     this.show(zoomWindow(this.window, factor, at, by));
   }
 
-  /** Makes the member nearest to a place current, when one of a layer with an input is within reach, and returns whether one was. */
-  private pick([x, y]: [number, number]): boolean {
+  /** Makes the member nearest to a place current, when one of a layer with an input is within `reach`, and returns its layer, or null. */
+  private pick([x, y]: [number, number], reach: number): PlotLayer | null {
     let best: { hits: Hits; k: number; d: number } | null = null;
     for (const hits of this.hits) {
       if (hits.layer.input === null) continue;
-      const k = nearestHit(hits.px, hits.py, x, y, this.box);
+      const k = nearestHit(hits.px, hits.py, x, y, this.box, reach);
       if (k < 0) continue;
       const d = (hits.px[k]! - x) ** 2 + (hits.py[k]! - y) ** 2;
       if (best === null || d < best.d) best = { hits, k, d };
     }
-    if (best === null) return false;
+    if (best === null) return null;
     this.host.pick(best.hits.layer.input!, best.hits.set.values![best.k]!);
-    return true;
+    return best.hits.layer;
   }
 
   private listen(): void {
@@ -385,18 +392,18 @@ export class ParameterPlot {
       [0, 1].map((k) => points.reduce((sum, p) => sum + p[k]!, 0) / points.length) as [number, number];
     const apart = (points: [number, number][]) => (points.length < 2 ? 1 : Math.hypot(points[0]![0] - points[1]![0], points[0]![1] - points[1]![1]) || 1);
     const held = new Map<number, [number, number]>();
-    let selecting = false;
+    /** The input that a press near a member moves, with its value before the press, while the pointer is held. */
+    let selecting: { input: string; value: number | null; reach: number } | null = null;
     let zooming: [number, number] | null = null;
     // the picks of one frame are made once, at the place of the last one
     let picking: [number, number] | null = null;
+    const pickNow = () => {
+      const last = picking;
+      picking = null;
+      if (last !== null && selecting !== null) this.pick(last, selecting.reach);
+    };
     const pickSoon = (at: [number, number]) => {
-      if (picking === null) {
-        requestAnimationFrame(() => {
-          const last = picking!;
-          picking = null;
-          if (selecting) this.pick(last);
-        });
-      }
+      if (picking === null) requestAnimationFrame(pickNow);
       picking = at;
     };
     c.addEventListener('pointerdown', (e) => {
@@ -404,7 +411,15 @@ export class ParameterPlot {
       c.setPointerCapture(e.pointerId);
       held.set(e.pointerId, place(e));
       zooming = e.button === 2 ? fractions(place(e)) : null;
-      selecting = held.size === 1 && e.button === 0 && this.pick(place(e));
+      if (held.size > 1) {
+        // a second pointer takes the press of the first back, e.g. the second finger of a pinch, and the two then zoom the view
+        if (selecting !== null && selecting.value !== null) this.host.pick(selecting.input, selecting.value);
+        selecting = null;
+        return;
+      }
+      const reach = e.pointerType === 'mouse' ? REACH.mouse : REACH.coarse;
+      const layer = e.button === 0 ? this.pick(place(e), reach) : null;
+      selecting = layer === null ? null : { input: layer.input!, value: layer.value, reach };
     });
     // the menu of the right button, and the scrolling that the wheel button starts, are not opened over the plot
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -416,7 +431,7 @@ export class ParameterPlot {
         if (e.pointerType === 'mouse') this.point(place(e));
         return;
       }
-      if (selecting) return pickSoon(place(e));
+      if (selecting !== null) return pickSoon(place(e));
       const before = [...held.values()];
       held.set(e.pointerId, place(e));
       const after = [...held.values()];
@@ -425,8 +440,10 @@ export class ParameterPlot {
       this.zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
     });
     const lifted = (e: PointerEvent) => {
+      // the pick of the last move is made before the pointer is let go, so that a quick drag ends at the member under it
+      if (e.type === 'pointerup') pickNow();
       held.delete(e.pointerId);
-      selecting = false;
+      selecting = null;
       zooming = null;
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) c.addEventListener(type, lifted);

@@ -1,17 +1,3 @@
-// Measures what one playback frame of an example page costs, in headless Chrome on the GPU of this machine. The element's
-// tick() itself is called at fractional progress across the loop, as in playback, and each call is timed on the CPU
-// alone and with a 1x1 readPixels that waits for the GPU.
-//   node web/scripts/frame-profile.mjs examples/broucke/broucke.html --set family=11 --set branch=apoapsis
-// The options are --frames N (600 by default), --size WxH (1600x1000 CSS px by default), --dpr D (2 by default),
-// and the repeatable --set input=value for a shared input. The option --no-cache draws every layer every
-// frame, i.e. the reference path of the renderer. With --compare-cache, the script compares frames drawn with
-// and without the static-layer cache pixel by pixel, instead of timing. With --drag id:from:to, it instead times
-// 240 paused frames that each move the parameter input id across [from, to], as a slider drag does, with and without coarse
-// drags. It then checks the frames drawn after the drag stops against frames drawn without the cache. The option
-// --switch input=value, which can be repeated and goes with --drag, sets the inputs after the drag and checks
-// the frames drawn after the change. The option --json prints machine-readable output. Chrome is $CHROME, else
-// the default macOS install, else google-chrome on the PATH. The numbers leave out the headed compositor, hence
-// they rank costs and show regressions rather than predict the frame rate of a display.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -22,7 +8,9 @@ import { chromeArgs, closeChrome } from './chrome.mjs';
 const args = process.argv.slice(2);
 const page = args.find((a) => !a.startsWith('--') && extname(a) === '.html');
 if (page === undefined) {
-  console.error('usage: node web/scripts/frame-profile.mjs <page.html> [--frames N] [--size WxH] [--dpr D] [--set input=value]... [--json]');
+  console.error(
+    'usage: node web/scripts/frame-profile.mjs <page.html> [--frames N] [--size WxH] [--dpr D] [--set input=value]... [--no-cache] [--compare-cache] [--drag id:from:to [--switch input=value]...] [--json]',
+  );
   process.exit(2);
 }
 const option = (name, fallback) => {
@@ -46,7 +34,6 @@ if (!target.startsWith(root + sep)) {
   process.exit(2);
 }
 
-// a static server over the working directory, so that the page loads from a server like a deployed one
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = createServer((req, res) => {
   const file = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -69,7 +56,6 @@ const port = 9300 + Math.floor(Math.random() * 600);
 const chrome = spawn(executable, [...chromeArgs(profile, port), '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// a minimal client of the Chrome DevTools protocol over the WebSocket class that Node ships
 async function openTab() {
   let info = null;
   for (let i = 0; i < 100 && info === null; i++) {
@@ -107,7 +93,6 @@ async function openTab() {
   return { send, evaluate };
 }
 
-// MEASURE runs in the page. It drives tick() as playback does, and times each call with and without the GPU wait.
 const MEASURE = `(async (frames, sets, cache) => {
   const v = document.querySelector('tycho-viewer');
   v.renderer.cacheStatic = cache;
@@ -122,7 +107,6 @@ const MEASURE = `(async (frames, sets, cache) => {
   const revolutions = v.scene.clock.revolutions ?? 1;
   v.store.setPlaying(true);
   v.anchor = { index: 0, time: 0 };
-  // at(q) is the time at which the tick lands at progress q, from the position x = now * frameCount * speed / (1000 * 8 * revolutions)
   const at = (q) => (q * 1000 * 8 * revolutions) / v.speed;
   const run = (n, wait) => {
     const out = new Float64Array(n);
@@ -148,7 +132,6 @@ const MEASURE = `(async (frames, sets, cache) => {
   return { frameCount, panels: v.renderer.panels.size, cpu, gpu, renderer };
 })(${frames}, ${JSON.stringify(sets)}, ${cache})`;
 
-// DRAG runs in the page. It simulates a slider drag with one new parameter value per frame, then draws the frames after it stops.
 const DRAG = `(async (spec, switches) => {
   const [id, from, to] = spec.split(':');
   const v = document.querySelector('tycho-viewer');
@@ -156,7 +139,6 @@ const DRAG = `(async (spec, switches) => {
   const glc = R.gl.getContext();
   const pixel = new Uint8Array(4);
   const set = (x) => v.store.update((s) => ({ ...s, inputs: { ...s.inputs, [id]: x } }));
-  // a paused viewer draws only after a change, hence frame() forces a draw for the comparison
   const frame = () => {
     v.dirty = true;
     v.tick(performance.now());
@@ -184,7 +166,6 @@ const DRAG = `(async (spec, switches) => {
     glc.readPixels(0, 0, w, h, glc.RGBA, glc.UNSIGNED_BYTE, px);
     return px;
   };
-  // check draws n frames with the cache and compares the last one with a frame drawn without it
   const check = (label, n) => {
     for (let i = 0; i < n; i++) frame();
     const cached = read();
@@ -197,7 +178,6 @@ const DRAG = `(async (spec, switches) => {
     return { label, over32, channels: ref.length };
   };
   const checks = [];
-  // the refine comes REFINE_MS after the last coarse rebuild, as a redraw that the renderer requests
   await new Promise((r) => setTimeout(r, 400));
   checks.push(check('the refine after the drag', 1));
   checks.push(check('two frames after the refine', 2));
@@ -209,8 +189,6 @@ const DRAG = `(async (spec, switches) => {
   return { fine, coarse, checks };
 })(${JSON.stringify(drag)}, ${JSON.stringify(switches)})`;
 
-// COMPARE runs in the page. It draws each progress once without the cache and twice with it, the second
-// time from the underlay, and compares the two canvases channel by channel.
 const COMPARE = `(async (sets) => {
   const v = document.querySelector('tycho-viewer');
   for (const [id, value] of sets) {
@@ -269,7 +247,6 @@ try {
     ready = await tab.evaluate(`!!document.querySelector('tycho-viewer')?.renderer?.panels.size`).catch(() => false);
   }
   if (!ready) throw new Error('the page did not get a renderer within a minute');
-  // a state stored by the page must not move it off the scene's initial state
   await tab.evaluate(`(() => { try { localStorage.clear(); } catch {} document.querySelector('tycho-viewer').reset(); return 1; })()`);
   await sleep(1500);
   if (drag !== null) {

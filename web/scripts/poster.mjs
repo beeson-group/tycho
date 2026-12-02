@@ -1,9 +1,3 @@
-// Takes the poster of an example page, i.e. the still image that the docs gallery shows. The page is opened in headless Chrome
-// at 1920 by 1080 CSS pixels and a pixel ratio of 1, which keeps the tick numbers of five panels legible. It is captured with
-// its controls, paused at the middle of its loop in its initial state. The first <tycho-viewer> of the page is moved there with its
-// methods `seek` and `time`, hence the viewer may be made by a script of the page, and may be without a scrubber.
-//   node web/scripts/poster.mjs examples/broucke/broucke.html examples/broucke/broucke.png
-// Chrome is $CHROME, else the default macOS install, else google-chrome on the PATH.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +12,6 @@ if (page === undefined || out === undefined) {
 }
 const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const executable = process.env.CHROME ?? (existsSync(MAC) ? MAC : 'google-chrome');
-// a fresh profile, so that a stored state cannot move the page off its initial state
 const profile = mkdtempSync(join(tmpdir(), 'tycho-poster-'));
 const port = 9300 + Math.floor(Math.random() * 600);
 const chrome = spawn(
@@ -28,14 +21,12 @@ const chrome = spawn(
     '--disable-extensions',
     '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
-    // the runners of GitHub Actions on Ubuntu 24.04 deny Chrome the user namespaces of its sandbox
     ...(process.env.CI ? ['--no-sandbox'] : []),
     'about:blank',
   ],
   { stdio: 'ignore' },
 );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// a signal, e.g. at a timeout of execFile, ends Chrome and removes the profile as the end of the script does
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, async () => {
     await closeChrome(chrome, port);
@@ -82,10 +73,8 @@ try {
       await sleep(100);
     }
     if (!v?.state) throw new Error('a <tycho-viewer> of the page did not load a scene within 60 s');
-    // seek clamps a time to the end of the loop, at which time reads the length of the loop within a relative 1e-9
     v.seek(1e9);
     const length = v.time;
-    // a relative 1e-6 past the middle, so that a round-off below the middle does not show the frame before the middle one
     v.seek((length / 2) * (1 + 1e-6));
     await sleep(1500);
     return Math.round(v.time * 1000) / 1000 + ' s of ' + Math.round(length * 1e6) / 1e6 + ' s';

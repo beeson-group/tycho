@@ -1,8 +1,3 @@
-// The function banner() returns the comment of third-party notices that heads tycho.js and tycho.esm.js,
-// hence every page that pytycho writes names what it carries. Run on its own, `node notices.mjs` prints
-// this comment, and with --check it fails unless ../NOTICE and ../THIRD_PARTY_NOTICES.md name every
-// bundled package at its installed version.
-// The package list comes from the metafile of esbuild, thus a newly bundled package cannot be missed.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';

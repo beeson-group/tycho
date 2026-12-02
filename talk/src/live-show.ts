@@ -94,22 +94,30 @@ function initLiveShow(): void {
     win.Beeson?.refreshChrome?.();
   };
 
-  const replaceSection = async (oldSec: HTMLElement, rawHtml: string, preserveActive: boolean) => {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(`<!doctype html><html><body>${rawHtml}</body></html>`, 'text/html');
-    const fresh = doc.body.firstElementChild as HTMLElement | null;
-    if (!fresh) return;
+  const swap = (oldSec: HTMLElement, rawHtml: string): HTMLElement | null => {
+    const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${rawHtml}</body></html>`, 'text/html');
+    const fresh = doc.body.firstElementChild;
+    if (!fresh) return null;
     const imported = document.importNode(fresh, true) as HTMLElement;
-    const reveal = win.Reveal;
-    const state = preserveActive && reveal?.isReady() ? reveal.getState() : null;
     win.Beeson?.unmount?.(oldSec);
     oldSec.replaceWith(imported);
-    await mountSlide(imported);
+    return imported;
+  };
+
+  const settle = async (sections: HTMLElement[], state: unknown) => {
+    const reveal = win.Reveal;
     if (reveal?.isReady()) {
       reveal.sync();
       if (state) reveal.setState(state);
-      reveal.layout();
     }
+    for (const sec of sections) if (sec.isConnected) await mountSlide(sec);
+    if (reveal?.isReady()) reveal.layout();
+  };
+
+  const replaceSection = async (oldSec: HTMLElement, rawHtml: string, preserveActive: boolean) => {
+    const state = preserveActive && win.Reveal?.isReady() ? win.Reveal.getState() : null;
+    const imported = swap(oldSec, rawHtml);
+    if (imported) await settle([imported], state);
   };
 
   const applyPendingNow = async () => {
@@ -160,16 +168,20 @@ function initLiveShow(): void {
     const activeTop = currentSlide ? currentSlide.closest<HTMLElement>('.reveal .slides > section') : null;
     const activeIndex = activeTop ? existing.indexOf(activeTop) : -1;
 
+    latestSections = nextRaw;
     if (known && incoming.length === existing.length && known.length === existing.length) {
+      const placed: HTMLElement[] = [];
       for (let i = 0; i < incoming.length; i++) {
         if (nextRaw[i] === known[i]) continue;
         if (i === activeIndex) {
           pendingCurrent = { index: i, html: nextRaw[i] };
           renderPill();
         } else {
-          await replaceSection(existing[i], nextRaw[i], false);
+          const sec = swap(existing[i], nextRaw[i]);
+          if (sec) placed.push(sec);
         }
       }
+      if (placed.length) await settle(placed, null);
     } else {
       const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
       const frag = document.createDocumentFragment();
@@ -178,14 +190,8 @@ function initLiveShow(): void {
       container.replaceChildren(frag);
       pendingCurrent = null;
       renderPill();
-      for (const sec of container.querySelectorAll<HTMLElement>(':scope > section')) await mountSlide(sec);
-      if (win.Reveal?.isReady()) {
-        win.Reveal.sync();
-        if (state) win.Reveal.setState(state);
-        win.Reveal.layout();
-      }
+      await settle([...container.querySelectorAll<HTMLElement>(':scope > section')], state);
     }
-    latestSections = nextRaw;
   };
 
   let polling: Promise<void> | null = null;
@@ -195,7 +201,10 @@ function initLiveShow(): void {
     if (!res.ok) return;
     const data = (await res.json()) as LivePayload;
     if (data.media) refreshMedia(data.media, data.mediaRev);
-    if (!data.v || data.v === version) return;
+    if (!data.v || data.v === version) {
+      if (typeof data.base === 'string') latestSections ??= sectionsOf(data.base);
+      return;
+    }
     if (typeof data.text === 'string') await reconcileDeck(data.text, data.base);
     version = data.v;
   };

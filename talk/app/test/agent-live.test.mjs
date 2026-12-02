@@ -527,6 +527,59 @@ test('a live show applies the first edit made before its first poll', async (t) 
   assert.equal(await page.evaluate(`document.querySelector('.beeson-live-pill').classList.contains('pending')`), false);
 });
 
+async function liveProject(title) {
+  const { srv, alice } = lab;
+  const created = await write(srv.url, alice.cookie, '/api/projects', { title, template: 'blank' });
+  assert.equal(created.status, 201);
+  const { project } = await created.json();
+  const linked = await write(srv.url, alice.cookie, `/api/projects/${project.id}/show-link`, { enabled: true });
+  assert.equal(linked.status, 200);
+  const { showLinkToken } = await linked.json();
+  return { project, showLinkToken, session: await srv.pool.get(project.id, project.slug, project.themeVersion) };
+}
+
+async function livePage(t, token) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.__polls = 0;
+      const fetched = window.fetch;
+      window.fetch = (...args) => fetched(...args).then((res) => { if (String(args[0]).includes('.session/live?')) res.clone().text().then(() => window.__polls++); return res; });`,
+  });
+  await page.goto(`${lab.srv.url}/s/${token}/index.html`);
+  await page.waitFor(`!!window.Reveal?.isReady() && window.__polls >= 2`);
+  return page;
+}
+
+function retext(session, from, to) {
+  const at = session.authority.text.indexOf(from);
+  assert.ok(at >= 0, from);
+  session.authority.enter([{ start: at, end: at + from.length, text: to }], 'test');
+}
+
+test('a show link replaces only the changed slide on its first edit', async (t) => {
+  const { showLinkToken, session } = await liveProject('First Edit Talk');
+  const page = await livePage(t, showLinkToken);
+  await page.evaluate(`Reveal.getCurrentSlide().__shown = true`);
+  retext(session, 'Start editing here.', 'Edited in the browser.');
+  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('Edited in the browser.')`);
+  assert.equal(await page.evaluate(`Reveal.getCurrentSlide().__shown === true`), true);
+});
+
+test('a live show update keeps the slide the presenter moved to', async (t) => {
+  const { showLinkToken, session } = await liveProject('Moving Talk');
+  const page = await livePage(t, showLinkToken);
+  retext(session, 'Start editing here.', 'A first edit.');
+  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('A first edit.')`);
+  await page.evaluate(`window.MathJax.typesetPromise = () => new Promise((done) => setTimeout(done, 500))`);
+  retext(session, 'Beeson Group', 'Beeson Group, live');
+  await page.waitFor(`!document.querySelector('.beeson-live-pill .apply').hidden`);
+  await page.evaluate(`(document.querySelector('.beeson-live-pill .apply').click(), Reveal.next())`);
+  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('Beeson Group, live')`);
+  await new Promise((done) => setTimeout(done, 800));
+  assert.equal(await page.evaluate('Reveal.getIndices().h'), 1);
+});
+
 test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {
   const { srv, alice, project } = lab;
   const authHeader = { Cookie: alice.cookie, Origin: srv.url, 'x-slides-app': '1' };

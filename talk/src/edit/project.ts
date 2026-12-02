@@ -735,7 +735,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const since = query.get('since') ?? '';
         const media = mediaWatcher.snapshot();
         if (since && since === authority.version) {
-          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true });
+          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: authority.text } : {}) });
         }
         const at = since && query.has('base') && caller.role !== 'show' ? authority.reach(since) : null;
         const base = at === null ? null : authority.textAt(at);

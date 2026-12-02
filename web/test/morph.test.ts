@@ -142,7 +142,7 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
       }
       return null;
     };
-    // the terms exp(-s * ln k) overflow at s = -800 for 400 terms, and the sum of s = -100 + 3j is finite but above 1e30
+    // M overflows at s = -800 for 400 terms, and it is finite but above 1e12 at s = -100 + 3j
     for (const from of [-800, -100]) {
       const layer = zetaLayer({ terms: 400, items: [{ kind: 'line', from: [from, 3], to: [from + 1, 3], samples: 2 }] });
       const e = thrown(() => new MorphDraw(ctx, layer, 'key', 0));

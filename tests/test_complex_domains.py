@@ -434,9 +434,25 @@ def test_the_writer_rejects_a_zeta_sample_that_the_evaluators_reject(terms, star
         ty.morph(map="zeta", terms=terms, alpha=0.0, items=[ty.morph_region((start[0], end[0]), (start[1], end[1] + 1.0), samples=(2, 2))])
 
 
-def test_the_truncated_zeta_has_no_value_where_its_sum_overflows_or_exceeds_1e30():
+def test_the_truncated_zeta_has_no_value_where_its_bound_is_not_finite_or_above_1e12():
     for s, terms in ((complex(-800.0, 0.0), 400), (complex(-2000.0, 0.0), 400), (complex(-150.0, 3.0), 400), (complex(-100.0, 3.0), 400)):
         with pytest.raises(ValueError, match="no value"):
             zeta(s, terms)
-    # a sum of 1e25 is still a value
-    assert abs(zeta(complex(-30.0, 3.0), 40)) > 1e25
+    # the cancelled sum was 7e29 at -21.08 for 400 terms, which is rounding noise, and the bound M of rule `morph` is far above 1e12 there
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(-21.08, 0.0), 400)
+    assert abs(zeta(complex(-9.23, 0.0), 40)) < 1e12
+    # the denominator overflows at -2000, however few the terms are
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(-2000.0, 0.0), 1)
+
+
+@pytest.mark.parametrize(
+    ("terms", "last", "first"),
+    [(40, -10.0, -10.2), (100, -7.2, -7.4), (400, -4.8, -5.0)],
+)
+def test_the_truncated_zeta_has_a_value_down_to_a_real_part_that_the_terms_set(terms, last, first):
+    # on the real axis, M of rule `morph` passes 1e12 near -10.1 for 40 terms, near -7.3 for 100, and near -4.9 for 400
+    assert math.isfinite(abs(zeta(complex(last, 0.0), terms)))
+    with pytest.raises(ValueError, match="no value"):
+        zeta(complex(first, 0.0), terms)

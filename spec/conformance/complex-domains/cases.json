@@ -3190,5 +3190,157 @@
     }
    }
   }
+ },
+ {
+  "name": "zeta morph of 40 terms at the left edge of the example and where M is 1e11, alpha=1",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta_wide"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 9,
+  "tolerance": 0.001,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "s_plane",
+     "layers": [
+      {
+       "kind": "morph",
+       "alpha": 1.0,
+       "items": [
+        {
+         "kind": "line",
+         "points": [
+          [
+           -0.0035609799609679876,
+           0.04262253731788479,
+           0.0
+          ],
+          [
+           0.008395721159443618,
+           0.046122441698682806,
+           0.0
+          ],
+          [
+           0.02184972648110081,
+           0.04717443727325151,
+           0.0
+          ]
+         ]
+        },
+        {
+         "kind": "line",
+         "points": [
+          [
+           -0.007840783937162513,
+           0.0,
+           0.0
+          ],
+          [
+           -0.007807015690644231,
+           0.0,
+           0.0
+          ],
+          [
+           -0.007581430897917798,
+           0.0,
+           0.0
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "zeta morph of 40 terms at the left edge of the example and where M is 1e11, alpha=0.5",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "zeta_wide"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 0.001,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "s_plane",
+     "layers": [
+      {
+       "kind": "morph",
+       "alpha": 0.5,
+       "items": [
+        {
+         "kind": "line",
+         "points": [
+          [
+           -1.751780489980484,
+           1.0213112686589425,
+           0.0
+          ],
+          [
+           -1.6208021394202783,
+           1.0230612208493415,
+           0.0
+          ],
+          [
+           -1.4890751367594497,
+           1.0235872186366257,
+           0.0
+          ]
+         ]
+        },
+        {
+         "kind": "line",
+         "points": [
+          [
+           -4.618920391968581,
+           0.0,
+           0.0
+          ],
+          [
+           -4.561403507845323,
+           0.0,
+           0.0
+          ],
+          [
+           -4.503790715448959,
+           0.0,
+           0.0
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
  }
 ]

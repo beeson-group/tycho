@@ -101,6 +101,20 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(zeta(1, sk - 5e-5, 30)).toBeNull();
     expect(Math.hypot(...zeta(1 + 3e-4, sk, 30)!)).toBeLessThan(1e3);
     expect(zeta(0.5, 14, 400)).not.toBeNull();
+    // M of rule `morph` passes 1e12 near a real part of -10.1 for 40 terms, -7.3 for 100, and -4.9 for 400, and there the sum has no value
+    for (const [n, last, first] of [
+      [40, -10.0, -10.2],
+      [100, -7.2, -7.4],
+      [400, -4.8, -5.0],
+    ] as const) {
+      expect(zeta(last, 0, n), `${n} terms at ${last}`).not.toBeNull();
+      expect(zeta(first, 0, n), `${n} terms at ${first}`).toBeNull();
+    }
+    // the cancelled sum is 7e29 at -21.08 for 400 terms, which is rounding noise, and the bound is far above 1e12
+    expect(zeta(-21.08, 0, 400)).toBeNull();
+    expect(zeta(-9.23, 0, 40)).not.toBeNull();
+    // the denominator overflows at -2000, however few the terms are
+    expect(zeta(-2000, 0, 1)).toBeNull();
     expect(() => zeta(0.5, 14, 401)).toThrow(RangeError);
     expect(() => zeta(0.5, 14, 0)).toThrow(RangeError);
     expect(() => zeta(0.5, 14, 2.5)).toThrow(RangeError);

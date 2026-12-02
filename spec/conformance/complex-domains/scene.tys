@@ -391,6 +391,66 @@
      ]
     }
    ]
+  },
+  "zeta_wide": {
+   "frame": "s_plane",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "morph",
+     "map": "zeta",
+     "alpha": {
+      "keyframes": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        5.0,
+        0.5
+       ],
+       [
+        9.0,
+        1.0
+       ]
+      ]
+     },
+     "terms": 40,
+     "items": [
+      {
+       "kind": "line",
+       "from": [
+        -3.5,
+        2.0
+       ],
+       "to": [
+        -3.0,
+        2.0
+       ],
+       "samples": 3
+      },
+      {
+       "kind": "line",
+       "from": [
+        -9.23,
+        0.0
+       ],
+       "to": [
+        -9.0,
+        0.0
+       ],
+       "samples": 3
+      }
+     ]
+    }
+   ]
   }
  },
  "initial": {

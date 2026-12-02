@@ -17,7 +17,7 @@ _LN2 = math.log(2.0)
 
 ZETA_MAX_TERMS = 400
 ZETA_POLE_RADIUS = 1e-4
-ZETA_MAX_VALUE = 1e30
+ZETA_MAX_SUM = 1e12
 
 # Pade [6/6] weights (12 - k)! * 6! / (12! * k! * (6 - k)!) for k in 0..6
 _PADE6 = (
@@ -65,25 +65,28 @@ def zeta(s: complex, terms: int) -> complex:
     """The Riemann zeta function of s, summed from ``terms`` terms of the alternating Dirichlet series with Borwein's weights.
 
     Raises :class:`ValueError` for ``terms`` outside 1 to :data:`ZETA_MAX_TERMS`, and where the sum has no value. This is at or near a
-    pole of the sum, and where a part of it is not finite or is above :data:`ZETA_MAX_VALUE` in absolute value, e.g. at a very negative
-    real part.
+    pole of the sum, and where ``M(s)``, the bound on the sum without the cancellation of its signs, is not finite or is above
+    :data:`ZETA_MAX_SUM`, e.g. at a real part below about -10 for 40 terms and below about -5 for 400 terms (rule `morph`).
     """
     if not 1 <= terms <= ZETA_MAX_TERMS:
         raise ValueError(f"zeta has terms {terms}, not from 1 to {ZETA_MAX_TERMS}")
     s = complex(s)
+    acc = 0.0 + 0.0j
     try:
         denom = 1.0 - cmath.exp((1.0 - s) * _LN2)
-        if abs(denom) < ZETA_POLE_RADIUS:
+        size = abs(denom)
+        if size < ZETA_POLE_RADIUS:
             raise ValueError(f"zeta has no value at s = {s}, which is at or near a pole of the sum, where 1 - 2^(1 - s) is 0")
-        acc = 0.0 + 0.0j
+        top = 0.0
         for k, w in enumerate(zeta_weights(terms)):
-            acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * math.log(k + 1.0))
-        value = acc / denom
+            ln = math.log(k + 1.0)
+            top += w * math.exp(-s.real * ln)
+            acc += (w if k % 2 == 0 else -w) * cmath.exp(-s * ln)
+        if top / size <= ZETA_MAX_SUM:
+            return acc / denom
     except OverflowError:
-        value = complex(math.inf, math.inf)
-    if not (math.isfinite(value.real) and math.isfinite(value.imag)) or max(abs(value.real), abs(value.imag)) > ZETA_MAX_VALUE:
-        raise ValueError(f"zeta has no value at s = {s}, where the sum is not finite or is above {ZETA_MAX_VALUE:g}")
-    return value
+        pass
+    raise ValueError(f"zeta has no value at s = {s}, where M(s) is not finite or is above {ZETA_MAX_SUM:g}")
 
 
 def line_samples(u0: float, v0: float, u1: float, v1: float, samples: int) -> list[tuple[float, float]]:

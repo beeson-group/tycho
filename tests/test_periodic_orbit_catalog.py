@@ -12,6 +12,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import types
 import urllib.error
 from datetime import datetime, timezone
 from email.message import Message
@@ -961,7 +963,8 @@ def test_a_member_whose_index_disagrees_with_the_catalog_is_left_out():
 
 
 def test_an_index_that_stays_on_a_critical_value_within_the_noise_does_not_cross():
-    noise = 1e-10 * np.random.default_rng(2).standard_normal(200)
+    # the noise is larger than DEPTH, so that NOISE alone keeps the members on neither side
+    noise = 1e-4 * np.random.default_rng(2).standard_normal(200)
     nu = np.column_stack([1.0 + noise, np.linspace(0.2, 0.4, 200)]).astype(complex)
     assert (np.diff(np.sign(noise)) != 0).sum() > 50
     assert bifurcations.crossings(nu, jacobi=np.linspace(3.0, 3.1, 200), pieces=[]) == []
@@ -979,7 +982,7 @@ def test_an_index_that_stays_within_the_depth_of_a_critical_value_does_not_cross
 
 
 def test_a_slow_crossing_is_found_once_in_the_noise():
-    slow = 1.0 + 3e-7 * (np.arange(200) - 120.4) + 1e-6 * np.random.default_rng(5).standard_normal(200)
+    slow = 1.0 + 3e-5 * (np.arange(200) - 120.4) + 1e-4 * np.random.default_rng(5).standard_normal(200)
     nu = np.column_stack([slow, np.linspace(0.2, 0.4, 200)]).astype(complex)
     assert (np.diff(np.sign(slow - 1.0)) != 0).sum() > 1
     found = bifurcations.crossings(nu, jacobi=np.linspace(3.0, 3.1, 200), pieces=[])
@@ -1029,6 +1032,42 @@ def test_two_real_indices_that_become_a_complex_pair_collide_on_the_unit_circle_
     nu = np.column_stack([center + half, center - half])
     assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == [(20.4, kind)]
     assert bifurcations.crossings(nu[::-1], jacobi=np.arange(40.0), pieces=[]) == [(18.6, kind)]
+
+
+@pytest.mark.parametrize(("place", "kind"), [(10.1, "hyperbolic"), (10.9, "krein")])
+def test_a_collision_is_typed_by_the_half_sum_of_the_indices_at_its_place(place, kind):
+    # the half sum is -1.05 at member 10 and -0.95 at member 11, and is taken at the place of the collision between them
+    half = np.sqrt((1e-3 * (place - np.arange(20.0))).astype(complex))
+    center = -1.05 + 0.1 * (np.arange(20.0) - 10)
+    nu = np.column_stack([center + half, center - half])
+    found = bifurcations.crossings(nu, jacobi=np.arange(20.0), pieces=[])
+    assert [(at, k) for at, k in found if k in ("krein", "hyperbolic")] == [(place, kind)]
+
+
+def test_a_member_whose_index_disagrees_with_the_catalog_is_left_out_with_the_collisions_beside_it():
+    half = np.sqrt((1e-3 * (20.4 - np.arange(40.0))).astype(complex))
+    nu = np.column_stack([0.3 + half, 0.3 - half])
+    stability = bifurcations.catalog_index(nu)
+    stability[20] *= 1.1
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[], stability=stability) == []
+    stability[20] /= 1.1
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[], stability=stability) == [(20.4, "krein")]
+
+
+def test_the_branches_of_the_planar_families_are_searched_as_planar(monkeypatch):
+    seen = {}
+
+    def find(members, _mass_ratio, _mirrors, _map):
+        seen.update({key: member["planar"] for key, member in members.items()})
+        return {}
+
+    monkeypatch.setitem(sys.modules, "bifurcations", types.SimpleNamespace(find=find))
+    rows = np.zeros((3, 9))
+    branches = {
+        f"s/{family}": {"system": "s", "family": family, "rows": rows, "pieces": []} for family in ("lyapunov", "halo", "dro", "vertical")
+    }
+    pack.find_bifurcations(branches, {"s": {"id": "s", "mass_ratio": 0.01}})
+    assert seen == {"s/lyapunov": True, "s/halo": False, "s/dro": True, "s/vertical": False}
 
 
 def test_two_indices_that_are_a_complex_pair_within_the_noise_do_not_collide():

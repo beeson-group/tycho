@@ -382,6 +382,19 @@ button[name='play'] .i {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 
+/* a switch of the settings, on a row of its own, with its checkbox before its label */
+#settings .switch {
+  grid-column: 1 / -1;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  cursor: pointer;
+}
+
 #filters,
 #ranges {
   display: grid;
@@ -651,7 +664,7 @@ button[name='home'] {
   cursor: crosshair;
 }
 
-/* The markers of the bifurcations. Each is a small diamond, in a button the size of a finger on a touch screen. */
+/* The markers of the bifurcations. Each is a small diamond or a small hollow circle, in a button the size of a finger on a touch screen. */
 
 .marks {
   position: absolute;
@@ -676,10 +689,16 @@ button[name='home'] {
 .mark::before {
   content: '';
   position: absolute;
-  inset: 5px;
+  inset: calc(50% - 4px);
   border: 1.5px solid var(--fg);
   background: var(--bg);
   transform: rotate(45deg);
+}
+
+.mark.hollow::before {
+  inset: calc(50% - 3.5px);
+  border-radius: 50%;
+  transform: none;
 }
 
 @media (pointer: coarse) {
@@ -687,10 +706,6 @@ button[name='home'] {
     width: var(--control);
     height: var(--control);
     margin: calc(var(--control) / -2) 0 0 calc(var(--control) / -2);
-  }
-
-  .mark::before {
-    inset: calc(var(--control) / 2 - 4px);
   }
 }
 

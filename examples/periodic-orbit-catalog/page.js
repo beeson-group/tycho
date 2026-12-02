@@ -1,6 +1,6 @@
 // The page of the periodic orbit catalog. The whole body is built here around one <tycho-viewer>. The catalog is read from the block
 // #catalog-data, and the viewer is handed the orbits that are propagated here. build.py joins catalog.js and this file into one module.
-import { Catalog, Slot, units, branchName, spread, statesCsv } from './catalog.js';
+import { Catalog, Slot, STATE, FLIPPED, units, branchName, spread, statesCsv } from './catalog.js';
 
 /* global tycho */
 
@@ -32,6 +32,11 @@ const PARAMETER = {
     logarithm: 'log₁₀ stability index',
   },
   x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
 };
 
 /** The explanations. One is kept only for what cannot be read from its label. */
@@ -53,16 +58,25 @@ const CHART =
 // that a zoom shows
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
+// a component of the initial state whose span is smaller than this fraction of the widest span of its kind, position or velocity, is
+// numerical error, as is y₀ of a halo orbit. above 1e-6, these fractions in the catalog leave their widest gap between 5e-4 and 2e-3
+const ROUNDOFF = 1e-3;
 // the repository of pydylan, with which the members past the ends of JPL's families were computed
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 // the zoom of a drag with the right button, as the logarithm of its factor per pixel. as in a panel of the viewer, 100 px zoom by two
 const ZOOM_DRAG = Math.LN2 / 100;
 
 /**
- * The name of each type of bifurcation that the page marks. The period-doubling, -tripling, and -quadrupling bifurcations that
- * examples/periodic-orbit-catalog/bifurcations.py also stores are not marked.
+ * The name of each type of bifurcation that the page marks, and what starts at a period-multiplying one. A `hollow` type is marked by a
+ * hollow circle, and only while its switch in the settings is on.
  */
-const BIFURCATION = { tangent: 'Tangent bifurcation', fold: 'Simple fold bifurcation' };
+const BIFURCATION = {
+  tangent: { name: 'Tangent bifurcation' },
+  fold: { name: 'Simple fold bifurcation' },
+  doubling: { name: 'Period-doubling bifurcation', born: 'a family with twice this period starts here' },
+  tripling: { name: 'Period-tripling bifurcation', born: 'a family with three times this period starts here', hollow: true },
+  quadrupling: { name: 'Period-quadrupling bifurcation', born: 'a family with four times this period starts here', hollow: true },
+};
 
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
@@ -142,11 +156,12 @@ function nameOf(record, joint = ', ') {
     .join(joint);
 }
 
-/** The tooltip of a bifurcation: its type, and the families born there. */
+/** The tooltip of a bifurcation: its type, the families born there, and what starts there. */
 function bifurcationTip(bifurcation) {
+  const { name, born } = BIFURCATION[bifurcation.type];
   const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
   const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
-  return `${BIFURCATION[bifurcation.type]}${names.length ? ` into ${list}, drawn dashed` : ''}.`;
+  return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${born ? `: ${born}` : ''}.`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -158,10 +173,12 @@ const view = {
   dimensional: false,
   colorBy: 'jacobi',
   count: 30,
-  chart: { x: 'jacobi', y: 'stability' },
+  chart: { x: 'jacobi', y: 'x' },
   // the part of each axis of the parameter panel that is shown, as fractions of the axis. [0, 1] is the whole axis
   window: { x: [0, 1], y: [0, 1] },
   sort: { key: 'member', down: false },
+  // whether the period-tripling and -quadrupling bifurcations are marked
+  tripling: false,
   theme: darkScheme.matches ? 'dark' : 'light',
 };
 
@@ -179,8 +196,20 @@ const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
 
+/**
+ * The smallest and the largest value of a parameter over the members of the family. A component of the initial state that is numerical
+ * error spans as much as the widest component of its kind, with every member in the middle.
+ */
 function extentOf(parameter) {
-  return (drawn.extents[parameter] ??= slot.branch.extent(parameter));
+  if (drawn.extents[parameter] === undefined) {
+    const branch = slot.branch;
+    const [lo, hi] = branch.extent(parameter);
+    const j = STATE.indexOf(parameter);
+    const kind = j < 0 ? [] : STATE.slice(j - (j % 3), j - (j % 3) + 3);
+    const widest = Math.max(0, ...kind.map((name) => branch.extent(name)).map(([a, b]) => b - a));
+    drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
+  }
+  return drawn.extents[parameter];
 }
 
 /** The place of member `i` in the colormap of the family, in [0, 1]. */
@@ -204,9 +233,13 @@ function coloring() {
   };
 }
 
+/**
+ * The color of member `i` in the parameter panel, at a multiple of 1/128 of the colormap. Neighbors along the family thus often share
+ * a color, and the segments of the line of the family between them are drawn together.
+ */
 function shadeCss(i) {
   const [from, to] = PALETTE[view.theme].truncate;
-  return tycho.colormapCss(COLORMAP, from + shade(i) * (to - from));
+  return tycho.colormapCss(COLORMAP, from + (Math.round(shade(i) * 128) / 128) * (to - from));
 }
 
 // The orbits and the arrays of the viewer.
@@ -639,6 +672,15 @@ function buildSettings() {
     PREVIEWS.map((n) => [n, String(n)]),
     view.count,
   );
+  const tripling = el('input', {
+    type: 'checkbox',
+    name: 'tripling',
+    checked: view.tripling,
+    onchange: () => {
+      view.tripling = tripling.checked;
+      drawChart();
+    },
+  });
   const switched = (id) => {
     view.dimensional = id === 'km';
     syncChoice();
@@ -656,6 +698,12 @@ function buildSettings() {
     segmented('units', 'Units', units, 'du', switched),
     color.field,
     count.field,
+    el(
+      'div',
+      { class: 'field switch', 'data-field': 'tripling' },
+      el('span', { class: 'name' }, el('span', { text: 'Bifurcations' })),
+      el('label', { class: 'check' }, tripling, el('span', { text: 'Period-tripling and -quadrupling' })),
+    ),
   );
   // the settings are opened over the page, so that nothing below them moves
   const toggle = el(
@@ -1253,10 +1301,12 @@ function drawChart() {
   g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
   g.clip();
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
-  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION);
-  // a branch that is the mirror image of another born at the same bifurcation has the same values, and its ghost is left out
+  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
+  // the ghost of a branch that is the mirror image of another born at the same bifurcation is left out where it has the same values,
+  // i.e. where neither axis is a component that its mirror changes in sign
   const into = new Set(bifurcations.flatMap((b) => b.into));
-  ui.ghosts = [...into].filter((key) => !into.has(catalog.records.get(key).mirror_of));
+  const same = ({ mirror_of, mirror }) => into.has(mirror_of) && ![ax, ay].some((a) => FLIPPED[mirror].includes(a.parameter));
+  ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
   if (ui.ghosts.length > 0) {
     g.strokeStyle = dim;
     g.lineWidth = 1;
@@ -1274,25 +1324,54 @@ function drawChart() {
     }
     g.setLineDash([]);
   }
+  // the family is drawn as a line through its members, with a point on each member. the line is broken at each gap of the family, and
+  // at the members that the filters leave out, which are drawn dim
+  const breaks = new Set(slot.record.pieces ?? []);
+  g.lineWidth = 1.5;
+  g.lineJoin = 'round';
   if (slot.members.length < branch.count) {
-    g.fillStyle = dim;
+    g.strokeStyle = g.fillStyle = dim;
     g.globalAlpha = 0.35;
+    g.beginPath();
     for (let i = 0; i < branch.count; i++) {
       const [x, y] = at(i);
+      if (i === 0 || breaks.has(i)) g.moveTo(x, y);
+      else g.lineTo(x, y);
       g.fillRect(x - 1, y - 1, 2, 2);
     }
+    g.stroke();
     g.globalAlpha = 1;
   }
-  ui.hits = { members: slot.members, px: new Float32Array(slot.members.length), py: new Float32Array(slot.members.length) };
-  slot.members.forEach((i, k) => {
-    const [x, y] = at(i);
-    ui.hits.px[k] = x;
-    ui.hits.py[k] = y;
-    g.fillStyle = shadeCss(i);
-    g.fillRect(x - 1.5, y - 1.5, 3, 3);
+  const members = slot.members;
+  const n = members.length;
+  const colors = Array.from(members, shadeCss);
+  const [hx, hy] = [new Float32Array(n), new Float32Array(n)];
+  members.forEach((i, k) => ([hx[k], hy[k]] = at(i)));
+  ui.hits = { members, px: hx, py: hy };
+  // each segment of the line has the color of its first member, and the consecutive segments of one color are stroked together
+  let color = '';
+  let end = -1;
+  g.beginPath();
+  for (let k = 1; k < n; k++) {
+    if (members[k] !== members[k - 1] + 1 || breaks.has(members[k])) continue;
+    if (colors[k - 1] !== color) {
+      g.stroke();
+      g.beginPath();
+      g.strokeStyle = color = colors[k - 1];
+      end = -1;
+    }
+    if (end !== k - 1) g.moveTo(hx[k - 1], hy[k - 1]);
+    g.lineTo(hx[k], hy[k]);
+    end = k;
+  }
+  g.stroke();
+  colors.forEach((c, k) => {
+    g.fillStyle = c;
+    g.fillRect(hx[k] - 1.5, hy[k] - 1.5, 3, 3);
   });
   g.strokeStyle = ink;
   g.lineWidth = 1.5;
+  g.lineJoin = 'miter';
   for (const i of drawn.selected) {
     const [x, y] = at(i);
     g.strokeRect(x - 4.5, y - 4.5, 9, 9);
@@ -1323,7 +1402,8 @@ function drawChart() {
       const [x0, y0] = at(i);
       const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
       const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-      return { x, y, tip: bifurcationTip(b), shown: x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom };
+      const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
+      return { x, y, tip: bifurcationTip(b), hollow: BIFURCATION[b.type].hollow === true, shown };
     }),
   );
 }
@@ -1345,8 +1425,9 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip, shown }, k) => {
+  marks.forEach(({ x, y, tip, hollow, shown }, k) => {
     nodes[k].hidden = !shown;
+    nodes[k].classList.toggle('hollow', hollow);
     nodes[k].style.left = `${x}px`;
     nodes[k].style.top = `${y}px`;
     nodes[k].dataset.tip = tip;
@@ -1362,10 +1443,10 @@ function placeMarks(marks) {
 
 const COLUMNS = [
   { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
-  ...['x', 'y', 'z', 'vx', 'vy', 'vz'].map((id, j) => ({
+  ...STATE.map((id, j) => ({
     id,
-    title: (u) => `${['x', 'y', 'z', 'ẋ', 'ẏ', 'ż'][j]}₀ [${j < 3 ? u.lengthUnit : u.velocityUnit}]`,
-    text: (m, u) => fixed(m.state[j] * (j < 3 ? u.length : u.velocity), 9),
+    title: (u) => titled(id, u),
+    text: (m, u) => fixed(m.state[j] * PARAMETER[id].factor(u), 9),
     width: 140,
   })),
   ...['jacobi', 'period', 'stability'].map((p) => ({
@@ -1448,9 +1529,7 @@ function syncTable(reorder) {
     const u = unit();
     const branch = slot.branch;
     const { key, down } = view.sort;
-    const column = ['x', 'y', 'z', 'vx', 'vy', 'vz'].indexOf(key);
-    const value =
-      key === 'member' ? (i) => i : key === 'source' ? (i) => branch.source[i] : column >= 0 ? (i) => branch.state[6 * i + column] : (i) => branch[key][i];
+    const value = key === 'source' ? (i) => branch.source[i] : (i) => branch.value(key, i);
     ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
     ui.head.replaceChildren(
       el('th', { scope: 'col', text: 'show' }),

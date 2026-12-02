@@ -17,6 +17,7 @@ export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
+export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';
 

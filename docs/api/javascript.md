@@ -116,6 +116,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `goto(step)` | shows a step, given by its id or its index, paused, and throws for a step the scene does not have |
 | `playTo(step)` | plays from the time shown and pauses at the time of a step. A step behind the time shown is reached in the next loop |
 | `next()`, `previous()` | plays to the next step, or shows the step before the time shown, and returns its id, or `null` when there is none |
+| `countDraw(now)` | counts a draw of the page over the viewer in the frame rate, as described below |
 | `time`, `currentStep` | the time shown in seconds, and the id of the last step at or before it |
 
 The viewer fires the event `tycho-step` when playback reaches a step, with `detail: {id, index, at}`, and the event bubbles out of a shadow root.
@@ -125,6 +126,27 @@ A slide deck that advances a scene one step per click, e.g. on the fragments of 
 const viewer = document.querySelector('tycho-viewer');
 viewer.addEventListener('tycho-step', (ev) => console.log(`reached ${ev.detail.id} at ${ev.detail.at} s`));
 document.querySelector('#next').addEventListener('click', () => viewer.next());
+```
+
+Every draw of the viewer is counted in the frame rate of the Playback group, during playback and outside it, e.g. during a drag of a camera, of a slider, or on a colorbar.
+A page that draws over the viewer, e.g. on a canvas over the panel area, counts each of its draws in the rate with `countDraw(now)`, where `now` is the time given to its callback of `requestAnimationFrame`.
+A time at or before the last counted draw is not counted, hence a frame drawn by both the page and the viewer is counted once.
+The viewer fires the event `tycho-fps` when the text of the rate changes, with `detail: {drawn, late, refresh}`, and with `detail: null` once a second has passed without a draw.
+The rate is shown after about a second of draws.
+The event bubbles out of a shadow root, as `tycho-step` does, and it is fired under `minimal` and `kiosk` as well, under which the rate is hidden.
+A page that hides the Playback group can thus show the rate in a strip beside the viewer.
+
+| Key | Value |
+|---|---|
+| `drawn` | the draws presented in the last second |
+| `late` | the draws during playback that came more than half a refresh interval after the draw before, and 0 outside playback, where draws are made on demand, e.g. at each move of a drag |
+| `refresh` | the refresh interval of the display in milliseconds, estimated from the draws of the last second |
+
+The TypeScript type of the detail is exported as `FrameReport`.
+
+```js
+const rate = document.querySelector('#rate');
+viewer.addEventListener('tycho-fps', (ev) => (rate.textContent = ev.detail === null ? '–– fps' : `${ev.detail.drawn} fps`));
 ```
 
 A scene can also be fetched over the network rather than embedded in the page, and then passed to `load`, as below.
@@ -599,22 +621,36 @@ The maps `blues` and `reds` are the lighter part of matplotlib's `Blues` and `Re
 ## Icons
 
 The function `icon(name)` returns one of the viewer's icons as a new `<svg>` element, with which a page around the viewer shows the same icons as the viewer.
-The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
-The icons `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
-They are meant for a page, e.g. for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
+The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'undo'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
+The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
+They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
 Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
 
 The `<svg>` does not have a size.
 Set its `width` and `height` in the stylesheet of the page, as below, since the stylesheet of the viewer is not applied outside the viewer.
 The icon is drawn in the text color of the element around it, and it thus follows the `color` of its button.
+In the example below, the cog is placed at the right end of the header of the page, and the settings are opened below it, aligned to its right edge.
 
 ```html
 <style>
+  header { position: relative; display: flex; align-items: center; }
+  header h1 { margin-right: auto; }
   .cog svg { width: 16px; height: 16px; }
+  #settings { position: absolute; top: 100%; right: 0; }
 </style>
-<button class="cog" type="button" aria-label="Display settings"></button>
+<header>
+  <h1>Halo orbits</h1>
+  <button class="cog" type="button" aria-label="Display settings" aria-controls="settings" aria-expanded="false"></button>
+  <div id="settings" hidden><!-- the units, the coloring, ... --></div>
+</header>
 <script>
-  document.querySelector('.cog').append(tycho.icon('settings'));
+  const cog = document.querySelector('.cog');
+  const settings = document.getElementById('settings');
+  cog.append(tycho.icon('settings'));
+  cog.addEventListener('click', () => {
+    settings.hidden = !settings.hidden;
+    cog.setAttribute('aria-expanded', String(!settings.hidden));
+  });
 </script>
 ```
 

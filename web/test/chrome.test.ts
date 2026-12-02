@@ -102,7 +102,7 @@ describe('frame rate', () => {
     expect(r.late).toBe(0);
     expect(r.refresh).toBeCloseTo(step);
     expect(fpsText(r)).toBe('121 fps');
-    expect(fpsTitle(r)).toContain('121 frames drawn in the last second, 0 late, on a display refreshing about 120 times a second');
+    expect(fpsTitle(r)).toBe('121 frames drawn in the last second, 0 of them late during playback, on a display refreshing about 120 times a second');
   });
   it('sees a dropped refresh among smooth ones, which an average would hide', () => {
     const m = new FrameMeter();
@@ -127,6 +127,21 @@ describe('frame rate', () => {
     expect(m.report(2500)).toBeNull();
     m.reset();
     expect(m.report(1190)).toBeNull();
+  });
+  it('counts late draws only during playback, since a draw on demand, e.g. during a drag, waits for the pointer', () => {
+    const m = new FrameMeter();
+    const step = 1000 / 60;
+    let now = 0;
+    // a drag that stops for 300 ms halfway
+    for (let i = 0; i < 70; i++) {
+      now += i === 35 ? 300 : step;
+      m.note(now);
+    }
+    expect(m.report(now, true)!.late).toBe(1);
+    const r = m.report(now, false)!;
+    expect([r.drawn, r.late]).toEqual([m.report(now, true)!.drawn, 0]);
+    expect(fpsTitle(null)).toBe('Frames drawn per second, counting every draw, e.g. during playback or a drag');
+    expect(fpsTitle(r)).toBe(`${r.drawn} frames drawn in the last second, 0 of them late during playback, on a display refreshing about 60 times a second`);
   });
 });
 
@@ -472,7 +487,11 @@ describe('the chrome under a DOM stand-in', () => {
       const pheader = one('pheader', panels[0]);
       expect(one('t', pheader).hidden).toBe(true);
       const frameHandle = one('handle', pheader);
-      expect(one('lbl', frameHandle).textContent).toBe('rotating-pulsating');
+      // the label is followed by a hidden sizer for each value, so that the handle is as wide as the widest label
+      const [shown, ...sizers] = byClass(frameHandle, 'lbl');
+      expect(shown!.textContent).toBe('rotating-pulsating');
+      expect(sizers.every((l) => l.getAttribute('aria-hidden') === 'true')).toBe(true);
+      expect(sizers).toHaveLength(5);
       const select = byTag(frameHandle, 'select')[0]!;
       expect([select.getAttribute('aria-label'), select.value, select.options.length]).toEqual(['frame', 'rotating-pulsating', 5]);
       expect(byClass(pheader, 'icon').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset view', 'Close panel']);
@@ -480,7 +499,7 @@ describe('the chrome under a DOM stand-in', () => {
       select.value = 'inertial-m1';
       select.dispatchEvent({ type: 'change' });
       expect(v.state.panels.pulsating.inputs.frame).toBe('inertial-m1');
-      expect(one('lbl', frameHandle).textContent).toBe('inertial-m1');
+      expect(shown!.textContent).toBe('inertial-m1');
       const preadout = one('stack', panels[0]);
       expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
       expect(one('u', preadout).textContent).toBe('rad');
@@ -1207,7 +1226,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       // a time is not a stage, hence the viewer does not announce one
       expect(v.dispatchEvent).not.toHaveBeenCalled();
     });
-    it('shows a control only while the timeline lies in its show_range (rule `control`)', async () => {
+    it('shows a control only while the timeline lies in its show_range (rule `control`), and keeps its place otherwise', async () => {
       const { v, L } = await staged(undefined, (scene, L) =>
         scene.controls!.push({ kind: 'action', label: 'Late', from: 0, to: 1, show_range: [L / 4, L / 2] }),
       );
@@ -1222,7 +1241,8 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       ] as const) {
         v.seek(t);
         v.draw();
-        expect(late.hidden).toBe(hidden);
+        expect(late.classList.contains('out')).toBe(hidden);
+        expect(late.hidden).toBe(false);
       }
     });
     it('writes the readout of a number slider with the decimals of its step, or else of a hundredth of its range', () => {
@@ -1233,6 +1253,94 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(sliderDecimals(0, 1)).toBe(2);
       expect(sliderDecimals(0.001, 0.01)).toBe(5);
       expect(sliderDecimals(0, 500)).toBe(0);
+    });
+  });
+
+  describe('the frame rate and the event tycho-fps', () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** A live, paused viewer with fake timers, a record of the events `tycho-fps` it fired, and a function that draws it at the time given. */
+    async function metered(attributes: Record<string, string> = {}) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const { v } = await live(attributes);
+      v.renderer = { ...v.renderer, colorbars: () => [] };
+      v.panelAreaSize = { w: 400, h: 300 };
+      v.dispatchEvent = vi.fn();
+      const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
+      const fps = byClass(root, 'fps')[0]!;
+      /** The events `tycho-fps` fired since the last call. */
+      const events = (): CustomEvent[] => {
+        const fired = (v.dispatchEvent.mock.calls as [CustomEvent][]).map(([ev]) => ev).filter((ev) => ev.type === 'tycho-fps');
+        v.dispatchEvent.mockClear();
+        return fired;
+      };
+      /** Draws once on demand, as a move of a drag does, `ms` after the last draw. */
+      const drag = (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        v.invalidate();
+        v.tick(performance.now());
+      };
+      return { v, fps, events, drag };
+    }
+
+    it('counts the draws of a drag outside playback, and fires tycho-fps when the text of the rate changes', async () => {
+      const { v, fps, events, drag } = await metered();
+      expect(v.store.playing).toBe(false);
+      for (let i = 0; i < 51; i++) drag(20);
+      expect(fps.textContent).toBe('51 fps');
+      const fired = events();
+      expect(fired.map((ev) => [ev.bubbles, ev.composed])).toContainEqual([true, true]);
+      expect(fired.at(-1)!.detail).toEqual({ drawn: 51, late: 0, refresh: 20 });
+      expect(fps.title).toBe('51 frames drawn in the last second, 0 of them late during playback, on a display refreshing about 50 times a second');
+      // another draw at the same rate leaves the text, hence the event is not fired again
+      drag(20);
+      expect(events()).toEqual([]);
+    });
+
+    it('fires tycho-fps under minimal, which hides the rate', async () => {
+      const { events, drag } = await metered({ minimal: '' });
+      for (let i = 0; i < 51; i++) drag(20);
+      expect(events().at(-1)!.detail).toMatchObject({ drawn: 51, late: 0 });
+    });
+
+    it('shows dashes and fires tycho-fps with null one second after the last draw, by one timer', async () => {
+      const { fps, events, drag } = await metered();
+      for (let i = 0; i < 51; i++) drag(20);
+      events();
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(999);
+      expect([fps.textContent, events()]).toEqual(['51 fps', []]);
+      vi.advanceTimersByTime(1);
+      expect(fps.textContent).toBe('–– fps');
+      expect(fps.title).toBe('Frames drawn per second, counting every draw, e.g. during playback or a drag');
+      expect(events().map((ev) => ev.detail)).toEqual([null]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('does not count a pause in a drag as a late draw', async () => {
+      const { events, drag } = await metered();
+      for (let i = 0; i < 25; i++) drag(20);
+      drag(300);
+      for (let i = 0; i < 25; i++) drag(20);
+      // the pause of 300 ms lies in the last second, and it would be a late draw during playback
+      expect(events().at(-1)!.detail).toMatchObject({ late: 0 });
+    });
+
+    it('counts the draws of a page over the viewer with countDraw, and a frame drawn by both of them once', async () => {
+      const { v, fps, events, drag } = await metered();
+      for (let i = 0; i < 51; i++) {
+        vi.advanceTimersByTime(20);
+        v.countDraw(performance.now());
+      }
+      expect(fps.textContent).toBe('51 fps');
+      // the callbacks of requestAnimationFrame in one frame are given the same time
+      for (let i = 0; i < 51; i++) {
+        drag(20);
+        v.countDraw(performance.now());
+      }
+      v.countDraw(performance.now() - 5);
+      expect(fps.textContent).toBe('51 fps');
+      expect(events().at(-1)!.detail).toEqual({ drawn: 51, late: 0, refresh: 20 });
     });
   });
 

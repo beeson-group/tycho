@@ -12,6 +12,15 @@ export const TOLERANCE = 1e-12;
 /** The three parameters of a member that can be filtered by a range. */
 export const PARAMETERS = ['jacobi', 'period', 'stability'];
 
+/** The names of the six components of a state, in the order of a row of `Branch.state`. */
+export const STATE = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
+
+/**
+ * The components of a state that change sign in the mirror image of a branch, by the mirror: `z` is the mirror image in the xy plane,
+ * and `y` is the mirror image in the xz plane with the time reversed.
+ */
+export const FLIPPED = { z: ['z', 'vz'], y: ['y', 'vx', 'vz'] };
+
 /**
  * Writes the time derivative of the state `y` into `out`, by the equations of motion of the CR3BP.
  *
@@ -464,9 +473,13 @@ export class Branch {
     };
   }
 
-  /** The value of a parameter of member `i`: `jacobi`, `period`, `stability`, `x`, or `member`, which is the index. */
+  /**
+   * The value of a parameter of member `i`: `jacobi`, `period`, `stability`, a component of the initial state (`x`, `y`, `z`, `vx`,
+   * `vy`, or `vz`), or `member`, which is the index.
+   */
   value(parameter, i) {
-    if (parameter === 'x') return this.state[6 * i];
+    const component = STATE.indexOf(parameter);
+    if (component >= 0) return this.state[6 * i + component];
     if (parameter === 'member') return i;
     return this[parameter][i];
   }
@@ -676,8 +689,7 @@ export class Catalog {
 
   /**
    * The branch with this key, e.g. `earth-moon/halo/L1/N`, with its members. A branch that is the mirror image of another one is
-   * computed from it. With the mirror `z`, z and vz change sign. With the mirror `y`, y, vx, and vz change sign, which is the mirror
-   * image in the xz plane with the time reversed.
+   * computed from it, with the components of `FLIPPED` of its mirror changed in sign.
    *
    * @returns {Branch}
    */
@@ -692,7 +704,7 @@ export class Catalog {
       branch = new Branch(record, system, get('state'), get('period'), get('stability'), get('source'));
     } else {
       const from = this.branch(record.mirror_of);
-      const flipped = record.mirror === 'z' ? [2, 5] : [1, 3, 5];
+      const flipped = FLIPPED[record.mirror].map((name) => STATE.indexOf(name));
       const state = Float64Array.from(from.state);
       for (let i = 0; i < from.count; i++) for (const j of flipped) state[6 * i + j] = 0 - state[6 * i + j];
       branch = new Branch(record, system, state, from.period, from.stability, from.source);

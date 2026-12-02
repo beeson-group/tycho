@@ -212,6 +212,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(at.overflow).toBeLessThanOrEqual(0);
       });
 
+      it('plots x₀ against the Jacobi constant on the parameter panel at first', async () => {
+        const seen = await run<{ axes: string[]; titles: string[] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            if (this.canvas === ui.chart) texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          // the same abscissa is chosen again, hence the panel is drawn once more in the same axes
+          await set(control('chart-x'), axes[0]);
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return { axes, titles: texts.slice(-2) };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.axes).toEqual(['jacobi', 'x']);
+        expect(seen.titles).toEqual(['Jacobi constant, C', 'Initial x, x₀ [DU]']);
+      });
+
       it('starts a planar family above its plane, with its drawn orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
         interface Look {
           requires: string[];
@@ -478,6 +497,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         // a member whose point has no other point within 6 pixels
         const point = await run<{ x: number; y: number; member: number } | null>(`
           const { ui, slot } = catalogPage;
+          await set(control('chart-x'), 'jacobi');
+          await set(control('chart-y'), 'stability');
           ui.chart.scrollIntoView({ block: 'center' });
           await settle();
           const box = ui.chart.getBoundingClientRect();
@@ -512,17 +533,27 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
-          await set(control('chart-x'), 'x');
-          await set(control('chart-y'), 'period');
-          await set(control('chart-x'), 'jacobi');
-          await set(control('chart-y'), 'stability');
+          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['x', 'jacobi']]) {
+            await set(control('chart-x'), x);
+            await set(control('chart-y'), y);
+          }
           CanvasRenderingContext2D.prototype.fillText = fill;
           return { texts, options: [...control('chart-y').options].map((o) => o.textContent) };`);
         expect(await errors()).toEqual([]);
-        for (const title of ['Initial x, x₀ [DU]', 'Period, T [TU]', 'Jacobi constant, C', 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)'])
+        for (const title of [
+          'Initial x, x₀ [DU]',
+          'Initial y, y₀ [DU]',
+          'Initial z, z₀ [DU]',
+          'Initial x-velocity, ẋ₀ [DU/TU]',
+          'Initial y-velocity, ẏ₀ [DU/TU]',
+          'Initial z-velocity, ż₀ [DU/TU]',
+          'Period, T [TU]',
+          'Jacobi constant, C',
+          'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+        ])
           expect(seen.texts).toContain(title);
-        for (const short of ['stability', 'C', 'T [TU]']) expect(seen.texts).not.toContain(short);
-        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀']);
+        for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀']);
       });
 
       it('draws each body in its own color, after the theme', async () => {
@@ -548,6 +579,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {
         const seen = await run<{ tips: string[]; stored: string[]; marked: number; fold: string; off: number[]; x: number; y: number; tip: string }>(`
           const { ui, slot } = catalogPage;
+          await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
           // the sample has no fold in this family, hence one is put between two of its members here
@@ -561,8 +593,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           const box = ui.chart.getBoundingClientRect();
           const marks = [...document.querySelectorAll('#chart .mark')];
-          // the tangent bifurcations and the folds are marked, and the period-multiplying bifurcations are not
-          const marked = stored.filter((b) => b.type === 'tangent' || b.type === 'fold');
+          // the tangent bifurcations, the folds, and the period-doublings are marked, and the period-triplings and -quadruplings are not
+          const marked = stored.filter((b) => ['tangent', 'fold', 'doubling'].includes(b.type));
           // the center of every marker lies on the line between the points of the two members around its bifurcation
           const off = marks.map((m, k) => {
             const at = marked[k].at;
@@ -586,10 +618,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             tip: halo.dataset.tip,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.stored).toContain('doubling');
+        expect(seen.stored).toContain('tripling');
         expect(seen.tips).toHaveLength(seen.marked);
         expect(seen.marked).toBeGreaterThan(1);
-        for (const text of seen.tips) expect(text).toMatch(/^Tangent bifurcation/);
+        for (const text of seen.tips) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
         expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
         expect(seen.fold).toBe('Simple fold bifurcation.');
@@ -610,9 +642,99 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
       });
 
+      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their switch is on', async () => {
+        interface Marker {
+          tip: string;
+          hollow: boolean;
+          round: string;
+          turned: boolean;
+          width: number;
+          size: number;
+        }
+        const seen = await run<{ off: Marker[]; on: Marker[]; ghosts: string[][]; calls: number; matched: string }>(`
+          const { ui, slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-y'), 'stability');
+          await set(control('chart-x'), 'jacobi');
+          // the shape of each marker that is shown, and the size of its button
+          const read = () =>
+            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden).map((m) => {
+              const shape = getComputedStyle(m, '::before');
+              return {
+                tip: m.dataset.tip,
+                hollow: m.classList.contains('hollow'),
+                round: shape.borderRadius,
+                turned: shape.transform !== 'none',
+                width: parseFloat(shape.width) + 2 * parseFloat(shape.borderLeftWidth),
+                size: m.getBoundingClientRect().width,
+              };
+            });
+          const out = { off: read(), ghosts: [] };
+          // the sample has no family born at a period-multiplying bifurcation, hence one is put between two members here
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          const tripling = control('tripling');
+          __calls.length = 0;
+          tripling.click();
+          await settle();
+          out.calls = __calls.length;
+          out.on = read();
+          out.ghosts.push([...ui.ghosts]);
+          tripling.click();
+          await settle();
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          out.matched = read().at(-1).tip;
+          slot.record.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
+        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
+        expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
+        expect(seen.on.map((m) => m.tip)).toEqual([
+          doubling,
+          tripling,
+          quadrupling,
+          ...tangents,
+          'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+        ]);
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        // the switch redraws the parameter panel alone, and draws the ghost of the family born at a period-tripling
+        expect(seen.calls).toBe(0);
+        expect(seen.ghosts).toEqual([
+          ['earth-moon/halo/L1/N'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+        ]);
+        const diamond = seen.on[0]!;
+        expect(diamond).toMatchObject({ hollow: false, round: '0px', turned: true });
+        for (const m of seen.on) {
+          const hollow = /^Period-(tripling|quadrupling)/.test(m.tip);
+          expect(m.hollow).toBe(hollow);
+          if (hollow) {
+            expect(m).toMatchObject({ round: '50%', turned: false });
+            expect(m.width).toBeCloseTo(7, 0);
+          }
+          expect(m.size).toBe(diamond.size);
+        }
+        expect(diamond.size).toBe(phone ? 42 : 18);
+      });
+
       it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
         const seen = await run<{ ghosts: string[]; dashed: number; texts: string[]; bare: string[] }>(`
           const { ui, slot } = catalogPage;
+          await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
           const g = CanvasRenderingContext2D.prototype;
@@ -644,6 +766,51 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.ghosts).toEqual(['earth-moon/halo/L1/N']);
         expect(seen.dashed).toBeGreaterThan(0);
         expect(seen.texts).toEqual(seen.bare);
+      });
+
+      it('draws the ghosts of both mirror images born at a bifurcation where an axis is a component that the mirror changes in sign', async () => {
+        const seen = await run<{ ghosts: string[][]; shown: number[] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          const g = CanvasRenderingContext2D.prototype;
+          const [dash, line] = [g.setLineDash, g.lineTo];
+          let dashed = false;
+          let points = [];
+          g.setLineDash = function (segments) {
+            dashed = segments.length > 0;
+            return dash.call(this, segments);
+          };
+          g.lineTo = function (x, y) {
+            if (this.canvas === ui.chart && dashed) points.push([x, y]);
+            return line.call(this, x, y);
+          };
+          const out = { ghosts: [], shown: [] };
+          // z₀ against C, and C against T
+          for (const [x, y] of [['jacobi', 'z'], ['period', 'jacobi']]) {
+            await set(control('chart-x'), x);
+            points = [];
+            await set(control('chart-y'), y);
+            out.ghosts.push([...ui.ghosts]);
+            if (y === 'z') {
+              const p = ui.plot;
+              const inside = points.filter(([px, py]) => px > p.left && px < p.right && py > p.top && py < p.bottom);
+              const middle = (p.top + p.bottom) / 2;
+              out.shown = [inside.filter(([, py]) => py < middle - 1).length, inside.filter(([, py]) => py > middle + 1).length];
+            }
+          }
+          [g.setLineDash, g.lineTo] = [dash, line];
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.ghosts).toEqual([['earth-moon/halo/L1/N', 'earth-moon/halo/L1/S'], ['earth-moon/halo/L1/N']]);
+        // the northern halo orbits start above z₀ = 0 and the southern ones below, near the middle of the plot
+        expect(seen.shown[0]).toBeGreaterThan(0);
+        expect(seen.shown[1]).toBeGreaterThan(0);
       });
 
       it('zooms the parameter panel about the pointer, moves it by a drag, and resets it from its home button', async () => {
@@ -687,6 +854,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return { caught: event.defaultPrevented, at: [event.clientX - box.left, event.clientY - box.top] };
           };
           scrollTo(0, 0);
+          await set(control('chart-x'), 'jacobi');
+          await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
           // the member nearest to the middle of the plot is selected, so that the view is not held at an end of an axis
@@ -862,6 +1031,115 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(after.family).toEqual([false, true, true]);
       });
 
+      it('draws the family on the parameter panel as a line through its members, broken at a gap of the family and at a member left out by a filter', async () => {
+        const seen = await run<{ apart: number; inside: boolean; clear: number; line: number; gap: number; filtered: number }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          await set(control('member'), 0);
+          await set(control('chart-x'), 'x');
+          await set(control('chart-y'), 'jacobi');
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const all = slot.members;
+          const pieces = slot.record.pieces;
+          const spot = (i) => {
+            const k = ui.hits.members.indexOf(i);
+            return [ui.hits.px[k], ui.hits.py[k]];
+          };
+          const middle = (i, j) => [0, 1].map((n) => (spot(i)[n] + spot(j)[n]) / 2);
+          const apart = (i, j) => Math.hypot(spot(i)[0] - spot(j)[0], spot(i)[1] - spot(j)[1]);
+          // the line is looked at between the members k and k + 1, whose middle is the nearest to the middle of the plot
+          const p = ui.plot;
+          const far = (k) => Math.hypot(middle(all[k], all[k + 1])[0] - (p.left + p.right) / 2, middle(all[k], all[k + 1])[1] - (p.top + p.bottom) / 2);
+          let k = 1;
+          for (let n = 2; n < all.length - 3; n++) if (far(n) < far(k)) k = n;
+          // a gap of the family is put before member k, and member k + 2 is left out here as a filter would leave it out
+          slot.record.pieces = [all[k]];
+          slot.members = all.filter((i) => i !== all[k + 2]);
+          await set(control('chart-x'), 'x');
+          const wheel = async (x, y) => {
+            const box = ui.chart.getBoundingClientRect();
+            ui.chartBox.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: Math.round(box.left + x), clientY: Math.round(box.top + y), bubbles: true, cancelable: true }));
+            await settle();
+          };
+          for (let t = 0; t < 20 && apart(all[k], all[k + 1]) < 24; t++) await wheel(...middle(all[k], all[k + 1]));
+          const g = ui.chart.getContext('2d');
+          // the pixels of the canvas within one pixel of the device around a place, each as red, green, blue, and alpha
+          const around = ([x, y]) => {
+            const data = g.getImageData(Math.floor(x * devicePixelRatio) - 1, Math.floor(y * devicePixelRatio) - 1, 3, 3).data;
+            return Array.from({ length: 9 }, (_, n) => data.slice(4 * n, 4 * n + 4));
+          };
+          // the smallest distance in RGB between an opaque pixel around the middle of two members and the colors of their points
+          const painted = (i, j) => {
+            const colors = [i, j].map((m) => around(spot(m))[4]);
+            const opaque = around(middle(i, j)).filter((q) => q[3] >= 160);
+            return Math.min(999, ...opaque.flatMap((q) => colors.map((c) => Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]))));
+          };
+          const looked = [[all[k], all[k + 1]], [all[k - 1], all[k]], [all[k + 1], all[k + 3]]];
+          const now = spot(slot.member);
+          const out = {
+            apart: apart(all[k], all[k + 1]),
+            inside: looked.flat().every((i) => spot(i)[0] > p.left + 2 && spot(i)[0] < p.right - 2 && spot(i)[1] > p.top + 2 && spot(i)[1] < p.bottom - 2),
+            // the distance of the places looked at from the cross-hair and the ring of the current member
+            clear: Math.min(...looked.map(([i, j]) => middle(i, j)).flatMap(([x, y]) => [Math.abs(x - now[0]), Math.abs(y - now[1]), Math.hypot(x - now[0], y - now[1]) - 10])),
+            line: painted(...looked[0]),
+            gap: painted(...looked[1]),
+            filtered: painted(...looked[2]),
+          };
+          slot.record.pieces = pieces;
+          slot.members = all;
+          ui.home.click();
+          await set(control('chart-x'), 'x');
+          scrollTo(0, 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.inside).toBe(true);
+        expect(seen.clear).toBeGreaterThan(3);
+        expect(seen.apart).toBeGreaterThan(12);
+        expect(seen.line).toBeLessThan(40);
+        expect(seen.gap).toBeGreaterThan(40);
+        expect(seen.filtered).toBeGreaterThan(40);
+      });
+
+      it('draws a component of the initial state that differs only by round-off as one value, in the middle of its axis, under short ticks', async () => {
+        const seen = await run<{ spots: number[][]; middle: number[]; ticks: string[][] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          // ż₀ and y₀ of a halo orbit are zero by symmetry, and are stored with the round-off of the corrector
+          await set(control('chart-x'), 'vz');
+          const g = CanvasRenderingContext2D.prototype;
+          const fill = g.fillText;
+          const texts = [];
+          g.fillText = function (text, x, y, ...rest) {
+            if (this.canvas === ui.chart) texts.push({ text: String(text), align: this.textAlign, y });
+            return fill.call(this, text, x, y, ...rest);
+          };
+          await set(control('chart-y'), 'y');
+          g.fillText = fill;
+          const p = ui.plot;
+          const out = {
+            spots: Array.from(ui.hits.members, (_, k) => [ui.hits.px[k], ui.hits.py[k]]),
+            middle: [(p.left + p.right) / 2, (p.top + p.bottom) / 2],
+            ticks: [texts.filter((t) => t.align === 'center' && t.y === p.bottom + 6), texts.filter((t) => t.align === 'right')].map((ts) => ts.map((t) => t.text)),
+          };
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.spots.length).toBeGreaterThan(1);
+        for (const spot of seen.spots) [0, 1].forEach((n) => expect(Math.abs(spot[n]! - seen.middle[n]!)).toBeLessThan(0.5));
+        for (const texts of seen.ticks) {
+          expect(texts.length).toBeGreaterThan(1);
+          expect(new Set(texts).size).toBe(texts.length);
+          for (const text of texts) expect(text.length).toBeLessThanOrEqual(6);
+        }
+      });
+
       it('filters the members by a range of the period', async () => {
         const filtered = await run<{ all: number; left: number; max: string; count: string; table: string; inside: boolean; after: number }>(`
           const { slot, ui } = catalogPage;
@@ -936,6 +1214,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           file: CsvFile;
           x0: number;
           moved: string[];
+          titles: string[];
         }>(`
           const { slot, ui } = catalogPage;
           const v = document.querySelector('tycho-viewer');
@@ -946,7 +1225,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { branch, member } = slot;
           const drawn = __calls.at(-1).arrays['orbit/positions'].data[0];
           document.querySelector('button[name=download-members]').click();
-          return {
+          const out = {
             calls: __calls.map((c) => c.name),
             unit: v.scene.frames.rotating.unit,
             ratio: drawn / branch.state[6 * member],
@@ -957,7 +1236,20 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             file: await file(),
             x0: branch.state[0],
             moved: moved(before),
-          };`);
+            titles: [],
+          };
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            out.titles.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          const axes = [control('chart-x').value, control('chart-y').value];
+          for (const [x, y] of [['x', 'vx'], ['z', 'vz'], axes]) {
+            await set(control('chart-x'), x);
+            await set(control('chart-y'), y);
+          }
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return out;`);
         expect(await errors()).toEqual([]);
         expect(km.calls.at(-1)).toBe('loadArrays');
         expect(km.unit).toBe('km');
@@ -965,6 +1257,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.period).toMatch(/^[\d.]+ d$/);
         expect(km.filter).toBe('Period, T [d]');
         expect(km.head).toContain('x₀ [km]');
+        for (const title of ['Initial x, x₀ [km]', 'Initial x-velocity, ẋ₀ [km/s]', 'Initial z, z₀ [km]', 'Initial z-velocity, ż₀ [km/s]'])
+          expect(km.titles).toContain(title);
         expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
         expect(km.file.rows[0]).toBe('member,x0 [km],y0 [km],z0 [km],vx0 [km/s],vy0 [km/s],vz0 [km/s],C [DU2/TU2],T [d],stability,source');
         expect(Number(km.file.rows[1]!.split(',')[1])).toBeCloseTo(km.x0 * km.length, 6);
@@ -1098,7 +1392,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
-      it('opens the units, the coloring, and the number of orbits over the page from the cog, without moving the page', async () => {
+      it('opens the units, the coloring, the number of orbits, and the marked bifurcations over the page from the cog, without moving the page', async () => {
         const seen = await run<{
           closed: boolean;
           open: boolean;
@@ -1145,8 +1439,43 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits'],
+          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations'],
         });
+      });
+
+      it('marks the period-triplings and -quadruplings from a switch in the settings, which fits beside its label and moves nothing', async () => {
+        const seen = await run<{ checked: boolean[]; moved: string[][]; inside: boolean; wraps: boolean; height: number; label: string }>(`
+          scrollTo(0, 0);
+          const toggle = control('settings');
+          toggle.click();
+          await settle();
+          const panel = document.querySelector('#settings');
+          const tripling = control('tripling');
+          const row = tripling.closest('label');
+          const before = places();
+          const out = { checked: [tripling.checked], moved: [] };
+          for (let k = 0; k < 2; k++) {
+            row.click();
+            await settle();
+            out.checked.push(tripling.checked);
+            out.moved.push(moved(before));
+          }
+          const [r, p] = [row.getBoundingClientRect(), panel.getBoundingClientRect()];
+          out.inside = r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom && p.left >= 0 && p.right <= innerWidth;
+          const text = row.querySelector('span');
+          out.wraps = row.scrollWidth > row.clientWidth || text.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(text).lineHeight);
+          out.height = r.height;
+          out.label = row.textContent;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.checked).toEqual([false, true, false]);
+        expect(seen.moved).toEqual([[], []]);
+        expect(seen.inside).toBe(true);
+        expect(seen.wraps).toBe(false);
+        expect(seen.height).toBeGreaterThanOrEqual(phone ? 42 : 30);
+        expect(seen.label).toBe('Period-tripling and -quadrupling');
       });
 
       it('closes the filters at first, and opens them from their title, with the count beside it only while they are open', async () => {

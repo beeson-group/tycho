@@ -846,9 +846,10 @@ export async function startAppServer(
           await flushSession(session);
           const branch = current.githubBranch || 'main';
           let fetchError: string | null = null;
+          let found: boolean | null = null;
           if (url.searchParams.get('fetch') === '1' && current.githubRepo) {
             try {
-              await gitFetch(dir, config, current.githubRepo, branch);
+              found = await gitFetch(dir, config, current.githubRepo, branch);
             } catch (e) {
               fetchError = redact(e instanceof Error ? e.message : String(e));
             }
@@ -857,6 +858,7 @@ export async function startAppServer(
           writeJson(res, 200, {
             status,
             fetchError,
+            branchMissing: status.initialized && found === false,
             githubRepo: current.githubRepo ?? null,
             githubBranch: branch,
             autoBackupMinutes: current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0,

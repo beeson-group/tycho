@@ -482,6 +482,29 @@ test('pulls refuse links, submodules, and reserved folders, and fetch failures a
   assert.match((await failed.json()).fetchError, /git fetch failed/);
 });
 
+test('a refresh after the linked branch was deleted on the remote says so and counts the local commits as ahead', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-gone-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Gone');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+  const refresh = async () => (await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } })).json();
+
+  execFileSync('git', ['--git-dir', bare, 'update-ref', '-d', 'refs/heads/main']);
+  const gone = await refresh();
+  assert.deepEqual([gone.fetchError, gone.branchMissing, gone.status.dirty, gone.status.ahead, gone.status.behind], [null, true, false, 1, 0]);
+  assert.equal(git(dir, 'for-each-ref', 'refs/remotes/origin/main'), '');
+
+  rmSync(join(dir, '.git'), { recursive: true, force: true });
+  assert.equal((await refresh()).branchMissing, false);
+});
+
 test('auto-backup schedules survive a restart and push commits that are ahead', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-backup-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

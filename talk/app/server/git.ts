@@ -629,8 +629,9 @@ export async function gitFetch(dir: string, config: ServerConfig, repo: string, 
     await runGit(dir, ['fetch', '--no-tags', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
     return true;
   } catch (e) {
-    if (/couldn't find remote ref/i.test((e as Error).message)) return false;
-    throw e;
+    if (!/couldn't find remote ref/i.test((e as Error).message)) throw e;
+    await runGit(dir, ['update-ref', '-d', `refs/remotes/origin/${safeBranch}`]);
+    return false;
   }
 }
 

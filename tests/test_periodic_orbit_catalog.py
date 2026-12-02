@@ -515,6 +515,14 @@ def test_the_slide_keeps_the_members_that_the_page_built_with_the_same_flags_kee
     assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
 
 
+@pytest.mark.parametrize("value", ["['it\\'s']", '["it\'s"]', "{ a: 1, // the first\n  b: 2 }", "{ a: 1, /* the first */ b: 2 }", "[`a`]"])
+def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(tmp_path, monkeypatch, value):
+    (tmp_path / "page.js").write_text(f"const ODD = {value};\n", encoding="utf-8")
+    monkeypatch.setattr(build, "HERE", tmp_path)
+    with pytest.raises(SystemExit, match="ODD"):
+        build.literal("ODD")
+
+
 def test_a_member_of_the_slide_is_not_sampled_at_an_absolute_tolerance_that_the_integrator_cannot_take():
     with pytest.raises(SystemExit, match="atol"):
         build.sampled(np.array([0.8, 0, 0, 0, 0.1, 0]), 3.0, 0.01215, {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160})

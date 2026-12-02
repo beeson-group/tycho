@@ -290,12 +290,20 @@ def build_sample(out_dir: Path, runtime: str | None = None) -> Path:
 
 
 def literal(name: str, file: str = "page.js"):
-    """The value of the top-level constant ``name`` of ``file``, a literal of arrays, objects, strings, and numbers."""
+    """The value of the top-level constant ``name`` of ``file``, a literal of arrays, objects, strings in single quotes, and numbers.
+
+    A constant with a comment, an escape, or another quote is refused, since it would be read wrong.
+    """
     match = re.search(rf"^(?:export )?const {name} = (.*?);$", _read(file, ""), re.MULTILINE | re.DOTALL)
     if match is None:
         raise SystemExit(f"{file} does not declare the constant {name} at column zero")
+    if re.search(r'\\|//|/\*|["`]', match[1]):
+        raise SystemExit(f"the constant {name} of {file} holds a comment, an escape, or a quote other than ', which build.py cannot read")
     quoted = re.sub(r"([{,]\s*)([A-Za-z_$][\w$]*)\s*:", r'\1"\2":', match[1]).replace("'", '"')
-    return json.loads(re.sub(r",(\s*[\]}])", r"\1", quoted))
+    try:
+        return json.loads(re.sub(r",(\s*[\]}])", r"\1", quoted))
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"the constant {name} of {file} is not a literal of arrays, objects, strings, and numbers: {error}") from None
 
 
 def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple[np.ndarray, np.ndarray]:

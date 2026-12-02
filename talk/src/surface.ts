@@ -1023,15 +1023,29 @@ export class Surface {
     this.raf = 0;
     this.settle();
   }
+
+  dispose(): void {
+    disposeScene(this.scene);
+    for (const t of this.textures.values()) t.dispose();
+    this.canvas.remove();
+  }
+}
+
+export function disposeScene(scene: Three.Object3D): void {
+  scene.traverse((o) => {
+    const { geometry, material } = o as Partial<Three.Mesh>;
+    geometry?.dispose();
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) m.dispose();
+  });
 }
 
 export function unmount(el: HTMLElement): void {
   const known = CACHE.get(el);
   if (!known) return;
   known.stop();
+  known.dispose();
   CACHE.delete(el);
   releaseDrag(el);
-  el.replaceChildren();
 }
 
 export function mount(root: ParentNode): Surface[] {

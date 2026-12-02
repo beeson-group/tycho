@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { LINE_FRAGMENT, LINE_VERTEX, clamp, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb } from './surface.ts';
+import { LINE_FRAGMENT, LINE_VERTEX, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 
 type Vec = [number, number, number];
@@ -724,16 +724,21 @@ export class Bundle {
     this.raf = 0;
     if (this.moving) this.settle();
   }
+
+  dispose(): void {
+    disposeScene(this.scene);
+    this.canvas.remove();
+  }
 }
 
 export function unmount(el: HTMLElement): void {
   const known = CACHE.get(el);
   if (!known) return;
   known.stop();
+  known.dispose();
   CACHE.delete(el);
   REPORTED.delete(el);
   releaseDrag(el);
-  el.replaceChildren();
 }
 
 export function mount(root: ParentNode): Bundle[] {

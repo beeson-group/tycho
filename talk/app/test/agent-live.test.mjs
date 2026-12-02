@@ -483,6 +483,32 @@ test('a TikZ figure keeps its parts when it is mounted again', async (t) => {
   assert.deepEqual(parts, { parts: 1, same: true, svg: true });
 });
 
+for (const [deck, surface, labels] of [['index.html', '.surface[data-function="effective-potential"]', 5], ['test/pages/bundle.html', '.surface[data-bundle="ring"]', 4]]) test(`a surface keeps its labels and frees its buffers when it is mounted again (${deck})`, async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(deckUrl(join(REPO_ROOT, deck), ''));
+  await page.waitFor(deckSettled);
+  await page.waitFor(`!!document.querySelector('${surface} > canvas.surface-image')`);
+  const kept = await page.evaluate(`(() => {
+    const el = document.querySelector('${surface}');
+    const labels = [...el.querySelectorAll(':scope > .label')];
+    let freed = 0;
+    const dispose = THREE.BufferGeometry.prototype.dispose;
+    THREE.BufferGeometry.prototype.dispose = function () { freed++; return dispose.call(this); };
+    Beeson.remountWidget(el);
+    THREE.BufferGeometry.prototype.dispose = dispose;
+    const now = [...el.querySelectorAll(':scope > .label')];
+    return {
+      labels: labels.length,
+      same: now.length === labels.length && now.every((label, i) => label === labels[i]),
+      canvases: el.querySelectorAll(':scope > canvas.surface-image').length,
+      mounted: Beeson.surfaces.some((s) => s.el === el),
+      freed: freed > 0,
+    };
+  })()`);
+  assert.deepEqual(kept, { labels, same: true, canvases: 1, mounted: true, freed: true });
+});
+
 test('a live show applies the first edit made before its first poll', async (t) => {
   const { srv, showLinkToken, session } = lab;
   const page = await browser.newPage();

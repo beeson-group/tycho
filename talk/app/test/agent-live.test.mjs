@@ -315,7 +315,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
 
   const claude = JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
   assert.deepEqual(claude.permissions, mineClaude.permissions);
-  assert.deepEqual(Object.keys(claude.hooks).sort(), ['PostToolUse', 'PreToolUse', 'Stop']);
+  assert.deepEqual(Object.keys(claude.hooks).sort(), ['PostToolUse', 'PreToolUse', 'Stop', 'UserPromptSubmit']);
   assert.deepEqual(claude.hooks.PreToolUse[0], mineClaude.hooks.PreToolUse[0]);
   assert.equal(claude.hooks.PreToolUse.length, 2);
   const claudeStop = claude.hooks.Stop.flatMap((entry) => entry.hooks.map((h) => h.command));
@@ -325,7 +325,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   assert.match(claude.hooks.PostToolUse[0].matcher, /Edit/);
 
   const codex = JSON.parse(readFileSync(join(dir, '.codex', 'hooks.json'), 'utf8'));
-  for (const event of ['PreToolUse', 'PostToolUse', 'Stop']) {
+  for (const event of ['PreToolUse', 'PostToolUse', 'Stop', 'UserPromptSubmit']) {
     assert.equal(codex.hooks[event].length, 1);
     assert.equal(codex.hooks[event][0].matcher, '.*');
     assert.match(codex.hooks[event][0].hooks[0].command, new RegExp(`hook codex ${event}$`));
@@ -348,7 +348,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   assert.match(cursor.hooks.afterFileEdit[0].command, /hook cursor afterFileEdit$/);
 
   const claudePre = parseHookPayload('claude', 'PreToolUse', JSON.stringify({ session_id: 'abc 123', transcript_path: '/x', cwd: '/y', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/y/index.html', old_string: 'a', new_string: 'b' } }));
-  assert.deepEqual(claudePre, { agentId: 'abc-123', vendor: 'anthropic', model: 'Claude', harness: 'claude', phase: 'editing', snippet: 'b', turnDone: false, isPost: false });
+  assert.deepEqual(claudePre, { agentId: 'abc-123', vendor: 'anthropic', model: 'Claude', harness: 'claude', phase: 'editing', snippet: 'b', turnDone: false, isPost: false, isPrompt: false });
   const codexPost = parseHookPayload('codex', 'PostToolUse', JSON.stringify({ session_id: 's1', hook_event_name: 'PostToolUse', tool_name: 'apply_patch', model: 'gpt-5.5-codex', tool_input: { command: 'x' } }));
   assert.deepEqual([codexPost.vendor, codexPost.model, codexPost.phase, codexPost.isPost], ['openai', 'gpt-5.5-codex', 'editing', true]);
   const cursorEdit = parseHookPayload('cursor', 'afterFileEdit', JSON.stringify({ conversation_id: 'c1', hook_event_name: 'afterFileEdit', file_path: '/y/index.html', edits: [{ old_string: 'a', new_string: 'Hello' }] }));
@@ -682,6 +682,26 @@ test('an agent edit made in a shell or by another tool is a version of the agent
     const version = session.history.list().versions.find((v) => v.id === done.versionId);
     assert.deepEqual([version?.origin?.kind, version?.origin?.harness], ['agent', harness]);
     assert.ok(session.authority.text.includes(text));
+  }
+});
+
+test('an agent turn cut off before its Stop is closed by the next prompt of the conversation', async () => {
+  const dir = join(root, 'cut-off-talk');
+  const { session, env, edit } = await hookedProject('Cut Off Talk', dir);
+  for (const [harness, tool] of [['claude', 'Edit'], ['codex', 'apply_patch']]) {
+    const ids = { session_id: `cut-${harness}` };
+    const closed = [];
+    for (const n of [1, 2]) {
+      const prompt = await fire(dir, env, harness, 'UserPromptSubmit', { ...ids, prompt: 'go on' });
+      if (n === 2) closed.push(prompt?.versionId);
+      await fire(dir, env, harness, 'PreToolUse', { ...ids, tool_name: tool });
+      edit(`Edited in turn ${n} of ${harness}.`);
+      await fire(dir, env, harness, 'PostToolUse', { ...ids, tool_name: tool });
+    }
+    closed.push((await fire(dir, env, harness, 'Stop', ids))?.versionId);
+    const versions = session.history.list().versions.filter((v) => v.origin?.harness === harness);
+    assert.deepEqual(versions.map((v) => v.id).sort(), [...closed].sort(), harness);
+    assert.equal(new Set(closed).size, 2, harness);
   }
 });
 

@@ -564,6 +564,7 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
       PreToolUse: { matcher: `^(Read|${CLAUDE_WRITERS})$`, hooks: [run('claude', 'PreToolUse')] },
       PostToolUse: { matcher: `^(${CLAUDE_WRITERS})$`, hooks: [run('claude', 'PostToolUse')] },
       Stop: { hooks: [run('claude', 'Stop')] },
+      UserPromptSubmit: { hooks: [run('claude', 'UserPromptSubmit')] },
     }),
   );
   attempt('.codex/hooks.json', (data) =>
@@ -571,6 +572,7 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
       PreToolUse: { matcher: '.*', hooks: [run('codex', 'PreToolUse')] },
       PostToolUse: { matcher: '.*', hooks: [run('codex', 'PostToolUse')] },
       Stop: { matcher: '.*', hooks: [run('codex', 'Stop')] },
+      UserPromptSubmit: { matcher: '.*', hooks: [run('codex', 'UserPromptSubmit')] },
     }),
   );
   attempt('.cursor/hooks.json', (data) => {
@@ -732,7 +734,8 @@ export function parseHookPayload(harness, event, raw) {
   const call = data.toolCall && typeof data.toolCall === 'object' ? data.toolCall : null;
   const tool = String(data.tool_name ?? call?.name ?? '');
   const input = data.tool_input && typeof data.tool_input === 'object' ? data.tool_input : call?.args && typeof call.args === 'object' ? call.args : {};
-  const turnDone = name === 'stop';
+  const isPrompt = name === 'userpromptsubmit';
+  const turnDone = name === 'stop' || isPrompt;
   const isPost = name === 'posttooluse' || name.startsWith('after');
   const editing = name === 'afterfileedit' || /edit|write|replace|patch|create/i.test(tool);
   const reading = name === 'beforereadfile' || /read|view|grep|glob|search|list|find/i.test(tool);
@@ -756,6 +759,7 @@ export function parseHookPayload(harness, event, raw) {
     ...(Number.isInteger(line) && line > 0 ? { line } : {}),
     turnDone,
     isPost,
+    isPrompt,
   };
 }
 
@@ -774,6 +778,7 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
   const agent = { session: parsed.agentId, vendor: parsed.vendor, model: parsed.model, harness };
   try {
     return await locked(root, async () => {
+      if (parsed.isPrompt && readSyncState(root).turns?.[parsed.agentId] !== true) return { ok: true, versionId: null };
       const synced = await syncLocked(root, origin, token, parsed.isPost ? agent : null).catch((e) => ({ error: e, uploaded: [] }));
       const current = readSyncState(root);
       const turns = { ...current.turns };

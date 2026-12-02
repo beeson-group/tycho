@@ -36,6 +36,10 @@ Add panel offers the five frames. A sparse subset of about 40 members is drawn u
 except near the selected member, where a kernel in eccentricity raises the opacity of its neighbors. The trail of the
 selected member is a glow and a comet in the member's colormap color, under a white line with a yellow head.
 
+Parameters: the parameter panel ``members`` plots one parameter of the members of the family branch against another,
+and a click or a drag in it selects the nearest member, as the slider does. It opens on the closure error against the
+eccentricity, since the period is 2 pi on every member. The menus in its header change the parameter of each axis.
+
 With ``--members N``, only the first, middle, and last N members of every family branch are kept, for a quick run.
 """
 
@@ -76,6 +80,8 @@ PANELS = {
 BRANCHES = [("periapsis", 0.0), ("apoapsis", float(np.pi))]
 CHANNELS = ("true_anomaly", "rho", "time")
 PARAMETERS = ("eccentricity", "period", "closure_error")
+# each parameter maps to its label in the menus of the parameter panel
+PARAMETER_LABELS = {"eccentricity": "eccentricity", "period": "period", "closure_error": "closure error"}
 SAMPLES = 480
 FRAME_COUNT = 480
 
@@ -164,9 +170,9 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
                 )
             ts.describe("true_anomaly", unit="rad")
             ts.describe("time", unit="TU")
-            ts.describe("eccentricity", label="eccentricity")
-            ts.describe("period", label="period", unit="rad")
-            ts.describe("closure_error", label="closure error", unit="DU")
+            ts.describe("eccentricity", label=PARAMETER_LABELS["eccentricity"])
+            ts.describe("period", label=PARAMETER_LABELS["period"], unit="rad")
+            ts.describe("closure_error", label=PARAMETER_LABELS["closure_error"], unit="DU")
             kept = ts.thin(SAMPLES, frames=frames)
             print(
                 f"family {family:>2} {branch:9}: {len(members):4d} members read and thinned to at most "
@@ -187,7 +193,8 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
     )
     # each frame gets one declared panel, with the colormap of the frame. the left 60% holds the pulsating and the
     # barycentric frame over the rotating frame, and the right 40% holds the two inertial frames centered on the
-    # primary and on the secondary
+    # primary and on the secondary. the parameter panel is a strip below them, over the whole width, so that its plot
+    # has room on a phone as well
     for panel, (frame, label) in PANELS.items():
         by_frame = {"parameter": "eccentricity", "colormap": FRAMES[frame][1]}
         scene.panel(
@@ -214,12 +221,27 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
                 ty.grid(),
             ],
         )
+    # each copy of the parameter panel on the page has its own axes
+    names, labels = list(PARAMETER_LABELS), list(PARAMETER_LABELS.values())
+    scene.parameter_panel(
+        "members",
+        label="members",
+        x=scene.choice("x-axis", names, default="eccentricity", labels=labels, scope="per_panel"),
+        y=scene.choice("y-axis", names, default="closure_error", labels=labels, scope="per_panel"),
+        log=["closure_error"],
+        layers=[ty.parameter_layer(members_of, input=e, color={"parameter": "eccentricity", "colormap": "viridis"})],
+    )
     scene.layout(
         ty.split(
-            "row",
-            0.6,
-            ty.split("col", 0.66, ty.split("row", 0.5, "pulsating", "inertial"), "rotating"),
-            ty.split("col", 0.5, "inertial-m1", "inertial-m2"),
+            "col",
+            0.76,
+            ty.split(
+                "row",
+                0.6,
+                ty.split("col", 0.66, ty.split("row", 0.5, "pulsating", "inertial"), "rotating"),
+                ty.split("col", 0.5, "inertial-m1", "inertial-m2"),
+            ),
+            "members",
         )
     )
     scene.tabs(family, label="family")

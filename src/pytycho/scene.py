@@ -36,6 +36,12 @@ COLORMAPS = ("viridis", "plasma", "magma", "cividis", "blues", "reds")
 INDEX = "@index"
 EASES = ("linear", "smooth", "in", "out", "in-out", "hold")
 SHAPES = ("disc", "ring", "square", "diamond", "triangle", "star", "cross", "plus")
+THEME_DEFAULTS = {"background": "#000000", "foreground": "#d8d8d8"}
+COLUMN_SPACING = 2.5
+PULSE_TRAVEL = 0.7
+PULSE_REST = 0.85
+RESTING_CONNECTION_OPACITY = 0.2
+LIT_CONNECTION_WIDTH = 1.5
 
 
 class SceneError(ValueError):
@@ -499,6 +505,23 @@ def fade(
     if off is not None:
         items += [(off, high), (off + d, low, ease)]
     return _keyframed(items, "a fade", low=0.0, high=1.0)
+
+
+def _pulse_keyframes(place: float, last: int, starts: Sequence[float], duration: float) -> list[tuple[Any, ...]]:
+    keys: list[tuple[Any, ...]] = []
+    for start, following in zip(starts, [*starts[1:], math.inf], strict=True):
+        length = min(duration, following - start)
+        stop = min(start + length, following)
+        step = PULSE_TRAVEL * length / last
+        peak = start + place * step
+        if place == 0:
+            pulse: list[tuple[Any, ...]] = [(start, 0.0), (start, 1.0), (start + step, 0.0, "smooth")]
+        elif place == last:
+            pulse = [(peak - step, 0.0), (peak, 1.0, "smooth"), (start + PULSE_REST * length, 1.0), (stop, 0.0)]
+        else:
+            pulse = [(max(start, peak - step), 0.0), (peak, 1.0, "smooth"), (peak + step, 0.0, "smooth")]
+        keys += [(min(time, stop), *rest) for time, *rest in pulse]
+    return keys
 
 
 def _layer_clock(value: Any, what: str) -> dict[str, Any]:
@@ -2876,6 +2899,91 @@ class Scene:
         out["layers"] = [_check_parameter_layer(x) for x in layers]
         self._panels[id] = out
         return id
+
+    def network_diagram(
+        self,
+        id: str,
+        *,
+        frame: Any,
+        neurons: Sequence[int],
+        pulses: Sequence[float] = (),
+        duration: float = 0.4,
+        color: str = "#e69f00",
+        size: float = 9.0,
+    ) -> list[dict[str, Any]]:
+        """Declares a network diagram, a drawing of a feed-forward neural network, and returns its layers for the ``layers`` of a
+        :meth:`panel`.
+
+        ``neurons`` gives the number of neurons of each column, from the inputs to the outputs, e.g. ``(3, 5, 5, 3)``. A neuron is
+        drawn as a circle ``size`` CSS pixels wide, and a connection, a straight line, joins it to every neuron of the next column.
+        In ``frame``, column ``k`` lies at ``x = 2.5 * k``, and the neurons of a column are 1 apart along y and centered on
+        ``y = 0``. At rest, a neuron is filled with the background of the theme and outlined in its foreground, and the connections
+        are drawn faintly in the foreground.
+
+        ``pulses`` are times in seconds of the timeline, at each of which a pulse starts and lights the diagram in ``color`` from
+        the first column to the last. A pulse lasts ``duration`` seconds, or until the next pulse where this one starts sooner. The
+        first column is lit as the pulse starts, and the front of the pulse reaches the last column after 70 percent of this
+        length. Every other neuron and every connection brightens as the front comes near, and dims as it leaves. The last column
+        stays lit until 85 percent of the length, and it has faded out at the end.
+
+        The diagram is built from layers that every scene takes. The connections are ``trajectories`` layers, the neurons are
+        ``points`` layers, and a pulse is written as keyframes of the opacity (rule `keyframes`) of a lit copy of each column and of
+        the connections between each two columns. The diagram thus has two layers without pulses and ``2 * len(neurons) + 1``
+        layers with them. Its points are stored in the trajectory sets ``{id}-neurons`` and ``{id}-connections``, and with pulses
+        also in one set ``{id}-connections-{k}`` for the connections that leave column ``k``. These sets do not carry a channel,
+        hence the reference trajectory of the panel is taken from another set unless ``@index`` is the only clock channel.
+
+        E.g. ``scene.panel("network", frame=net, reference=ty.reference(flight, 0), layers=scene.network_diagram("policy",
+        frame=net, neurons=(3, 5, 5, 3), pulses=[1.0, 2.5]), camera={"kind": "2d"}, camera_switch=False)`` shows a diagram in a
+        panel of its own, where ``net`` is a frame declared for it.
+        """
+        _check_id(id, "network diagram")
+        if isinstance(neurons, (str, bytes, Mapping)) or not isinstance(neurons, (Sequence, np.ndarray)) or len(neurons) < 2:
+            raise SceneError(
+                f"scene: the neurons of network diagram {id!r} are {neurons!r}, not the numbers of neurons of at least two columns"
+            )
+        counts = [_integer(n, f"the number of neurons of a column of network diagram {id!r}") for n in neurons]
+        if min(counts) < 1:
+            raise SceneError(f"scene: a column of network diagram {id!r} has {min(counts)} neurons, fewer than one")
+        if isinstance(pulses, (str, bytes, Mapping)) or not isinstance(pulses, (Sequence, np.ndarray)):
+            raise SceneError(f"keyframes: the pulses of network diagram {id!r} are {pulses!r}, not a list of times")
+        starts = sorted(_finite(t, f"keyframes: the time of a pulse of network diagram {id!r}") for t in pulses)
+        length = _positive(duration, f"the duration of a pulse of network diagram {id!r}")
+        theme = {**THEME_DEFAULTS, **(self.theme or {})}
+        resting = marker("disc", size=size, color=theme["background"], edge=theme["foreground"])
+        lit = marker("disc", size=size, color=color, edge=color)
+
+        last = len(counts) - 1
+        columns = [np.array([[COLUMN_SPACING * k, (n - 1) / 2 - i] for i in range(n)]) for k, n in enumerate(counts)]
+        neuron_set = self.trajectory_set(f"{id}-neurons", frame=frame)
+        for column in columns:
+            neuron_set.add(column if len(column) > 1 else np.repeat(column, 2, axis=0))
+        connection_set = self.trajectory_set(f"{id}-connections", frame=frame)
+        leaving = [self.trajectory_set(f"{id}-connections-{k}", frame=frame) for k in range(last)] if starts else []
+        for k in range(last):
+            for a, b in itertools.product(columns[k], columns[k + 1]):
+                connection_set.add([a, b])
+                if starts:
+                    leaving[k].add([a, b])
+
+        return [
+            trajectories(connection_set, opacity=RESTING_CONNECTION_OPACITY, group_opacity=True),
+            *(
+                trajectories(
+                    s,
+                    color=color,
+                    width=LIT_CONNECTION_WIDTH,
+                    opacity=keyframes(*_pulse_keyframes(k + 0.5, last, starts, length)),
+                    group_opacity=True,
+                )
+                for k, s in enumerate(leaving)
+            ),
+            points(neuron_set, marker=resting),
+            *(
+                points(neuron_set, k, marker=lit, opacity=keyframes(*_pulse_keyframes(k, last, starts, length)))
+                for k in (range(len(counts)) if starts else ())
+            ),
+        ]
 
     def show(self, id: str, *, panel: str | None = None, inputs: Mapping[str | Input, Any] | None = None, camera: str | None = None) -> str:
         """Adds a shown panel ``id`` to the initial state, which shows the declared ``panel`` (by default ``id``) with the values

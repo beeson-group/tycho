@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- A scene draws a network diagram, i.e. a feed-forward neural network as columns of neurons with a connection from each neuron to every neuron of the next column, with `scene.network_diagram(id, frame=, neurons=, pulses=, duration=, color=, size=)` (#161). At each time of `pulses`, a pulse lights the diagram from the first column to the last, e.g. each time a guidance network is queried along a flight. The method returns the layers for a panel. They are `trajectories` and `points` layers with keyframes of their opacity, hence the scene format stays at 0.6 and the runtime does not change.
+
 ## [0.4.0] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.

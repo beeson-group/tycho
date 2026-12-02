@@ -2,8 +2,8 @@
 // i.e. when the clock is played or paused, a frame is stepped, a control is used, or the data changes. Before and after each change,
 // the box of every element of the page and of the viewer's shadow root is recorded. An element whose box moved or resized by more than
 // half a pixel is an offender, unless the change wrote its text, its children, its style, or its attribute `hidden`, or those of an
-// ancestor. The pages show the corpus scene broucke-mini at 128 frames, with a control of each kind, readouts, steps, and a colorbar, in a plain viewer, under `minimal="slide"`,
-// and under `kiosk`, at the size of a desktop and of a phone. The environment variable TYCHO_LAYOUT_PAGES may give the paths of more
+// ancestor. The pages show the corpus scene broucke-mini at 128 frames, with a control of each kind, readouts, steps, a colorbar, and a pencil in the header of each panel,
+// in a plain viewer, under `minimal="slide"`, and under `kiosk`, at the size of a desktop and of a phone. The environment variable TYCHO_LAYOUT_PAGES may give the paths of more
 // pages separated by commas, e.g. of the pages built from `examples/`. The test runs where Chrome is found, and fails in CI when it is not.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -224,6 +224,19 @@ const CHANGES: Change[] = [
     setup: frame(5),
     act: pick('.pheader select', 's.options[(s.selectedIndex + 1) % s.options.length].value'),
   },
+  { name: 'press the pencil of a panel', when: visible('.pheader .pencil'), setup: frame(5), act: `${q('.pheader .pencil')}.click();` },
+  {
+    name: 'release the pencil of a panel',
+    when: visible('.pheader .pencil'),
+    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
+    act: `${q('.pheader .pencil')}.click();`,
+  },
+  {
+    name: 'press the pencil of a panel from the page',
+    when: visible('.pheader .pencil'),
+    setup: frame(5),
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'sketch');`,
+  },
   { name: 'show the same data with loadArrays', setup: frame(5), act: `await v.loadArrays(v.scene, ${memory}, { keepView: true }); ${wait(300)}` },
   {
     name: 'scale every parameter by 1000 with updateArrays',
@@ -288,9 +301,9 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     });
     const { scene, data } = await testScene();
     for (const [name, attributes] of [
-      ['plain', ''],
-      ['slide', ' minimal="slide"'],
-      ['kiosk', ' kiosk'],
+      ['plain', ' board="main"'],
+      ['slide', ' board="main" minimal="slide"'],
+      ['kiosk', ' board="main" kiosk'],
     ] as const) {
       writeFileSync(join(dir, `${name}.html`), page(scene, data, attributes));
       pages.push({ page: name, path: join(dir, `${name}.html`) });

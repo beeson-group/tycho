@@ -611,6 +611,37 @@ def test_build_html_and_build_embed_write_the_same_element(tmp_path):
     assert '<tycho-viewer minimal="slide">' in page
 
 
+def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
+    scene = rotating_loop()
+    document, data = scene.to_document(), scene.to_container()
+    assert "<tycho-viewer>" in ty.build_html(document, data, runtime="")
+    assert '<tycho-viewer board="v">' in ty.build_html(document, data, runtime="", board="v")
+    assert '<tycho-viewer kiosk minimal="slide" board="v">' in ty.build_html(
+        json.dumps(document), data, runtime="", kiosk=True, minimal="slide", board="v"
+    )
+    assert ty.build_embed(document, data, board="v") in ty.build_html(document, data, runtime="", board="v")
+    assert ty.build_embed(document, data, board=None) == ty.build_embed(document, data)
+    out = tmp_path / "board.html"
+    scene.write_html(out, board="v", runtime="")
+    assert '<tycho-viewer board="v">' in out.read_text(encoding="utf-8")
+    document["panels"]["s"] = {**document["panels"]["v"], "camera": {"kind": "3d"}}
+    for write in (
+        lambda board: ty.build_html(document, data, runtime="", board=board),
+        lambda board: ty.build_embed(document, data, board=board),
+    ):
+        with pytest.raises(ValueError, match=r"the board is the id of a declared panel, and 'w' is not one of \['s', 'v'\]"):
+            write("w")
+        with pytest.raises(ValueError, match="the board is the id of a declared panel, and True is not one of"):
+            write(True)
+        with pytest.raises(ValueError, match="a board needs a 2d camera, and the panel 's' has a 3d camera"):
+            write("s")
+    with pytest.raises(ValueError, match="the board is the id of a declared panel, and 'w' is not one of"):
+        scene.write_html(out, board="w", runtime="")
+    charted = parameter_panel_scene()
+    with pytest.raises(ValueError, match=r"^a board needs a 2d camera, and the panel 'chart' is a parameter panel$"):
+        ty.build_html(charted.to_document(), charted.to_container(), runtime="", board="chart")
+
+
 @pytest.mark.parametrize("attributes", [{"theme": "sepia"}, {"scene": "a.tys"}, {"data": "a.tyd"}, {"onload x": "container"}])
 def test_build_embed_refuses_attributes_that_would_not_work(attributes):
     scene = rotating_loop()

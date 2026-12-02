@@ -45,6 +45,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- On Windows, `npm --prefix web run build` writes valid bundles that start with the comment of the third-party notices, since the build is a Node script, `web/scripts/build.mjs`, that does not depend on the shell (#73).
 - A panel with a 3d camera in perspective that is taller than wide shows the whole of what it draws after a fit, and the drawing is no longer cut at the left and the right (#141).
 - A drag on a colorbar moves its input smoothly, as a range input does, and the event `tycho-input` gives the value under the pointer (#110). The value was snapped to the members that the colored layer draws. A page that draws a preview of a family, e.g. 30 of its 430 members, could thus select only every 14th member on the bar. The marker of the bar sits at the value of the input, as the thumb of a range input, and the keys of the bar still step from member to member.
 - The two end numbers of a colorbar differ whenever the ends of its range differ (#111). Both ends were written to three significant digits, and a bar from 3.000034 to 3.000132 read `3.00` at both ends. They are now written with as many significant digits as show their difference, e.g. `3.00003` and `3.00013`.

@@ -700,47 +700,53 @@ export async function gitPullSafe(
     };
   }
 
-  if ((await gitStatus(dir, safeBranch)).dirty) await commitLocal('Save local edits before pull');
-  const headSha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
-  if (headSha === remoteSha) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Already up to date' };
-
   const isAncestor = (a: string, b: string) =>
     runGit(dir, ['merge-base', '--is-ancestor', a, b]).then(
       () => true,
       () => false,
     );
-  if (await isAncestor(remoteSha, headSha)) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Local branch is ahead of remote' };
+  for (let attempt = 1; ; attempt++) {
+    if ((await gitStatus(dir, safeBranch)).dirty) await commitLocal('Save local edits before pull');
+    const headSha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim();
+    if (headSha === remoteSha) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Already up to date' };
+    if (await isAncestor(remoteSha, headSha)) return { status: 'up-to-date', branch: safeBranch, sha: headSha, message: 'Local branch is ahead of remote' };
 
-  if (await isAncestor(headSha, remoteSha)) {
-    await runGit(dir, ['merge', '-q', '--ff-only', remoteSha], env);
+    let target = remoteSha;
+    const fastForward = await isAncestor(headSha, remoteSha);
+    if (!fastForward) {
+      let mergedTree: string | null = null;
+      try {
+        const res = await runGit(dir, ['merge-tree', '--write-tree', headSha, remoteSha], env);
+        mergedTree = res.stdout.split(/\r?\n/)[0].trim();
+      } catch (e) {
+        if (exitCode(e) !== 1) throw e;
+      }
+      if (!mergedTree) {
+        const saved = await saveConflict(dir, headSha, env);
+        return {
+          status: 'conflict-branch',
+          branch: safeBranch,
+          sha: headSha,
+          ...saved,
+          message: `The pull conflicted with remote ${safeBranch}. The local state was saved on ${saved.conflictBranch}, and index.html was left as it was.`,
+        };
+      }
+      await assertSafeTree(dir, mergedTree);
+      target = (await runGit(dir, ['commit-tree', mergedTree, '-p', headSha, '-p', remoteSha, '-m', `Merge origin/${safeBranch} into ${safeBranch}`], env)).stdout.trim();
+    }
+
+    try {
+      await runGit(dir, ['merge', '-q', '--ff-only', '--no-autostash', target], env);
+    } catch (e) {
+      if (!(await gitStatus(dir, safeBranch)).dirty) throw e;
+      if (attempt === 3) throw new GitError('the pull was stopped, since files were saved during it three times in a row, pull again', 409);
+      continue;
+    }
     if (options.session) await options.session.disk.nudge();
-    return { status: 'fast-forward', branch: safeBranch, sha: remoteSha, message: 'Fast-forwarded to remote' };
+    return fastForward
+      ? { status: 'fast-forward', branch: safeBranch, sha: target, message: 'Fast-forwarded to remote' }
+      : { status: 'merged', branch: safeBranch, sha: target, message: `Merged remote ${safeBranch} cleanly` };
   }
-
-  let mergedTree: string | null = null;
-  try {
-    const res = await runGit(dir, ['merge-tree', '--write-tree', headSha, remoteSha], env);
-    mergedTree = res.stdout.split(/\r?\n/)[0].trim();
-  } catch (e) {
-    if (exitCode(e) !== 1) throw e;
-  }
-
-  if (mergedTree) {
-    await assertSafeTree(dir, mergedTree);
-    const mergeSha = (await runGit(dir, ['commit-tree', mergedTree, '-p', headSha, '-p', remoteSha, '-m', `Merge origin/${safeBranch} into ${safeBranch}`], env)).stdout.trim();
-    await runGit(dir, ['reset', '-q', '--hard', mergeSha], env);
-    if (options.session) await options.session.disk.nudge();
-    return { status: 'merged', branch: safeBranch, sha: mergeSha, message: `Merged remote ${safeBranch} cleanly` };
-  }
-
-  const saved = await saveConflict(dir, headSha, env);
-  return {
-    status: 'conflict-branch',
-    branch: safeBranch,
-    sha: headSha,
-    ...saved,
-    message: `The pull conflicted with remote ${safeBranch}. The local state was saved on ${saved.conflictBranch}, and index.html was left as it was.`,
-  };
 }
 
 export async function gitCommitAndSync(

@@ -558,22 +558,45 @@ test('repeat edits by the same contributor across consecutive live commits keep 
   assert.match(body, /Co-authored-by: Bob <bob@users\.noreply\.github\.com>/);
 });
 
-test('a live edit made while git stages the deck is credited to the commit that holds it', { skip: process.platform === 'win32' && 'the git wrapper is a shell script' }, async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-staged-edit-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function pausingGit(t, root) {
   const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const [armed, reached, go] = ['armed', 'reached', 'go'].map((f) => join(root, f));
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\nif [ "$1" = add ] && [ "$2" = -A ] && [ -e '${armed}' ]; then\n  rm -f '${armed}'\n  : > '${reached}'\n  while [ ! -e '${go}' ]; do sleep 0.05; done\n  rm -f '${go}'\nfi\nexec '${realGit}' "$@"\n`);
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\np=$(cat '${armed}' 2>/dev/null)\nif [ -n "$p" ]; then\n  case "$*" in\n    "$p"*) if rm '${armed}' 2>/dev/null; then : > '${reached}'; while [ ! -e '${go}' ]; do sleep 0.05; done; rm -f '${go}'; fi;;\n  esac\nfi\nexec '${realGit}' "$@"\n`,
+  );
   chmodSync(join(bin, 'git'), 0o755);
-
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const bob = await login(srv.url, 'bob', 'Bob', true);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   t.after(() => (process.env.PATH = path));
+  return async (command, start, meanwhile) => {
+    writeFileSync(armed, command);
+    const pending = start();
+    for (let i = 0; i < 400 && !existsSync(reached); i++) await sleep(25);
+    assert.ok(existsSync(reached), `git never ran ${command}`);
+    rmSync(reached);
+    try {
+      await meanwhile();
+    } finally {
+      writeFileSync(go, '');
+    }
+    return pending;
+  };
+}
+
+const unixOnly = { skip: process.platform === 'win32' && 'the git wrapper is a shell script' };
+
+test('a live edit made while git stages the deck is credited to the commit that holds it', unixOnly, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-staged-edit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const during = pausingGit(t, root);
 
   for (const live of [false, true]) {
     const project = await newProject(srv, alice, `Staged Edit ${live}`);
@@ -586,18 +609,19 @@ test('a live edit made while git stages the deck is credited to the commit that 
     const deck = live ? await readDeck() : null;
     writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\x}{1}\n');
 
-    writeFileSync(armed, '');
-    const first = post(srv, alice.cookie, `${base}/git/commit`, { message: 'Preamble' });
-    while (!existsSync(reached)) await new Promise((r) => setTimeout(r, 20));
-    rmSync(reached);
-    const text = deck ?? (await readDeck());
-    const edited = text.replace('Start editing here.', 'Bob edits while git stages.');
-    assert.notEqual(edited, text);
-    await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: edited });
-    for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'); i++) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'));
-    writeFileSync(go, '');
-    const c1 = await (await first).json();
+    const first = await during(
+      'add -A',
+      () => post(srv, alice.cookie, `${base}/git/commit`, { message: 'Preamble' }),
+      async () => {
+        const text = deck ?? (await readDeck());
+        const edited = text.replace('Start editing here.', 'Bob edits while git stages.');
+        assert.notEqual(edited, text);
+        await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: edited });
+        for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'); i++) await sleep(50);
+        assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'));
+      },
+    );
+    const c1 = await first.json();
     assert.equal(c1.commit.committed, true);
     const staged = git(dir, 'show', 'HEAD:index.html').includes('Bob edits');
     assert.equal(c1.coAuthors.some((c) => c.name === 'Bob'), staged, `live ${live}: staged ${staged}, co-authors ${JSON.stringify(c1.coAuthors)}`);
@@ -608,6 +632,96 @@ test('a live edit made while git stages the deck is credited to the commit that 
     assert.ok(git(dir, 'show', 'HEAD:index.html').includes('Bob edits'));
     assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), !staged, `live ${live}: later co-authors ${JSON.stringify(c2.coAuthors)}`);
   }
+});
+
+test('a file saved in the editor while a pull updates the worktree is kept', unixOnly, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-saved-file-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const during = pausingGit(t, root);
+
+  for (const [kind, command] of [
+    ['merged', 'commit-tree'],
+    ['fast-forward', 'merge -q --ff-only'],
+  ]) {
+    const bare = join(root, `${kind}.git`);
+    const peer = join(root, `${kind}-peer`);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const project = await newProject(srv, alice, `Saved During ${kind}`);
+    const base = `/api/projects/${project.id}`;
+    const dir = srv.pool.projectDir(project.id);
+    assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+    writeFileSync(join(dir, 'preamble.tex'), '% v1\n');
+    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+    execFileSync('git', ['clone', '-q', bare, peer]);
+    writeFileSync(join(peer, 'remote.txt'), 'remote\n');
+    git(peer, 'add', 'remote.txt');
+    git(peer, 'commit', '-q', '-m', 'Peer');
+    git(peer, 'push', '-q', 'origin', 'main');
+    if (kind === 'merged') {
+      writeFileSync(join(dir, 'local.txt'), 'local\n');
+      assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local' })).json()).commit.committed, true);
+    }
+    const { token } = await (await post(srv, alice.cookie, `/p/${project.id}/.session/hello`, { name: '' })).json();
+    let saved;
+    const pulled = await during(
+      command,
+      () => post(srv, alice.cookie, `${base}/git/pull`),
+      async () => {
+        saved = await send(`${srv.url}/p/${project.id}/.session/source/preamble.tex`, {
+          method: 'PUT',
+          headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, base: '% v1\n', text: '% v2\n' }),
+        });
+      },
+    );
+    assert.equal(saved.status, 200);
+    const body = await pulled.json();
+    assert.equal(pulled.status, 200, JSON.stringify(body));
+    assert.equal(body.pull.status, kind);
+    assert.equal(readFileSync(join(dir, 'remote.txt'), 'utf8'), 'remote\n');
+    assert.equal(readFileSync(join(dir, 'preamble.tex'), 'utf8'), '% v2\n', `${kind} pull`);
+  }
+});
+
+test('a live edit written during a fast-forward pull is committed and merged instead of failing the pull', unixOnly, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-ff-edit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const during = pausingGit(t, root);
+  const project = await newProject(srv, alice, 'Edit During Pull');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  writeFileSync(join(peer, 'index.html'), readFileSync(join(peer, 'index.html'), 'utf8').replace('Beeson Group</p>', 'Remote group</p>'));
+  git(peer, 'commit', '-q', '-am', 'Peer');
+  git(peer, 'push', '-q', 'origin', 'main');
+  const readDeck = async () => (await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
+
+  const pulled = await during(
+    'merge -q --ff-only',
+    () => post(srv, alice.cookie, `${base}/git/pull`),
+    async () => {
+      await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: (await readDeck()).replace('First slide</h2>', 'Injected slide</h2>') });
+      for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Injected slide'); i++) await sleep(25);
+      assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Injected slide'));
+    },
+  );
+  const body = await pulled.json();
+  assert.equal(pulled.status, 200, JSON.stringify(body));
+  assert.equal(body.pull.status, 'merged');
+  const committed = git(dir, 'show', 'HEAD:index.html');
+  assert.ok(committed.includes('Remote group') && committed.includes('Injected slide'));
+  let deck = '';
+  for (let i = 0; i < 40 && !((deck = await readDeck()).includes('Remote group') && deck.includes('Injected slide')); i++) await sleep(100);
+  assert.ok(deck.includes('Remote group') && deck.includes('Injected slide'));
 });
 
 test('scheduled backups of an unchanged conflict reuse its branch and push it again when it is missing', async (t) => {

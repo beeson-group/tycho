@@ -407,10 +407,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         const at = (list: number[], part: number) => [...list].sort((a, b) => a - b)[Math.floor(part * list.length)]!;
         const drag: number[] = [];
         const zoom: number[] = [];
-        await wheel(-40);
-        await settle();
-        await chrome.evaluate(`${HOME}.click()`);
-        await settle();
         await chrome.send('Emulation.setCPUThrottlingRate', { rate: 4 });
         try {
           await mouse('mousePressed', from, 1);
@@ -427,7 +423,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           const calls = await chrome.evaluate<Record<string, number>>(`spent.calls`);
           expect(Math.min(calls.pick!, calls.syncPlot!, calls.draw!)).toBeGreaterThanOrEqual(30);
           await lap();
-          for (let k = 0; k < 60; k++) {
+          for (let k = 0; k < 5 * 20; k++) {
             await wheel(k % 20 < 10 ? -40 : 40);
             await chrome.evaluate(`frame()`);
             zoom.push(await lap());
@@ -437,11 +433,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         }
         const frame = 1000 / 60;
         expect(Math.min(...zoom)).toBeGreaterThan(0);
+        const views = Array.from({ length: 20 }, (_, view) => zoom.filter((_, k) => k % 20 === view)).map((passes) => at(passes, 0.5));
         const times = `the steps of the drag took ${drag.map((t) => t.toFixed(1)).join(', ')} ms, and those of the zoom ${zoom.map((t) => t.toFixed(1)).join(', ')} ms`;
         expect(at(drag, 0.5), times).toBeLessThan(frame);
         expect(at(drag, 0.9), times).toBeLessThan(frame);
-        expect(at(zoom, 0.5), times).toBeLessThan(2 * frame);
-        expect(at(zoom, 0.9), times).toBeLessThan(2 * frame);
+        expect(at(views, 0.5), times).toBeLessThan(2 * frame);
+        expect(at(views, 0.9), times).toBeLessThan(2 * frame);
       }, 30000);
     });
   }

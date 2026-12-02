@@ -72,7 +72,7 @@ const READY = `(async () => {
   // without the settings, which are opened over the page
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
-      .filter((e) => !e.closest('dd, option, .count, #settings') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -281,7 +281,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info), [title]:not([name=settings])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings])').length,
             first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
             icons: infos.filter((i) => i.querySelector('svg.icon-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -540,6 +540,87 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(dark, name).toMatch(/^#[0-9a-f]{6}$/);
           expect(light, name).toMatch(/^#[0-9a-f]{6}$/);
         }
+      });
+
+      it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {
+        const seen = await run<{ tips: string[]; stored: number; off: number[]; x: number; y: number; tip: string }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const box = ui.chart.getBoundingClientRect();
+          const marks = [...document.querySelectorAll('#chart .mark')];
+          // the center of every marker lies on the line between the points of the two members around its bifurcation
+          const off = marks.map((m, k) => {
+            const at = slot.record.bifurcations[k].at;
+            const [i, j] = [Math.floor(at), Math.ceil(at)].map((n) => ui.hits.members.indexOf(n));
+            const f = at - Math.floor(at);
+            const r = m.getBoundingClientRect();
+            const x = ui.hits.px[i] + f * (ui.hits.px[j] - ui.hits.px[i]);
+            const y = ui.hits.py[i] + f * (ui.hits.py[j] - ui.hits.py[i]);
+            return Math.hypot(r.left + r.width / 2 - box.left - x, r.top + r.height / 2 - box.top - y);
+          });
+          const halo = marks.find((m) => /Halo/.test(m.dataset.tip));
+          const r = halo.getBoundingClientRect();
+          return { tips: marks.map((m) => m.dataset.tip), stored: slot.record.bifurcations.length, off, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: halo.dataset.tip };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.tips).toHaveLength(seen.stored);
+        expect(seen.stored).toBeGreaterThan(1);
+        seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
+        expect(seen.tip).toBe('Tangent bifurcation into Halo L₁ Northern and Halo L₁ Southern, drawn dashed.');
+        expect(seen.tips).toContain('Period-doubling bifurcation.');
+        const tip = () =>
+          run<{ hidden: boolean; text: string }>(`const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`);
+        expect((await tip()).hidden).toBe(true);
+        if (phone) {
+          await press(seen.x, seen.y, true);
+          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          await press(seen.x, seen.y, true);
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x, y: seen.y });
+          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x + 60, y: seen.y + 60 });
+        }
+        expect((await tip()).hidden).toBe(true);
+        await run(`scrollTo(0, 0); await set(control('family'), 'halo'); await set(control('libr'), '1');`);
+        expect(await errors()).toEqual([]);
+      });
+
+      it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
+        const seen = await run<{ ghosts: string[]; dashed: number; texts: string[]; bare: string[] }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          const g = CanvasRenderingContext2D.prototype;
+          const [dash, fill] = [g.setLineDash, g.fillText];
+          let dashed = 0;
+          let texts = [];
+          g.setLineDash = function (segments) {
+            if (segments.length > 0) dashed++;
+            return dash.call(this, segments);
+          };
+          g.fillText = function (text, ...rest) {
+            texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          await set(control('chart-x'), 'jacobi');
+          const out = { ghosts: [...ui.ghosts], dashed, texts };
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [];
+          texts = [];
+          await set(control('chart-x'), 'jacobi');
+          out.bare = texts;
+          slot.record.bifurcations = stored;
+          [g.setLineDash, g.fillText] = [dash, fill];
+          await set(control('chart-x'), 'jacobi');
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.ghosts).toEqual(['earth-moon/halo/L1/N']);
+        expect(seen.dashed).toBeGreaterThan(0);
+        expect(seen.texts).toEqual(seen.bare);
       });
 
       it('filters the members by a range of the period', async () => {

@@ -110,6 +110,10 @@ The integer number of an instant of the animation. Two indices that differ by a 
 
 Avoid "animation frame", "step", and "tick".
 
+## Ghost
+
+The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the family that bifurcates. A ghost does not change the axes of the panel.
+
 ## Hard invariant
 
 A rule of TyCHO that is never traded away for another goal, and that an agent does not break without asking first. The hard invariants are listed at the top of `AGENTS.md`.

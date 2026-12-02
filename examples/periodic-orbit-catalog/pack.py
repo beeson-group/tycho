@@ -34,21 +34,29 @@ The families of L5 are reflected in the xz plane with time reversed.
 A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances.
 The added members and end reasons of a mirrored branch are those of its partner.
 
+Bifurcations: the bifurcations of every branch, and the families born at each, are computed from all its members with
+``bifurcations.py``, whose docstring describes how. They are written into the entry of the branch in the meta, as ``bifurcations``.
+The place ``at`` of a bifurcation is a fractional index among all members of the branch.
+The script runs the integrations in a pool of processes. For the whole catalog, they take about 9 minutes on a laptop with 18 cores.
+
 Layout: every stored branch has a key ``<system>/<family>[/L<n>][/<branch>]``. Its members are stored in the order of continuation
 in the arrays ``<key>/state`` (float64, n by 6, in the nondimensional rotating frame), ``<key>/period``, ``<key>/jacobi``, and
 ``<key>/stability`` (float64), and ``<key>/source`` (uint8, 0 for JPL and 1 for PyDyLAN). The systems, the families, and every
 branch, mirrored ones included, are described in the object ``catalog`` of the meta. The SHA-256 of every answer of JPL is kept in
 its object ``answers``.
 
-The script imports only NumPy, pytycho, and the standard library.
+The script imports only NumPy, pytycho, and the standard library, and it loads ``bifurcations.py`` from the same directory.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -403,13 +411,44 @@ def system_meta(system: str, answer: dict) -> dict:
     }
 
 
+def find_bifurcations(branches: dict[str, dict], systems: dict[str, dict], map: Callable = map) -> dict[str, list[dict]]:
+    """The bifurcations of every branch, mirrored ones included, as ``find`` of ``bifurcations.py`` returns them for each system.
+
+    Each branch is given with all its members, and a mirrored one with the mirror image of the members of its partner. The module
+    ``bifurcations`` is imported by its name from the folder of this script, as the processes of a pool import it.
+    """
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    bifurcations = importlib.import_module("bifurcations")
+
+    found: dict[str, list[dict]] = {}
+    for system in systems.values():
+        members, mirrors = {}, {}
+        for key, branch in branches.items():
+            if branch["system"] != system["id"]:
+                continue
+            source = branches[branch.get("mirror_of", key)]
+            rows = source["rows"]
+            state = mirror(rows[:, :6], branch["mirror"]) if "mirror_of" in branch else rows[:, :6]
+            members[key] = {"state": state, "period": rows[:, 7], "jacobi": rows[:, 6], "stability": rows[:, 8], "pieces": source["pieces"]}
+            if "mirror_of" in branch:
+                mirrors[key] = branch["mirror_of"]
+        of_system = bifurcations.find(members, system["mass_ratio"], mirrors, map)
+        print(f"{system['id']:32} {sum(len(b) for b in of_system.values()):6d} bifurcations", flush=True)
+        found.update(of_system)
+    return found
+
+
 def sort_key(path: Path) -> tuple:
     system, family, libr, branch = parse_name(path.name)
     return (list(SYSTEMS).index(system), list(FAMILIES).index(family), libr or 0, branch or "")
 
 
-def pack(jpl: Path, added: Path | None, out: Path) -> dict:
-    """Packs the answers in ``jpl``, with the members in ``added`` attached, into the container ``out``, and returns its meta."""
+def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
+    """Packs the answers in ``jpl``, with the members in ``added`` attached, into the container ``out``, and returns its meta.
+
+    The integrations of ``bifurcations.py`` are run with ``map``, for which ``main`` passes the ``map`` of a process pool.
+    """
     manifest = json.loads((jpl / "manifest.json").read_text()) if (jpl / "manifest.json").is_file() else {}
     paths = sorted((p for p in jpl.glob("*.json") if p.name != "manifest.json"), key=sort_key)
     added_paths = {path.name: path for path in added.glob("*.json")} if added is not None else {}
@@ -462,6 +501,7 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
             flush=True,
         )
 
+    bifurcations = find_bifurcations(branches, systems, map)
     writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, examples/periodic-orbit-catalog/pack.py")
     entries = []
     for branch in branches.values():
@@ -483,6 +523,7 @@ def pack(jpl: Path, added: Path | None, out: Path) -> dict:
                 "limits": limits(rows),
                 "ends": source["ends"],
                 "pieces": source["pieces"],
+                "bifurcations": bifurcations[branch["key"]],
             }
         )
         if "mirror_of" in branch:
@@ -523,7 +564,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--added", type=Path, default=None, help="the folder of the members computed with PyDyLAN")
     parser.add_argument("--out", type=Path, default=OUT, help="the container to write")
     args = parser.parse_args(argv)
-    pack(args.jpl, args.added, args.out)
+    with ProcessPoolExecutor() as pool:
+        pack(args.jpl, args.added, args.out, pool.map)
 
 
 if __name__ == "__main__":

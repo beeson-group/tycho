@@ -43,6 +43,15 @@ const TIP = {
 };
 const CHART = 'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members.';
 
+/** The name of each type of bifurcation in the catalog, as examples/periodic-orbit-catalog/bifurcations.py stores it. */
+const BIFURCATION = {
+  tangent: 'Tangent bifurcation',
+  fold: 'Fold, where the Jacobi constant of the family turns',
+  doubling: 'Period-doubling bifurcation',
+  tripling: 'Period-tripling bifurcation',
+  quadrupling: 'Period-quadrupling bifurcation',
+};
+
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
   light: { ink: '#141413', dim: '#77756f', truncate: [0, 0.95] },
@@ -135,6 +144,20 @@ function scaleOf(parameter, lo, hi) {
 function titled(parameter, u, of = 'name') {
   const name = PARAMETER[parameter].unit(u);
   return `${PARAMETER[parameter][of]}${name ? ` (${name})` : ''}`;
+}
+
+/** The name of a branch, e.g. `Halo, L1, Northern`, with its parts joined by `joint`. */
+function nameOf(record, joint = ', ') {
+  return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${subscript(record.libr)}`, branchName(record.branch) || null]
+    .filter(Boolean)
+    .join(joint);
+}
+
+/** The tooltip of a bifurcation: its type, and the families born there. */
+function bifurcationTip(bifurcation) {
+  const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
+  const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+  return `${BIFURCATION[bifurcation.type] ?? bifurcation.type}${names.length ? ` into ${list}, drawn dashed` : ''}.`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -508,13 +531,13 @@ function info(text, name) {
 
 document.addEventListener('pointerover', (event) => {
   if (event.pointerType !== 'mouse') return;
-  const anchor = event.target.closest?.('.info') ?? null;
+  const anchor = event.target.closest?.('.info, .mark') ?? null;
   if (anchor === explained) return;
   if (anchor === null) hideTip();
   else showTip(anchor);
 });
-document.addEventListener('pointerdown', (event) => event.target.closest?.('.info') || hideTip(), true);
-document.addEventListener('focusin', (event) => event.target.matches?.('.info:focus-visible') && showTip(event.target));
+document.addEventListener('pointerdown', (event) => event.target.closest?.('.info, .mark') || hideTip(), true);
+document.addEventListener('focusin', (event) => event.target.matches?.('.info:focus-visible, .mark:focus-visible') && showTip(event.target));
 document.addEventListener('focusout', hideTip);
 document.addEventListener('keydown', (event) => event.key === 'Escape' && hideTip());
 document.addEventListener('scroll', hideTip, { capture: true, passive: true });
@@ -857,7 +880,9 @@ function buildChart() {
     return made.field;
   };
   ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${CHART}` });
-  ui.chartBox = el('div', { class: 'chart-box' }, ui.chart);
+  // the markers of the bifurcations are buttons over the canvas, which carry their tooltips
+  ui.marks = el('div', { class: 'marks' });
+  ui.chartBox = el('div', { class: 'chart-box' }, ui.chart, ui.marks);
   const pick = (event) => {
     const box = ui.chart.getBoundingClientRect();
     const [x, y] = [event.clientX - box.left, event.clientY - box.top];
@@ -961,6 +986,31 @@ function drawChart() {
   g.fillText(ay.title, plot.left + 6, plot.top + 2);
 
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
+  const bifurcations = slot.record.bifurcations ?? [];
+  // a branch that is the mirror image of another born at the same bifurcation has the same values, and its ghost is left out
+  const into = new Set(bifurcations.flatMap((b) => b.into));
+  ui.ghosts = [...into].filter((key) => !into.has(catalog.records.get(key).mirror_of));
+  if (ui.ghosts.length > 0) {
+    g.save();
+    g.beginPath();
+    g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
+    g.clip();
+    g.strokeStyle = dim;
+    g.lineWidth = 1;
+    g.setLineDash([4, 3]);
+    for (const key of ui.ghosts) {
+      const other = catalog.branch(key);
+      const breaks = new Set(other.record.pieces ?? []);
+      g.beginPath();
+      for (let i = 0; i < other.count; i++) {
+        const [x, y] = [px(other.value(ax.parameter, i) * ax.factor), py(other.value(ay.parameter, i) * ay.factor)];
+        if (i === 0 || breaks.has(i)) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
   if (slot.members.length < branch.count) {
     g.fillStyle = dim;
     g.globalAlpha = 0.35;
@@ -1002,6 +1052,41 @@ function drawChart() {
   g.beginPath();
   g.arc(x, y, 8, 0, 2 * Math.PI);
   g.stroke();
+  placeMarks(
+    bifurcations.map((b) => {
+      const i = Math.floor(b.at);
+      const f = b.at - i;
+      const [x0, y0] = at(i);
+      const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
+      return { x: x0 + f * (x1 - x0), y: y0 + f * (y1 - y0), tip: bifurcationTip(b) };
+    }),
+  );
+}
+
+/** Puts one marker on the parameter panel for each bifurcation. On a touch screen a tap opens the tooltip of a marker, and closes it. */
+function placeMarks(marks) {
+  const nodes = [...ui.marks.children];
+  while (nodes.length < marks.length) {
+    const node = el('button', {
+      type: 'button',
+      class: 'mark',
+      onpointerdown: (event) => (node.touched = event.pointerType !== 'mouse'),
+      onclick: () => (explained === node && node.touched ? hideTip() : showTip(node)),
+    });
+    ui.marks.append(node);
+    nodes.push(node);
+  }
+  for (const node of nodes.slice(marks.length)) node.remove();
+  marks.forEach(({ x, y, tip }, k) => {
+    nodes[k].style.left = `${x}px`;
+    nodes[k].style.top = `${y}px`;
+    nodes[k].dataset.tip = tip;
+    nodes[k].setAttribute('aria-label', tip);
+  });
+  if (explained?.classList.contains('mark')) {
+    if (explained.isConnected) showTip(explained);
+    else hideTip();
+  }
 }
 
 // The table of the members, of which only the rows in view are in the document. The columns have fixed widths, in CSS pixels.
@@ -1246,10 +1331,6 @@ function syncAbout() {
   ]);
 
   const r = slot.record;
-  const name = (record) =>
-    [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${subscript(record.libr)}`, branchName(record.branch) || null]
-      .filter(Boolean)
-      .join(', ');
   const range = (parameter) => {
     const [lo, hi] = r.limits?.[parameter] ?? extentOf(parameter);
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
@@ -1264,12 +1345,12 @@ function syncAbout() {
     return [String(given.reason ?? '').replace(/^natural: /, '') || '–', given.detail || undefined];
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
-  ui.familyName.textContent = name(r);
+  ui.familyName.textContent = nameOf(r);
   ui.aboutFamily.write([
     String(slot.branch.count),
     r.jpl === undefined ? '–' : String(r.jpl),
     String(r.added ?? 0),
-    mirrored ? name(mirrored) : '–',
+    mirrored ? nameOf(mirrored) : '–',
     String((r.pieces?.length ?? 0) + 1),
     range('period'),
     range('jacobi'),

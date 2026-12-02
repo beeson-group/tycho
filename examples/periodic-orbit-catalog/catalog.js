@@ -435,7 +435,10 @@ export function branchName(id) {
  */
 export class Branch {
   constructor(record, system, state, period, stability, source) {
-    /** The entry of the branch in the meta, with `family`, `libr`, `branch`, `whole`, `limits`, `ends`, and `mirror_of`. */
+    /**
+     * The entry of the branch in the meta, with `family`, `libr`, `branch`, `whole`, `limits`, `ends`, `mirror_of`, and `bifurcations`.
+     * Each bifurcation has its fractional member index `at`, its `type`, and `into`, the keys of the branches born there.
+     */
     this.record = record;
     this.key = record.key;
     /** The system of the branch, an entry of `Catalog.systems`. */

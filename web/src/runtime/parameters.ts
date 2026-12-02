@@ -170,6 +170,8 @@ export interface PlotSet {
   current: number | null;
   /** The index into the colors of the layer per member, or null where every member has the first color. */
   shade: Uint8Array | null;
+  /** The indices of the members in the order of their shades, so that the members of one color are painted together, or null without shades. */
+  order: Uint32Array | null;
   /** The value per member that a pick writes into the input of the layer, or null for a layer without an input. */
   values: TypedArray | null;
 }
@@ -209,6 +211,19 @@ function parameterNames(scene: Scene, name: string, set?: string): { label: stri
 export function parameterTitle(scene: Scene, name: string, set?: string): string {
   const { label, unit } = parameterNames(scene, name, set);
   return colorbarLabel(label, unit);
+}
+
+/** The indices of the members in the order of their shades, and in the order of the indices within one shade. */
+export function byShade(shade: Uint8Array): Uint32Array {
+  const starts = new Uint32Array(SHADES + 1);
+  for (const s of shade) starts[s + 1] = starts[s + 1]! + 1;
+  for (let s = 0; s < SHADES; s++) starts[s + 1] = starts[s + 1]! + starts[s]!;
+  const order = new Uint32Array(shade.length);
+  shade.forEach((s, k) => {
+    order[starts[s]!] = k;
+    starts[s] = starts[s]! + 1;
+  });
+  return order;
 }
 
 /** What the parameter panel `panel` plots in a shown panel: its axes, and the members, the colors, and the current member of each layer. */
@@ -258,11 +273,31 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
           const scale = colorScale(mapped, s.set, choice);
           shade = Uint8Array.from(scale.values, (v) => Math.round(colormapPosition(v, scale.range) * (SHADES - 1)));
         }
-        return { id: s.set.id, x: s.x, y: s.y, current: s.current, shade, values: parameter === null ? null : s.set.parameter(parameter) };
+        const values = parameter === null ? null : s.set.parameter(parameter);
+        return { id: s.set.id, x: s.x, y: s.y, current: s.current, shade, order: shade === null ? null : byShade(shade), values };
       }),
     };
   });
   return { x: axis('x'), y: axis('y'), layers };
+}
+
+/**
+ * Whether two plots have the same axes, members, and colors, i.e. the same picture apart from their current members. The picture of
+ * the members is then kept, and only the markers of the current members are painted again.
+ */
+export function samePicture(a: PlotData | null, b: PlotData | null): boolean {
+  if (a === null || b === null) return false;
+  const array = (u: ArrayLike<number> | null, v: ArrayLike<number> | null): boolean => {
+    if (u === v) return true;
+    if (u === null || v === null || u.length !== v.length) return false;
+    for (let k = 0; k < u.length; k++) if (u[k] !== v[k]) return false;
+    return true;
+  };
+  const axis = (u: PlotAxis, v: PlotAxis) => u.parameter === v.parameter && u.title === v.title && u.log === v.log && u.lo === v.lo && u.hi === v.hi;
+  const set = (u: PlotSet, v: PlotSet) => array(u.x, v.x) && array(u.y, v.y) && array(u.shade, v.shade);
+  const layer = (u: PlotLayer, v: PlotLayer) =>
+    u.line === v.line && u.colors.join() === v.colors.join() && u.sets.length === v.sets.length && u.sets.every((s, k) => set(s, v.sets[k]!));
+  return axis(a.x, b.x) && axis(a.y, b.y) && a.layers.length === b.layers.length && a.layers.every((l, k) => layer(l, b.layers[k]!));
 }
 
 /**
@@ -305,9 +340,12 @@ export interface PlotHost {
 }
 
 /** The members of one set of one layer where the last draw put them, in CSS pixels from the corner of the canvas. */
-interface Hits {
+interface Hits extends Places {
   layer: PlotLayer;
   set: PlotSet;
+}
+
+interface Places {
   px: Float32Array;
   py: Float32Array;
 }
@@ -323,6 +361,13 @@ export class ParameterPlot {
   private size = { w: 0, h: 0, header: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
+  /**
+   * The picture of the axes and of the members, over which the markers are drawn, with the places of the members in it. It is painted
+   * again only when the members, the axes, the colors, or the size change, so that a drag of the current member costs one copy.
+   */
+  private readonly members = document.createElement('canvas');
+  private places: Places[] = [];
+  private repaint = true;
   /** The member under the pointer of a mouse, which the plot names. */
   private hover: { at: number; k: number } | null = null;
   private ratio = 0;
@@ -349,6 +394,7 @@ export class ParameterPlot {
       if (data?.[key].parameter !== this.shown[key]) this.window[key] = [0, 1];
       this.shown[key] = data?.[key].parameter;
     }
+    if (theme !== this.theme || !samePicture(data, this.data)) this.repaint = true;
     this.data = data;
     this.theme = theme;
     this.stale = true;
@@ -358,7 +404,7 @@ export class ParameterPlot {
   place(width: number, height: number, header: number): void {
     if (width === this.size.w && height === this.size.h && header === this.size.header) return;
     this.size = { w: width, h: height, header };
-    this.stale = true;
+    this.stale = this.repaint = true;
   }
 
   get view(): PlotView {
@@ -372,7 +418,7 @@ export class ParameterPlot {
 
   private show(window: PlotWindow): void {
     this.window = window;
-    this.stale = true;
+    this.stale = this.repaint = true;
     this.host.invalidate();
   }
 
@@ -516,6 +562,7 @@ export class ParameterPlot {
   /** Draws the plot at the pixel ratio `ratio`, when what it shows changed since the last draw. */
   draw(ratio: number): void {
     if (!this.stale && ratio === this.ratio) return;
+    if (ratio !== this.ratio) this.repaint = true;
     this.stale = false;
     this.ratio = ratio;
     const c = this.canvas;
@@ -535,113 +582,21 @@ export class ParameterPlot {
     if (this.home.disabled !== whole) this.home.disabled = whole;
     const box = (this.box = plotBox(w, h, header));
     if (data === null || theme === null || box.right - box.left < 8 || box.bottom - box.top < 8) return this.describe('Parameter panel');
+    if (this.repaint) this.paintMembers(data, theme, box, ratio);
+    this.repaint = false;
+    g.drawImage(this.members, 0, 0);
+    let at = 0;
+    for (const layer of data.layers) for (const set of layer.sets) this.hits.push({ layer, set, ...this.places[at++]! });
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const ink = theme.foreground;
     g.font = `12px ${theme.font ?? FONT}`;
-
-    const axis = (a: PlotAxis, [from, to]: [number, number]) => {
-      const scale = axisScale(a.log, a.lo, a.hi);
-      return {
-        // the place of a value as a fraction of the plot, and the values at the two ends of the plot
-        place: (v: number) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
-        ends: [from, to].map((t) => scale.from((t - MARGIN) / (1 - 2 * MARGIN))) as [number, number],
-      };
-    };
-    const [ax, ay] = [axis(data.x, this.window.x), axis(data.y, this.window.y)];
-    const px = (v: number) => box.left + ax.place(v) * (box.right - box.left);
-    const py = (v: number) => box.bottom - ay.place(v) * (box.bottom - box.top);
-    const yTicks = axisTicks(data.y.log, ...ay.ends, Math.floor((box.bottom - box.top) / 56));
-    // the numbers of the horizontal axis are longer in a deep zoom, where fewer of them are written, so that they stay apart
-    let xTicks: ReturnType<typeof axisTicks>;
-    let wide: number[];
-    for (let count = Math.floor((box.right - box.left) / 64); ; count--) {
-      xTicks = axisTicks(data.x.log, ...ax.ends, count);
-      wide = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
-      const gaps = xTicks.values.slice(1).map((v, k) => px(v) - px(xTicks.values[k]!) - (wide[k]! + wide[k + 1]!) / 2);
-      if (count <= 2 || Math.min(...gaps) >= 12) break;
-    }
-
-    g.strokeStyle = theme.grid;
-    g.fillStyle = mixHex(theme.foreground, theme.background, 0.287);
-    g.lineWidth = 1;
-    g.textBaseline = 'middle';
-    g.textAlign = 'right';
-    for (const v of yTicks.values) {
-      const y = Math.round(py(v)) + 0.5;
-      if (y < box.top - 1 || y > box.bottom + 1) continue;
-      g.beginPath();
-      g.moveTo(box.left, y);
-      g.lineTo(box.right, y);
-      g.stroke();
-      if (!box.bare) g.fillText(yTicks.text(v), box.left - 8, y, box.left - 12);
-    }
     g.textBaseline = 'top';
-    g.textAlign = 'center';
-    xTicks.values.forEach((v, k) => {
-      const x = Math.round(px(v)) + 0.5;
-      if (x < box.left - 1 || x > box.right + 1) return;
-      g.beginPath();
-      g.moveTo(x, box.top);
-      g.lineTo(x, box.bottom);
-      g.stroke();
-      // a number that would cross an edge of the canvas is left out
-      if (!box.bare && x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
-    });
-    g.fillStyle = ink;
-    if (!box.bare) g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
-    g.textAlign = 'left';
-    if (!box.bare) g.fillText(data.y.title, box.left, box.top - 20, box.right - box.left);
-
-    // a zoom moves members out of the plot, where nothing of them is drawn
+    g.strokeStyle = g.fillStyle = ink;
     g.save();
     g.beginPath();
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
-    g.lineJoin = 'round';
-    for (const layer of data.layers) {
-      for (const set of layer.sets) {
-        const n = set.x.length;
-        const [hx, hy] = [new Float32Array(n), new Float32Array(n)];
-        for (let k = 0; k < n; k++) {
-          hx[k] = px(set.x[k]!);
-          hy[k] = py(set.y[k]!);
-        }
-        this.hits.push({ layer, set, px: hx, py: hy });
-        const shade = set.shade;
-        // each segment of the line has the color of its first member, and the consecutive segments of one color are stroked together.
-        // the points of one color are filled together as well
-        let color = -1;
-        if (layer.line) {
-          g.lineWidth = 1.5;
-          g.beginPath();
-          for (let k = 1; k < n; k++) {
-            const s = shade === null ? 0 : shade[k - 1]!;
-            if (s !== color) {
-              g.stroke();
-              g.beginPath();
-              g.strokeStyle = layer.colors[(color = s)]!;
-              g.moveTo(hx[k - 1]!, hy[k - 1]!);
-            }
-            g.lineTo(hx[k]!, hy[k]!);
-          }
-          g.stroke();
-        }
-        color = -1;
-        g.beginPath();
-        for (let k = 0; k < n; k++) {
-          const s = shade === null ? 0 : shade[k]!;
-          if (s !== color) {
-            g.fill();
-            g.beginPath();
-            g.fillStyle = layer.colors[(color = s)]!;
-          }
-          g.rect(hx[k]! - 1.5, hy[k]! - 1.5, 3, 3);
-        }
-        g.fill();
-      }
-    }
     // the crosshair of the current member of each layer with an input
-    g.strokeStyle = g.fillStyle = ink;
     const current = this.hits.filter((hits) => hits.set.current !== null && hits.set.current < hits.px.length);
     g.globalAlpha = 0.45;
     g.lineWidth = 1;
@@ -696,6 +651,121 @@ export class ParameterPlot {
     }
     const named = current.map((hits) => ` Current member: ${this.named(data, hits, hits.set.current!).join(', ')}.`);
     this.describe(`Parameter panel, ${data.y.title} against ${data.x.title}.${named.join('')}`);
+  }
+
+  /** Paints the axes and the members of the plot into the picture that the markers are drawn over, and keeps the places of the members. */
+  private paintMembers(data: PlotData, theme: Theme, box: Box, ratio: number): void {
+    const c = this.members;
+    const { w } = this.size;
+    [c.width, c.height] = [this.canvas.width, this.canvas.height];
+    const axis = (a: PlotAxis, [from, to]: [number, number]) => {
+      const scale = axisScale(a.log, a.lo, a.hi);
+      return {
+        // the place of a value as a fraction of the plot, and the values at the two ends of the plot
+        place: (v: number) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
+        ends: [from, to].map((t) => scale.from((t - MARGIN) / (1 - 2 * MARGIN))) as [number, number],
+      };
+    };
+    const [ax, ay] = [axis(data.x, this.window.x), axis(data.y, this.window.y)];
+    const px = (v: number) => box.left + ax.place(v) * (box.right - box.left);
+    const py = (v: number) => box.bottom - ay.place(v) * (box.bottom - box.top);
+    this.places = data.layers.flatMap((layer) => layer.sets.map((set) => ({ px: Float32Array.from(set.x, px), py: Float32Array.from(set.y, py) })));
+    const g = c.getContext('2d');
+    if (g === null) return;
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const ink = theme.foreground;
+    g.font = `12px ${theme.font ?? FONT}`;
+    const yTicks = axisTicks(data.y.log, ...ay.ends, Math.floor((box.bottom - box.top) / 56));
+    // the numbers of the horizontal axis are longer in a deep zoom, where fewer of them are written, so that they stay apart
+    let xTicks: ReturnType<typeof axisTicks>;
+    let wide: number[];
+    for (let count = Math.floor((box.right - box.left) / 64); ; count--) {
+      xTicks = axisTicks(data.x.log, ...ax.ends, count);
+      wide = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
+      const gaps = xTicks.values.slice(1).map((v, k) => px(v) - px(xTicks.values[k]!) - (wide[k]! + wide[k + 1]!) / 2);
+      if (count <= 2 || Math.min(...gaps) >= 12) break;
+    }
+
+    g.strokeStyle = theme.grid;
+    g.fillStyle = mixHex(theme.foreground, theme.background, 0.287);
+    g.lineWidth = 1;
+    g.textBaseline = 'middle';
+    g.textAlign = 'right';
+    for (const v of yTicks.values) {
+      const y = Math.round(py(v)) + 0.5;
+      if (y < box.top - 1 || y > box.bottom + 1) continue;
+      g.beginPath();
+      g.moveTo(box.left, y);
+      g.lineTo(box.right, y);
+      g.stroke();
+      if (!box.bare) g.fillText(yTicks.text(v), box.left - 8, y, box.left - 12);
+    }
+    g.textBaseline = 'top';
+    g.textAlign = 'center';
+    xTicks.values.forEach((v, k) => {
+      const x = Math.round(px(v)) + 0.5;
+      if (x < box.left - 1 || x > box.right + 1) return;
+      g.beginPath();
+      g.moveTo(x, box.top);
+      g.lineTo(x, box.bottom);
+      g.stroke();
+      // a number that would cross an edge of the canvas is left out
+      if (!box.bare && x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
+    });
+    g.fillStyle = ink;
+    if (!box.bare) g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
+    g.textAlign = 'left';
+    if (!box.bare) g.fillText(data.y.title, box.left, box.top - 20, box.right - box.left);
+
+    // a zoom moves members out of the plot, where nothing of them is drawn
+    g.beginPath();
+    g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+    g.clip();
+    g.lineJoin = 'round';
+    let at = 0;
+    for (const layer of data.layers) {
+      for (const set of layer.sets) {
+        const n = set.x.length;
+        const { px: hx, py: hy } = this.places[at++]!;
+        const { shade, order } = set;
+        // each segment of the line has the color of its first member. the segments of one color are stroked together, and the points
+        // of one color are filled together, in the order of the colors, whatever the order of the colors along the set is
+        let color = -1;
+        if (layer.line) {
+          g.lineWidth = 1.5;
+          g.beginPath();
+          let last = -2;
+          for (let i = 0; i < n; i++) {
+            const k = order === null ? i : order[i]!;
+            if (k === n - 1) continue;
+            const s = shade === null ? 0 : shade[k]!;
+            if (s !== color) {
+              g.stroke();
+              g.beginPath();
+              g.strokeStyle = layer.colors[(color = s)]!;
+              last = -2;
+            }
+            if (k !== last + 1) g.moveTo(hx[k]!, hy[k]!);
+            g.lineTo(hx[k + 1]!, hy[k + 1]!);
+            last = k;
+          }
+          g.stroke();
+        }
+        color = -1;
+        g.beginPath();
+        for (let i = 0; i < n; i++) {
+          const k = order === null ? i : order[i]!;
+          const s = shade === null ? 0 : shade[k]!;
+          if (s !== color) {
+            g.fill();
+            g.beginPath();
+            g.fillStyle = layer.colors[(color = s)]!;
+          }
+          g.rect(hx[k]! - 1.5, hy[k]! - 1.5, 3, 3);
+        }
+        g.fill();
+      }
+    }
   }
 
   /** The value of each axis at a member, each with the label of its parameter before it and its unit after it. */

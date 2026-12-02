@@ -2,7 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
 import { PALETTES } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
-import { axisScale, axisTicks, nearestHit, parameterTitle, plotBox, plotData, steppedValue, zoomWindow, type PlotData } from '../src/runtime/parameters';
+import {
+  axisScale,
+  axisTicks,
+  byShade,
+  nearestHit,
+  parameterTitle,
+  plotBox,
+  plotData,
+  samePicture,
+  steppedValue,
+  zoomWindow,
+  type PlotData,
+} from '../src/runtime/parameters';
 import { captionPanel, readoutPieces } from '../src/runtime/readouts';
 import { isParameterPanel, type Readout, type Scene, type State } from '../src/scene';
 import { validate } from '../src/validate';
@@ -186,6 +198,23 @@ describe('plotData', () => {
     expect(data('chart').layers.map((l) => l.value)).toEqual([0.3125, null]);
     const state: State = { ...scene.initial, inputs: { e: 0.5 }, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
     expect(data('chart', state).layers.map((l) => l.value)).toEqual([0.5, null, 1]);
+  });
+  it('orders the members of a set by their shades, so that the members of one color are painted together', () => {
+    const d = data('chart');
+    expect(Array.from(d.layers[0]!.sets[0]!.order!)).toEqual([0, 1, 2, 3]);
+    expect(d.layers[1]!.sets[0]!.order).toBeNull();
+    expect(Array.from(byShade(Uint8Array.of(63, 0, 63, 7, 0, 7, 63)))).toEqual([1, 4, 3, 5, 0, 2, 6]);
+  });
+  it('has the same picture for another current member, and another one for other members or other colors', () => {
+    const d = data('chart');
+    expect(samePicture(d, data('chart'))).toBe(true);
+    expect(samePicture(d, data('chart', { ...scene.initial, inputs: { e: 0.5 } }))).toBe(true);
+    expect(samePicture(d, data('chart', { ...scene.initial, inputs: { family: 'b' } }))).toBe(false);
+    expect(samePicture(d, null)).toBe(false);
+    const panel = scene.initial.panels.chart!;
+    const light = plotData({ scene, state: scene.initial, panel: { ...panel, panel: 'axes' } }, scene.panels.axes as never, cache, PALETTES.light);
+    const dark = plotData({ scene, state: scene.initial, panel: { ...panel, panel: 'axes' } }, scene.panels.axes as never, cache, PALETTES.dark);
+    expect(samePicture(dark, light)).toBe(false);
   });
   it('writes the index of a member into an input over @index', () => {
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };

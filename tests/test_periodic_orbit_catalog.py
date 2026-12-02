@@ -3,11 +3,13 @@ and the page built from the sample of JPL's answers in ``examples/periodic-orbit
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.error
@@ -441,6 +443,108 @@ def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
         f"earth-moon/halo/L1/N/{a}" for a in ("period", "source", "stability", "state")
     ]
     assert data.array("earth-moon/halo/L1/N/state").shape == (41, 6)
+
+
+def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, runtime="")
+    assert page == tmp_path / "periodic-orbit-catalog-slide.html"
+    html = page.read_text(encoding="utf-8")
+    assert '<tycho-viewer minimal="slide">' in html
+    assert "<script src=" not in html
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', html))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    assert set(scene["trajectory_sets"]) == {"family", "orbit", "surfaces"}
+    assert scene["frames"].keys() == {"rotating"}
+    source = Container.read(sample_input)
+    key = "earth-moon/halo/L1/N"
+    keep = build.kept(source, key, build.MEMBERS, "arc")
+    assert len(keep) == 41
+    jacobi = source.array(f"{key}/jacobi")
+    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
+    assert len(shown) == build.SLIDE_MEMBERS
+    # the members are spread over the kept members from end to end
+    assert np.isin(shown, jacobi[keep]).all()
+    assert [shown[0], shown[-1]] == [jacobi[keep[0]], jacobi[keep[-1]]]
+    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
+    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
+
+
+def test_the_slide_frames_the_family_in_a_panel_of_16_by_9(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, runtime="")
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    (keyframe,) = scene["panels"]["rotating"]["camera"]["keyframes"]
+    a, e = np.radians(keyframe["azimuth"]), np.radians(keyframe["elevation"])
+    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+    right = np.cross([0, 0, 1], normal)
+    right /= np.linalg.norm(right)
+    up = np.cross(normal, right)
+    points = np.concatenate([data.array(scene["trajectory_sets"][name]["positions"]) for name in ("family", "orbit")])
+    across, upward = (points - keyframe["center"]) @ right, (points - keyframe["center"]) @ up
+    half = keyframe["width"] / 2
+    # the family is within the window, and it fills its width or its height but for a margin
+    assert np.abs(across).max() < half
+    assert np.abs(upward).max() < half * 9 / 16
+    assert max(np.ptp(across) / (2 * half), np.ptp(upward) / (2 * half * 9 / 16)) > 0.85
+
+
+def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():
+    page = (HERE / "page.js").read_text(encoding="utf-8")
+    slot = re.search(
+        r"new Slot\(catalog, \{\s*system: [^\n]*'([\w-]+)' :[^\n]*\n\s*family: '(\w+)',\s*libr: (\d+),\s*branch: '(\w+)',", page
+    )
+    assert slot is not None
+    assert {"system": slot[1], "family": slot[2], "libr": int(slot[3]), "branch": slot[4]} == build.SLIDE
+    assert re.search(rf"^const view = \{{.*?^  count: {build.SLIDE_MEMBERS},$", page, re.MULTILINE | re.DOTALL)
+
+
+def test_the_slide_keeps_the_members_that_the_page_built_with_the_same_flags_keeps(tmp_path, sample_input):
+    page = build.build_slide(sample_input, tmp_path, members=12, rule="every", runtime="")
+    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
+    scene = json.loads(base64.b64decode(blocks["scene"]))
+    data = Container(base64.b64decode(blocks["data"]))
+    source = Container.read(sample_input)
+    key = "earth-moon/halo/L1/N"
+    keep = build.kept(source, key, 12, "every")
+    jacobi = source.array(f"{key}/jacobi")
+    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
+    assert len(shown) == len(keep) < build.SLIDE_MEMBERS
+    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
+    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
+
+
+@pytest.mark.parametrize("value", ["['it\\'s']", '["it\'s"]', "{ a: 1, // the first\n  b: 2 }", "{ a: 1, /* the first */ b: 2 }", "[`a`]"])
+def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(tmp_path, monkeypatch, value):
+    (tmp_path / "page.js").write_text(f"const ODD = {value};\n", encoding="utf-8")
+    monkeypatch.setattr(build, "HERE", tmp_path)
+    with pytest.raises(SystemExit, match="ODD"):
+        build.literal("ODD")
+
+
+def test_a_member_of_the_slide_is_not_sampled_at_an_absolute_tolerance_that_the_integrator_cannot_take():
+    with pytest.raises(SystemExit, match="atol"):
+        build.sampled(np.array([0.8, 0, 0, 0, 0.1, 0]), 3.0, 0.01215, {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160})
+
+
+def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():
+    answer = json.loads((SAMPLE / "earth-moon_halo_L1_N.json").read_text(encoding="utf-8"))
+    mu = float(answer["system"]["mass_ratio"])
+    row = [float(v) for v in answer["data"][len(answer["data"]) // 2]]
+    state, period = np.array(row[:6]), row[answer["fields"].index("period")]
+    options = {"rtol": 1e-9, "minSamples": 96, "maxSamples": 160}
+    positions, time = build.sampled(state, period, mu, options)
+    assert 96 <= len(time) <= 160
+    assert time[0] == 0
+    assert time[-1] == pytest.approx(period, rel=1e-12)
+    assert (np.diff(time) > 0).all()
+    assert positions[0] == pytest.approx(state[:3], abs=1e-12)
+    assert positions[-1] == pytest.approx(state[:3], abs=1e-6)
+    # between the ends of the steps, the samples lie on the orbit
+    for j in (17, 61, 113):
+        end = bifurcations.integrate(state[None], np.array([time[j]]), mu, 1e-12)[0][0]
+        assert positions[j] == pytest.approx(end[:3], abs=1e-5)
 
 
 @pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")

@@ -27,6 +27,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - Of two body labels that overlap in a panel, only one is shown, on the page and in an exported video (#94). The label of the larger disc is kept, and of two discs of the same size the label of the body layer that comes first in the panel. The labels of two bodies that are close together, e.g. a secondary and its libration points L1 and L2, were written over each other. A hidden label is shown again once it is 2 px clear of the shown ones, e.g. after a zoom.
 - The unit of a parameter is written in square brackets after the label of a colorbar over the parameter, e.g. `Period, T [TU]`, as in the title of an axis (#118). It was written after a comma, e.g. `Period, T, TU`. On the manifolds page, the label of the departure slider is `departure [TU]`.
 - A drag with the middle mouse button pans a panel, and a drag with the right button zooms it, under every camera and on a board (#125). The two buttons were the other way around. The right button zooms by a factor of 2 for each 100 px of a drag up, where the middle button zoomed by 5% per 100 px. The wheel, the left button, Shift with a drag, the keys, and touch are left as they were.
+- The two end numbers of a colorbar are written on the left of its bar, which is thus the part of the colorbar nearest the right edge of the panel (#122). The title of the colorbar ends over the right edge of the bar, and the marker of a highlight is drawn between the numbers and the bar.
 
 ### Fixed
 

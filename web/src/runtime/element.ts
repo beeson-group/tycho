@@ -256,9 +256,10 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 /* the colorbars sit between the header, whose height the viewer writes as --header-height, and the row of x tick numbers, and shrink to fit */
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: 40px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
-.cbar { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
+.cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbar-b { display: flex; gap: 5px; height: 120px; flex: 0 1 auto; min-height: 0; }
+/* the end numbers stand left of the bar, beyond the reach of the marker of a highlight */
+.cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
 .cbar-g { position: relative; width: 8px; border: 1px solid var(--line); }
 .cbar-g.live { width: 12px; pointer-events: auto; cursor: ns-resize; touch-action: none; }
 .cbar-g.live:hover { border-color: var(--dim); }
@@ -266,7 +267,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .cbar-g i { position: absolute; left: -9px; right: 0; bottom: 0; height: 0; }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
-.cbar-n { display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .perror { position: absolute; inset: 34px 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
@@ -2894,7 +2895,7 @@ export class TychoViewerElement extends Base {
     const hi = el('span');
     const lo = el('span');
     ticks.append(hi, lo);
-    body.append(grad, ticks);
+    body.append(ticks, grad);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
     // a pointer may move several times between two animation frames, and a page may compute an orbit at each event `tycho-input`

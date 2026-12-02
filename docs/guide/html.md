@@ -48,9 +48,8 @@ The top bar of the page holds the title, the controls of the shared inputs, and 
 The chips stand for the declared panels of the scene, each shown by its label or its id.
 Adding a declared panel that is already shown makes a copy of it with a new id.
 
-- A click on a chip adds the panel where there is most room, by splitting the largest panel.
-- A drag of a chip onto a panel splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
-- The caret of a chip opens a menu that adds the panel, or that splits or replaces any panel by name, which is the way to do it from the keyboard.
+- A click on a chip, or Enter or Space on a focused chip, adds the panel where there is most room, by splitting the largest panel.
+- A drag of a chip onto a panel, with a mouse or a finger, splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
 
 When the chips would not fit on one line, one Add panel button takes their place.
 A page holds at most eight panels.

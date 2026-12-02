@@ -29,6 +29,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A drag with the middle mouse button pans a panel, and a drag with the right button zooms it, under every camera and on a board (#125). The two buttons were the other way around. The right button zooms by a factor of 2 for each 100 px of a drag up, where the middle button zoomed by 5% per 100 px. The wheel, the left button, Shift with a drag, the keys, and touch are left as they were.
 - The two end numbers of a colorbar are written on the left of its bar, which is thus the part of the colorbar nearest the right edge of the panel (#122). The title of the colorbar ends over the right edge of the bar, and the marker of a highlight is drawn between the numbers and the bar.
 
+### Removed
+
+- The caret of each chip of the Add panel group is removed, together with its menu, which offered Add panel, and Split right, Split below, and Replace for every shown panel (#124). A click on a chip, or Enter or Space on a focused chip, adds its panel where there is most room, and a drag of the chip onto a panel splits or replaces this panel.
+
 ### Fixed
 
 - A drag on a colorbar moves its input smoothly, as a range input does, and the event `tycho-input` gives the value under the pointer (#110). The value was snapped to the members that the colored layer draws. A page that draws a preview of a family, e.g. 30 of its 430 members, could thus select only every 14th member on the bar. The marker of the bar sits at the value of the input, as the thumb of a range input, and the keys of the bar still step from member to member.

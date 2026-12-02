@@ -97,21 +97,7 @@ import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
-import {
-  chipMenu,
-  inputChanges,
-  repair,
-  storageKey,
-  Store,
-  withAdd,
-  withChannel,
-  withDrop,
-  withLayout,
-  withoutPanel,
-  withPlacement,
-  withInput,
-  type DropPayload,
-} from './state.js';
+import { inputChanges, repair, storageKey, Store, withAdd, withChannel, withDrop, withLayout, withoutPanel, withInput, type DropPayload } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
@@ -211,8 +197,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .chip .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
   border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--dim); cursor: pointer; }
 .chip .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
-.chip .caret[aria-expanded="true"] { color: var(--accent-2); }
-.chip .caret[aria-expanded="true"] svg { transform: rotate(180deg); }
 .chip .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .chip .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
 .chip.source { opacity: 0.4; }
@@ -223,10 +207,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 .menu button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; }
-.menu button:hover:not(:disabled) { background: var(--accent-tint); }
+.menu button:hover { background: var(--accent-tint); }
 .menu button:focus-visible { outline-offset: -2px; }
-.menu button:disabled { color: var(--dim); cursor: default; }
-.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
 .panel-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -467,9 +449,6 @@ interface PanelDom {
 interface MenuEntry {
   label: string;
   run: () => void;
-  disabled?: boolean;
-  /** Starts a new group, after a separator. */
-  group?: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -570,36 +549,24 @@ function setRange(range: HTMLInputElement, value: number): void {
 }
 
 /**
- * A chip holds a grip and a label in a body that drags, then a caret. The caret is a menu button for `menu`. For `select` it
- * is a chevron under a native select at opacity 0, which opens the platform's picker, and for `none` it is left out. The caret
- * never starts a drag.
+ * A chip holds a grip and a label in a body that drags. With `withSelect`, a caret follows the body, i.e. a chevron under a native
+ * select at opacity 0, which opens the platform's picker and never starts a drag.
  */
-export function buildChip(text: string, caret: 'menu' | 'select' | 'none') {
+export function buildChip(text: string, withSelect: boolean) {
   const root = el('div', 'chip');
   const body = el('span', 'body');
   const label = el('span', 'lbl', text);
   body.append(icon('grip', 'grip'), label);
   root.appendChild(body);
-  let button: HTMLButtonElement | null = null;
   let select: HTMLSelectElement | null = null;
-  if (caret === 'menu') {
-    button = el('button', 'caret');
-    button.type = 'button';
-    button.setAttribute('aria-haspopup', 'menu');
-    button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-label', `${text}: placement`);
-    button.title = 'Add, split, or replace a panel';
-    button.appendChild(icon('chevronDown'));
-    button.addEventListener('pointerdown', stop);
-    root.appendChild(button);
-  } else if (caret === 'select') {
+  if (withSelect) {
     const holder = el('span', 'caret');
     select = el('select');
     holder.append(icon('chevronDown'), select);
     holder.addEventListener('pointerdown', stop);
     root.appendChild(holder);
   }
-  return { root, body, label, button, select };
+  return { root, body, label, select };
 }
 
 /** A readout's elements, as stat tiles when `readoutTiles` splits its parts, in a row under the panel area or stacked in a panel. */
@@ -795,7 +762,7 @@ export class TychoViewerElement extends Base {
   private captions: ReadoutDom[] = [];
   private addChips: HTMLElement[] = [];
   /** The template of each chip of the Add panel group, with the elements that show its label. */
-  private addLabels: { template: Template; label: HTMLElement; caret: HTMLButtonElement }[] = [];
+  private addLabels: { template: Template; label: HTMLElement }[] = [];
   private addButton: HTMLButtonElement | null = null;
   private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
@@ -2406,7 +2373,7 @@ export class TychoViewerElement extends Base {
     this.addChips = [];
     this.addLabels = [];
     for (const t of items) {
-      const c = buildChip(t.label, 'menu');
+      const c = buildChip(t.label, false);
       c.body.setAttribute('role', 'button');
       c.body.tabIndex = 0;
       c.body.setAttribute('aria-roledescription', 'draggable');
@@ -2418,11 +2385,9 @@ export class TychoViewerElement extends Base {
         ev.stopPropagation();
         this.addPanel(t);
       });
-      const caret = c.button!;
-      caret.addEventListener('click', () => this.openMenu(caret, this.chipEntries(t)));
       group.appendChild(c.root);
       this.addChips.push(c.root);
-      this.addLabels.push({ template: t, label: c.label, caret });
+      this.addLabels.push({ template: t, label: c.label });
     }
     const fallback = el('button', 'btn');
     fallback.type = 'button';
@@ -2443,16 +2408,15 @@ export class TychoViewerElement extends Base {
     this.fitAddGroup();
   }
 
-  /** Writes the labels of the declared panels into the chips of the Add panel group, which stay, and closes a menu that names a panel. */
+  /** Writes the labels of the declared panels into the chips of the Add panel group, which stay, and closes the menu of the Add panel button. */
   private relabelAddGroup(): void {
     const templates = this.templates();
     let changed = false;
-    for (const [i, { template, label, caret }] of this.addLabels.entries()) {
+    for (const [i, { template, label }] of this.addLabels.entries()) {
       const text = templates[i]!.label;
       if (template.label === text) continue;
       template.label = text;
       label.textContent = text;
-      caret.setAttribute('aria-label', `${text}: placement`);
       changed = true;
     }
     if (!changed) return;
@@ -2476,17 +2440,6 @@ export class TychoViewerElement extends Base {
     if (wraps && focused !== null && group.contains(focused)) button.focus();
   }
 
-  /** The menu of a chip in the top bar, with Add panel, then Split right, Split below, and Replace for every panel. */
-  private chipEntries(t: Template): MenuEntry[] {
-    const scene = this.scene!;
-    return chipMenu(this.store!.state, (id) => this.panelName(id), MAX_PANELS).map((m) => ({
-      label: m.label,
-      disabled: m.disabled,
-      group: m.group,
-      run: () => this.store!.update((s) => withPlacement(scene, s, m.placement, t, MAX_PANELS, (id) => this.isTall(id))),
-    }));
-  }
-
   private addPanel(t: Template): void {
     this.store!.update((s) => withAdd(this.scene!, s, t, MAX_PANELS, (id) => this.isTall(id)));
   }
@@ -2494,14 +2447,6 @@ export class TychoViewerElement extends Base {
   private isTall(pid: string): boolean {
     const r = this.panelDom.get(pid)?.host.getBoundingClientRect();
     return r !== undefined && r.width < r.height;
-  }
-
-  /** A shown panel's name in the menus, which is its declared panel when the scene declares several, then what its header chip shows. */
-  private panelName(pid: string): string {
-    const dom = this.panelDom.get(pid);
-    if (dom === undefined) return pid;
-    const chip = dom.chipLabel.textContent ?? '';
-    return dom.title.hidden ? chip || pid : `${dom.title.textContent ?? pid}, ${chip}`;
   }
 
   // menus
@@ -2515,16 +2460,10 @@ export class TychoViewerElement extends Base {
     menu.setAttribute('role', 'menu');
     const items: HTMLButtonElement[] = [];
     for (const e of entries) {
-      if (e.group && items.length > 0) {
-        const hr = el('hr');
-        hr.setAttribute('role', 'separator');
-        menu.appendChild(hr);
-      }
       const b = el('button', undefined, e.label);
       b.type = 'button';
       b.setAttribute('role', 'menuitem');
       b.tabIndex = -1;
-      b.disabled = e.disabled === true;
       b.addEventListener('click', () => {
         this.closeMenu(true);
         e.run();
@@ -2532,12 +2471,11 @@ export class TychoViewerElement extends Base {
       menu.appendChild(b);
       items.push(b);
     }
-    const live = items.filter((b) => !b.disabled);
     menu.addEventListener('pointerdown', stop);
     menu.addEventListener('keydown', (ev) => {
-      const i = live.indexOf(this.shadowRoot!.activeElement as HTMLButtonElement);
-      const n = live.length;
-      const go = (k: number) => live[((k % n) + n) % n]?.focus();
+      const i = items.indexOf(this.shadowRoot!.activeElement as HTMLButtonElement);
+      const n = items.length;
+      const go = (k: number) => items[((k % n) + n) % n]?.focus();
       if (ev.key === 'ArrowDown') go(i + 1);
       else if (ev.key === 'ArrowUp') go(i - 1);
       else if (ev.key === 'Home') go(0);
@@ -2568,7 +2506,7 @@ export class TychoViewerElement extends Base {
         if (focus) anchor.focus();
       },
     };
-    live[0]?.focus();
+    items[0]?.focus();
   }
 
   private closeMenu(focus: boolean): void {
@@ -2691,7 +2629,7 @@ export class TychoViewerElement extends Base {
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = this.choice;
-    const chip = buildChip('', choice === null ? 'none' : 'select');
+    const chip = buildChip('', choice !== null);
     chip.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
     if (choice !== null && chip.select !== null) {
       const select = chip.select;

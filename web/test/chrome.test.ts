@@ -23,7 +23,7 @@ import {
 } from '../src/runtime/readouts';
 import { mergeColorbars, type Colorbar } from '../src/runtime/overlay';
 import { loopSeconds } from '../src/evaluate/timeline';
-import { chipMenu, withAdd, withPlacement } from '../src/runtime/state';
+import { withAdd, withDrop } from '../src/runtime/state';
 import type { Control, Readout, Scene, State } from '../src/scene';
 import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
@@ -322,35 +322,12 @@ describe('a drag that sets an input', () => {
   });
 });
 
-describe('chip menus', () => {
+describe('adding a declared panel', () => {
   const { scene } = dressedBroucke();
-  const name = (id: string) => ({ pulsating: 'rotating-pulsating', inertial: 'barycentric-inertial' })[id] ?? id;
   const payload = { kind: 'declared' as const, panel: 'main' };
-  it('offer Add panel, then split right, split below, and replace for every panel in layout order', () => {
-    expect(chipMenu(scene.initial, name, 8).map((m) => [m.label, m.disabled, m.group])).toEqual([
-      ['Add panel', false, false],
-      ['Split rotating-pulsating right', false, true],
-      ['Split rotating-pulsating below', false, false],
-      ['Replace rotating-pulsating', false, false],
-      ['Split barycentric-inertial right', false, true],
-      ['Split barycentric-inertial below', false, false],
-      ['Replace barycentric-inertial', false, false],
-    ]);
-  });
-  it('number panels that share a name, and disable what would pass the limit', () => {
-    const items = chipMenu(scene.initial, () => 'rotating', 2);
-    expect(items.map((m) => m.label)).toContain('Replace rotating (2)');
-    expect(items.filter((m) => m.disabled).map((m) => m.label)).toEqual([
-      'Add panel',
-      'Split rotating (1) right',
-      'Split rotating (1) below',
-      'Split rotating (2) right',
-      'Split rotating (2) below',
-    ]);
-  });
-  it('are state transitions, in which a split copies the target, a replace by the declared panel it shows changes nothing, and add splits the largest panel', () => {
+  it('is a state transition, in which a split copies the target, a replace by the declared panel it shows changes nothing, and an add splits the largest panel', () => {
     const st = scene.initial;
-    const split = withPlacement(scene, st, { kind: 'drop', target: 'inertial', zone: 'bottom' }, payload, 8, () => false);
+    const split = withDrop(scene, st, 'inertial', 'bottom', payload, 8);
     expect(Object.keys(split.panels)).toEqual(['pulsating', 'inertial', 'p3']);
     expect(split.panels.p3).toEqual({ panel: 'main', inputs: { frame: 'barycentric-inertial' } });
     expect(split.layout).toEqual({
@@ -360,7 +337,7 @@ describe('chip menus', () => {
       a: { kind: 'panel', id: 'pulsating' },
       b: { kind: 'split', dir: 'col', ratio: 0.5, a: { kind: 'panel', id: 'inertial' }, b: { kind: 'panel', id: 'p3' } },
     });
-    expect(withPlacement(scene, st, { kind: 'drop', target: 'pulsating', zone: 'centre' }, payload, 8, () => false)).toBe(st);
+    expect(withDrop(scene, st, 'pulsating', 'centre', payload, 8)).toBe(st);
     // with equal areas, the first panel in layout order counts as the largest, and it is split below when it is tall
     const added = withAdd(scene, st, payload, 8, (id) => id === 'pulsating');
     expect(added.panels.p3).toEqual({ panel: 'main', inputs: { frame: 'rotating-pulsating' } });
@@ -371,7 +348,7 @@ describe('chip menus', () => {
       a: { kind: 'panel', id: 'pulsating' },
       b: { kind: 'panel', id: 'p3' },
     });
-    expect(withPlacement(scene, st, { kind: 'add' }, payload, 2, () => false)).toBe(st);
+    expect(withAdd(scene, st, payload, 2, () => false)).toBe(st);
   });
 });
 
@@ -406,14 +383,14 @@ describe('the chrome under a DOM stand-in', () => {
   });
 
   it('builds a chip, a readout as tiles or a line, and names a drop', () => {
-    const chip = buildChip('rotating', 'menu');
+    const chip = buildChip('rotating', false);
     const root = chip.root as unknown as FakeElement;
     expect(root.textContent).toBe('rotating');
     expect(byClass(root, 'grip')).toHaveLength(1);
-    expect(chip.button!.getAttribute('aria-haspopup')).toBe('menu');
-    expect(chip.button!.getAttribute('aria-expanded')).toBe('false');
-    expect(buildChip('x', 'select').select).not.toBeNull();
-    expect(buildChip('x', 'none').button).toBeNull();
+    expect([chip.select, byClass(root, 'caret').length]).toEqual([null, 0]);
+    const framed = buildChip('x', true);
+    expect(framed.select).not.toBeNull();
+    expect(byClass(framed.root as unknown as FakeElement, 'caret')).toHaveLength(1);
 
     const tiles = buildReadout(BROUCKE_CAPTION, 'wide');
     const dts = byTag(tiles.root as unknown as FakeElement, 'dt').map((d) => d.textContent);
@@ -487,9 +464,7 @@ describe('the chrome under a DOM stand-in', () => {
       expect(byClass(add, 'k')[0]!.textContent).toBe('Add panel');
       const chips = byClass(add, 'chip');
       expect(chips.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main']);
-      expect(
-        chips.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret')[0]!.getAttribute('aria-haspopup') === 'menu'),
-      ).toBe(true);
+      expect(chips.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret').length === 0)).toBe(true);
 
       // a panel header holds the frame chip with its value list over the caret, reset view, and close, and it does not show a title when the scene declares one panel
       const panels = byClass(root, 'panel');
@@ -576,36 +551,21 @@ describe('the chrome under a DOM stand-in', () => {
       key('Escape');
       expect([disclose.getAttribute('aria-expanded'), bar.hidden]).toEqual(['false', true]);
 
-      // a bar chip's caret opens the placement menu, whose items are the keyboard route to a drop, and a split copies the panel it splits
-      const caret = one('caret', chips[0]);
-      caret.click();
-      const menu = one('menu');
-      expect(caret.getAttribute('aria-expanded')).toBe('true');
-      const items = byTag(menu, 'button');
-      expect(items.map((b) => b.textContent)).toEqual([
-        'Add panel',
-        'Split inertial-m1 right',
-        'Split inertial-m1 below',
-        'Replace inertial-m1',
-        'Split barycentric-inertial right',
-        'Split barycentric-inertial below',
-        'Replace barycentric-inertial',
-      ]);
-      expect(items.every((b) => b.getAttribute('role') === 'menuitem')).toBe(true);
-      items[5]!.click();
-      expect(byClass(root, 'menu')).toHaveLength(0);
-      expect(caret.getAttribute('aria-expanded')).toBe('false');
-      const st = v.state as State;
-      expect(Object.keys(st.panels).sort()).toEqual(['inertial', 'p3', 'pulsating']);
-      expect(st.panels.p3!.inputs!.frame).toBe('barycentric-inertial');
-      caret.click();
-      key('Escape');
-      expect(byClass(root, 'menu')).toHaveLength(0);
-
       // a single chip cannot wrap, hence it stays in place of the Add panel menu button
       v.fitAddGroup();
       const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
       expect([one('chips', add).hidden, fallback.hidden]).toEqual([false, true]);
+      // the Add panel menu button lists the declared panels, and an item adds its panel where there is most room
+      fallback.click();
+      expect(fallback.getAttribute('aria-expanded')).toBe('true');
+      const items = byTag(one('menu'), 'button');
+      expect(items.map((b) => [b.textContent, b.getAttribute('role')])).toEqual([['main', 'menuitem']]);
+      items[0]!.click();
+      expect([byClass(root, 'menu').length, fallback.getAttribute('aria-expanded')]).toEqual([0, 'false']);
+      expect(Object.keys((v.state as State).panels).sort()).toEqual(['inertial', 'p3', 'pulsating']);
+      fallback.click();
+      key('Escape');
+      expect(byClass(root, 'menu')).toHaveLength(0);
 
       // dragging a colorbar keyed on eccentricity, or using the keyboard on it, sets the shared eccentricity parameter input `e`
       const bars: Colorbar[] = [{ label: 'eccentricity', gradient: 'linear-gradient(red, blue)', stops: [], lo: 0, hi: 1, marker: 0.5, band: [0.4, 0.65] }];

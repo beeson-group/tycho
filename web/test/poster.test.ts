@@ -3,7 +3,7 @@
 // catalog, and its scene does not declare a Playback group, hence a scrubber is not shown. The test runs where Chrome is found, and
 // fails in CI when it is not.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -90,4 +90,18 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1920, 1080]);
     }, 90000);
   }
+
+  it('closes its Chrome and removes its profile when it is ended by a signal', async () => {
+    const blank = join(dir, 'blank.html');
+    writeFileSync(blank, '<!doctype html><title>blank</title>');
+    const profiles = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith('tycho-poster-'));
+    const before = profiles();
+    // the page has no viewer, hence the script is still waiting for one when execFile ends it with SIGTERM
+    const run = promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), blank, join(dir, 'blank.png')], {
+      env: { ...process.env, CHROME: chromePath! },
+      timeout: 5000,
+    });
+    await expect(run).rejects.toMatchObject({ killed: true });
+    expect(profiles().sort()).toEqual(before.sort());
+  }, 30000);
 });

@@ -35,6 +35,13 @@ const chrome = spawn(
   { stdio: 'ignore' },
 );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a signal, e.g. at a timeout of execFile, ends Chrome and removes the profile as the end of the script does
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.once(signal, async () => {
+    await closeChrome(chrome, port);
+    rmSync(profile, { recursive: true, force: true });
+    process.exit(1);
+  });
 
 try {
   let target;
@@ -77,10 +84,11 @@ try {
     if (!v?.state) throw new Error('a <tycho-viewer> of the page did not load a scene within 60 s');
     // seek clamps a time to the end of the loop, at which time reads the length of the loop within a relative 1e-9
     v.seek(1e9);
-    const length = Math.round(v.time * 1e6) / 1e6;
-    v.seek(length / 2);
+    const length = v.time;
+    // a relative 1e-6 past the middle, so that a round-off below the middle does not show the frame before the middle one
+    v.seek((length / 2) * (1 + 1e-6));
     await sleep(1500);
-    return Math.round(v.time * 1000) / 1000 + ' s of ' + length + ' s';
+    return Math.round(v.time * 1000) / 1000 + ' s of ' + Math.round(length * 1e6) / 1e6 + ' s';
   })()`;
   const res = await send('Runtime.evaluate', { expression: seek, awaitPromise: true, returnByValue: true });
   if (res.result.exceptionDetails !== undefined) throw new Error(JSON.stringify(res.result.exceptionDetails));

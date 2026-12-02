@@ -259,6 +259,7 @@ def test_zeta_example_builds_a_valid_scene(tmp_path):
     assert doc["version"] == "0.6"
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(doc, SCHEMA)
+    assert doc["panels"]["zeta"]["camera_switch"] is False
     layer = doc["panels"]["zeta"]["layers"][1]
     assert (layer["map"], layer["terms"]) == ("zeta", build.TERMS)
     data = Container.read(tmp_path / "zeta.tyd")

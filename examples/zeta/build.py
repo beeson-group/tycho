@@ -115,6 +115,8 @@ def build_scene() -> ty.Scene:
         frame=frame,
         reference=ty.reference(ty.by_id("origin"), 0),
         camera=camera,
+        # the keyframes of the camera tell the story, and the axes are the real and the imaginary part of s, not x, y, and z
+        camera_switch=False,
         layers=[ty.axes(), ty.morph(map="zeta", terms=TERMS, alpha=alpha, items=_grid_items())],
     )
     scene.show("zeta")

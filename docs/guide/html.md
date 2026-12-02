@@ -44,19 +44,19 @@ The state of the page, i.e. what the person at the page has changed, is stored p
 
 ## Using the page
 
-The top bar of the page holds the title, the controls of the shared inputs, and a row of Add panel chips, i.e. small labeled buttons that each add a panel.
-The chips stand for the declared panels of the scene, each shown by its label or its id.
+The top bar of the page holds the title, the controls of the shared inputs, and the Add panel group, a row of panel handles, i.e. small labeled buttons with six dots that each add a panel.
+The panel handles stand for the declared panels of the scene, each shown by its label or its id.
 Adding a declared panel that is already shown makes a copy of it with a new id.
 
-- A click on a chip adds the panel where there is most room, by splitting the largest panel.
-- A drag of a chip onto a panel splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
-- The caret of a chip opens a menu that adds the panel, or that splits or replaces any panel by name, which is the way to do it from the keyboard.
+- A click on a panel handle, or Enter or Space on a focused panel handle, adds the panel where there is most room, by splitting the largest panel.
+- A drag of a panel handle onto a panel, with a mouse or a finger, splits this panel on the side that a drop marker shows during the drag, or replaces what the panel shows on a drop at its center.
 
-When the chips would not fit on one line, one Add panel button takes their place.
+When the panel handles would not fit on one line, one Add panel button takes their place.
 A page holds at most eight panels.
 
 Each panel has a header along its top.
-The chip in the header names the frame of the panel, and its caret switches the frame when the panel has a per-panel choice of frame.
+The frame handle at the left of the header names the frame of the panel, and its chevron switches the frame when the panel has a per-panel choice of frame.
+A chevron of the page points right while its list or menu is closed, and down while it is open.
 The header also holds the controls of the other per-panel inputs, a house icon that resets the view of the panel, and a × that closes the panel when there is more than one.
 
 - A drag of a panel by its header onto another panel moves it to the side that the drop marker shows, or swaps the two on a drop at the center.
@@ -64,8 +64,11 @@ The header also holds the controls of the other per-panel inputs, a house icon t
 - A double click on a panel resets its view.
 
 A drag across a panel with a 3d camera turns the view about the camera's up axis, as a turntable does, and a drag up or down tilts the view toward this axis.
-Shift with a drag, or a drag with the right button, pans the view, and the wheel or a pinch zooms it.
+Shift with a drag, or a drag with the middle button, pans the view, and the wheel or a pinch zooms it.
 While the pointer is over such a panel, its keys are listed at its foot, except under `minimal` and `kiosk` and on a device whose pointer does not hover, such as a phone.
+A drag across a panel with a 2d camera pans the view, as a drag with the middle button does.
+A drag with the right button zooms the view of any panel, in by a factor of 2 for each 100 CSS px up and out by as much down.
+During this drag, the point under the press is kept in place under a 2d camera, and the point that the view is turned about is kept in place under a 3d camera, as with the wheel.
 
 A colorbar shows a colormap against its values at the top right of a panel.
 Its two end numbers are written with as many significant digits as show their difference, and at least three.

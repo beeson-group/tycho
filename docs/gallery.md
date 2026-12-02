@@ -25,7 +25,7 @@ The eccentricity here belongs to the orbit of the primary and the secondary, and
 The page has the following controls.
 
 - Tabs pick the family and the branch.
-- The frame chip in the header of each panel picks the frame of the panel.
+- The frame handle in the header of each panel picks the frame of the panel.
 - The slider or the colorbar picks the member by its eccentricity.
 - The clock runs on the true anomaly, the elapsed time, or the sample index, and the clock tabs switch between them.
 

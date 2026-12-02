@@ -38,9 +38,9 @@
  * and saved to localStorage under a hash of scene.tys and repaired before use. The state of a scene that `loadArrays` showed is
  * neither restored nor saved. Shown panels tile the panel area according to the snapshot's layout.
  *
- * The top bar holds the title, the shared inputs, and the Add panel group, whose chips are the
- * scene's declared panels. Drag a chip onto a panel's edge to split it there or onto its center
- * to replace it, click it to add a panel, or use its menu. A declared panel that is already shown
+ * The top bar holds the title, the shared inputs, and the Add panel group, whose panel handles are
+ * the scene's declared panels. Drag a panel handle onto a panel's edge to split it there or onto its center
+ * to replace it, or click it to add a panel. A declared panel that is already shown
  * is added as a copy. Drag a panel by its header to move or swap it, and a gutter to
  * resize. Under the panel area the caption readouts are stat tiles, and the footer groups Playback,
  * View, and Export. A colorbar over the parameter of a shared input of kind parameter sets it. Every
@@ -97,21 +97,7 @@ import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
-import {
-  chipMenu,
-  inputChanges,
-  repair,
-  storageKey,
-  Store,
-  withAdd,
-  withChannel,
-  withDrop,
-  withLayout,
-  withoutPanel,
-  withPlacement,
-  withInput,
-  type DropPayload,
-} from './state.js';
+import { inputChanges, repair, storageKey, Store, withAdd, withChannel, withDrop, withLayout, withoutPanel, withInput, type DropPayload } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
@@ -146,7 +132,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .speed, .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -156,9 +142,9 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .vars:empty { display: none; }
 .vars:not(:empty) { min-height: 30px; }
 .add { display: flex; align-items: center; min-width: 0; }
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.handles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .k { color: var(--dim); font-size: 12px; }
-.chips > .k { margin-right: 2px; }
+.handles > .k { margin-right: 2px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
 .field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
@@ -184,8 +170,15 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn[aria-expanded="true"] .chev { transform: rotate(180deg); color: var(--accent-2); }
-select { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; cursor: pointer; }
+/* a closed dropdown shows a chevron that points right, and an open one shows it pointing down */
+.chev { transition: transform 0.15s; }
+.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
+/* a select is drawn with the chevron of a .sel holder in place of the browser's arrow. a browser without :open leaves it pointing right */
+select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 3px 26px 3px 6px; cursor: pointer; }
+.sel { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
+.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
 
@@ -201,32 +194,29 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .mini input[type=range] { width: 90px; }
 
-.chip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+.handle { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
   color: var(--fg); user-select: none; -webkit-user-select: none; white-space: nowrap; }
-.chip .body { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; cursor: grab; touch-action: none; border-radius: 5px; }
-.chip .body:not(:last-child) { border-radius: 5px 0 0 5px; }
-.chip .body:hover, .chip .caret:hover { background: var(--raised); }
-.chip .body:focus-visible { outline-offset: -2px; }
-.chip .grip { width: 14px; height: 14px; flex: none; color: var(--dim); }
-.chip .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
+.handle .body { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; cursor: grab; touch-action: none; border-radius: 5px; }
+.handle .body:not(:last-child) { border-radius: 5px 0 0 5px; }
+.handle .body:hover, .handle .caret:hover { background: var(--raised); }
+.handle .body:focus-visible { outline-offset: -2px; }
+.handle .grip { width: 14px; height: 14px; flex: none; color: var(--dim); }
+.handle .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
   border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--dim); cursor: pointer; }
-.chip .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
-.chip .caret[aria-expanded="true"] { color: var(--accent-2); }
-.chip .caret[aria-expanded="true"] svg { transform: rotate(180deg); }
-.chip .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.chip .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
-.chip.source { opacity: 0.4; }
+.handle .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.handle .caret:has(select:open) { color: var(--accent-2); }
+.handle .caret:has(select:open) svg { transform: rotate(90deg); }
+.handle .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.handle .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
+.handle.source { opacity: 0.4; }
 .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform: translate(12px, 12px);
   border-color: var(--accent-2); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
-.ghost .grip { visibility: visible !important; }
 
 .menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 .menu button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; }
-.menu button:hover:not(:disabled) { background: var(--accent-tint); }
+.menu button:hover { background: var(--accent-tint); }
 .menu button:focus-visible { outline-offset: -2px; }
-.menu button:disabled { color: var(--dim); cursor: default; }
-.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
 .panel-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -242,23 +232,23 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .t { font-weight: 600; flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .pheader .m { color: var(--dim); flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pheader .pc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 0 1 auto; min-width: 0; }
-.pheader select { padding: 0 4px; font-size: 11px; }
+.pheader select { padding: 0 20px 0 4px; font-size: 11px; }
+.pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .chip { min-width: 0; }
-.pheader .chip .body { padding: 1px 6px 1px 2px; min-width: 0; }
-.pheader .chip .lbl { overflow: hidden; text-overflow: ellipsis; }
-.pheader .chip .grip { visibility: hidden; }
-.pheader .chip:is(:hover, :focus-within) .grip { visibility: visible; }
+.pheader .handle { min-width: 0; }
+.pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
+.pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 /* the colorbars sit between the header, whose height the viewer writes as --header-height, and the row of x tick numbers, and shrink to fit */
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: 40px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
-.cbar { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
+.cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbar-b { display: flex; gap: 5px; height: 120px; flex: 0 1 auto; min-height: 0; }
+/* the end numbers stand left of the bar, beyond the reach of the marker of a highlight */
+.cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
 .cbar-g { position: relative; width: 8px; border: 1px solid var(--line); }
 .cbar-g.live { width: 12px; pointer-events: auto; cursor: ns-resize; touch-action: none; }
 .cbar-g.live:hover { border-color: var(--dim); }
@@ -266,7 +256,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .cbar-g i { position: absolute; left: -9px; right: 0; bottom: 0; height: 0; }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
-.cbar-n { display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .perror { position: absolute; inset: 34px 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
@@ -315,7 +305,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .picker-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px;
   border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; }
 .picker.collapsed .picker-head { border-bottom: 0; }
-.picker-toggle { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 11px; line-height: 1.4; }
+.picker-toggle { display: inline-grid; place-items: center; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 2px 4px; }
+.picker-toggle svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.picker-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .picker-toggle:hover { color: var(--fg); }
 /* the body scrolls in a panel area that is shorter than the pad, so that the head with its toggle stays in reach */
 .picker-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
@@ -329,7 +321,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pz-info { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: coarse) {
   .picker-head { padding: 0 0 0 8px; }
-  .picker-toggle { min-width: 36px; min-height: 36px; font-size: 13px; }
+  .picker-toggle { min-width: 36px; min-height: 36px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 /* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */
@@ -357,9 +349,9 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
   background: none; color: var(--fg); cursor: pointer; overflow: hidden; }
 .disclose:hover { background: var(--raised); }
 .disclose svg { width: 16px; height: 16px; }
-.disclose .chev { width: 14px; height: 14px; color: var(--dim); transition: transform 0.15s; }
+.disclose .chev { width: 14px; height: 14px; color: var(--dim); }
 .disclose[aria-expanded="true"] { background: var(--accent-tint); box-shadow: inset 0 -2px var(--accent); }
-.disclose[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
 .exportbar { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px 4px 8px;
@@ -387,7 +379,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 }
 `;
 
-/** What the Add panel group offers, i.e. a declared panel, with the chip's label. */
+/** What the Add panel group offers, i.e. a declared panel, with the label of its panel handle. */
 type Template = Extract<DropPayload, { kind: 'declared' }> & { label: string };
 type DragPayload = Template | Extract<DropPayload, { kind: 'panel' }>;
 
@@ -443,8 +435,8 @@ interface PanelDom {
   body: HTMLDivElement;
   header: HTMLDivElement;
   title: HTMLSpanElement;
-  chip: HTMLDivElement;
-  chipLabel: HTMLSpanElement;
+  handle: HTMLDivElement;
+  handleLabel: HTMLSpanElement;
   select: HTMLSelectElement | null;
   meta: HTMLSpanElement;
   close: HTMLButtonElement;
@@ -466,9 +458,6 @@ interface PanelDom {
 interface MenuEntry {
   label: string;
   run: () => void;
-  disabled?: boolean;
-  /** Starts a new group, after a separator. */
-  group?: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -502,20 +491,20 @@ function setText(e: HTMLElement, text: string): void {
 const stop = (ev: Event) => ev.stopPropagation();
 
 /**
- * Calls `move` at each move of the pointer that `handle` captured, and `end` once when the pointer is released, cancelled, or lost
- * by `handle`, or when the returned function is called. `end` is passed true only after a release. A move of a mouse without a
- * button down also ends it, since a release outside the window is not always dispatched to `handle`.
+ * Calls `move` at each move of the pointer that `capture` captured, and `end` once when the pointer is released, cancelled, or lost
+ * by `capture`, or when the returned function is called. `end` is passed true only after a release. A move of a mouse without a
+ * button down also ends it, since a release outside the window is not always dispatched to `capture`.
  */
-function follow(handle: HTMLElement, move: (e: PointerEvent) => void, end: (released: boolean) => void): () => void {
+function follow(capture: HTMLElement, move: (e: PointerEvent) => void, end: (released: boolean) => void): () => void {
   const types = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
   const done = (e: PointerEvent | null) => {
-    handle.removeEventListener('pointermove', moved);
-    for (const t of types) handle.removeEventListener(t, done);
+    capture.removeEventListener('pointermove', moved);
+    for (const t of types) capture.removeEventListener(t, done);
     end(e?.type === 'pointerup');
   };
   const moved = (e: PointerEvent) => (e.pointerType === 'mouse' && e.buttons === 0 ? done(e) : move(e));
-  handle.addEventListener('pointermove', moved);
-  for (const t of types) handle.addEventListener(t, done);
+  capture.addEventListener('pointermove', moved);
+  for (const t of types) capture.addEventListener(t, done);
   return () => done(null);
 }
 
@@ -528,6 +517,13 @@ function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): H
   b.appendChild(icon(name));
   b.addEventListener('pointerdown', stop);
   return b;
+}
+
+/** `select` in a holder that draws a chevron over its right end. */
+function withChevron(select: HTMLSelectElement): HTMLSpanElement {
+  const holder = el('span', 'sel');
+  holder.append(select, icon('chevronRight', 'chev'));
+  return holder;
 }
 
 /** A group of controls on one surface, named for assistive technology. */
@@ -569,36 +565,24 @@ function setRange(range: HTMLInputElement, value: number): void {
 }
 
 /**
- * A chip holds a grip and a label in a body that drags, then a caret. The caret is a menu button for `menu`. For `select` it
- * is a chevron under a native select at opacity 0, which opens the platform's picker, and for `none` it is left out. The caret
- * never starts a drag.
+ * A handle holds a grip and a label in a body that drags. With `withSelect`, a caret follows the body, i.e. a chevron under a native
+ * select at opacity 0, which opens the platform's picker and never starts a drag.
  */
-export function buildChip(text: string, caret: 'menu' | 'select' | 'none') {
-  const root = el('div', 'chip');
+export function buildHandle(text: string, withSelect: boolean) {
+  const root = el('div', 'handle');
   const body = el('span', 'body');
   const label = el('span', 'lbl', text);
   body.append(icon('grip', 'grip'), label);
   root.appendChild(body);
-  let button: HTMLButtonElement | null = null;
   let select: HTMLSelectElement | null = null;
-  if (caret === 'menu') {
-    button = el('button', 'caret');
-    button.type = 'button';
-    button.setAttribute('aria-haspopup', 'menu');
-    button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-label', `${text}: placement`);
-    button.title = 'Add, split, or replace a panel';
-    button.appendChild(icon('chevronDown'));
-    button.addEventListener('pointerdown', stop);
-    root.appendChild(button);
-  } else if (caret === 'select') {
+  if (withSelect) {
     const holder = el('span', 'caret');
     select = el('select');
-    holder.append(icon('chevronDown'), select);
+    holder.append(icon('chevronRight'), select);
     holder.addEventListener('pointerdown', stop);
     root.appendChild(holder);
   }
-  return { root, body, label, button, select };
+  return { root, body, label, select };
 }
 
 /** A readout's elements, as stat tiles when `readoutTiles` splits its parts, in a row under the panel area or stacked in a panel. */
@@ -753,7 +737,7 @@ export class TychoViewerElement extends Base {
   private loads = 0;
   /** The warnings that `loadArrays` wrote to the console, each of which is written once. It holds `WARNINGS` texts at most. */
   private readonly warned = new Set<string>();
-  /** The per-panel choice that a panel's header chip shows. */
+  /** The per-panel choice that the frame handle of a panel shows. */
   private choice: { id: string; def: Choice; label: string } | null = null;
 
   private root!: HTMLDivElement;
@@ -792,9 +776,9 @@ export class TychoViewerElement extends Base {
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
-  private addChips: HTMLElement[] = [];
-  /** The template of each chip of the Add panel group, with the elements that show its label. */
-  private addLabels: { template: Template; label: HTMLElement; caret: HTMLButtonElement }[] = [];
+  private addHandles: HTMLElement[] = [];
+  /** The template of each panel handle of the Add panel group, with the elements that show its label. */
+  private addLabels: { template: Template; label: HTMLElement }[] = [];
   private addButton: HTMLButtonElement | null = null;
   private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
@@ -806,7 +790,7 @@ export class TychoViewerElement extends Base {
     channel: { set(id: string): void } | null;
   } | null = null;
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
-  /** Ends the drag of a panel or a chip in progress without a drop. A drag must be ended when the panels are built again under it. */
+  /** Ends the drag of a panel or a panel handle in progress without a drop. A drag must be ended when the panels are built again under it. */
   private endDrag: (() => void) | null = null;
   /** Closes the export row when it is open, and returns whether it was open. */
   private closeExport: (() => boolean) | null = null;
@@ -1919,7 +1903,7 @@ export class TychoViewerElement extends Base {
         this.anchor = { index: this.playPosition(), time: performance.now() };
         this.refreshExport?.();
       });
-      cap.append(play, scrub, frame, speed);
+      cap.append(play, scrub, frame, withChevron(speed));
       let channel: { el: HTMLDivElement; set(id: string): void } | null = null;
       if (scene.clock.channels.length > 1) {
         channel = seg(
@@ -1952,7 +1936,7 @@ export class TychoViewerElement extends Base {
       });
       const next = iconButton('chevronRight', 'Next step', 'Next step');
       next.addEventListener('click', () => this.next());
-      stepsCap.append(prev, select, next);
+      stepsCap.append(prev, withChevron(select), next);
       this.footer.append(stepsCap);
       this.stepsCap = { root: stepsCap, prev, next, select };
     }
@@ -2068,7 +2052,7 @@ export class TychoViewerElement extends Base {
     const cap = capsule('Export', 'export');
     const button = el('button', 'disclose');
     button.type = 'button';
-    button.append(icon('download'), el('span', undefined, 'Export video'), icon('chevronDown', 'chev'));
+    button.append(icon('download'), el('span', undefined, 'Export video'), icon('chevronRight', 'chev'));
     const bar = el('div', 'exportbar');
     cap.appendChild(button);
     this.footer.appendChild(cap);
@@ -2225,7 +2209,7 @@ export class TychoViewerElement extends Base {
     });
     this.cancelExport = () => running?.abort();
     cancel.addEventListener('click', this.cancelExport);
-    bar.append(size, fps, loops, info, start, progress, cancel, close);
+    bar.append(withChevron(size), withChevron(fps), withChevron(loops), info, start, progress, cancel, close);
     this.footer.append(bar);
     this.exportParts.push(bar);
   }
@@ -2268,7 +2252,7 @@ export class TychoViewerElement extends Base {
       });
       select.addEventListener('change', () => write(select.value));
       const f = field();
-      f.appendChild(select);
+      f.appendChild(withChevron(select));
       return { el: f, showRange, sync: (scope) => void (select.value = String(current(scope))) };
     }
     if (control.kind === 'tabs' && v.kind === 'choice') {
@@ -2351,7 +2335,7 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
-  /** The per-panel choice that a panel header chip shows, i.e. the one that the frame of a declared panel reads, or else the first. */
+  /** The per-panel choice that the frame handle of a panel shows, i.e. the one that the frame of a declared panel reads, or else the first. */
   private templateChoice(): { id: string; def: Choice; label: string } | null {
     const scene = this.scene!;
     const choices = Object.entries(scene.inputs ?? {}).filter(([, v]) => v?.kind === 'choice' && v.scope === 'per_panel') as [string, Choice][];
@@ -2400,12 +2384,12 @@ export class TychoViewerElement extends Base {
   private buildAddGroup(): void {
     this.addEl.replaceChildren();
     const items = this.templates();
-    const group = el('div', 'chips');
+    const group = el('div', 'handles');
     group.appendChild(el('span', 'k', 'Add panel'));
-    this.addChips = [];
+    this.addHandles = [];
     this.addLabels = [];
     for (const t of items) {
-      const c = buildChip(t.label, 'menu');
+      const c = buildHandle(t.label, false);
       c.body.setAttribute('role', 'button');
       c.body.tabIndex = 0;
       c.body.setAttribute('aria-roledescription', 'draggable');
@@ -2417,17 +2401,15 @@ export class TychoViewerElement extends Base {
         ev.stopPropagation();
         this.addPanel(t);
       });
-      const caret = c.button!;
-      caret.addEventListener('click', () => this.openMenu(caret, this.chipEntries(t)));
       group.appendChild(c.root);
-      this.addChips.push(c.root);
-      this.addLabels.push({ template: t, label: c.label, caret });
+      this.addHandles.push(c.root);
+      this.addLabels.push({ template: t, label: c.label });
     }
     const fallback = el('button', 'btn');
     fallback.type = 'button';
     fallback.setAttribute('aria-haspopup', 'menu');
     fallback.setAttribute('aria-expanded', 'false');
-    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronDown', 'chev'));
+    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
     fallback.hidden = true;
     fallback.addEventListener('pointerdown', stop);
     fallback.addEventListener('click', () =>
@@ -2442,16 +2424,15 @@ export class TychoViewerElement extends Base {
     this.fitAddGroup();
   }
 
-  /** Writes the labels of the declared panels into the chips of the Add panel group, which stay, and closes a menu that names a panel. */
+  /** Writes the labels of the declared panels into the panel handles of the Add panel group, which stay, and closes the menu of the Add panel button. */
   private relabelAddGroup(): void {
     const templates = this.templates();
     let changed = false;
-    for (const [i, { template, label, caret }] of this.addLabels.entries()) {
+    for (const [i, { template, label }] of this.addLabels.entries()) {
       const text = templates[i]!.label;
       if (template.label === text) continue;
       template.label = text;
       label.textContent = text;
-      caret.setAttribute('aria-label', `${text}: placement`);
       changed = true;
     }
     if (!changed) return;
@@ -2459,31 +2440,20 @@ export class TychoViewerElement extends Base {
     this.fitAddGroup();
   }
 
-  /** Shows the Add panel chips on one line, or the single Add panel menu button when they would wrap. */
+  /** Shows the panel handles on one line, or the single Add panel menu button when they would wrap. */
   private fitAddGroup(): void {
     const group = this.addGroup;
     const button = this.addButton;
-    if (group === null || button === null || this.addChips.length < 2) return;
+    if (group === null || button === null || this.addHandles.length < 2) return;
     const focused = this.shadowRoot?.activeElement ?? null;
     group.hidden = false;
     button.hidden = true;
-    const first = this.addChips[0]!;
-    const last = this.addChips[this.addChips.length - 1]!;
+    const first = this.addHandles[0]!;
+    const last = this.addHandles[this.addHandles.length - 1]!;
     const wraps = last.offsetTop > first.offsetTop + first.offsetHeight / 2;
     group.hidden = wraps;
     button.hidden = !wraps;
     if (wraps && focused !== null && group.contains(focused)) button.focus();
-  }
-
-  /** The menu of a chip in the top bar, with Add panel, then Split right, Split below, and Replace for every panel. */
-  private chipEntries(t: Template): MenuEntry[] {
-    const scene = this.scene!;
-    return chipMenu(this.store!.state, (id) => this.panelName(id), MAX_PANELS).map((m) => ({
-      label: m.label,
-      disabled: m.disabled,
-      group: m.group,
-      run: () => this.store!.update((s) => withPlacement(scene, s, m.placement, t, MAX_PANELS, (id) => this.isTall(id))),
-    }));
   }
 
   private addPanel(t: Template): void {
@@ -2493,14 +2463,6 @@ export class TychoViewerElement extends Base {
   private isTall(pid: string): boolean {
     const r = this.panelDom.get(pid)?.host.getBoundingClientRect();
     return r !== undefined && r.width < r.height;
-  }
-
-  /** A shown panel's name in the menus, which is its declared panel when the scene declares several, then what its header chip shows. */
-  private panelName(pid: string): string {
-    const dom = this.panelDom.get(pid);
-    if (dom === undefined) return pid;
-    const chip = dom.chipLabel.textContent ?? '';
-    return dom.title.hidden ? chip || pid : `${dom.title.textContent ?? pid}, ${chip}`;
   }
 
   // menus
@@ -2514,16 +2476,10 @@ export class TychoViewerElement extends Base {
     menu.setAttribute('role', 'menu');
     const items: HTMLButtonElement[] = [];
     for (const e of entries) {
-      if (e.group && items.length > 0) {
-        const hr = el('hr');
-        hr.setAttribute('role', 'separator');
-        menu.appendChild(hr);
-      }
       const b = el('button', undefined, e.label);
       b.type = 'button';
       b.setAttribute('role', 'menuitem');
       b.tabIndex = -1;
-      b.disabled = e.disabled === true;
       b.addEventListener('click', () => {
         this.closeMenu(true);
         e.run();
@@ -2531,12 +2487,11 @@ export class TychoViewerElement extends Base {
       menu.appendChild(b);
       items.push(b);
     }
-    const live = items.filter((b) => !b.disabled);
     menu.addEventListener('pointerdown', stop);
     menu.addEventListener('keydown', (ev) => {
-      const i = live.indexOf(this.shadowRoot!.activeElement as HTMLButtonElement);
-      const n = live.length;
-      const go = (k: number) => live[((k % n) + n) % n]?.focus();
+      const i = items.indexOf(this.shadowRoot!.activeElement as HTMLButtonElement);
+      const n = items.length;
+      const go = (k: number) => items[((k % n) + n) % n]?.focus();
       if (ev.key === 'ArrowDown') go(i + 1);
       else if (ev.key === 'ArrowUp') go(i - 1);
       else if (ev.key === 'Home') go(0);
@@ -2567,7 +2522,7 @@ export class TychoViewerElement extends Base {
         if (focus) anchor.focus();
       },
     };
-    live[0]?.focus();
+    items[0]?.focus();
   }
 
   private closeMenu(focus: boolean): void {
@@ -2610,14 +2565,14 @@ export class TychoViewerElement extends Base {
       const f = Object.hasOwn(scene.frames, frame) ? scene.frames[frame] : undefined;
       const frameLabel = f?.label ?? frame;
       dom.title.textContent = declared.label ?? panel.panel;
-      // the frame chip already names a panel whose title is empty or repeats the label of its frame
+      // the frame handle already names a panel whose title is empty or repeats the label of its frame
       dom.title.hidden = declaredCount < 2 || dom.title.textContent === '' || dom.title.textContent === frameLabel;
       const vf = declared.frame;
       const framedBy = typeof vf === 'string' ? null : vf.input;
       if (choice !== null && dom.select !== null) {
         const value = String(this.panelValue(scope, choice.id));
         dom.select.value = value;
-        setText(dom.chipLabel, choice.def.labels?.[choice.def.values.indexOf(value)] ?? value);
+        setText(dom.handleLabel, choice.def.labels?.[choice.def.values.indexOf(value)] ?? value);
         dom.meta.textContent = frameLabel;
         // a panel control over the frame already shows it
         dom.meta.hidden =
@@ -2627,7 +2582,7 @@ export class TychoViewerElement extends Base {
               (c) => c.kind !== 'playback' && c.kind !== 'action' && c.input === framedBy && inputDef(scene, framedBy)?.scope === 'per_panel',
             ));
       } else {
-        setText(dom.chipLabel, frameLabel);
+        setText(dom.handleLabel, frameLabel);
         dom.meta.hidden = true;
       }
       dom.close.hidden = Object.keys(st.panels).length < 2;
@@ -2690,10 +2645,10 @@ export class TychoViewerElement extends Base {
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = this.choice;
-    const chip = buildChip('', choice === null ? 'none' : 'select');
-    chip.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
-    if (choice !== null && chip.select !== null) {
-      const select = chip.select;
+    const handle = buildHandle('', choice !== null);
+    handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
+    if (choice !== null && handle.select !== null) {
+      const select = handle.select;
       select.setAttribute('aria-label', choice.label);
       choice.def.values.forEach((value, i) => {
         const o = el('option', undefined, choice.def.labels?.[i] ?? value);
@@ -2718,8 +2673,8 @@ export class TychoViewerElement extends Base {
     home.addEventListener('click', () => this.fitPanel(pid));
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
-    header.append(title, chip.root, meta, pc, el('span', 'sp'), home, close);
-    header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, chip.root));
+    header.append(title, handle.root, meta, pc, el('span', 'sp'), home, close);
+    header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
     this.panelsEl.appendChild(host);
     this.panelDom.set(pid, {
@@ -2727,9 +2682,9 @@ export class TychoViewerElement extends Base {
       body,
       header,
       title,
-      chip: chip.root,
-      chipLabel: chip.label,
-      select: chip.select,
+      handle: handle.root,
+      handleLabel: handle.label,
+      select: handle.select,
       meta,
       close,
       readouts,
@@ -2815,18 +2770,18 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  private startResize(ev: PointerEvent, path: string, handle: HTMLDivElement): void {
+  private startResize(ev: PointerEvent, path: string, gutter: HTMLDivElement): void {
     const g = this.gutters.find((x) => x.path === path);
     if (!g || ev.button !== 0) return;
     ev.preventDefault();
-    handle.classList.add('active');
-    handle.setPointerCapture(ev.pointerId);
+    gutter.classList.add('active');
+    gutter.setPointerCapture(ev.pointerId);
     const move = (e: PointerEvent) => {
       const r = this.panelArea.getBoundingClientRect();
       const ratio = ratioAt(g, e.clientX - r.left, e.clientY - r.top, GUTTER);
       this.store!.update((s) => withLayout(s, withRatio(s.layout, path, ratio)));
     };
-    follow(handle, move, () => handle.classList.remove('active'));
+    follow(gutter, move, () => gutter.classList.remove('active'));
   }
 
   // colorbars, one of which can set a parameter input
@@ -2894,7 +2849,7 @@ export class TychoViewerElement extends Base {
     const hi = el('span');
     const lo = el('span');
     ticks.append(hi, lo);
-    body.append(grad, ticks);
+    body.append(ticks, grad);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
     // a pointer may move several times between two animation frames, and a page may compute an orbit at each event `tycho-input`
@@ -2956,7 +2911,7 @@ export class TychoViewerElement extends Base {
 
   // drag and drop, with pointer events so that it works on touch
 
-  private startDrag(ev: PointerEvent, payload: DragPayload, handle: HTMLElement, chip: HTMLElement): void {
+  private startDrag(ev: PointerEvent, payload: DragPayload, capture: HTMLElement, handle: HTMLElement): void {
     if (ev.button !== 0 || this.store === null) return;
     ev.preventDefault();
     this.closeMenu(false);
@@ -2966,17 +2921,17 @@ export class TychoViewerElement extends Base {
     const shadow = this.shadowRoot!;
     let ghost: HTMLElement | null = null;
     let target: { id: string; zone: DropZone } | null = null;
-    handle.setPointerCapture(ev.pointerId);
+    capture.setPointerCapture(ev.pointerId);
     const clear = () => {
       for (const d of this.panelDom.values()) d.drop.hidden = true;
     };
     const move = (e: PointerEvent) => {
       if (!ghost) {
         if (Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
-        ghost = chip.cloneNode(true) as HTMLElement;
+        ghost = handle.cloneNode(true) as HTMLElement;
         ghost.classList.add('ghost');
         this.root.appendChild(ghost);
-        chip.classList.add('source');
+        handle.classList.add('source');
         this.root.classList.add('dragging');
       }
       ghost.style.left = `${e.clientX}px`;
@@ -2998,12 +2953,12 @@ export class TychoViewerElement extends Base {
         zone === 'left' ? '0 50% 0 0' : zone === 'right' ? '0 0 0 50%' : zone === 'top' ? '0 0 50% 0' : zone === 'bottom' ? '50% 0 0 0' : '0';
       setText(dom.dropLabel, dropText(payload, zone));
     };
-    this.endDrag = follow(handle, move, (released) => {
+    this.endDrag = follow(capture, move, (released) => {
       this.endDrag = null;
       clear();
       const dragged = ghost !== null;
       ghost?.remove();
-      chip.classList.remove('source');
+      handle.classList.remove('source');
       this.root.classList.remove('dragging');
       if (!released) return;
       if (!dragged) {

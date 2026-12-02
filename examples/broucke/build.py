@@ -65,7 +65,7 @@ FRAMES = {
     "inertial-m2": (("ξ₂", "η₂", "ζ₂"), "cividis"),
 }
 # each declared panel maps to its frame and its label, which equals the label of the frame, hence a panel header
-# shows the frame chip alone
+# shows the frame handle alone
 PANELS = {
     "pulsating": ("rotating-pulsating", "rotating-pulsating"),
     "inertial": ("barycentric-inertial", "barycentric inertial"),

@@ -53,6 +53,8 @@ interface PanelBoxes {
   body: Box;
   head: Box;
   bars: Box[];
+  /** The title, the bar, the column of end numbers, and the marker of each colorbar. */
+  parts: { title: Box; bar: Box; ends: Box; mark: Box }[];
   labels: { text: string; kind: string; box: Box }[];
 }
 
@@ -114,6 +116,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         body: box(p.querySelector('.pbody')),
         head: box(p.querySelector('.pheader')),
         bars: [...p.querySelectorAll('.cbar')].map(box),
+        parts: [...p.querySelectorAll('.cbar')].map((c) => ({
+          title: box(c.querySelector('.cbar-t')),
+          bar: box(c.querySelector('.cbar-g')),
+          ends: box(c.querySelector('.cbar-n')),
+          mark: box(c.querySelector('.cbar-g i')),
+        })),
         labels: [...p.querySelectorAll('.labels > span')].filter((s) => !s.hidden).map((s) => ({
           text: s.textContent,
           kind: s.style.fontSize === '13px' ? 'title' : /^[−\\d.]+$/.test(s.textContent) ? 'tick' : 'body',
@@ -141,6 +149,26 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
           }
         }
       }
+    },
+    60000,
+  );
+
+  it.each(sizes)(
+    'writes the end numbers of every colorbar on the left of its bar and clear of its marker, under a title over the bar, at %i by %i',
+    async (width, height) => {
+      let seen = 0;
+      for (const p of await boxes(width, height, 16)) {
+        p.parts.forEach((c, i) => {
+          const at = `${p.panel}: colorbar ${JSON.stringify(c)}, whole ${JSON.stringify(p.bars[i])}`;
+          expect(c.bar.right, at).toBeGreaterThanOrEqual(p.bars[i]!.right - 0.5);
+          // the marker is a triangle drawn from the left edge of its box
+          expect(c.ends.right, at).toBeLessThanOrEqual(c.mark.left);
+          expect(c.title.bottom, at).toBeLessThanOrEqual(c.bar.top);
+          expect(c.title.left < c.bar.right && c.bar.left < c.title.right, at).toBe(true);
+          seen++;
+        });
+      }
+      expect(seen).toBeGreaterThan(0);
     },
     60000,
   );

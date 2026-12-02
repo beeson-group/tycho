@@ -127,7 +127,7 @@ def build(out_dir: Path, *, write_page: bool = True, runtime: str | None = None)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=HERE, help="directory for zeta.tys, zeta.tyd, and zeta.html")
     parser.add_argument("--no-page", action="store_true", help="write the scene and the container without the page")
     args = parser.parse_args(argv)

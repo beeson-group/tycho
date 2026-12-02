@@ -203,7 +203,7 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, default=HERE / "broucke-input.tyd", help="the input container from the GitHub Release")
     parser.add_argument("--out", type=Path, default=HERE, help="the directory to write broucke.tys, broucke.tyd, and broucke.html into")
     parser.add_argument("--members", type=int, default=None, help="keep 3N members per family for a quick run")

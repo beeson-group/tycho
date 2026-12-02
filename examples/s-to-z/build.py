@@ -597,7 +597,7 @@ def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, runtim
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=HERE, help="directory for s-to-z.tys, s-to-z.tyd, and s-to-z.html")
     parser.add_argument("--no-page", action="store_true", help="write scene and container without standalone HTML")
     parser.add_argument("--slide", action="store_true", help="write the minimal talk-slide variant s-to-z-slide.html")

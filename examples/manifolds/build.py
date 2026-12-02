@@ -221,7 +221,7 @@ def build(input_path: Path, out_dir: Path, arcs_per_leg: int | None, write_page:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, default=HERE / "manifolds-input.tyd", help="the input container from the GitHub Release")
     parser.add_argument(
         "--out", type=Path, default=HERE, help="the directory to write manifolds.tys, manifolds.tyd, and manifolds.html into"

@@ -51,8 +51,8 @@ const CHART =
 // that a zoom shows
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
-// the zoom of a drag with the right button, as the logarithm of its factor per pixel
-const ZOOM_DRAG = 0.005;
+// the zoom of a drag with the right button, as the logarithm of its factor per pixel. as in a panel of the viewer, 100 px zoom by two
+const ZOOM_DRAG = Math.LN2 / 100;
 
 /**
  * The name of each type of bifurcation that the page marks. The period-doubling, -tripling, and -quadrupling bifurcations that

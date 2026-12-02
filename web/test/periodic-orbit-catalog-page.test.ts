@@ -790,7 +790,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
           expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
           expect(panned.width).toBeCloseTo(dragged.width, 6);
-          // the right button zooms about the place where it went down, in by a drag upward and out by a drag downward
+          // the right button zooms about the place where it went down, by a factor of two for 100 px, in by a drag upward and out by a drag downward
           const right = async (dy: number): Promise<Look> => {
             await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
             await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
@@ -799,9 +799,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           const closer = await right(-100);
           expect(closer.member).toBe(dragged.member);
-          expect(closer.width / panned.width).toBeCloseTo(Math.exp(0.5), 3);
-          expect(closer.height / panned.height).toBeCloseTo(Math.exp(0.5), 3);
-          for (const [k, from] of [mx - left, my - top].entries()) expect(closer.spot[k]! - from).toBeCloseTo(Math.exp(0.5) * (panned.spot[k]! - from), 1);
+          expect(closer.width / panned.width).toBeCloseTo(2, 3);
+          expect(closer.height / panned.height).toBeCloseTo(2, 3);
+          for (const [k, from] of [mx - left, my - top].entries()) expect(closer.spot[k]! - from).toBeCloseTo(2 * (panned.spot[k]! - from), 1);
           const farther = await right(100);
           expect(farther.width).toBeCloseTo(panned.width, 3);
           for (const k of [0, 1]) expect(farther.spot[k]!).toBeCloseTo(panned.spot[k]!, 1);

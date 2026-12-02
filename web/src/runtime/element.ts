@@ -284,7 +284,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
 /* the camera switch shows the name of the camera and a chevron under a native select at opacity 0, as the caret of a handle does */
-.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 4px 0 6px;
+.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; height: 24px; padding: 0 4px 0 6px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; min-width: 0; }
 .pheader .cam:hover { background: var(--raised); }
 .pheader .cam .slot { overflow: hidden; }

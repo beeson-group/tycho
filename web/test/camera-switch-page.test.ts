@@ -67,7 +67,7 @@ describe.skipIf(chromePath === null)('the camera switch of a panel', () => {
       writeFileSync(
         join(dir, name),
         `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
-html, body { margin: 0; height: 100%; background: #000; }
+html, body { margin: 0; height: 100%; background: #000; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
 <tycho-viewer theme="dark" ${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>

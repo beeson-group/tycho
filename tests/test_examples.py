@@ -103,6 +103,22 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert int(np.diff(container.array("family-7-periapsis/offsets")).max()) <= 480
 
 
+@pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
+def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_without_titles(tmp_path):
+    jsonschema = pytest.importorskip("jsonschema")
+    build = _example("broucke")
+    page = build.build(BROUCKE_INPUT, tmp_path, 1, True, preview=True, runtime="")
+    assert page == tmp_path / "broucke-preview.html"
+    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in page.read_text(encoding="utf-8")
+    assert build.PHONE_COLORBARS in page.read_text(encoding="utf-8")
+    assert "::part(colorbars-inertial-m2) { display: flex; }" in build.PHONE_COLORBARS
+    doc = json.loads((tmp_path / "broucke-preview.tys").read_text())
+    jsonschema.Draft202012Validator(SCHEMA).validate(doc)
+    assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
+    assert all(frame["axes"] == ["", "", ""] for frame in doc["frames"].values())
+    assert sorted(doc["panels"]) == sorted(build.PANELS)
+
+
 def _lines(out, panel: str, layer: int) -> list[int]:
     return [len(m["line"]) for m in out["panels"][panel]["layers"][layer]["members"]]
 
@@ -183,6 +199,21 @@ def test_manifolds_slide_variant_holds_the_halo_alone_in_two_stacked_panels(tmp_
     assert {layer["color"] for layer in trajectory_layers} == set(build.SLIDE_COLORS["light"].values())
 
 
+@pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
+def test_the_manifolds_preview_keeps_the_orbit_tabs_and_the_playback_bar_alone(tmp_path):
+    jsonschema = pytest.importorskip("jsonschema")
+    build = _example("manifolds")
+    page = build.build(MANIFOLDS_INPUT, tmp_path, 3, True, preview=True, runtime="")
+    assert page == tmp_path / "manifolds-preview.html"
+    assert '<tycho-viewer kiosk-phone autoplay minimal="slide">' in page.read_text(encoding="utf-8")
+    doc = json.loads((tmp_path / "manifolds-preview.tys").read_text())
+    jsonschema.Draft202012Validator(SCHEMA).validate(doc)
+    assert len(doc["trajectory_sets"]) == 15
+    assert [doc.get(k) for k in ("title", "readouts")] == [None, None]
+    assert [(c["kind"], c.get("input")) for c in doc["controls"]] == [("tabs", "case"), ("tabs", "frame"), ("playback", None)]
+    assert all("highlight" not in layer for layer in doc["panels"]["main"]["layers"])
+
+
 def test_board_example_builds_a_page_with_a_board_on_the_earth_moon_rotating_frame(tmp_path):
     jsonschema = pytest.importorskip("jsonschema")
     build = _example("board")
@@ -256,6 +287,14 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
         assert "roc" not in surfs[0]
     slide_html = slide_html_path.read_text(encoding="utf-8")
     assert '<tycho-viewer minimal="slide">' in slide_html
+
+    preview_path = build.build(tmp_path, write_page=True, preview=True, runtime=runtime)
+    assert preview_path == tmp_path / "s-to-z-preview.html"
+    assert '<tycho-viewer kiosk="picker">' in preview_path.read_text(encoding="utf-8")
+    preview_doc = json.loads((tmp_path / "s-to-z-preview.tys").read_text(encoding="utf-8"))
+    jsonschema.validate(preview_doc, SCHEMA)
+    assert "title" not in preview_doc
+    assert {k: v for k, v in preview_doc.items() if k != "generator"} == {k: v for k, v in slide_doc.items() if k != "generator"}
 
 
 def test_zeta_example_builds_a_valid_scene(tmp_path):

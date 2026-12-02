@@ -143,6 +143,7 @@ function bifurcationTip(bifurcation) {
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
 const catalog = new Catalog(container);
 const phone = matchMedia(PHONE);
+const preview = document.documentElement.hasAttribute('data-preview');
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
 const view = {
@@ -1644,7 +1645,8 @@ function applyTheme() {
 }
 
 function makeViewer() {
-  const made = el('tycho-viewer', { theme: view.theme, noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) });
+  const kept = preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
+  const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
   const seek = made.seek.bind(made);
   made.seek = (t) => {

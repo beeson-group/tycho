@@ -28,27 +28,37 @@ PANELS = {
     "inertial-m2": ("inertial-m2", "inertial, centered on m2"),
 }
 BRANCHES = [("periapsis", 0.0), ("apoapsis", float(np.pi))]
+PHONE_COLORBARS = (
+    "@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {\n"
+    "  tycho-viewer::part(colorbars) { display: none; }\n"
+    "  tycho-viewer::part(colorbars-inertial-m2) { display: flex; }\n"
+    "}\n"
+)
 CHANNELS = ("true_anomaly", "rho", "time")
 PARAMETERS = ("eccentricity", "period", "closure_error")
+TITLE = "Broucke families in the elliptic restricted three-body problem"
 SAMPLES = 480
 FRAME_COUNT = 480
 
 
-def declare_frames(scene: ty.Scene):
-    pulsating = scene.frame("rotating-pulsating", label="rotating-pulsating", axes=FRAMES["rotating-pulsating"][0], unit="DU")
-    rotating = scene.frame("rotating", label="rotating", axes=FRAMES["rotating"][0], unit="DU", parent=pulsating, scale=ty.channel("rho"))
+def declare_frames(scene: ty.Scene, titled: bool = True):
+    def axes(frame: str):
+        return FRAMES[frame][0] if titled else ("", "", "")
+
+    pulsating = scene.frame("rotating-pulsating", label="rotating-pulsating", axes=axes("rotating-pulsating"), unit="DU")
+    rotating = scene.frame("rotating", label="rotating", axes=axes("rotating"), unit="DU", parent=pulsating, scale=ty.channel("rho"))
     inertial = scene.frame(
         "barycentric-inertial",
         label="barycentric inertial",
-        axes=FRAMES["barycentric-inertial"][0],
+        axes=axes("barycentric-inertial"),
         unit="DU",
         parent=rotating,
         rotation=ty.rotation("z", ty.channel("true_anomaly")),
     )
     m1 = scene.body("m1", frame=pulsating, position=[-ty.attr("mu"), 0.0, 0.0], label="m1", color="#e69f00")
     m2 = scene.body("m2", frame=pulsating, position=[1 - ty.attr("mu"), 0.0, 0.0], label="m2", color="#56b4e9")
-    scene.frame("inertial-m1", label="inertial, centered on m1", axes=FRAMES["inertial-m1"][0], unit="DU", parent=inertial, origin=m1)
-    scene.frame("inertial-m2", label="inertial, centered on m2", axes=FRAMES["inertial-m2"][0], unit="DU", parent=inertial, origin=m2)
+    scene.frame("inertial-m1", label="inertial, centered on m1", axes=axes("inertial-m1"), unit="DU", parent=inertial, origin=m1)
+    scene.frame("inertial-m2", label="inertial, centered on m2", axes=axes("inertial-m2"), unit="DU", parent=inertial, origin=m2)
     return pulsating, m1, m2
 
 
@@ -80,11 +90,13 @@ def read_input(path: Path) -> ty.Container:
     return ty.Container(data)
 
 
-def build(input_path: Path, out_dir: Path, members_per_family: int | None, write_page: bool) -> None:
+def build(
+    input_path: Path, out_dir: Path, members_per_family: int | None, write_page: bool, preview: bool = False, runtime: str | None = None
+) -> Path:
     source = read_input(input_path)
     meta = source.meta.get("sets", {})
-    scene = ty.Scene(title="Broucke families in the elliptic restricted three-body problem")
-    pulsating, m1, m2 = declare_frames(scene)
+    scene = ty.Scene(title=None if preview else TITLE)
+    pulsating, m1, m2 = declare_frames(scene, titled=not preview)
     frames = list(FRAMES)
 
     t0 = time.time()
@@ -163,28 +175,40 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
             ty.split("col", 0.5, "inertial-m1", "inertial-m2"),
         )
     )
-    scene.tabs(family, label="family")
-    scene.tabs(branch, label="branch")
-    scene.slider(e, label="eccentricity", domain=members_of)
-    scene.playback()
-    scene.readout(
-        "caption",
-        "e = ",
-        {"parameter": "eccentricity", "digits": 4},
-        ", period ",
-        {"parameter": "period", "digits": 5},
-        " rad, closure error ",
-        {"parameter": "closure_error", "digits": 2},
-        " DU, mu = ",
-        {"attr": "mu", "digits": 6},
-    )
+    if not preview:
+        scene.tabs(family, label="family")
+        scene.tabs(branch, label="branch")
+        scene.slider(e, label="eccentricity", domain=members_of)
+        scene.playback()
+        scene.readout(
+            "caption",
+            "e = ",
+            {"parameter": "eccentricity", "digits": 4},
+            ", period ",
+            {"parameter": "period", "digits": 5},
+            " rad, closure error ",
+            {"parameter": "closure_error", "digits": 2},
+            " DU, mu = ",
+            {"attr": "mu", "digits": 6},
+        )
 
+    name = "broucke-preview" if preview else "broucke"
     out_dir.mkdir(parents=True, exist_ok=True)
-    scene.write(out_dir / "broucke.tys", out_dir / "broucke.tyd")
-    print(f"wrote {out_dir / 'broucke.tyd'} ({(out_dir / 'broucke.tyd').stat().st_size / 1e6:.1f} MB) in {time.time() - t0:.0f} s")
+    scene.write(out_dir / f"{name}.tys", out_dir / f"{name}.tyd")
+    print(f"wrote {out_dir / f'{name}.tyd'} ({(out_dir / f'{name}.tyd').stat().st_size / 1e6:.1f} MB) in {time.time() - t0:.0f} s")
+    page = out_dir / f"{name}.html"
     if write_page:
-        sizes = scene.write_html(out_dir / "broucke.html")
-        print(f"wrote {out_dir / 'broucke.html'} ({sizes['page'] / 1e6:.1f} MB)")
+        sizes = scene.write_html(
+            page,
+            title=TITLE,
+            kiosk="panels gradients" if preview else False,
+            kiosk_phone="gradients" if preview else False,
+            runtime=runtime,
+        )
+        if preview:
+            page.write_text(page.read_text(encoding="utf-8").replace("</style>", PHONE_COLORBARS + "</style>", 1), encoding="utf-8")
+        print(f"wrote {page} ({sizes['page'] / 1e6:.1f} MB)")
+    return page
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -193,8 +217,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=HERE, help="the directory to write broucke.tys, broucke.tyd, and broucke.html into")
     parser.add_argument("--members", type=int, default=None, help="keep 3N members per family for a quick run")
     parser.add_argument("--no-page", action="store_true", help="write the two files without the HTML page")
+    parser.add_argument("--preview", action="store_true", help="write the variant for the preview on a website, broucke-preview.html")
     args = parser.parse_args(argv)
-    build(args.input, args.out, args.members, not args.no_page)
+    build(args.input, args.out, args.members, not args.no_page, args.preview)
 
 
 if __name__ == "__main__":

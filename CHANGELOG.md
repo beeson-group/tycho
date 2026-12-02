@@ -20,6 +20,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `<tycho-viewer noexport>` leaves the Export video capsule out of the footer, and keeps every other control (#106). The method `exportVideo` stays available to the scripts of the page.
 - A colormap may be given as a list of at least two colors, wherever the scene format takes the name of a colormap (#96). The viewer interpolates between the colors at equal steps, the colorbar shows their gradient, and `colormap` and `colormapCss` take the list for a host page. In pytycho, e.g. `{"colormap": ["#004552", "#56d0cc", "#ccf1eb"], "parameter": "e"}` colors a family by a map of the page's own.
 - A page around the viewer gets the icons of the viewer from the runtime with `icon(name)`, i.e. `tycho.icon(name)` in the IIFE bundle (#115). The new icons `info`, a circled "i", and `settings`, a cog, are meant for such a page. The page sets the width and the height of an icon in its stylesheet, and the icon is drawn in the text color.
+- The new icon `magnifier`, a lens, is shown by a page beside a magnification factor, e.g. `tycho.icon('magnifier')` beside the caption ×8 of a picture magnified eight times.
 
 ### Changed
 

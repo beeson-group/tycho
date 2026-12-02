@@ -1,8 +1,7 @@
 # Gallery
 
-Each page here but the periodic orbit catalog and the Riemann zeta function is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
-The page is built for each release, attached as a file to its [GitHub Release](https://github.com/beeson-group/tycho/releases), and copied into this site when the site is built.
-The page thus always matches the release whose runtime wrote it.
+Each page but the catalog and the zeta function is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`.
+The pages are built for each release, attached to its [GitHub Release](https://github.com/beeson-group/tycho/releases), and copied into this site.
 
 ::::{grid} 1
 :gutter: 4
@@ -56,30 +55,29 @@ The page is not part of this build of the documentation. It is attached to each 
 
 :::{grid-item-card} Invariant manifolds of Earth–Moon periodic orbits, in 3D
 
-Three periodic orbits of the Earth–Moon circular restricted three-body problem are shown on this page, an L1 halo orbit and the L1 and L2 Lyapunov orbits, each with its stable and unstable manifolds on both sides.
-Each of the four legs of an orbit holds 40 arcs that leave or reach the orbit along one period, propagated for 8 TU (the time unit of the problem) with PyDyLAN.
+The page shows an L1 halo orbit and the L1 and L2 Lyapunov orbits of the Earth–Moon circular restricted three-body problem, each with its stable and unstable manifolds.
+Each leg of a manifold holds 40 arcs, propagated for 8 TU with PyDyLAN.
 
-One declared panel is shown twice, in the rotating frame and in the barycentric inertial frame, under a 3d camera, which can be turned by hand.
-The clock is in epoch mode on one absolute time, hence every arc is drawn where it is at the same instant.
-A stable arc grows toward the orbit and an unstable arc away from it, over 20 seconds of a 24-second loop, and the arcs are held whole for the last 4 seconds.
-Each arc is drawn only from where it is 0.02 DU (about 7700 km) from its orbit, since closer in the 40 arcs of a leg are drawn over the orbit as one bright band.
-The halo orbit is nearly flat, hence the drawing is stretched by a factor of 5 along z, as is shown in the title of the z axis, and the camera is turned by 60° about z over each loop.
-The controls of the page are the following.
+One declared panel is shown in the rotating and in the barycentric inertial frame, under a 3d camera.
+The clock is in epoch mode, hence every arc is drawn where it is at the same instant.
+The arcs grow over 20 seconds of a 24-second loop and are held whole for the last 4.
+Each arc starts 0.02 DU (about 7700 km) from its orbit, since closer in the 40 arcs of a leg merge into one band.
+The halo orbit is nearly flat, hence z is stretched by a factor of 5, as the title of the z axis shows.
 
 - Tabs pick the orbit and the frame.
-- Two toggles show and hide the stable and the unstable manifolds.
-- The slider picks one arc by the time at which it leaves or reaches the orbit, and this arc is drawn brighter.
+- Two toggles show the stable and the unstable manifolds.
+- The slider picks the arc drawn brighter, by the time at which it leaves or reaches the orbit.
 
 ```{only} manifolds_page and manifolds_poster
 <a href="examples/manifolds.html"><img class="tycho-poster" src="examples/manifolds.png" alt="A still of the manifolds page"></a>
 ```
 
 ```{only} manifolds_page
-[Open the manifolds page](site:examples/manifolds.html). The interactive page has a size of {{ manifolds_size }}, about {{ manifolds_transfer }} to download in compressed form, and it opens separately.
+[Open the manifolds page](site:examples/manifolds.html), of {{ manifolds_size }} or {{ manifolds_transfer }} compressed.
 ```
 
 ```{only} not manifolds_page
-The page is not part of this build of the documentation. It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.2.0, and you can also build it from its input file, as the [README of the example](https://github.com/beeson-group/tycho/tree/main/examples/manifolds) describes.
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and its [README](https://github.com/beeson-group/tycho/tree/main/examples/manifolds) describes how to build it.
 ```
 ```{card-footer}
 [`examples/manifolds/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/manifolds/build.py)
@@ -88,28 +86,24 @@ The page is not part of this build of the documentation. It is attached to each 
 
 :::{grid-item-card} Continuous-to-discrete complex domains, s to z
 
-This page walks from the continuous Laplace domain to the discrete Z-domain over a 32-second timeline.
-Stable, unstable, and marginal regions of the s-plane morph under `z = exp(s * T)` into the interior, exterior, and unit circle of the z-plane.
-Two panels then appear side by side under 3d cameras to show the continuous Laplace and causal impulse-invariant Z-transform magnitude surfaces together with Fourier transform (FT), discrete-time Fourier transform (DTFT), Fourier series (FS), and discrete Fourier transform (DFT) slices.
-The controls of the page are the following.
+The page morphs the s-plane into the z-plane under `z = exp(s * T)` over a 32-second timeline, taking the stable, unstable, and marginal regions to the interior, exterior, and unit circle.
+Two 3d panels then show the magnitude surfaces of the Laplace and of the impulse-invariant Z-transform, with slices of the Fourier transform, the DTFT, the Fourier series, and the DFT.
 
-- Sliders set the sampling period `T` and discrete sample count `N`, and a button replays the conformal morph.
-- A select chooses the pole-zero preset, and tabs choose a linear or a logarithmic scale of the magnitude.
-- Toggles show and hide the stability regions, aliasing strips, causal region of convergence (ROC), continuous and discrete Fourier slices, and the time-domain signal.
-- In the pole-zero picker, poles and zeros of the s-plane are moved, added, and removed, and both magnitude surfaces and the time-domain response follow.
+- Sliders set the sampling period `T` and the sample count `N`, and a button replays the morph.
+- A select picks a pole-zero preset, and tabs pick a linear or a logarithmic magnitude.
+- Toggles show the stability regions, the aliasing strips, the causal region of convergence, the Fourier slices, and the signal in time.
+- Poles and zeros are moved, added, and removed in the picker, and the surfaces and the response follow.
 
 ```{only} s_to_z_page and s_to_z_poster
 <a href="examples/s-to-z.html"><img class="tycho-poster" src="examples/s-to-z.png" alt="A still of the complex domains page"></a>
 ```
 
 ```{only} s_to_z_page
-[Open the complex domains page](site:examples/s-to-z.html).
-The interactive page has a size of {{ s_to_z_size }}, about {{ s_to_z_transfer }} to download in compressed form, and it opens separately.
+[Open the complex domains page](site:examples/s-to-z.html), of {{ s_to_z_size }} or {{ s_to_z_transfer }} compressed.
 ```
 
 ```{only} not s_to_z_page
-The page is not part of this build of the documentation.
-It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it directly from `examples/s-to-z/build.py` without extra input files.
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and `examples/s-to-z/build.py` builds it without input files.
 ```
 ```{card-footer}
 [`examples/s-to-z/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/s-to-z/build.py)
@@ -151,28 +145,25 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 
 :::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN
 
-This page holds the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html), in seven systems of the circular restricted three-body problem, from Sun-Earth to Saturn-Titan.
-Each orbit is stored as its initial state in the rotating frame, with its period, its stability index, and its source, which is JPL or PyDyLAN.
-Where a family of JPL's catalog ends early, members computed with PyDyLAN continue it.
-The page integrates the orbits that it shows.
+The page holds the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, from Sun–Earth to Saturn–Titan.
+Each orbit is stored as its initial state, period, stability index, and source.
+Families that end early in the catalog are continued with PyDyLAN.
+Every branch is thinned to at most 1000 members, and mirror images such as the southern halo orbits are computed in the page.
 
-The page is one HTML file, but it is not written by {meth}`Scene.write_html <pytycho.Scene.write_html>`.
-Its script `build.py` writes the catalog, the runtime, and the module of the page into the file, and the page hands the orbits to a `<tycho-viewer>` with `loadArrays`.
-Every family branch is thinned to at most 1000 members, at equal steps along the family.
-A branch that is the mirror image of another one, such as the southern halo orbits, is not stored, and the page computes it.
+The page is not written by {meth}`Scene.write_html <pytycho.Scene.write_html>`.
+Its `build.py` writes the catalog, the runtime, and a module into one file.
+The orbits shown are integrated in the page and handed to a `<tycho-viewer>` with `loadArrays`.
 
 ```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
 <a href="examples/periodic-orbit-catalog.html"><img class="tycho-poster" src="examples/periodic-orbit-catalog.png" alt="A still of the periodic orbit catalog page"></a>
 ```
 
 ```{only} periodic_orbit_catalog_page
-[Open the periodic orbit catalog page](site:examples/periodic-orbit-catalog.html).
-The interactive page has a size of {{ periodic_orbit_catalog_size }}, about {{ periodic_orbit_catalog_transfer }} to download in compressed form, and it opens separately.
+[Open the periodic orbit catalog page](site:examples/periodic-orbit-catalog.html), of {{ periodic_orbit_catalog_size }} or {{ periodic_orbit_catalog_transfer }} compressed.
 ```
 
 ```{only} not periodic_orbit_catalog_page
-The page is not part of this build of the documentation.
-It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it from its input file, as the [README of the example](https://github.com/beeson-group/tycho/tree/main/examples/periodic-orbit-catalog) describes.
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and its [README](https://github.com/beeson-group/tycho/tree/main/examples/periodic-orbit-catalog) describes how to build it.
 ```
 ```{card-footer}
 [`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)

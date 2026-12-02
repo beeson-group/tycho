@@ -587,10 +587,14 @@ test('keep both of a word in one of two paragraphs on a line duplicates only the
   assert.ok(balanced(out), out);
 });
 
-test('keep both is refused where it would copy an untouched block of the edited element, and kept where it copies inline markup', () => {
+test('keep both is refused where it would copy an untouched block or media element of the edited element, and kept where it copies inline markup', () => {
   const nested = '<section>\n<ul>\n  <li>Point original\n    <ul>\n      <li>Untouched sub-point</li>\n    </ul>\n  </li>\n</ul>\n</section>';
   const column = '<section>\n<div class="col">original <p>Untouched</p></div>\n</section>';
-  for (const base of [nested, column]) {
+  const video = '<section>\n<div class="col">Point original\n  <video src="media/Untouched.mp4" data-autoplay muted></video>\n</div>\n</section>';
+  const viewer = '<section>\n<div class="col">Point original\n  <tycho-viewer src="media/Untouched.json"></tycho-viewer>\n</div>\n</section>';
+  const svg = '<section>\n<ul>\n<li>Point original <svg viewBox="0 0 10 10"><title>Untouched</title><path d="M0 0L10 10"/></svg></li>\n</ul>\n</section>';
+  const image = '<section>\n<div class="col">Point original\n  <img src="media/Untouched.png">\n</div>\n</section>';
+  for (const base of [nested, column, video, viewer, svg, image]) {
     const mine = base.replace('original', 'origami');
     const theirs = base.replace('original', 'origins');
     const groups = conflictGroups(fakeClient, base, mine, theirs);

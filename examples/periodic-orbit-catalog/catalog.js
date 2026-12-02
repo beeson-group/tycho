@@ -1,34 +1,12 @@
-// The catalog of periodic orbits of the circular restricted three-body problem (CR3BP) as one module: the members of every family
-// branch, the equations of motion, the integrator, the choice of a family and a member per slot, the units, and the CSV text. The
-// DOM is not used here and nothing is imported, so that another page can import the module. Its interface is described in README.md,
-// next to this file.
-//
-// Every state is x, y, z, vx, vy, vz in the nondimensional rotating frame, with the primary at -mu and the secondary at 1 - mu on the
-// x axis, where mu is the mass ratio. The frame turns by 1 rad in one nondimensional time unit.
 
-/** The relative and the absolute tolerance of `propagate`, chosen from the measurements in README.md. */
 export const TOLERANCE = 1e-12;
 
-/** The three parameters of a member that can be filtered by a range. */
 export const PARAMETERS = ['jacobi', 'period', 'stability'];
 
-/** The names of the six components of a state, in the order of a row of `Branch.state`. */
 export const STATE = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
 
-/**
- * The components of a state that change sign in the mirror image of a branch, by the mirror: `z` is the mirror image in the xy plane,
- * and `y` is the mirror image in the xz plane with the time reversed.
- */
 export const FLIPPED = { z: ['z', 'vz'], y: ['y', 'vx', 'vz'] };
 
-/**
- * Writes the time derivative of the state `y` into `out`, by the equations of motion of the CR3BP.
- *
- * @param {ArrayLike<number>} y the state, read from index `at` on
- * @param {number} mu the mass ratio
- * @param {Float64Array} out the six derivatives
- * @param {number} [at] the index of x in `y`, 0 by default
- */
 export function derivative(y, mu, out, at = 0) {
   const x = y[at];
   const py = y[at + 1];
@@ -50,15 +28,6 @@ export function derivative(y, mu, out, at = 0) {
   out[5] = -(g1 + g2) * z;
 }
 
-/**
- * The Jacobi constant of a state in JPL's convention, x^2 + y^2 + 2 (1 - mu) / rho1 + 2 mu / rho2 - v^2, where rho1 and rho2 are the
- * distances to the primary and to the secondary and v is the speed in the rotating frame.
- *
- * @param {ArrayLike<number>} y the state, read from index `at` on
- * @param {number} mu the mass ratio
- * @param {number} [at] the index of x in `y`, 0 by default
- * @returns {number}
- */
 export function jacobi(y, mu, at = 0) {
   const x = y[at];
   const py = y[at + 1];
@@ -70,9 +39,6 @@ export function jacobi(y, mu, at = 0) {
   return x * x + py * py + (2 * (1 - mu)) / rho1 + (2 * mu) / rho2 - v2;
 }
 
-// the coefficients of the 5(4) pair of [Dormand and Prince 1980](https://doi.org/10.1016/0771-050X(80)90013-3). E is the difference
-// between the weights of order 5 and of order 4, and D are the weights of the dense output of the code DOPRI5 of Hairer, Norsett,
-// and Wanner
 const A = [
   [1 / 5],
   [3 / 40, 9 / 40],
@@ -92,24 +58,6 @@ const D = [
   69997945 / 29380423,
 ];
 
-/**
- * Propagates a state of the CR3BP over `duration` with the 5(4) pair of Dormand and Prince, in adaptive steps.
- *
- * Sampling: the number of samples is the number of accepted steps plus one, raised to `minSamples` and capped at `maxSamples`. With
- * the number of steps plus one, the samples are the initial state and the ends of the steps, which lie close together where the motion
- * is fast. With another number `n`, sample `j` lies at the step position `j * steps / (n - 1)`, whose whole part is a step and whose
- * fraction is the place inside this step. Such a sample is computed by the dense output of the pair, which is of order 4. The last
- * sample is always the state at the end of the last step.
- *
- * @param {ArrayLike<number>} state the initial state
- * @param {number} mu the mass ratio
- * @param {number} duration the time to propagate over, nondimensional and positive
- * @param {{rtol?: number, atol?: number, maxSamples?: number, minSamples?: number}} [options] the tolerances, `TOLERANCE` by default,
- *   and the bounds on the number of samples, which is not bounded by default. `maxSamples` takes precedence, and is at least 2
- * @returns {{time: Float64Array, states: Float64Array, steps: number, rejected: number}} the time of every sample from 0 to
- *   `duration`, the states as rows of six, and the numbers of accepted and of rejected steps
- * @throws {Error} when the step falls below the resolution of the time, as it does for a state at a body
- */
 export function propagate(state, mu, duration, options = {}) {
   const rtol = options.rtol ?? TOLERANCE;
   const atol = options.atol ?? TOLERANCE;
@@ -117,7 +65,6 @@ export function propagate(state, mu, duration, options = {}) {
   const k = Array.from({ length: 7 }, () => new Float64Array(6));
   const stage = new Float64Array(6);
   const next = new Float64Array(6);
-  // per accepted step, the start time, the step, and the five rows of six coefficients of the dense output
   let dense = new Float64Array(32 * 256);
   let steps = 0;
   let rejected = 0;
@@ -178,7 +125,6 @@ export function propagate(state, mu, duration, options = {}) {
     t = last ? duration : t + h;
     y.set(next);
     k[0].set(k[6]);
-    // the step-size controller of DOPRI5, which is stabilized by the error of the step before
     const grow = 1 / Math.max(0.1, Math.min(5, error ** 0.17 / previousError ** 0.04 / 0.9));
     h *= afterReject ? Math.min(1, grow) : grow;
     previousError = Math.max(error, 1e-4);
@@ -205,7 +151,6 @@ export function propagate(state, mu, duration, options = {}) {
   return { time, states, steps, rejected };
 }
 
-/** The first step of `propagate`, by the rule of Hairer, Norsett, and Wanner for a method of order 5. */
 function firstStep(y, f0, mu, duration, rtol, atol, y1, f1) {
   let d0 = 0;
   let d1 = 0;
@@ -226,14 +171,6 @@ function firstStep(y, f0, mu, duration, rtol, atol, y1, f1) {
   return Math.min(100 * h, h1, duration);
 }
 
-/**
- * The indices of `count` members spread evenly over `n` members, with the first and the last member among them. Every member is
- * returned when `count` is at least `n`.
- *
- * @param {number} n the number of members
- * @param {number} count the number of members to pick
- * @returns {Int32Array} the indices in increasing order, each once
- */
 export function spread(n, count) {
   if (n <= 0 || count <= 0) return new Int32Array(0);
   if (count >= n) return Int32Array.from({ length: n }, (_, i) => i);
@@ -241,13 +178,6 @@ export function spread(n, count) {
   return Int32Array.from({ length: count }, (_, i) => Math.round((i * (n - 1)) / (count - 1)));
 }
 
-/**
- * The factors from nondimensional values to the units shown, and the names of these units. The units are km, km/s, and days when
- * `dimensional` is true, and otherwise the nondimensional length unit DU, DU/TU, and the nondimensional time unit TU.
- *
- * @param {{lunit: number, tunit: number}} system a system of the catalog, with its length unit in km and its time unit in s
- * @param {boolean} dimensional
- */
 export function units(system, dimensional) {
   if (!dimensional) return { dimensional, length: 1, velocity: 1, time: 1, lengthUnit: 'DU', velocityUnit: 'DU/TU', timeUnit: 'TU' };
   return {
@@ -261,23 +191,9 @@ export function units(system, dimensional) {
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Closed curves in the xy plane, with which a sketch is compared with the members of a planar family. A curve is a flat array of the
-// x and the y of its points, and its last point is joined to its first.
-
-/** The options of `propagate` for the orbits of the coarse pass of `Branch.nearest`, and for the orbits of `Branch.distance`. */
 const COARSE = { rtol: 1e-6, atol: 1e-6, maxSamples: 48, minSamples: 32 };
 const FINE = { rtol: 1e-9, atol: 1e-9, maxSamples: 1024, minSamples: 512 };
 
-/**
- * The closed uniform cubic B-spline of the given control points, as a curve. A closed sketch of the board of a `<tycho-viewer>` is
- * this spline of its `controlPoints`, in the plane of the panel.
- *
- * @param {ArrayLike<number>} controlPoints the control points, `dimension` values per point, of which the first two are read
- * @param {number} [dimension] the number of values per control point
- * @param {number} [perSpan] the number of points of the curve per control point
- * @returns {Float64Array} the curve
- */
 export function splineCurve(controlPoints, dimension = 3, perSpan = 8) {
   const n = Math.floor(controlPoints.length / dimension);
   const curve = new Float64Array(2 * n * perSpan);
@@ -295,18 +211,6 @@ export function splineCurve(controlPoints, dimension = 3, perSpan = 8) {
   return curve;
 }
 
-/**
- * One period of an orbit repeated over a longer time `span`, so that two orbits of different periods are shown over the same time.
- * The last sample lies at `span`. The result never has more than `most` samples. Each repeated revolution keeps the same samples of
- * the period, at least 128 of them or all when the period has fewer. When `span` holds more revolutions than this allows, only the
- * first ones are repeated, and the orbit then rests at its initial state until `span`.
- *
- * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate` over one period
- * @param {number} span the time to fill, at least the period
- * @param {number} [most] the largest number of samples, 8192 by default
- * @returns {{time: Float64Array, states: Float64Array, revolutions: number, rests: boolean}} the samples, the number of revolutions
- *   that they follow, with a last one that `span` cuts short, and whether the orbit rests after them
- */
 export function tile(orbit, span, most = 8192) {
   const last = orbit.time.length - 1;
   const period = orbit.time[last];
@@ -335,7 +239,6 @@ export function tile(orbit, span, most = 8192) {
   const time = Float64Array.from([...times, span]);
   const states = new Float64Array(6 * n);
   rows.forEach((r, k) => states.set(orbit.states.subarray(6 * r, 6 * r + 6), 6 * k));
-  // the last sample lies between two samples of the period, or at its end
   let j = rest > 0 ? 0 : last - 1;
   while (rest > 0 && j < last - 1 && orbit.time[j + 1] < rest) j++;
   const w = rest > 0 ? (rest - orbit.time[j]) / (orbit.time[j + 1] - orbit.time[j]) : 1;
@@ -345,12 +248,6 @@ export function tile(orbit, span, most = 8192) {
   return { time, states, revolutions, rests };
 }
 
-/**
- * The samples of a propagated periodic orbit in the xy plane, as a curve. The last sample is left out, since it is the first again.
- *
- * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate` over one period
- * @returns {Float64Array} the curve
- */
 export function orbitCurve(orbit) {
   const n = orbit.time.length - 1;
   const curve = new Float64Array(2 * n);
@@ -361,13 +258,6 @@ export function orbitCurve(orbit) {
   return curve;
 }
 
-/**
- * A closed curve sampled again at `count` points at equal steps of its length, from its first point on.
- *
- * @param {ArrayLike<number>} curve a closed curve
- * @param {number} count the number of points
- * @returns {Float64Array} the curve of `count` points
- */
 export function resample(curve, count) {
   const n = curve.length >> 1;
   const along = new Float64Array(n + 1);
@@ -388,7 +278,6 @@ export function resample(curve, count) {
   return out;
 }
 
-/** The mean and the largest distance of the points of the closed curve `a` from the polyline of the closed curve `b`. */
 function fromPoints(a, b) {
   let sum = 0;
   let largest = 0;
@@ -413,17 +302,6 @@ function fromPoints(a, b) {
   return [sum / (a.length >> 1), largest];
 }
 
-/**
- * The distance of two closed curves. The mean distance is the average of two means, from each point of one curve to the polyline of
- * the other. The largest distance is the larger of the two largest such distances. Both are measured at the points of the curves only.
- * The largest distance is therefore near the Hausdorff distance of the curves only when both have many points, as the curves of
- * `resample` and `orbitCurve` have. The distance depends neither on the direction nor on the first point of a curve. The mean is
- * weighted by the points, and a sketch is therefore sampled with `resample` first.
- *
- * @param {ArrayLike<number>} a a closed curve
- * @param {ArrayLike<number>} b a closed curve
- * @returns {{mean: number, largest: number}} the distances, in the unit of the curves
- */
 export function curveDistance(a, b) {
   const [meanA, largestA] = fromPoints(a, b);
   const [meanB, largestB] = fromPoints(b, a);
@@ -432,25 +310,15 @@ export function curveDistance(a, b) {
 
 const BRANCH_NAMES = { N: 'Northern', S: 'Southern', E: 'Eastern', W: 'Western' };
 
-/** The name shown for a branch id: Northern, Southern, Eastern, or Western, and p:q for the two digits of a resonance. */
 export function branchName(id) {
   if (id === null) return '';
   return BRANCH_NAMES[id] ?? (/^\d\d$/.test(id) ? `${id[0]}:${id[1]}` : id);
 }
 
-/**
- * The members of one family branch, in the order of continuation along the family. The states are the rows of six of `state`, and
- * `period`, `jacobi`, `stability`, and `source` are arrays of one value per member. A `source` of 0 is JPL, and 1 is DyLAN.
- */
 export class Branch {
   constructor(record, system, state, period, stability, source) {
-    /**
-     * The entry of the branch in the meta, with `family`, `libr`, `branch`, `whole`, `limits`, `ends`, `mirror_of`, and `bifurcations`.
-     * Each bifurcation has its fractional member index `at`, its `type`, and `into`, the keys of the branches born there.
-     */
     this.record = record;
     this.key = record.key;
-    /** The system of the branch, an entry of `Catalog.systems`. */
     this.system = system;
     this.mu = system.mass_ratio;
     this.count = period.length;
@@ -461,7 +329,6 @@ export class Branch {
     this.jacobi = Float64Array.from({ length: this.count }, (_, i) => jacobi(state, this.mu, 6 * i));
   }
 
-  /** One member as an object, with a copy of its state. */
   member(i) {
     return {
       index: i,
@@ -473,10 +340,6 @@ export class Branch {
     };
   }
 
-  /**
-   * The value of a parameter of member `i`: `jacobi`, `period`, `stability`, a component of the initial state (`x`, `y`, `z`, `vx`,
-   * `vy`, or `vz`), or `member`, which is the index.
-   */
   value(parameter, i) {
     const component = STATE.indexOf(parameter);
     if (component >= 0) return this.state[6 * i + component];
@@ -484,7 +347,6 @@ export class Branch {
     return this[parameter][i];
   }
 
-  /** The smallest and the largest value of a parameter over the members. */
   extent(parameter) {
     let lo = Infinity;
     let hi = -Infinity;
@@ -496,13 +358,6 @@ export class Branch {
     return [lo, hi];
   }
 
-  /**
-   * The indices of the members whose period, Jacobi constant, and stability index lie in the given ranges, bounds included.
-   *
-   * @param {{period?: number[], jacobi?: number[], stability?: number[]}} [ranges] a range `[low, high]` per parameter, in
-   *   nondimensional units. The members are not filtered by a parameter without a range, or by a bound that is not a finite number
-   * @returns {Int32Array} the indices in the order of the family
-   */
   filter(ranges = {}) {
     const kept = [];
     members: for (let i = 0; i < this.count; i++) {
@@ -518,40 +373,14 @@ export class Branch {
     return Int32Array.from(kept);
   }
 
-  /**
-   * Member `i` propagated over one period and sampled as `propagate` describes. The xy curve of the member is the columns 0 and 1
-   * of the returned states.
-   *
-   * @param {number} i the index of the member
-   * @param {object} [options] the options of `propagate`
-   */
   orbit(i, options) {
     return propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
   }
 
-  /**
-   * The distance of the xy curve of member `i` from a closed curve, as `curveDistance` measures it.
-   *
-   * @param {number} i the index of the member
-   * @param {ArrayLike<number>} curve a closed curve, best with points at equal steps of its length, as `resample` returns them
-   * @param {object} [options] the options of `propagate` for the orbit of the member
-   * @returns {{mean: number, largest: number}}
-   */
   distance(i, curve, options = FINE) {
     return curveDistance(curve, orbitCurve(this.orbit(i, options)));
   }
 
-  /**
-   * The member whose xy curve is nearest to a closed curve, which is the member with the smallest mean distance of `curveDistance`.
-   * Every member of the branch is compared with the curve in a coarse pass, with few samples of the orbit and of the curve. The
-   * `refine` best members of this pass are then compared as `distance` does, and so are the neighbors of the best of them along the
-   * family, for as long as a neighbor is nearer. A member that passes through a body cannot be propagated, and its distances are
-   * infinite. The distances of the returned member are infinite when no member of the branch can be propagated.
-   *
-   * @param {ArrayLike<number>} curve a closed curve, as for `distance`
-   * @param {{refine?: number}} [options] the number of members that are kept from the coarse pass, 8 by default
-   * @returns {{index: number, mean: number, largest: number}} the member and its distance
-   */
   nearest(curve, options) {
     const search = this.search(curve, options);
     let step = search.next();
@@ -559,14 +388,6 @@ export class Branch {
     return step.value;
   }
 
-  /**
-   * The search of `nearest` as a generator, for a caller that spreads the search over several frames. The generator yields after
-   * each comparison of a member with the curve, with the number of comparisons so far, and it returns what `nearest` returns.
-   *
-   * @param {ArrayLike<number>} curve a closed curve, as for `distance`
-   * @param {{refine?: number}} [options] the options of `nearest`
-   * @returns {Generator<number, {index: number, mean: number, largest: number}>}
-   */
   *search(curve, options = {}) {
     const few = resample(curve, 48);
     const compare = (i, points, how) => {
@@ -607,12 +428,6 @@ export class Branch {
     return { index: best, ...fine.get(best) };
   }
 
-  /**
-   * The initial conditions of the given members as CSV text, one member per row under a header row. Members are numbered from 1.
-   *
-   * @param {ArrayLike<number>} indices the indices of the members
-   * @param {ReturnType<typeof units>} unit the units of the lengths, the velocities, and the period
-   */
   csv(indices, unit) {
     const { lengthUnit: l, velocityUnit: v, timeUnit: t } = unit;
     const rows = [`member,x0 [${l}],y0 [${l}],z0 [${l}],vx0 [${v}],vy0 [${v}],vz0 [${v}],C [DU2/TU2],T [${t}],stability,source`];
@@ -625,12 +440,6 @@ export class Branch {
   }
 }
 
-/**
- * The states of a propagated orbit as CSV text, one sample per row under a header row.
- *
- * @param {{time: Float64Array, states: Float64Array}} orbit a result of `propagate`
- * @param {ReturnType<typeof units>} unit the units of the time, the lengths, and the velocities
- */
 export function statesCsv(orbit, unit) {
   const { lengthUnit: l, velocityUnit: v, timeUnit: t } = unit;
   const rows = [`time [${t}],x [${l}],y [${l}],z [${l}],vx [${v}],vy [${v}],vz [${v}]`];
@@ -642,23 +451,15 @@ export function statesCsv(orbit, unit) {
   return rows.join('\n') + '\n';
 }
 
-/**
- * The catalog over a parsed TyCHO data container, i.e. over any object with `header.meta`, `has(name)`, and `array(name)`. The
- * systems, the families, and the family branches are listed in its meta `catalog`, and the members of every stored branch are read
- * from its arrays.
- */
 export class Catalog {
   constructor(container) {
     const meta = container.header.meta.catalog;
     this.container = container;
-    /** The meta of the catalog, with its title, its address, the date `retrieved`, and `added_by`. */
     this.meta = meta;
     this.systems = meta.systems;
     this.families = meta.families;
-    /** The record of every branch by its key, i.e. its entry of the meta, completed for a mirror image from the mirrored branch. */
     this.records = new Map();
     for (const raw of meta.branches) {
-      // a mirror image may be listed with the keys of its mirror alone. the rest is then read from its key and from the mirrored record
       const [system, family, ...rest] = raw.key.split('/');
       const point = rest.find((part) => /^L\d$/.test(part));
       const other = rest.find((part) => !/^L\d$/.test(part));
@@ -675,24 +476,16 @@ export class Catalog {
     this.loaded = new Map();
   }
 
-  /** The system with this id. */
   system(id) {
     const system = this.systems.find((s) => s.id === id);
     if (system === undefined) throw new Error(`the catalog does not have a system ${id}`);
     return system;
   }
 
-  /** The records of the branches of a system, in the order of the meta, and of one family alone when `familyId` is given. */
   branches(systemId, familyId) {
     return [...this.records.values()].filter((r) => r.system === systemId && (familyId === undefined || r.family === familyId));
   }
 
-  /**
-   * The branch with this key, e.g. `earth-moon/halo/L1/N`, with its members. A branch that is the mirror image of another one is
-   * computed from it, with the components of `FLIPPED` of its mirror changed in sign.
-   *
-   * @returns {Branch}
-   */
   branch(key) {
     let branch = this.loaded.get(key);
     if (branch !== undefined) return branch;
@@ -714,38 +507,20 @@ export class Catalog {
   }
 }
 
-/**
- * The choice of one slot: a system, a family, a libration point, a branch, the ranges by which its members are filtered, and one
- * member. A slot is always on a branch that exists. The menus of a page are filled from `choices()`, and `choose()` moves the slot
- * to the branch nearest to what a menu asks for.
- */
 export class Slot {
-  /**
-   * @param {Catalog} catalog
-   * @param {{system?: string, family?: string, libr?: number | null, branch?: string | null}} [wish] the branch to start on, which
-   *   is the first branch of the first system by default
-   */
   constructor(catalog, wish = {}) {
     this.catalog = catalog;
     this.record = null;
-    /** The ranges by which the members are filtered, as `Branch.filter` takes them. */
     this.ranges = {};
-    /** The indices of the members that the ranges leave, in the order of the family. */
     this.members = new Int32Array(0);
-    /** The index of the current member in the branch. */
     this.member = 0;
     this.choose({ system: catalog.systems[0].id, ...wish });
   }
 
-  /** The members of the slot's branch. */
   get branch() {
     return this.catalog.branch(this.record.key);
   }
 
-  /**
-   * What the menus offer for the slot's choice: the families of its system, the libration points of its family, and the branches
-   * at its libration point. The list of libration points or of branches is empty for a family without them.
-   */
   choices() {
     const { system, family, libr } = this.record;
     const inSystem = this.catalog.branches(system);
@@ -758,12 +533,6 @@ export class Slot {
     };
   }
 
-  /**
-   * Moves the slot to the branch that fits `wish` best. A key that `wish` leaves out keeps its value where a branch with this value
-   * exists. When the branch changes, the ranges are cleared and the member in the middle of the family becomes the current member.
-   *
-   * @param {{system?: string, family?: string, libr?: number | null, branch?: string | null}} wish
-   */
   choose(wish) {
     const want = { ...(this.record ?? {}), ...wish };
     let candidates = [...this.catalog.records.values()];
@@ -780,17 +549,12 @@ export class Slot {
     this.member = this.members[this.members.length >> 1];
   }
 
-  /**
-   * Filters the members by ranges, as `Branch.filter` describes, and makes the nearest member that is left the current member. The
-   * current member stays when the ranges do not leave any member.
-   */
   filter(ranges) {
     this.ranges = ranges;
     this.members = this.branch.filter(ranges);
     this.pick(this.member);
   }
 
-  /** Makes the member that is nearest to index `i` among the filtered members the current member, and returns its index. */
   pick(i) {
     const members = this.members;
     if (members.length === 0) return this.member;
@@ -806,12 +570,10 @@ export class Slot {
     return this.member;
   }
 
-  /** The position of the current member among the filtered members, which a slider shows. */
   get position() {
     return Math.max(0, this.members.indexOf(this.member));
   }
 
-  /** The indices of `count` of the filtered members, spread evenly over them. */
   spread(count) {
     return spread(this.members.length, count).map((p) => this.members[p]);
   }

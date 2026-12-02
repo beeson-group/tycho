@@ -1,4 +1,3 @@
-/* The neutrals are the two palettes of the viewer, so that the page and the viewer read as one instrument. */
 :root {
   color-scheme: light;
   --bg: #faf8f3;
@@ -69,8 +68,6 @@ h2 {
 [hidden] {
   display: none !important;
 }
-
-/* Controls */
 
 select,
 button,
@@ -190,8 +187,6 @@ input[type='checkbox'] {
   height: 14px;
 }
 
-/* The explanations, each opened from its info icon */
-
 .info {
   display: inline-grid;
   position: relative;
@@ -213,7 +208,6 @@ input[type='checkbox'] {
   color: var(--fg);
 }
 
-/* under a finger, the icon is pressed with its surroundings */
 @media (hover: none), (pointer: coarse) {
   .info::after {
     content: '';
@@ -251,8 +245,6 @@ input[type='checkbox'] {
   background: var(--bg);
 }
 
-/* The first screen */
-
 #choose,
 #look {
   display: flex;
@@ -275,8 +267,6 @@ input[type='checkbox'] {
   min-height: 0;
 }
 
-/* the bar of the clock is in the row of the View group of the viewer, which the page moves to the right. page.js ends the bar at
-   the View group. a phone has no View group, and the bar is in its own row under the viewer */
 #clock {
   position: absolute;
   left: 14px;
@@ -295,7 +285,6 @@ input[type='checkbox'] {
   accent-color: var(--accent);
 }
 
-/* the time has a width of its own, so that the slider does not change its length with the digits */
 #clock .time {
   flex: none;
   width: 13ch;
@@ -308,8 +297,6 @@ input[type='checkbox'] {
   grid-area: look;
 }
 
-/* what the pointer or the keyboard touches in the viewer, such as a handle that is dragged and the place where it is dropped, is in
-   the accent of the page */
 tycho-viewer {
   --tycho-accent-2: var(--touch);
   display: block;
@@ -368,7 +355,6 @@ button[name='play'] .i {
   gap: 8px;
 }
 
-/* the settings, opened over the page under the cog */
 #settings {
   position: absolute;
   z-index: 5;
@@ -383,7 +369,6 @@ button[name='play'] .i {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 
-/* a switch of the settings, on a row of its own, with its checkbox before its label */
 #settings .switch {
   grid-column: 1 / -1;
 }
@@ -418,8 +403,6 @@ button[name='play'] .i {
   white-space: nowrap;
 }
 
-/* A filter: its label, and below it a field, a slider with two thumbs under a histogram of the members, and a field */
-
 #filters {
   --thumb: 16px;
 }
@@ -450,7 +433,6 @@ button[name='play'] .i {
   padding: 0 6px;
 }
 
-/* the bars stand on the rail of the slider */
 .bins {
   display: flex;
   align-items: flex-end;
@@ -493,7 +475,6 @@ button[name='play'] .i {
   background: var(--accent);
 }
 
-/* the two sliders lie on each other, and only their thumbs take the pointer, so that a press on the rail does not move a thumb */
 .dual input {
   position: absolute;
   inset: 0;
@@ -665,9 +646,6 @@ button[name='home'] {
   cursor: crosshair;
 }
 
-/* The markers of the bifurcations and collisions. Each is a small diamond, hollow circle, or cross, in a button the size of a finger on a
-   touch screen. A marker whose center lies under the button of another one is only drawn. */
-
 .marks {
   --mark: 18px;
   position: absolute;
@@ -731,8 +709,6 @@ button[name='home'] {
   }
 }
 
-/* The table */
-
 #table {
   border-top: 1px solid var(--line);
 }
@@ -746,7 +722,6 @@ button[name='home'] {
   margin: 0 auto 0 4px;
 }
 
-/* a file and its info icon are closer to each other than to the next file */
 .action {
   display: flex;
   align-items: center;
@@ -849,8 +824,6 @@ tbody td button {
   text-underline-offset: 3px;
 }
 
-/* The system, the family, and the credits, which are opened from their title */
-
 #about {
   padding: 8px 14px 40px;
   border-top: 1px solid var(--line);
@@ -886,8 +859,6 @@ tbody td button {
   color: inherit;
 }
 
-/* A desktop: the viewer on the left from top to bottom, and on the right one column with the form, the member, and the parameter panel */
-
 @media (min-width: 1001px) {
   #first {
     display: grid;
@@ -921,8 +892,6 @@ tbody td button {
     grid-template-columns: 1fr 1fr;
   }
 }
-
-/* A narrow window or a phone: one column, in which the viewer follows the menus */
 
 @media (max-width: 1000px) {
   #first {

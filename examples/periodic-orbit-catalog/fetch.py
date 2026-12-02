@@ -1,31 +1,3 @@
-"""Downloads JPL's Three-Body Periodic Orbit Catalog, one request at a time, and keeps every answer as a file.
-
-The catalog is served by the API ``https://ssd-api.jpl.nasa.gov/periodic_orbits.api`` of NASA/JPL Solar System
-Dynamics, which is documented at ``https://ssd-api.jpl.nasa.gov/doc/periodic_orbits.html``. The script asks for
-every family branch of the seven systems, i.e. for 294 answers of about 160 MB together. Each answer is written
-unchanged to ``<cache>/<system>_<family>[_L<point>][_<branch>].json``. A file that is already in the cache is not
-asked for again, hence a run that was stopped continues where it ended. The address, the time of the download,
-the member count, and the SHA-256 of every answer are written to ``<cache>/manifest.json``.
-An answer missing from the manifest is recorded using the modification time of its cached file.
-
-The rules that JPL sets for its APIs are kept. One request is sent at a time, with a pause between two requests.
-After an error the script waits, at first for 10 s and then twice as long each time, and it stops after five
-errors in a row. It stops at once when the API refuses a request as bad (status 400), and it does not keep this
-answer. The User-Agent header names this script, the version of pytycho, and the address of the TyCHO repository.
-A person who runs the script may add a contact with the environment variable ``TYCHO_FETCH_CONTACT``, whose value
-is appended to the header. The page of the example never calls the API.
-
-The script imports only pytycho, for its version, and the standard library::
-
-    uv run python examples/periodic-orbit-catalog/fetch.py
-
-Python checks the certificate of the API against the certificate bundle of the system. Where this bundle lacks the
-root of the certificate, as it did on macOS 27 in December 2026, the script stops and says so. The bundle of the package certifi
-has this root, and Python reads the path of another bundle from the environment variable ``SSL_CERT_FILE``::
-
-    SSL_CERT_FILE=$(uv run --with certifi python -m certifi) uv run --with certifi python examples/periodic-orbit-catalog/fetch.py
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -49,7 +21,6 @@ API = "https://ssd-api.jpl.nasa.gov/periodic_orbits.api"
 REPOSITORY = "https://github.com/beeson-group/tycho"
 SYSTEMS = ("sun-earth", "sun-mars", "earth-moon", "mars-phobos", "jupiter-europa", "saturn-enceladus", "saturn-titan")
 RESONANCES = ("11", "12", "13", "14", "21", "23", "31", "32", "34", "41", "43")
-# each family maps to the libration points and the branches that the API takes for it
 FAMILIES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     "lyapunov": ((1, 2, 3), ()),
     "halo": ((1, 2, 3), ("N", "S")),
@@ -70,14 +41,12 @@ ERRORS_IN_A_ROW = 5
 
 
 def user_agent() -> str:
-    """The User-Agent header, with the value of ``TYCHO_FETCH_CONTACT`` appended when this variable is set."""
     agent = f"tycho-periodic-orbit-catalog/{__version__} (+{REPOSITORY})"
     contact = os.environ.get("TYCHO_FETCH_CONTACT", "").strip()
     return f"{agent} {contact}" if contact else agent
 
 
 def requests() -> list[dict[str, str]]:
-    """The query of every family branch of every system, in the order of the download."""
     queries = []
     for system in SYSTEMS:
         for family, (points, branches) in FAMILIES.items():
@@ -93,7 +62,6 @@ def requests() -> list[dict[str, str]]:
 
 
 def file_name(query: dict[str, str]) -> str:
-    """The name of the file that keeps the answer to a query."""
     parts = [query["sys"], query["family"]]
     if "libr" in query:
         parts.append(f"L{query['libr']}")
@@ -103,14 +71,12 @@ def file_name(query: dict[str, str]) -> str:
 
 
 def download(url: str, agent: str) -> bytes:
-    """Returns one answer of the API."""
     request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=300) as response:
         return response.read()
 
 
 def download_answer(url: str, agent: str) -> tuple[bytes, dict] | None:
-    """The response body and its parsed JSON, or None after a terminal error."""
     wait = FIRST_WAIT
     for attempt in range(1, ERRORS_IN_A_ROW + 1):
         try:

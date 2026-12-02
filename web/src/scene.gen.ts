@@ -2326,6 +2326,10 @@ export interface Panel {
    */
   camera?: Camera;
   /**
+   * With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)
+   */
+  camera_switch?: boolean;
+  /**
    * The reference trajectory of the panel is given here.
    */
   reference: Reference;
@@ -2722,7 +2726,7 @@ export interface State {
     channel: Name;
   };
   /**
-   * The shown panels are given by id, each with its declared panel and its values of the per-panel inputs.
+   * The shown panels are given by id, each with its declared panel, its values of the per-panel inputs, and the camera that was chosen for it.
    */
   panels: {
     [k: string]:
@@ -2731,6 +2735,10 @@ export interface State {
            * The shown panel shows the declared panel with this id.
            */
           panel: Id;
+          /**
+           * The camera that was chosen with the camera switch is a 3d camera or a 2d camera of this plane, and the declared camera by default. (rule `camera-switch`)
+           */
+          camera?: '3d' | 'xy' | 'xz' | 'yz';
           /**
            * The values of the per-panel inputs in this shown panel are given by input id. (rule `input-scope`)
            */

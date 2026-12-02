@@ -54,6 +54,7 @@ The comparison follows the steps below.
    A key that is missing from the result fails the case, and so does a key that the expected object does not have.
 4. A case may give `expected` for some shown panels only, and the panels that it leaves out are not compared.
    It may also give a panel without its `layers`, and the layers of this panel are then not compared.
+   A panel that is given with its `layers` has the key `camera` in the result when `expected` has it, and only then.
 5. A layer written as `null` in `expected` is not compared, while the list of layers must still have the same length.
    A case thus checks only the layers that are given in it.
    For example, a case of `rotating-loop` gives the layer of the whole trajectory and the axes layer.

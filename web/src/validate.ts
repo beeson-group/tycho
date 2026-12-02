@@ -80,7 +80,7 @@ function unknownKeys(value: unknown, known: readonly string[], where: string, wa
 const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'];
 const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
-const PANEL_KEYS = ['label', 'frame', 'camera', 'reference', 'layers', 'opacity', 'margin'];
+const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'reference', 'layers', 'opacity', 'margin'];
 const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
 const CAMERA_3D_KEYS = ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'];
 const TEXT_KEYS = ['align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity'];
@@ -773,6 +773,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
           if (panel!.layers[t.layer]?.kind !== 'trajectories')
             fail('camera-keyframes', `panel ${id}: a camera keyframe follows layer ${t.layer}, which is not a trajectories layer of the panel`);
     }
+    if (panel!.camera_switch !== undefined && typeof panel!.camera_switch !== 'boolean')
+      fail('camera-switch', `panel ${id}: the camera_switch is ${JSON.stringify(panel!.camera_switch)}, not true or false`);
     checkKeyframed(panel!.opacity, `panel ${id}: the opacity`, isOpacity);
     const margin = panel!.margin;
     if (margin !== undefined) {

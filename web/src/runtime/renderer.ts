@@ -45,6 +45,7 @@ import { cameraView, numberAt, opacityAt, planeAxes, sizeAt, timeAt, keyframesVa
 import type { InsetBoxLayerResult, Vec3 } from '../evaluate/types.js';
 import type { Context, Frames } from '../evaluate/frames.js';
 import {
+  cameraName,
   displayFrame,
   referenceMember,
   layerVisible,
@@ -53,6 +54,7 @@ import {
   parameterMember,
   inputDef,
   inputValue,
+  shownCamera,
   type PanelScope,
 } from '../evaluate/resolve.js';
 import type { SetData } from '../evaluate/sets.js';
@@ -70,6 +72,7 @@ import type {
   InsetBoxLayer,
   PointsLayer,
   Scene,
+  ShownPanel,
   State,
   StaticText,
   SurfaceLayer,
@@ -605,6 +608,8 @@ export interface PanelPlan {
   /** The id of the declared panel that the shown panel shows. */
   declaredId: string;
   declared: Panel;
+  /** The camera that the shown panel shows, which is the declared camera unless another one was chosen with the camera switch. */
+  camera: Camera;
   display: string;
   scope: PanelScope;
   reference: Reference;
@@ -620,6 +625,21 @@ export function resolveColor(scope: PanelScope, spec: ColorSpec | undefined): Co
   const name = typeof value === 'string' && Object.hasOwn(by.map, value) ? by.map[value] : undefined;
   if (name === undefined) fail('panel', `the colormap keyed on ${by.input} does not name a colormap for ${JSON.stringify(value)}`);
   return { ...spec, colormap: name };
+}
+
+/**
+ * The camera that a shown panel shows (rule `camera-switch`). It is the declared camera, unless a camera of another name was chosen with
+ * the camera switch. A chosen plane keeps the aspect of a declared 2d camera. Over a declared 3d camera that stretches differently along
+ * the two axes of the plane, the aspect of the chosen plane is free.
+ */
+export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
+  const spec: Camera = declared.camera ?? { kind: '2d', plane: 'xy' };
+  const name = shownCamera(declared, shown);
+  if (name === cameraName(declared.camera)) return spec;
+  if (name === '3d') return { kind: '3d' };
+  const [i, j] = planeAxes({ plane: name });
+  const free = spec.kind === '2d' ? spec.aspect === 'free' : spec.stretch !== undefined && spec.stretch[i] !== spec.stretch[j];
+  return free ? { kind: '2d', plane: name, aspect: 'free' } : { kind: '2d', plane: name };
 }
 
 /** What a panel of a state draws: its display frame, its reference, and its visible layers resolved. */
@@ -680,7 +700,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       layers.push({ kind: 'surface', index, layer });
     } else layers.push({ kind: layer.kind, index, layer });
   });
-  return { declaredId: panel.panel, declared, display, scope, reference, layers };
+  return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
 }
 
 /** What the camera fit depends on: the declared panel, the display frame, the reference trajectory's trajectory set, and the trajectory sets of the trajectory layers. */
@@ -2486,7 +2506,7 @@ class InsetBoxDraw implements Draw {
     let tri: number[] = [];
     const { w, h } = host.rect;
     if (map?.origin != null && map.axes !== null && target?.view != null && target.error === null && target.cameraSpec.kind === '2d') {
-      const corners = outlineCorners({ ...map, origin: map.origin, axes: map.axes }, target.view, target.cameraSpec, host.camera, host.cameraSpec, w, h);
+      const corners = outlineCorners({ ...map, origin: map.origin, axes: map.axes }, target.view, target.cameraSpec, host.drawn, host.cameraSpec, w, h);
       const look = { width: this.layer.width ?? 1, minSize: this.layer.min_size ?? OUTLINE_MIN_SIZE, dash: this.layer.dash };
       if (corners !== null) tri = outlineTriangles(corners, w, h, look);
     }
@@ -2782,13 +2802,116 @@ class PanelRender {
   view: PlaneView | null = null;
   /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
   board = false;
+  /**
+   * Where the user left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again.
+   * The views are forgotten by `refit`, hence by a scene that is shown without `keepView`, and when the panel shows another declared panel
+   * or gets another camera without the camera switch.
+   */
+  readonly keptViews = new Map<string, KeptView>();
+  /** The transition of the camera switch that is running, or null. */
+  transition: Transition | null = null;
 
   constructor(id: string) {
     this.id = id;
   }
+
+  /** The camera that the panel is drawn with, which is the camera of the transition of the camera switch while it runs. */
+  get drawn(): AnyCamera {
+    return this.transition?.camera ?? this.camera;
+  }
 }
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
+
+/** A camera that the user moved, as it is kept while the panel shows another camera of the camera switch. */
+interface KeptView {
+  camera: AnyCamera;
+  target: THREE.Vector3;
+  halfWidth: number;
+  halfHeight: number;
+  turned: number;
+  atWindow: boolean;
+}
+
+/** What a camera shows, in the terms that are blended between two cameras in the transition of the camera switch. */
+interface TransitionView {
+  /** The point that the camera looks at, in the display frame, i.e. before the stretch. */
+  center: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  /** Half the height of the view at the center. */
+  half: number;
+  /** The width of the view over its width under an equal aspect, which is not 1 under a free aspect. */
+  across: number;
+  /** The vertical field of view in degrees. An orthographic camera is taken as a perspective camera of `ORTHO_FOV`. */
+  fov: number;
+  stretch: THREE.Vector3;
+}
+
+interface Transition {
+  from: TransitionView;
+  /** The time of the first frame in milliseconds, or null before it. */
+  start: number | null;
+  /** What the last frame showed, or null before the first frame. */
+  view: TransitionView | null;
+  camera: THREE.PerspectiveCamera;
+}
+
+/** How long the transition of the camera switch takes, in milliseconds. */
+export const TRANSITION_MS = 300;
+/**
+ * The field of view, in degrees, of the perspective camera that is drawn with in place of an orthographic camera during a transition. A
+ * point that is as far in front of the center as the view is high is then drawn within a thousandth of the height of the view from its
+ * place.
+ */
+const ORTHO_FOV = 0.02;
+
+/** What `camera` shows of a panel whose width over height is `aspect`, when it looks at `target` and the scenes are scaled by `stretch`. */
+function transitionView(camera: AnyCamera, target: THREE.Vector3, stretch: THREE.Vector3, aspect: number): TransitionView {
+  camera.updateMatrixWorld();
+  const sight = camera.getWorldDirection(new THREE.Vector3());
+  const depth = target.clone().sub(camera.position).dot(sight);
+  const center = camera.position.clone().addScaledVector(sight, depth).divide(stretch);
+  const quaternion = camera.quaternion.clone();
+  if (camera instanceof THREE.PerspectiveCamera) {
+    const half = Math.max(depth, 1e-9) * Math.tan((camera.fov * Math.PI) / 360);
+    return { center, quaternion, half, across: 1, fov: camera.fov, stretch: stretch.clone() };
+  }
+  const half = (camera.top - camera.bottom) / (2 * camera.zoom);
+  const across = (camera.right - camera.left) / (2 * camera.zoom * half * aspect);
+  return { center, quaternion, half, across, fov: ORTHO_FOV, stretch: stretch.clone() };
+}
+
+/** The view at the fraction `s` of the way from `a` to `b`. */
+function blendViews(a: TransitionView, b: TransitionView, s: number): TransitionView {
+  return {
+    center: a.center.clone().lerp(b.center, s),
+    quaternion: a.quaternion.clone().slerp(b.quaternion, s),
+    half: a.half ** (1 - s) * b.half ** s,
+    across: a.across ** (1 - s) * b.across ** s,
+    fov: a.fov + (b.fov - a.fov) * s,
+    stretch: a.stretch.clone().lerp(b.stretch, s),
+  };
+}
+
+/**
+ * Places `camera` to show `view` on a panel whose width over height is `aspect`. Everything within `reach` of the center lies between its
+ * near and far planes.
+ */
+function showView(camera: THREE.PerspectiveCamera, view: TransitionView, aspect: number, reach: number): void {
+  const dist = view.half / Math.tan((view.fov * Math.PI) / 360);
+  const sight = new THREE.Vector3(0, 0, -1).applyQuaternion(view.quaternion);
+  camera.quaternion.copy(view.quaternion);
+  camera.position.copy(view.center).multiply(view.stretch).addScaledVector(sight, -dist);
+  camera.fov = view.fov;
+  camera.aspect = aspect;
+  camera.near = Math.max(dist - reach, dist / 1000);
+  camera.far = dist + reach;
+  camera.updateProjectionMatrix();
+  // under a free aspect the width of the view is scaled alone
+  camera.projectionMatrix.elements[0]! /= view.across;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.updateMatrixWorld();
+}
 
 /** A 3d camera turns with the clock when it has a nonzero turn. */
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
@@ -2829,6 +2952,11 @@ export class PanelAreaRenderer implements ContextHolder {
    * It is off for a video export, whose frames must all be finished.
    */
   coarseDrags: boolean;
+  /**
+   * Moves the camera of a panel from one choice of the camera switch to the next in a transition of TRANSITION_MS. It is off for a video
+   * export, whose frames are functions of the state, and for a person who asked for reduced motion.
+   */
+  transitions: boolean;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly blit: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
   /** Every panel's static layers, each panel in a separate region at the same pixels as on the canvas. */
@@ -2855,7 +2983,7 @@ export class PanelAreaRenderer implements ContextHolder {
     canvas: HTMLCanvasElement,
     scene: Scene,
     geometry: GeometryCache,
-    options: { preserveDrawingBuffer?: boolean; cacheStatic?: boolean; coarseDrags?: boolean; theme?: Theme } = {},
+    options: { preserveDrawingBuffer?: boolean; cacheStatic?: boolean; coarseDrags?: boolean; transitions?: boolean; theme?: Theme } = {},
   ) {
     this.canvas = canvas;
     // colors are sRGB as the page gives them, written unconverted
@@ -2863,6 +2991,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
     this.cacheStatic = options.cacheStatic ?? true;
     this.coarseDrags = options.coarseDrags ?? true;
+    this.transitions = options.transitions ?? false;
     this.blit = blitPass();
     const theme = options.theme ?? sceneTheme(scene);
     this.background = new THREE.Color(...hexRgb(theme.background));
@@ -2951,8 +3080,9 @@ export class PanelAreaRenderer implements ContextHolder {
   /**
    * Draws `scene` over `geometry` from the next frame on, in place of the scene drawn so far. The WebGL context, the panels, their
    * cameras, and their controls stay. The next frame builds every draw again, and the draws of the scene drawn so far are disposed
-   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, unless its
-   * panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted to what it draws.
+   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, as do the
+   * views of `keptViews`, unless its panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted
+   * to what it draws.
    */
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
     this.retireDraws();
@@ -3012,12 +3142,13 @@ export class PanelAreaRenderer implements ContextHolder {
     this.panel(pid).clearance = clearance;
   }
 
-  /** Fits a panel's camera to what it draws at the next frame, forgetting how the user moved the camera. */
+  /** Fits a panel's camera to what it draws at the next frame. How the user moved the camera and the other cameras of the camera switch is forgotten. */
   refit(pid: string): void {
     const p = this.panels.get(pid);
     if (p) {
       p.needsFit = true;
       p.userMoved = false;
+      p.keptViews.clear();
     }
   }
 
@@ -3123,6 +3254,7 @@ export class PanelAreaRenderer implements ContextHolder {
       // a 3d camera that leaves its keyframes turns about its up axis again
       if (p.cameraSpec.kind === '3d' && p.cameraSpec.keyframes !== undefined) p.camera.up.copy(cameraBasis(p.cameraSpec).up);
       p.userMoved = true;
+      this.endTransition(p);
       this.onChange();
     });
     p.controls = c;
@@ -3144,17 +3276,82 @@ export class PanelAreaRenderer implements ContextHolder {
     return { view: p.view, rect: p.rect, frame: p.plan.display };
   }
 
-  private setCamera(p: PanelRender, spec: Camera): void {
+  /**
+   * Gives a panel the camera `spec`. With `switched`, the camera was chosen with the camera switch: the camera shown so far is kept
+   * where the user left it, the new camera returns to where the user left it before, and the transition between the two starts.
+   */
+  private setCamera(p: PanelRender, spec: Camera, switched = false): void {
+    this.dropControls(p);
+    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    let from: TransitionView | null = null;
+    if (switched) {
+      const key = cameraKey(p.cameraSpec);
+      if (p.userMoved)
+        p.keptViews.set(key, {
+          camera: p.camera,
+          target: p.target.clone(),
+          halfWidth: p.halfWidth,
+          halfHeight: p.halfHeight,
+          turned: p.turned,
+          atWindow: p.atWindow,
+        });
+      else p.keptViews.delete(key);
+      if (this.transitions && !p.needsFit)
+        from = p.transition !== null ? (p.transition.view ?? p.transition.from) : transitionView(p.camera, p.target, stretchOf(p.cameraSpec), aspect);
+    } else p.keptViews.clear();
+    p.transition = from === null ? null : { from, start: null, view: null, camera: new THREE.PerspectiveCamera() };
     p.cameraSpec = spec;
+    const kept = p.keptViews.get(cameraKey(spec));
     const ortho = spec.kind === '2d' || spec.projection === 'orthographic';
-    p.camera = ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+    p.camera = kept?.camera ?? (ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(35, 1, 0.01, 100));
     const k = stretchOf(spec);
     p.scene.scale.copy(k);
     p.staticScene.scale.copy(k);
     p.underlayDirty = true;
-    p.needsFit = true;
-    p.userMoved = false;
+    p.needsFit = kept === undefined;
+    p.userMoved = kept !== undefined;
+    if (kept !== undefined) {
+      p.target.copy(kept.target);
+      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow } = kept);
+      this.aspect(p);
+    }
     this.makeControls(p);
+  }
+
+  /** Ends the transition of the camera switch on a panel, which is then drawn with its camera. */
+  private endTransition(p: PanelRender): void {
+    if (p.transition === null) return;
+    p.transition = null;
+    const k = stretchOf(p.cameraSpec);
+    p.scene.scale.copy(k);
+    p.staticScene.scale.copy(k);
+    p.underlayDirty = true;
+  }
+
+  /**
+   * Moves the camera that a panel is drawn with along the transition of the camera switch, at the time `now` in milliseconds. The
+   * transition ends after TRANSITION_MS.
+   */
+  private runTransition(p: PanelRender, now = performance.now()): void {
+    const f = p.transition;
+    if (f === null) return;
+    f.start ??= now;
+    const t = (now - f.start) / TRANSITION_MS;
+    if (!(t < 1) || p.plan === null) {
+      this.endTransition(p);
+      return;
+    }
+    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    const to = transitionView(p.camera, p.controls?.target ?? p.target, stretchOf(p.cameraSpec), aspect);
+    const view = blendViews(f.from, to, t * t * (3 - 2 * t));
+    f.view = view;
+    const center = view.center.clone().multiply(view.stretch);
+    const box = p.box === null || p.box.isEmpty() ? null : new THREE.Box3(p.box.min.clone().multiply(view.stretch), p.box.max.clone().multiply(view.stretch));
+    const reach =
+      box === null ? 1000 * view.half : 2 * (box.getCenter(new THREE.Vector3()).distanceTo(center) + box.getSize(new THREE.Vector3()).length()) + view.half;
+    showView(f.camera, view, aspect, reach);
+    p.scene.scale.copy(view.stretch);
+    p.staticScene.scale.copy(view.stretch);
   }
 
   /**
@@ -3166,7 +3363,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const gl = this.gl!;
     // a camera that the clock turns moves at every frame, which would draw the underlay coarse as during a drag
     if (!this.cacheStatic || turns(p.cameraSpec)) {
-      gl.render(p.staticScene, p.camera);
+      gl.render(p.staticScene, p.drawn);
       return;
     }
     const size = gl.getDrawingBufferSize(this.buffer);
@@ -3182,7 +3379,7 @@ export class PanelAreaRenderer implements ContextHolder {
       p.underlay.copy(vp);
       p.underlayDirty = true;
     }
-    if (cameraMoved(p.camera, p.cameraSeen)) p.underlayDirty = true;
+    if (cameraMoved(p.drawn, p.cameraSeen)) p.underlayDirty = true;
     if (p.underlayDirty) {
       p.underlayDirty = false;
       const now = performance.now();
@@ -3214,7 +3411,7 @@ export class PanelAreaRenderer implements ContextHolder {
     target.scissorTest = true;
     gl.setRenderTarget(target);
     gl.clear(true, false, true);
-    gl.render(p.staticScene, p.camera);
+    gl.render(p.staticScene, p.drawn);
     gl.setRenderTarget(null);
   }
 
@@ -3248,7 +3445,7 @@ export class PanelAreaRenderer implements ContextHolder {
     s.scissorTest = true;
     gl.setRenderTarget(s);
     gl.clear(true, false, true);
-    gl.render(p.staticScene, p.camera);
+    gl.render(p.staticScene, p.drawn);
     gl.setRenderTarget(null);
     this.region.min.set(0, 0);
     // at a fractional pixel ratio, the viewport is rounded up past the end of the drawing buffer
@@ -3279,8 +3476,12 @@ export class PanelAreaRenderer implements ContextHolder {
       return;
     }
     const prev = p.plan;
-    const spec: Camera = plan.declared.camera ?? { kind: '2d', plane: 'xy' };
-    if (prev === null || prev.declaredId !== plan.declaredId || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec);
+    const spec = plan.camera;
+    const same = prev !== null && prev.declaredId === plan.declaredId;
+    if (!same) p.keptViews.clear();
+    // another camera of the same declared panel of the same scene was chosen with the camera switch
+    const switched = same && prev.scope.scene === scene;
+    if (!same || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
     // a new display frame, reference's trajectory set, or trajectory layer's trajectory set refits the camera. otherwise the camera stays where the user left it
     const content = contentKey(plan);
     if (content !== p.content) {
@@ -3297,7 +3498,10 @@ export class PanelAreaRenderer implements ContextHolder {
         if (lp.kind === 'trajectories') {
           if (lp.set === null) continue;
           const color = `${JSON.stringify(lp.color ?? null)}\0${theme}`;
-          key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}`;
+          // a fill is laid out in the plane of the camera, and so are the arclengths of a dash under a free aspect
+          const free = spec.kind === '2d' && spec.aspect === 'free';
+          const plane = lp.layer.fill !== undefined || (lp.layer.dash !== undefined && free) ? String(spec.kind === '2d' ? planeAxes(spec) : [0, 1]) : '';
+          key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}\0${plane}`;
         } else if (lp.kind === 'arrow') {
           if (lp.set === null) continue;
           const look = JSON.stringify([lp.layer.color ?? null, theme, lp.layer.opacity, lp.layer.width, lp.layer.head]);
@@ -3310,7 +3514,9 @@ export class PanelAreaRenderer implements ContextHolder {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${lp.set?.id ?? ''}\0${plan.display}\0${JSON.stringify(lp.layer)}\0${color}\0${theme}`;
         } else if (lp.kind === 'morph' || lp.kind === 'surface') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
-        } else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}`;
+        } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}`;
+        // the axes and the grid are made for the kind and the plane of the camera
+        else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
         keep.add(lp.index);
         const old = p.draws.get(lp.index);
         if (old !== undefined && old.key === key) {
@@ -3547,7 +3753,8 @@ export class PanelAreaRenderer implements ContextHolder {
       this.keyed3d(p, q);
       this.autoRotate(p, q);
       this.follow(p);
-      for (const d of p.draws.values()) if (d instanceof BodyDraw) d.clip(p.camera);
+      this.runTransition(p);
+      for (const d of p.draws.values()) if (d instanceof BodyDraw) d.clip(p.drawn);
       for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
       const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
@@ -3559,7 +3766,7 @@ export class PanelAreaRenderer implements ContextHolder {
         if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
       }
       // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
-      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.camera, p.rect, w, h, 1 / pixelRatio);
+      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
     }
     for (const [pid] of tiles.panels) {
       const p = this.panel(pid);
@@ -3576,11 +3783,17 @@ export class PanelAreaRenderer implements ContextHolder {
       gl.setViewport(rect.x, y, rect.w, rect.h);
       gl.setScissor(rect.x, y, rect.w, rect.h);
       this.drawStatic(p);
-      gl.render(p.scene, p.camera);
+      gl.render(p.scene, p.drawn);
       this.placeLabels(p);
     }
     gl.setScissorTest(false);
     this.dropRetired();
+    // a transition of the camera switch is drawn again at the next frame
+    for (const [pid] of tiles.panels) {
+      if (this.panels.get(pid)?.transition == null) continue;
+      this.onChange();
+      break;
+    }
     return errors;
   }
 
@@ -3596,7 +3809,8 @@ export class PanelAreaRenderer implements ContextHolder {
    * over the label or the disc of a body ranked above is hidden, and is shown again once it is `LABEL_CLEAR` px clear of both.
    */
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
-    if (p.plan === null) return [];
+    // the labels are placed by the camera of the panel, which a transition of the camera switch does not draw with
+    if (p.plan === null || p.transition !== null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
     // the tick numbers and the axis titles, which are hidden under a shown body label and under the shown text of a label layer
@@ -3863,7 +4077,8 @@ export class PanelAreaRenderer implements ContextHolder {
     const labels: PanelPaint['labels'] = [];
     let box: PanelPaint['box'] = null;
     let boxTitles: PanelPaint['boxTitles'];
-    for (const lp of p.plan.layers) {
+    // the texts and the box are placed by the camera of the panel, hence they are left out during a transition of the camera switch
+    for (const lp of p.transition === null ? p.plan.layers : []) {
       const d = p.draws.get(lp.index);
       if (d instanceof LabelDraw) {
         const xy = this.labelAnchor(p, d, k);

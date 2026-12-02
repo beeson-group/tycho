@@ -25,6 +25,9 @@ export type NumberInput = Extract<Input, { kind: 'number' }>;
 export type Points2dInput = Extract<Input, { kind: 'points_2d' }>;
 export type Points2dValue = Points2DValue;
 export type ShownPanel = NonNullable<State['panels'][string]>;
+/** The name of a camera of the camera switch (rule `camera-switch`): `3d`, or the plane of a 2d camera. */
+export type CameraName = NonNullable<ShownPanel['camera']>;
+export const CAMERA_NAMES: readonly CameraName[] = ['3d', 'xy', 'xz', 'yz'];
 export type InputValue = number | string | boolean | Points2DValue;
 
 /** The scene format version this reader implements. */

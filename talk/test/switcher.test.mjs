@@ -58,7 +58,7 @@ test('the new light view is clipped from the start of a flip to light', { timeou
   assert.match(await page.evaluate(clipAtReady), /^circle\(0px/);
 });
 
-test('a light deck keeps its colors where the browser darkens web pages', { timeout: 60000 }, async (t) => {
+test('a light deck keeps its colors where the browser darkens web pages, and names dark in its color-scheme meta, without which an extension such as Dark Mode for Edge darkens it', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ width: 320, height: 180 });
@@ -69,7 +69,7 @@ test('a light deck keeps its colors where the browser darkens web pages', { time
   const { width, channels, px } = decodePng(await page.screenshot());
   const k = (170 * width + 8) * channels;
   assert.ok(px[k] > 200 && px[k + 1] > 200 && px[k + 2] > 200, `the light background is painted rgb(${px[k]}, ${px[k + 1]}, ${px[k + 2]})`);
-  assert.match(await page.evaluate(`document.querySelector('meta[name="color-scheme"]')?.content ?? ''`), /dark/, 'a page without a color-scheme meta that names dark is darkened by the Edge extension Dark Mode');
+  assert.equal(await page.evaluate(`document.querySelector('meta[name="color-scheme"]')?.content ?? ''`), 'light dark');
 });
 
 test('a viewer with data-keep-theme keeps its theme through a flip of the mode', { timeout: 60000 }, async (t) => {

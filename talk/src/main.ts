@@ -446,7 +446,6 @@ function syncViewers(theme: string): void {
 }
 
 initTheme();
-// Dark-mode extensions such as Dark Mode for Edge leave a page alone when this meta names dark.
 if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
 if (EDITING) {

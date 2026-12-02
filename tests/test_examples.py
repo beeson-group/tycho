@@ -243,3 +243,23 @@ def test_zeta_example_builds_a_valid_scene(tmp_path):
     assert not any(placeholder in html for placeholder in ("{{TERMS}}", "{{VIEWER}}", "{{RUNTIME}}"))
     assert f"<output>{build.TERMS}</output>" in html
     assert '<tycho-viewer theme="dark">' in html
+
+
+def test_the_zeta_example_shows_the_whole_plane_first_and_the_image_by_the_middle_of_its_loop(tmp_path):
+    build = _example("zeta")
+    build.build(tmp_path, write_page=False)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    seconds = doc["clock"]["seconds"]
+    steps = {step["id"]: step["at"] for step in doc["steps"]}
+    layer = doc["panels"]["zeta"]["layers"][1]
+    # the poster is taken at the middle of the loop, which shows the image and not a deformed plane
+    ramp = layer["alpha"]["keyframes"]
+    assert (ramp[0][0], ramp[-1][0], ramp[-1][1]) == (0.0, steps["image"], 1.0)
+    assert steps["image"] <= seconds / 2
+    # every line is drawn before the morph begins, hence the morph does not deform a line that is still appearing
+    for item in layer["items"]:
+        assert item["reveal"]["keyframes"][-1][0] <= steps["morph"]
+    # at the aspect 1.9 of the panels of a 1440 by 900 page, the first window holds every line up to |omega| = 16.8
+    first = doc["panels"]["zeta"]["camera"]["keyframes"][0]
+    assert first["width"] / 1.9 >= 2 * 16.8
+    assert doc["panels"]["zeta"]["camera"]["keyframes"][-1]["at"] == steps["image"]

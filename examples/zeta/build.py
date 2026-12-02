@@ -35,8 +35,16 @@ GRAY = "#8a8880"
 
 SIGMA_LINES = ((-2.0, BLUE), (-1.0, BLUE), (0.0, BLUE), (2.0, ORANGE), (3.0, ORANGE))
 OMEGA_LINES = (-16.0, -12.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 12.0, 16.0)
-STEPS = (("plane", 0.0, "\u03c3 + j\u03c9 plane"), ("morph", 3.5, "Morph under \u03b6"), ("image", 9.0, "Image under \u03b6"))
+MORPH = (3.5, 6.5)
+STEPS = (
+    ("plane", 0.0, "\u03c3 + j\u03c9 plane"),
+    ("morph", MORPH[0], "Morph under \u03b6"),
+    ("image", MORPH[1], "Image under \u03b6"),
+)
 SECONDS = 14.0
+# the first window holds |omega| up to 16.8 at the aspect 1.9 of the panels of a 1440 by 900 page, and the last window holds the image
+PLANE_WIDTH = 64.0
+IMAGE_WIDTH = 13.0
 
 
 def _samples(lo: float, hi: float, step: float) -> int:
@@ -62,9 +70,9 @@ def _grid_items() -> list[dict]:
             )
         )
     for v in ((GAP, LIMIT), (-LIMIT, -GAP)):
-        items.append(ty.morph_line((1.0, v[0]), (1.0, v[1]), samples=_samples(*v, FINE), color=ORANGE, width=1.5, reveal=reveal(1.6)))
+        items.append(ty.morph_line((1.0, v[0]), (1.0, v[1]), samples=_samples(*v, FINE), color=ORANGE, width=1.5, reveal=reveal(1.4)))
     items.append(
-        ty.morph_line((0.5, -LIMIT), (0.5, LIMIT), samples=_samples(-LIMIT, LIMIT, FINE), color=CYAN, width=3.0, reveal=reveal(1.8))
+        ty.morph_line((0.5, -LIMIT), (0.5, LIMIT), samples=_samples(-LIMIT, LIMIT, FINE), color=CYAN, width=3.0, reveal=reveal(1.6))
     )
     for i, omega in enumerate(OMEGA_LINES):
         items.append(
@@ -75,7 +83,7 @@ def _grid_items() -> list[dict]:
                 color=GRAY,
                 width=1.2,
                 opacity=0.75,
-                reveal=reveal(2.0 + 0.1 * i),
+                reveal=reveal(1.6 + 0.05 * i, 1.2),
             )
         )
     return items
@@ -92,13 +100,13 @@ def build_scene() -> ty.Scene:
     for step_id, at, label in STEPS:
         scene.step(step_id, at, label=label)
 
-    alpha = ty.keyframes((0.0, 0.0), (3.5, 0.0), (9.0, 1.0, "smooth"))
+    alpha = ty.keyframes((0.0, 0.0), (MORPH[0], 0.0), (MORPH[1], 1.0, "smooth"))
     camera = {
         "kind": "2d",
         "keyframes": [
-            ty.camera_keyframe(0.0, center=[0.5, 0.0], width=44.0),
-            ty.camera_keyframe(3.5, center=[0.5, 0.0], width=44.0),
-            ty.camera_keyframe(9.0, center=[0.0, 0.0], width=13.0),
+            ty.camera_keyframe(0.0, center=[0.5, 0.0], width=PLANE_WIDTH),
+            ty.camera_keyframe(MORPH[0], center=[0.5, 0.0], width=PLANE_WIDTH),
+            ty.camera_keyframe(MORPH[1], center=[0.0, 0.0], width=IMAGE_WIDTH),
         ],
     }
     scene.panel(

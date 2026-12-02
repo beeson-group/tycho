@@ -492,15 +492,17 @@ export class ParameterPlot {
       if (e.button === 1) e.preventDefault();
     });
     c.addEventListener('pointermove', (e) => {
-      if (!held.has(e.pointerId)) {
+      const was = held.get(e.pointerId);
+      if (was === undefined) {
         if (e.pointerType === 'mouse') this.point(place(e));
         return;
       }
-      if (selecting !== null) return pickSoon(place(e));
+      const at = place(e);
+      if (selecting !== null) return pickSoon(at);
       const before = [...held.values()];
-      held.set(e.pointerId, place(e));
+      held.set(e.pointerId, at);
       const after = [...held.values()];
-      if (zooming !== null) return this.zoom(Math.exp((after[0]![1] - before[0]![1]) * ZOOM_DRAG), zooming);
+      if (zooming !== null) return this.zoom(Math.exp((at[1] - was[1]) * ZOOM_DRAG), zooming);
       const [from, to] = [fractions(middle(before)), fractions(middle(after))];
       this.zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
     });

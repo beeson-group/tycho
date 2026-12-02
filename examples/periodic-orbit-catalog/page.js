@@ -45,11 +45,14 @@ const TIP = {
 };
 const CHART =
   'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
-  'The wheel, a pinch, and the keys + and - zoom. A drag away from the members moves the view, and a double click or the key 0 resets it.';
+  'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
+  'moves the view. A double click or the key 0 resets it.';
 // the margin around the values on each axis of the parameter panel, as a fraction of the axis, and the smallest part of an axis
 // that a zoom shows
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
+// the zoom of a drag with the right button, as the logarithm of its factor per pixel
+const ZOOM_DRAG = 0.005;
 
 /**
  * The name of each type of bifurcation that the page marks. The period-doubling, -tripling, and -quadrupling bifurcations that
@@ -570,8 +573,8 @@ function pair(term, tip) {
 }
 
 /**
- * A button with a chevron that opens and closes `panel`, which is closed at first. `onchange` is called with whether the panel is
- * open, after each change.
+ * A button with a chevron that opens and closes `panel`, which is closed at first. The chevron points to the right while the panel is
+ * closed, and down while it is open. `onchange` is called with whether the panel is open, after each change.
  */
 function disclosure(name, label, panel, onchange) {
   panel.hidden = true;
@@ -589,7 +592,7 @@ function disclosure(name, label, panel, onchange) {
         onchange?.(!panel.hidden);
       },
     },
-    tycho.icon('chevronDown'),
+    tycho.icon('chevronRight'),
     el('span', { text: label }),
   );
   return toggle;
@@ -1014,29 +1017,37 @@ function buildChart() {
     return true;
   };
   // a pointer that goes down near a member moves the current member while it is held. a pointer that goes down elsewhere moves the view,
-  // and two pointers zoom and move the view
+  // and two pointers zoom and move the view. as in a panel of the viewer, the wheel button of a mouse moves the view from any place, and
+  // the right button zooms it about the place where the button went down, in by a drag upward and out by a drag downward
   const held = new Map();
   let selecting = false;
+  let zooming = null;
   const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
   const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
   ui.chart.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (event.button > 2) return;
     ui.chart.setPointerCapture(event.pointerId);
     held.set(event.pointerId, place(event));
-    selecting = held.size === 1 && pick(event);
+    zooming = event.button === 2 ? fractions(place(event)) : null;
+    selecting = held.size === 1 && event.button === 0 && pick(event);
   });
+  // the menu of the right button, and the scrolling that the wheel button starts, are not opened over the plot
+  ui.chart.addEventListener('contextmenu', (event) => event.preventDefault());
+  ui.chart.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
   ui.chart.addEventListener('pointermove', (event) => {
     if (!held.has(event.pointerId)) return;
     if (selecting) return void pick(event);
     const before = [...held.values()];
     held.set(event.pointerId, place(event));
     const after = [...held.values()];
+    if (zooming) return void zoomChart(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
     const [from, to] = [fractions(middle(before)), fractions(middle(after))];
     zoomChart(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
   });
   const lifted = (event) => {
     held.delete(event.pointerId);
     selecting = false;
+    zooming = null;
   };
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.chart.addEventListener(type, lifted);
   // as in a panel of the viewer
@@ -1461,7 +1472,7 @@ function renderRows() {
   ui.rows.replaceChildren(spacer(first), ...rows, spacer(order.length - last));
 }
 
-// The system, the family, and the credits, below the table.
+// The system, the family, and the credits, below the table, closed at first.
 
 /** A list of readouts from rows of `[term, tip]`. With `write`, the values are written in the same order, each as a text or as `[text, tip]`. */
 function readouts(rows) {
@@ -1485,7 +1496,7 @@ function readouts(rows) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
-  const thinning = meta.thinning ? `each family branch is thinned to at most ${meta.thinning.members} members` : 'the families are thinned';
+  const thinning = meta.thinning ? `Each branch of a family is thinned to at most ${meta.thinning.members} members.` : 'The families are thinned.';
   ui.systemName = el('h2');
   ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
   ui.familyName = el('h2');
@@ -1499,9 +1510,9 @@ function buildAbout() {
     ['first end', ''],
     ['last end', ''],
   ]);
-  return el(
-    'footer',
-    { id: 'about' },
+  const details = el(
+    'div',
+    { id: 'details' },
     el('section', { 'aria-label': 'System' }, ui.systemName, ui.aboutSystem.list),
     el('section', { 'aria-label': 'Family' }, ui.familyName, ui.aboutFamily.list),
     el(
@@ -1511,17 +1522,18 @@ function buildAbout() {
       el(
         'p',
         {},
-        `Data: NASA/JPL Solar System Dynamics, retrieved on ${meta.retrieved}, from the `,
+        'The data are taken from the ',
         el('a', { href: meta.address, rel: 'noopener', text: meta.title }),
-        ` (${meta.address}).`,
+        ` of NASA/JPL Solar System Dynamics (${meta.address}). They were retrieved on ${meta.retrieved}.`,
       ),
       el('p', {
-        text: `Changes to JPL's data: ${thinning}, the branches that mirror another branch are computed from it${added ? ', and the members with the source DyLAN are added past the ends of the families of JPL. The added members are computed with PyDyLAN' : ''}.`,
+        text: `The data of JPL are changed in this page. ${thinning} Each branch that is the mirror of another branch is computed from this other branch.${added ? ' The members with the source DyLAN are computed with PyDyLAN, and they are added past the ends of the families of JPL.' : ''}`,
       }),
-      el('p', { text: 'JPL calls the length unit LU. It is written DU in this page.' }),
+      el('p', { text: 'The unit of length that JPL calls LU is written DU in this page.' }),
       el('p', { text: 'The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
+  return el('footer', { id: 'about' }, el('header', {}, el('h2', {}, disclosure('about', 'Detailed information', details))), details);
 }
 
 function syncAbout() {

@@ -764,6 +764,50 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(dragged.spot[1]! - seen.abscissa.spot[1]!).toBeCloseTo(20, 0);
         expect(dragged.width).toBeCloseTo(seen.abscissa.width, 6);
 
+        if (!phone) {
+          // the wheel button moves the view from a member as well, and the member is not made current
+          const other = await run<{ at: number[]; caught: boolean[] }>(`
+            const { ui, slot } = catalogPage;
+            const { px, py, members } = ui.hits;
+            const p = ui.plot;
+            const [a, b] = look().spot;
+            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 40 && px[k] < p.right - 40 && py[k] > p.top + 40 && py[k] < p.bottom - 40);
+            const box = ui.chart.getBoundingClientRect();
+            // the menu of the right button, and the scrolling of the wheel button, are kept from the plot
+            const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
+              const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });
+              ui.chart.dispatchEvent(event);
+              return event.defaultPrevented;
+            });
+            return { at: [box.left + px[k], box.top + py[k], box.left, box.top], caught };`);
+          expect(other.caught).toEqual([true, true, false]);
+          const [mx, my, left, top] = other.at as [number, number, number, number];
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'middle', buttons: 4, clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 30, y: my + 20, button: 'middle', buttons: 4 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 30, y: my + 20, button: 'middle', clickCount: 1 });
+          const panned = await run<Look>(`await settle(); return look();`);
+          expect(panned.member).toBe(dragged.member);
+          expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
+          expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
+          expect(panned.width).toBeCloseTo(dragged.width, 6);
+          // the right button zooms about the place where it went down, in by a drag upward and out by a drag downward
+          const right = async (dy: number): Promise<Look> => {
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 25, y: my + dy, button: 'right', clickCount: 1 });
+            return run<Look>(`await settle(); return look();`);
+          };
+          const closer = await right(-100);
+          expect(closer.member).toBe(dragged.member);
+          expect(closer.width / panned.width).toBeCloseTo(Math.exp(0.5), 3);
+          expect(closer.height / panned.height).toBeCloseTo(Math.exp(0.5), 3);
+          for (const [k, from] of [mx - left, my - top].entries()) expect(closer.spot[k]! - from).toBeCloseTo(Math.exp(0.5) * (panned.spot[k]! - from), 1);
+          const farther = await right(100);
+          expect(farther.width).toBeCloseTo(panned.width, 3);
+          for (const k of [0, 1]) expect(farther.spot[k]!).toBeCloseTo(panned.spot[k]!, 1);
+          expect(await errors()).toEqual([]);
+        }
+
         if (phone) {
           // two fingers that move apart to twice their distance zoom in by a factor of two
           const pinch = (d: number) => [
@@ -1204,6 +1248,50 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.about[2]).toBe(seen.about[0]);
       });
 
+      it('closes the detailed information at first, and points the chevron of a title right while its part is closed and down while it is open', async () => {
+        await open(width, height, phone);
+        const seen = await run<{
+          names: string[];
+          label: string | null;
+          shown: boolean[];
+          expanded: (string | null)[];
+          turns: string[][];
+          sizes: boolean[];
+          credits: string[];
+        }>(`
+          const toggles = [...document.querySelectorAll('.disclosure')];
+          const about = document.querySelector('button[name=about]');
+          const details = document.querySelector('#details');
+          const turn = (t) => getComputedStyle(t.querySelector('svg.i-chevronRight')).transform;
+          const box = (t) => JSON.stringify(t.getBoundingClientRect().toJSON(), ['width', 'height']);
+          const out = { names: toggles.map((t) => t.name), label: about.textContent, shown: [details.getClientRects().length > 0], expanded: [about.getAttribute('aria-expanded')], turns: [toggles.map(turn)] };
+          const before = toggles.map(box);
+          for (const t of toggles) t.click();
+          await settle();
+          out.shown.push(details.getClientRects().length > 0);
+          out.expanded.push(about.getAttribute('aria-expanded'));
+          out.turns.push(toggles.map(turn));
+          out.sizes = toggles.map((t, k) => box(t) === before[k]);
+          out.credits = [...details.querySelectorAll('.credits p')].map((p) => p.textContent);
+          for (const t of toggles) t.click();
+          await settle();
+          out.shown.push(details.getClientRects().length > 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.names).toEqual(['filters', 'table', 'about']);
+        expect(seen.label).toBe('Detailed information');
+        expect(seen.shown).toEqual([false, true, false]);
+        expect(seen.expanded).toEqual(['false', 'true']);
+        // a quarter turn clockwise turns the chevron that points right into one that points down
+        expect(seen.turns).toEqual([Array(3).fill('none'), Array(3).fill('matrix(0, 1, -1, 0, 0, 0)')]);
+        expect(seen.sizes).toEqual([true, true, true]);
+        expect(seen.credits).toHaveLength(4);
+        // a sentence of the credits has one claim, and it is not a label with a fragment after a colon
+        for (const p of seen.credits) expect(p).not.toMatch(/^[A-Z][^.]*: /);
+        expect(seen.credits[0]).toContain('NASA/JPL Solar System Dynamics');
+        expect(seen.credits[3]).toContain('do not endorse');
+      });
+
       it('writes C, T, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
         const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
           const { slot } = catalogPage;
@@ -1288,8 +1376,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect((await tip()).hidden).toBe(false);
           await move(at.away);
           expect((await tip()).hidden).toBe(true);
-          // an explanation below the table is opened as well, once the table is closed
+          // an explanation of the detailed information, below the table, is opened as well
           const below = await run<number[]>(`
+            const toggle = document.querySelector('button[name=about]');
+            if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
             const i = document.querySelector('#about .info');
             i.scrollIntoView({ block: 'center' });
             await settle();

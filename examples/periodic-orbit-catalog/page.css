@@ -315,8 +315,8 @@ tycho-viewer {
   font-weight: 600;
 }
 
-button[aria-expanded='true'] .i-chevronDown {
-  transform: rotate(180deg);
+.disclosure[aria-expanded='true'] .i-chevronRight {
+  transform: rotate(90deg);
 }
 
 button[name='settings'],
@@ -364,7 +364,8 @@ button[name='play'] .i {
 
 #filters header,
 #chart header,
-#table header {
+#table header,
+#about header {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -785,15 +786,19 @@ tbody td button {
   text-underline-offset: 3px;
 }
 
-/* The system, the family, and the credits */
+/* The system, the family, and the credits, which are opened from their title */
 
 #about {
+  padding: 8px 14px 40px;
+  border-top: 1px solid var(--line);
+}
+
+#details {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 24px 48px;
   align-items: start;
-  padding: 20px 14px 40px;
-  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 
 #about section {
@@ -921,7 +926,7 @@ tbody td button {
   }
 
   #about {
-    padding: 20px 12px 40px;
+    padding: 8px 12px 40px;
   }
 }
 

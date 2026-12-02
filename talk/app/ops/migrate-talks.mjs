@@ -1,33 +1,37 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const LEGACY_TEMPLATE_PATHS = [
-  'theme',
-  'brand',
-  'scripts',
-  'src',
-  'test',
-  'styles',
-  'node_modules',
-  '.github',
-  '.agents',
-  '.claude',
-  'Edit.command',
-  'Edit.cmd',
-  'Edit.sh',
-  'package.json',
-  'package-lock.json',
-  'tsconfig.json',
-  'build.mjs',
-  'AGENTS.md',
-  'REFERENCE.md',
-  'GLOSSARY.md',
-];
-
+export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'styles', '.github', '.agents', '.claude'];
+export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md', 'REFERENCE.md', 'GLOSSARY.md'];
+const TEMPLATE_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const IGNORE_ENTRIES = ['.session/', '.slides-sync/', '.DS_Store'];
+
+function walkFiles(root, rel, out) {
+  const abs = join(root, rel);
+  if (!existsSync(abs)) return;
+  const stat = lstatSync(abs);
+  if (!stat.isDirectory()) {
+    out.add(rel.split(sep).join('/'));
+    return;
+  }
+  for (const name of readdirSync(abs)) {
+    if (name === 'node_modules') continue;
+    walkFiles(root, join(rel, name), out);
+  }
+}
+
+export function templateManifest(templateRoot = TEMPLATE_ROOT) {
+  const paths = new Set(TEMPLATE_ROOT_FILES);
+  for (const dir of TEMPLATE_DIRS) walkFiles(templateRoot, dir, paths);
+  try {
+    const log = execFileSync('git', ['-C', templateRoot, 'log', 'HEAD', '--name-only', '--format=', '--', ...TEMPLATE_DIRS], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    for (const line of log.split('\n')) if (line.trim()) paths.add(line.trim());
+  } catch {}
+  return paths;
+}
 
 function ensureIgnore(dir) {
   const file = join(dir, '.gitignore');
@@ -44,21 +48,87 @@ function titleFromDeck(html, fallback) {
   return m?.[1]?.trim() || fallback;
 }
 
-export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, authorName = 'Slides Migration', authorEmail = 'slides-migration@users.noreply.github.com' }) {
-  const src = resolve(sourceDir);
-  const dst = resolve(destDir);
+function realOrResolved(path) {
+  const abs = resolve(path);
+  if (existsSync(abs)) return realpathSync(abs);
+  const parent = dirname(abs);
+  return parent === abs ? abs : join(realOrResolved(parent), basename(abs));
+}
+
+function inside(parent, child) {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function pruneEmpty(root, rel) {
+  const abs = join(root, rel);
+  if (!existsSync(abs) || !lstatSync(abs).isDirectory()) return;
+  for (const name of readdirSync(abs)) pruneEmpty(root, join(rel, name));
+  if (!readdirSync(abs).length) rmdirSync(abs);
+}
+
+function gitOf(dir, env) {
+  return (...args) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+function isGitWorkTree(dir, env) {
+  try {
+    return gitOf(dir, env)('rev-parse', '--show-toplevel') === realOrResolved(dir);
+  } catch {
+    return false;
+  }
+}
+
+export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
+  const src = realOrResolved(sourceDir);
+  const dst = realOrResolved(destDir);
   if (!existsSync(join(src, 'index.html'))) throw new Error(`index.html not found in ${src}`);
-  if (src !== dst) {
+  if (inside(src, dst) || inside(dst, src)) throw new Error('the destination must be a separate folder, neither the source nor inside it');
+  if (existsSync(dst) && (!lstatSync(dst).isDirectory() || readdirSync(dst).length)) throw new Error(`the destination is not empty: ${dst}`);
+  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0' };
+
+  const fromGit = isGitWorkTree(src, gitEnv);
+  if (fromGit) {
+    const srcGit = gitOf(src, gitEnv);
+    if (srcGit('--no-optional-locks', 'status', '--porcelain')) throw new Error(`the source has uncommitted changes; commit or discard them first: ${src}`);
+    const branch = srcGit('branch', '--show-current');
+    let originUrl = '';
+    try {
+      originUrl = srcGit('remote', 'get-url', 'origin');
+    } catch {}
+    mkdirSync(dirname(dst), { recursive: true });
+    execFileSync('git', ['clone', '--quiet', '--no-hardlinks', ...(branch ? ['--branch', branch] : []), src, dst], { env: gitEnv, stdio: 'pipe' });
+    if (!branch) gitOf(dst, gitEnv)('checkout', '--quiet', '--detach', srcGit('rev-parse', 'HEAD'));
+    if (originUrl) gitOf(dst, gitEnv)('remote', 'set-url', 'origin', originUrl);
+    else gitOf(dst, gitEnv)('remote', 'remove', 'origin');
+  } else {
     mkdirSync(dst, { recursive: true });
-    cpSync(src, dst, { recursive: true });
+    cpSync(src, dst, { recursive: true, verbatimSymlinks: true, filter: (from) => basename(from) !== 'node_modules' });
   }
+
+  const manifest = templateManifest(templateRoot);
   const removed = [];
-  for (const rel of LEGACY_TEMPLATE_PATHS) {
-    const abs = join(dst, rel);
-    if (!existsSync(abs)) continue;
-    rmSync(abs, { recursive: true, force: true });
-    removed.push(rel);
+  const kept = [];
+  rmSync(join(dst, 'node_modules'), { recursive: true, force: true });
+  for (const file of TEMPLATE_ROOT_FILES) {
+    if (!existsSync(join(dst, file))) continue;
+    rmSync(join(dst, file), { force: true });
+    removed.push(file);
   }
+  for (const dir of TEMPLATE_DIRS) {
+    const files = new Set();
+    walkFiles(dst, dir, files);
+    for (const rel of [...files].sort()) {
+      if (manifest.has(rel)) {
+        rmSync(join(dst, rel), { force: true });
+        removed.push(rel);
+      } else {
+        kept.push(rel);
+      }
+    }
+    pruneEmpty(dst, dir);
+  }
+
   mkdirSync(join(dst, 'media'), { recursive: true });
   mkdirSync(join(dst, 'figures'), { recursive: true });
   const html = readFileSync(join(dst, 'index.html'), 'utf8');
@@ -67,23 +137,15 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
   ensureIgnore(dst);
 
   let commitSha = null;
-  if (commit && existsSync(join(dst, '.git'))) {
-    const env = {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_AUTHOR_NAME: authorName,
-      GIT_AUTHOR_EMAIL: authorEmail,
-      GIT_COMMITTER_NAME: authorName,
-      GIT_COMMITTER_EMAIL: authorEmail,
-    };
-    execFileSync('git', ['-C', dst, 'add', '-A'], { env, stdio: 'pipe' });
-    const dirty = execFileSync('git', ['-C', dst, 'status', '--porcelain'], { env, encoding: 'utf8' }).trim();
-    if (dirty) {
-      execFileSync('git', ['-C', dst, 'commit', '-m', `Migrate talk to content-only project pinned to theme ${themeVersion}`], { env, stdio: 'pipe' });
-      commitSha = execFileSync('git', ['-C', dst, 'rev-parse', 'HEAD'], { env, encoding: 'utf8' }).trim();
+  if (commit && fromGit) {
+    const git = gitOf(dst, gitEnv);
+    git('add', '-A');
+    if (git('status', '--porcelain')) {
+      git('commit', '--quiet', '-m', `Migrate talk to content-only project pinned to theme ${themeVersion}`);
+      commitSha = git('rev-parse', 'HEAD');
     }
   }
-  return { destDir: dst, title: finalTitle, themeVersion, removed, commitSha };
+  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, commitSha };
 }
 
 function parseFlags(argv) {
@@ -99,19 +161,32 @@ function parseFlags(argv) {
   return out;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-if (isMain) {
+function invokedDirectly() {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   const flags = parseFlags(process.argv.slice(2));
   if (!flags.source || !flags.dest) {
-    console.error('Usage: migrate-talks.mjs --source <dir> --dest <dir> [--theme-version 0.9.0-beta.2] [--title "Title"] [--commit]');
+    console.error('Usage: migrate-talks.mjs --source <dir> --dest <new dir> [--theme-version 0.9.0-beta.2] [--title "Title"] [--commit]');
     process.exit(1);
   }
-  const result = migrateTalkFolder({
-    sourceDir: String(flags.source),
-    destDir: String(flags.dest),
-    themeVersion: String(flags['theme-version'] || '0.9.0-beta.2'),
-    title: typeof flags.title === 'string' ? flags.title : undefined,
-    commit: flags.commit === true,
-  });
-  console.log(JSON.stringify(result, null, 2));
+  try {
+    const result = migrateTalkFolder({
+      sourceDir: String(flags.source),
+      destDir: String(flags.dest),
+      themeVersion: String(flags['theme-version'] || '0.9.0-beta.2'),
+      title: typeof flags.title === 'string' ? flags.title : undefined,
+      commit: flags.commit === true,
+    });
+    for (const rel of result.kept) console.error(`kept custom file ${rel}`);
+    console.log(JSON.stringify(result, null, 2));
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exitCode = 1;
+  }
 }

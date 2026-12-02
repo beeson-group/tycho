@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +55,7 @@ export function renderLaunchAgents({
   const absEnv = resolve(envFile);
   const convexDb = join(absData, 'convex', 'db.sqlite3');
   const convexStorage = join(absData, 'convex', 'storage');
-  const envLoader = `set -a; [ -f "${absEnv}" ] && . "${absEnv}"; set +a; exec "${nodeBin}"`;
+  const envVars = { SLIDES_DATA_DIR: absData };
 
   return {
     'org.beeson.slides-convex.plist': plistXml({
@@ -64,22 +64,25 @@ export function renderLaunchAgents({
       workingDirectory: join(absData, 'convex'),
       logPath: join(logDir, 'slides-convex.log'),
       errPath: join(logDir, 'slides-convex.log'),
+      envVars,
       keepAlive: true,
     }),
     'org.beeson.slides-server.plist': plistXml({
       label: 'org.beeson.slides-server',
-      programArgs: ['/bin/sh', '-c', `${envLoader} --experimental-strip-types "${join(absRepo, 'app', 'server', 'main.ts')}"`],
+      programArgs: [nodeBin, '--experimental-strip-types', `--env-file=${absEnv}`, join(absRepo, 'app', 'server', 'main.ts')],
       workingDirectory: absRepo,
       logPath: join(logDir, 'slides-server.log'),
       errPath: join(logDir, 'slides-server.log'),
+      envVars,
       keepAlive: true,
     }),
     'org.beeson.slides-backup.plist': plistXml({
       label: 'org.beeson.slides-backup',
-      programArgs: ['/bin/sh', '-c', `${envLoader} "${join(absRepo, 'app', 'ops', 'backup.mjs')}"`],
+      programArgs: [nodeBin, `--env-file=${absEnv}`, join(absRepo, 'app', 'ops', 'backup.mjs')],
       workingDirectory: absRepo,
       logPath: join(logDir, 'slides-backup.log'),
       errPath: join(logDir, 'slides-backup.log'),
+      envVars,
       keepAlive: false,
       startCalendarInterval: { hour: 3, minute: 15 },
     }),
@@ -99,8 +102,15 @@ function parseFlags(argv) {
   return out;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-if (isMain) {
+function invokedDirectly() {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   const flags = parseFlags(process.argv.slice(2));
   const repoRoot = resolve(String(flags['repo-root'] || join(fileURLToPath(import.meta.url), '..', '..', '..')));
   const dataDir = resolve(String(flags['data-dir'] || join(homedir(), 'slides-data')));
@@ -114,6 +124,10 @@ if (isMain) {
     ...(flags['convex-bin'] ? { convexBin: String(flags['convex-bin']) } : {}),
   });
   if (flags.write) {
+    if (!existsSync(envFile) || !statSync(envFile).isFile()) {
+      console.error(`the settings file does not exist: ${envFile}`);
+      process.exit(1);
+    }
     mkdirSync(agentsDir, { recursive: true });
     mkdirSync(join(dataDir, 'convex', 'storage'), { recursive: true });
     for (const [name, xml] of Object.entries(plists)) {

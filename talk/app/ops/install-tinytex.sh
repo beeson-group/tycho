@@ -1,20 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! command -v tlmgr >/dev/null 2>&1; then
-  curl -fsSL "https://yihui.org/tinytex/install-bin-unix.sh" | sh
+find_tlmgr() {
+  local candidate
+  for candidate in "$HOME"/Library/TinyTeX/bin/*/tlmgr "$HOME"/.TinyTeX/bin/*/tlmgr; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! TLMGR="$(find_tlmgr)"; then
+  installer="$(mktemp)"
+  trap 'rm -f "$installer"' EXIT
+  curl -fsSL -o "$installer" "https://yihui.org/tinytex/install-bin-unix.sh"
+  sh "$installer"
+  rm -f "$installer"
+  trap - EXIT
+  TLMGR="$(find_tlmgr)" || { echo "TinyTeX was not found in the home folder after the install" >&2; exit 1; }
 fi
 
-if [ -d "$HOME/Library/TinyTeX/bin/universal-darwin" ]; then
-  export PATH="$HOME/Library/TinyTeX/bin/universal-darwin:$PATH"
-elif [ -d "$HOME/.TinyTeX/bin/x86_64-linux" ]; then
-  export PATH="$HOME/.TinyTeX/bin/x86_64-linux:$PATH"
-elif [ -d "$HOME/.TinyTeX/bin/aarch64-linux" ]; then
-  export PATH="$HOME/.TinyTeX/bin/aarch64-linux:$PATH"
-fi
+TINYTEX_BIN="$(dirname "$TLMGR")"
+export PATH="$TINYTEX_BIN:$PATH"
 
-tlmgr option -- autobackup 0
-tlmgr install \
+"$TLMGR" option -- autobackup 0
+"$TLMGR" install \
   standalone \
   preview \
   pgf \
@@ -29,5 +41,6 @@ tlmgr install \
   cm-super \
   collection-fontsrecommended
 
-command -v latex
-command -v dvisvgm
+test -x "$TINYTEX_BIN/latex"
+test -x "$TINYTEX_BIN/dvisvgm"
+printf '%s\n' "$TINYTEX_BIN/latex" "$TINYTEX_BIN/dvisvgm"

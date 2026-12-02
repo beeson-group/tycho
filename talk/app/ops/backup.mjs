@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.ogv']);
+export const VIDEO_EXTS = ['.mp4', '.m4v', '.webm', '.mov', '.ogv', '.avi', '.mkv'];
 const MAX_SNAPSHOT_FILE_BYTES = 5 * 1024 * 1024;
+const MIRROR_MAX_BYTES = 64 * 1024 * 1024;
+
+const reasonOf = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0];
 
 function copyMetadataTree(srcDir, destDir) {
   if (!existsSync(srcDir)) return { files: 0, skippedLarge: 0 };
@@ -24,12 +27,10 @@ function copyMetadataTree(srcDir, destDir) {
         continue;
       }
       if (!entry.isFile()) continue;
-      const st = statSync(srcPath);
-      if (VIDEO_EXTS.has(extname(entry.name).toLowerCase()) || st.size > MAX_SNAPSHOT_FILE_BYTES) {
+      if (VIDEO_EXTS.includes(extname(entry.name).toLowerCase()) || statSync(srcPath).size > MAX_SNAPSHOT_FILE_BYTES) {
         skippedLarge++;
         continue;
       }
-      mkdirSync(to, { recursive: true });
       copyFileSync(srcPath, dstPath);
       files++;
     }
@@ -38,11 +39,12 @@ function copyMetadataTree(srcDir, destDir) {
   return { files, skippedLarge };
 }
 
-export function stageMetadataSnapshot(dataDir, destDir) {
+export function stageMetadataSnapshot(dataDir, destDir, env = process.env) {
   mkdirSync(destDir, { recursive: true });
   let files = 0;
   let skippedLarge = 0;
-  const warnings = [];
+  const errors = [];
+  let sqliteFailed = false;
 
   const storeJson = join(dataDir, 'store.json');
   if (existsSync(storeJson)) {
@@ -56,14 +58,13 @@ export function stageMetadataSnapshot(dataDir, destDir) {
     const targetDb = join(destDir, 'convex', 'db.sqlite3');
     rmSync(targetDb, { force: true });
     try {
-      execFileSync('sqlite3', [convexDb, `VACUUM INTO '${targetDb.replace(/'/g, "''")}'`], { stdio: 'pipe' });
+      execFileSync('sqlite3', [convexDb, `VACUUM INTO '${targetDb.replace(/'/g, "''")}'`], { stdio: 'pipe', env });
+      files++;
     } catch (e) {
-      const reason = String(e.stderr || e.message).trim().split('\n')[0];
-      warnings.push(`sqlite3 could not snapshot convex/db.sqlite3 (${reason}), and the file was copied while the database may be in use`);
       rmSync(targetDb, { force: true });
-      copyFileSync(convexDb, targetDb);
+      sqliteFailed = true;
+      errors.push(`sqlite3 could not snapshot convex/db.sqlite3 (${reasonOf(e)}), and the live database was not copied`);
     }
-    files++;
   }
 
   const projectsDir = join(dataDir, 'projects');
@@ -73,81 +74,107 @@ export function stageMetadataSnapshot(dataDir, destDir) {
     skippedLarge += res.skippedLarge;
   }
 
-  return { files, skippedLarge, warnings };
+  return { files, skippedLarge, errors, sqliteFailed };
+}
+
+export function dataDirOf(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('SLIDES_DATA_DIR is not set');
+  const dataDir = resolve(raw);
+  if (!existsSync(dataDir) || !statSync(dataDir).isDirectory()) throw new Error(`the data directory does not exist: ${dataDir}`);
+  return realpathSync(dataDir);
+}
+
+export function mirrorArgs(dataDir, maxBytes = MIRROR_MAX_BYTES) {
+  const videos = VIDEO_EXTS.flatMap((ext) => [`*${ext}`, `*${ext.toUpperCase()}`]);
+  return {
+    rsync: ['-az', '--delete', `--max-size=${maxBytes}`, '--exclude', '/exports/', ...videos.flatMap((p) => ['--exclude', p])],
+    restic: ['backup', dataDir, '--exclude', join(dataDir, 'exports'), ...VIDEO_EXTS.flatMap((ext) => ['--iexclude', `*${ext}`])],
+  };
 }
 
 export function runBackup(options = {}) {
-  const dataDir = resolve(options.dataDir || process.env.SLIDES_DATA_DIR || '');
-  if (!dataDir || !existsSync(dataDir)) throw new Error(`data directory does not exist: ${dataDir}`);
-  const sshTarget = options.sshTarget ?? process.env.SLIDES_BACKUP_SSH_TARGET ?? '';
-  const resticRepo = options.resticRepo ?? process.env.SLIDES_RESTIC_REPOSITORY ?? '';
-  const gitRemote = options.gitRemote ?? process.env.SLIDES_BACKUP_GITHUB_REPO ?? '';
+  const env = options.env ?? process.env;
+  const dataDir = dataDirOf(options.dataDir ?? env.SLIDES_DATA_DIR);
+  const sshTarget = options.sshTarget ?? env.SLIDES_BACKUP_SSH_TARGET ?? '';
+  const resticRepo = options.resticRepo ?? env.SLIDES_RESTIC_REPOSITORY ?? '';
+  const gitRemote = options.gitRemote ?? env.SLIDES_BACKUP_GITHUB_REPO ?? '';
+  const stageBase = resolve(options.stageDir || env.SLIDES_BACKUP_STAGE_DIR || tmpdir());
+  const maxBytes = Number(options.maxBytes ?? env.SLIDES_UPLOAD_MAX_BYTES) || MIRROR_MAX_BYTES;
   const dryRun = options.dryRun === true;
-  const summary = { mirror: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, warnings: [] };
+  const summary = { restic: 'skipped', rsync: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, sqliteFailed: false, errors: [] };
+  const args = mirrorArgs(dataDir, maxBytes);
 
   if (resticRepo) {
     if (dryRun) {
-      summary.mirror = 'dry-run-restic';
+      summary.restic = 'dry-run';
     } else {
       try {
-        execFileSync('restic', ['-r', resticRepo, 'backup', dataDir, '--exclude', 'exports'], { stdio: 'inherit' });
-        summary.mirror = 'restic-ok';
+        execFileSync('restic', ['-r', resticRepo, ...args.restic], { stdio: 'pipe', env });
+        summary.restic = 'ok';
       } catch (e) {
-        summary.mirror = 'restic-failed';
-        summary.warnings.push(`restic: ${e.message}`);
+        summary.restic = 'failed';
+        summary.errors.push(`restic: ${reasonOf(e)}`);
       }
     }
-  } else if (sshTarget) {
-    if (!dryRun) {
-      try {
-        execFileSync('rsync', ['-az', '--delete', '--exclude', 'exports/', `${dataDir}/`, sshTarget], { stdio: 'inherit' });
-        summary.mirror = 'rsync-ok';
-      } catch (e) {
-        summary.mirror = `rsync-skipped: ${(e).message}`;
-      }
+  }
+
+  if (sshTarget) {
+    if (dryRun) {
+      summary.rsync = 'dry-run';
     } else {
-      summary.mirror = 'dry-run-rsync';
+      try {
+        if (sshTarget.startsWith('-') || /[\0\r\n\s;&|$`<>'"\\]/.test(sshTarget)) throw new Error('unsafe ssh target');
+        execFileSync('rsync', [...args.rsync, '--', `${dataDir}/`, sshTarget], { stdio: 'pipe', env });
+        summary.rsync = 'ok';
+      } catch (e) {
+        summary.rsync = 'failed';
+        summary.errors.push(`rsync: ${reasonOf(e)}`);
+      }
     }
   }
 
   if (gitRemote) {
-    const stage = mkdtempSync(join(tmpdir(), 'slides-backup-git-'));
+    mkdirSync(stageBase, { recursive: true });
+    const stage = mkdtempSync(join(stageBase, 'slides-backup-git-'));
     try {
       const remoteUrl = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(gitRemote) ? `https://github.com/${gitRemote}.git` : gitRemote;
       const gitEnv = {
-        ...process.env,
+        ...env,
         GIT_TERMINAL_PROMPT: '0',
         GIT_AUTHOR_NAME: 'Slides Backup',
         GIT_AUTHOR_EMAIL: 'slides-backup@users.noreply.github.com',
         GIT_COMMITTER_NAME: 'Slides Backup',
         GIT_COMMITTER_EMAIL: 'slides-backup@users.noreply.github.com',
       };
+      const git = (...a) => execFileSync('git', ['-C', stage, ...a], { env: gitEnv, encoding: 'utf8', stdio: 'pipe' });
       if (!dryRun) {
-        execFileSync('git', ['init', '-b', 'main', stage], { env: gitEnv, stdio: 'pipe' });
-        execFileSync('git', ['-C', stage, 'remote', 'add', 'origin', remoteUrl], { env: gitEnv, stdio: 'pipe' });
+        git('init', '-b', 'main');
+        git('remote', 'add', 'origin', remoteUrl);
         try {
-          execFileSync('git', ['-C', stage, 'fetch', 'origin', 'main'], { env: gitEnv, stdio: 'pipe' });
-          execFileSync('git', ['-C', stage, 'reset', '--soft', 'FETCH_HEAD'], { env: gitEnv, stdio: 'pipe' });
+          git('fetch', 'origin', 'main');
+          git('reset', '--soft', 'FETCH_HEAD');
         } catch {}
       }
-      const counts = stageMetadataSnapshot(dataDir, stage);
+      const counts = stageMetadataSnapshot(dataDir, stage, env);
       summary.files = counts.files;
       summary.skippedLarge = counts.skippedLarge;
-      summary.warnings.push(...counts.warnings);
-      if (!dryRun) {
-        execFileSync('git', ['-C', stage, 'add', '-A'], { env: gitEnv, stdio: 'pipe' });
-        const dirty = execFileSync('git', ['-C', stage, 'status', '--porcelain'], { env: gitEnv, encoding: 'utf8' }).trim();
-        if (dirty) {
-          const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-          execFileSync('git', ['-C', stage, 'commit', '-m', `Nightly backup ${stamp}`], { env: gitEnv, stdio: 'pipe' });
-          execFileSync('git', ['-C', stage, 'push', '-u', 'origin', 'main'], { env: gitEnv, stdio: 'pipe' });
+      summary.sqliteFailed = counts.sqliteFailed;
+      summary.errors.push(...counts.errors);
+      if (dryRun) {
+        summary.metadataGit = 'dry-run';
+      } else {
+        git('add', '-A');
+        if (git('status', '--porcelain').trim()) {
+          git('commit', '-m', `Nightly backup ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
+          git('push', '-u', 'origin', 'main');
           summary.metadataGit = 'pushed';
         } else {
           summary.metadataGit = 'unchanged';
         }
-      } else {
-        summary.metadataGit = 'dry-run-git';
       }
+    } catch (e) {
+      summary.metadataGit = 'failed';
+      summary.errors.push(`git: ${reasonOf(e)}`);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
@@ -156,9 +183,21 @@ export function runBackup(options = {}) {
   return summary;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-if (isMain) {
-  const dryRun = process.argv.includes('--dry-run');
-  const res = runBackup({ dryRun });
-  console.log(JSON.stringify(res, null, 2));
+function invokedDirectly() {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
+  try {
+    const res = runBackup({ dryRun: process.argv.includes('--dry-run') });
+    console.log(JSON.stringify(res, null, 2));
+    if (res.errors.length) process.exitCode = 1;
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exitCode = 1;
+  }
 }

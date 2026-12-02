@@ -7,9 +7,9 @@
  *   theme     `dark` or `light`, a built-in palette that replaces the scene's theme, followed when it changes
  *   autoplay  plays as soon as the scene is loaded and the element is visible
  *   kiosk     hides every control and plays as `autoplay` does, for a slide
- *   minimal   hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export,
- *             for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the Add panel
- *             group and the icons of the panel headers stay, for a slide on which panels are added by hand. With the value
+ *   minimal   hides the Add panel group, the icons and the camera switch of the panel headers, the frame and rate readouts, the View
+ *             group, and Export, for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the
+ *             Add panel group, the icons, and the camera switch stay, for a slide on which panels are added by hand. With the value
  *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
  *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
  *
@@ -46,14 +46,26 @@
  * the scene's declared panels. Drag a panel handle onto a panel's edge to split it there or onto its center
  * to replace it, or click it to add a panel. A declared panel that is already shown
  * is added as a copy. Drag a panel by its header to move or swap it, and a gutter to
- * resize. Under the panel area the caption readouts are stat tiles, and the footer groups Playback,
- * View, and Export. A colorbar over the parameter of a shared input of kind parameter sets it. Every
- * string from the scene is written as text (rule `plain-text`).
+ * resize. With the camera switch in the header of a panel, a 3d camera or the plane xy, xz, or yz of the display frame is chosen
+ * for this panel (rule `camera-switch`), unless its declared panel leaves the switch out. Under the panel area the caption readouts
+ * are stat tiles, and the footer groups Playback, View, and Export. A colorbar over the parameter of a shared input of kind parameter
+ * sets it. Every string from the scene is written as text (rule `plain-text`).
  */
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { fits, inputDef, type PanelScope } from '../evaluate/resolve.js';
-import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
+import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
+import {
+  CAMERA_NAMES,
+  type CameraName,
+  type Choice,
+  type Control,
+  type Layout,
+  type ShownPanel,
+  type Readout,
+  type Scene,
+  type State,
+  type InputValue,
+} from '../scene.js';
 import { validate } from '../validate.js';
 import { Board, type BoardMode, type PanelView, type Sketch, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
@@ -106,7 +118,20 @@ import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
-import { inputChanges, repair, storageKey, Store, withAdd, withChannel, withDrop, withLayout, withoutPanel, withInput, type DropPayload } from './state.js';
+import {
+  inputChanges,
+  repair,
+  storageKey,
+  Store,
+  withAdd,
+  withCamera,
+  withChannel,
+  withDrop,
+  withLayout,
+  withoutPanel,
+  withInput,
+  type DropPayload,
+} from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
@@ -142,7 +167,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -244,11 +269,25 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .pc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 0 1 auto; min-width: 0; }
 .pheader select { padding: 0 20px 0 4px; font-size: 11px; }
 .pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
+.pheader .pc:empty { display: none; }
 .pheader .sp { flex: 1 0 0; }
+/* the camera switch and the icons stay together at the right end, also on the row that a narrow header wraps them to */
+.pheader .tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
+/* the camera switch shows the name of the camera and a chevron under a native select at opacity 0, as the caret of a handle does */
+.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 5px 0 7px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; }
+.pheader .cam:hover { background: var(--raised); }
+.pheader .cam .slot > :not(:first-child) { visibility: hidden; }
+.pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
+.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
+.pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+/* a finger reaches the select from the top of the header to 9 px below the switch, which keeps its size */
+@media (pointer: coarse) { .pheader .cam select { top: -4px; height: calc(100% + 14px); } }
 /* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
@@ -459,6 +498,10 @@ interface PanelDom {
   handleLabel: HTMLSpanElement;
   select: HTMLSelectElement | null;
   meta: HTMLSpanElement;
+  /** The name and the select of the camera switch, or null when the declared panel leaves the switch out. */
+  camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
+  /** The keys of a 3d camera, shown while the panel shows one. */
+  hint: HTMLElement;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
   error: HTMLDivElement;
@@ -609,6 +652,30 @@ export function buildHandle(text: string, withSelect: boolean, labels: readonly 
     root.appendChild(holder);
   }
   return { root, body, label, select };
+}
+
+/**
+ * The camera switch of a panel (rule `camera-switch`), i.e. the name of the camera that is shown and a chevron, under a native select at
+ * opacity 0, which opens the platform's picker and never starts a drag. The name takes the width of the widest name, so that a switch
+ * does not move the parts beside it (hard invariant 7).
+ */
+function buildCameraSwitch() {
+  const root = el('span', 'cam');
+  const label = el('span', 'lbl');
+  const slot = el('span', 'slot');
+  slot.append(label, ...CAMERA_NAMES.map((name) => el('span', 'lbl', name)));
+  for (const sizer of [...slot.children].slice(1)) sizer.setAttribute('aria-hidden', 'true');
+  const select = el('select');
+  select.setAttribute('aria-label', 'Camera');
+  select.title = 'Camera: 3d, or a plane of the display frame';
+  for (const name of CAMERA_NAMES) {
+    const o = el('option', undefined, name);
+    o.value = name;
+    select.appendChild(o);
+  }
+  root.append(slot, icon('chevronRight', 'chev'), select);
+  root.addEventListener('pointerdown', stop);
+  return { root, label, select };
 }
 
 /** A readout's elements, as stat tiles when `readoutTiles` splits its parts, in a row under the panel area or stacked in a panel. */
@@ -1174,7 +1241,7 @@ export class TychoViewerElement extends Base {
     this.paintCanvas = el('canvas', 'paint');
     this.panelArea.insertBefore(this.paintCanvas, this.panelsEl);
     // a twin's frames are read back from its canvas after each draw
-    const twin = this.twin === null ? {} : { preserveDrawingBuffer: true, coarseDrags: false };
+    const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
     this.renderer.onContext = () => {
@@ -1376,9 +1443,10 @@ export class TychoViewerElement extends Base {
   private shownPanel(pid: string): { declared: string; axes: [number, number] | null } | null {
     const panels = this.store?.state.panels;
     if (panels === undefined || !Object.hasOwn(panels, pid)) return null;
-    const declared = panels[pid]!.panel;
-    const camera = this.scene?.panels[declared]?.camera;
-    return { declared, axes: camera?.kind === '3d' ? null : planeAxes(camera ?? {}) };
+    const shown = panels[pid]!;
+    const declared = this.scene?.panels[shown.panel];
+    const camera = declared === undefined ? 'xy' : shownCamera(declared, shown);
+    return { declared: shown.panel, axes: camera === '3d' ? null : planeAxes({ plane: camera }) };
   }
 
   /** Sets what a press on a shown panel with a 2d camera does: `off` moves the camera, `sketch` draws a sketch, and `pull` draws a pull. */
@@ -2684,6 +2752,12 @@ export class TychoViewerElement extends Base {
         dom.meta.hidden = true;
       }
       dom.close.hidden = Object.keys(st.panels).length < 2;
+      const camera = shownCamera(declared, panel);
+      if (dom.camera !== null) {
+        dom.camera.select.value = camera;
+        setText(dom.camera.label, camera);
+      }
+      dom.hint.hidden = camera !== '3d';
     }
     this.playback?.channel?.set(st.clock.channel);
   }
@@ -2731,9 +2805,9 @@ export class TychoViewerElement extends Base {
     follow.hidden = true;
     follow.addEventListener('pointerdown', stop);
     follow.addEventListener('click', () => this.fitPanel(pid));
-    body.append(preadout, error, bars, drop, follow);
     // the keys of a 3d camera act on the panel under the pointer
-    if (scene.panels[panel.panel]?.camera?.kind === '3d') body.append(buildHint());
+    const hint = buildHint();
+    body.append(preadout, error, bars, drop, follow, hint);
     body.addEventListener('pointerenter', () => (this.hovered = pid));
     body.addEventListener('pointerleave', () => {
       if (this.hovered === pid) this.hovered = null;
@@ -2772,7 +2846,11 @@ export class TychoViewerElement extends Base {
     home.addEventListener('click', () => this.fitPanel(pid));
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
-    header.append(title, handle.root, meta, pc, el('span', 'sp'), home, close);
+    const camera = scene.panels[panel.panel]?.camera_switch === false ? null : buildCameraSwitch();
+    camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
+    const tools = el('span', 'tools');
+    tools.append(...(camera === null ? [] : [camera.root]), home, close);
+    header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
     this.panelsEl.appendChild(host);
@@ -2785,6 +2863,8 @@ export class TychoViewerElement extends Base {
       handleLabel: handle.label,
       select: handle.select,
       meta,
+      camera,
+      hint,
       close,
       readouts,
       error,

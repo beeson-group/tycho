@@ -289,9 +289,22 @@ const CHANGES: Change[] = [
   { name: 'drag a colorbar', when: visible('.cbar-g.live'), setup: frame(5), act: dragColorbar },
   {
     name: 'pick the frame of a panel',
-    when: has('.pheader select'),
+    when: has('.pheader .handle select'),
     setup: frame(5),
-    act: pick('.pheader select', 's.options[(s.selectedIndex + 1) % s.options.length].value'),
+    act: pick('.pheader .handle select', 's.options[(s.selectedIndex + 1) % s.options.length].value'),
+  },
+  // each camera is switched from another one, and the transition of the camera ends before the places are compared
+  {
+    name: 'switch the camera of a panel to a plane',
+    when: visible('.pheader .cam select'),
+    setup: `${frame(5)} ${pick('.pheader .cam select', `'3d'`)} ${wait(400)}`,
+    act: `${pick('.pheader .cam select', `'xz'`)} ${wait(400)}`,
+  },
+  {
+    name: 'switch the camera of a panel to the 3d camera',
+    when: visible('.pheader .cam select'),
+    setup: `${frame(5)} ${pick('.pheader .cam select', `'yz'`)} ${wait(400)}`,
+    act: `${pick('.pheader .cam select', `'3d'`)} ${wait(400)}`,
   },
   { name: 'show the same data with loadArrays', setup: frame(5), act: `await v.loadArrays(v.scene, ${memory}, { keepView: true }); ${wait(300)}` },
   {

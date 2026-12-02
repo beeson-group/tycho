@@ -308,11 +308,9 @@ input[type='checkbox'] {
 }
 
 /* what the pointer or the keyboard touches in the viewer, such as a handle that is dragged and the place where it is dropped, is in
-   the accent of the page. the viewer sets its colors in its style attribute, hence the declarations are important */
+   the accent of the page */
 tycho-viewer {
-  --accent-2: var(--touch) !important;
-  --accent-2-text: var(--touch) !important;
-  --accent-2-tint: color-mix(in srgb, var(--touch) 16%, transparent) !important;
+  --tycho-accent-2: var(--touch);
   display: block;
   flex: 1;
   width: 100%;

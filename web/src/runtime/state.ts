@@ -1,12 +1,12 @@
 /**
  * The state of a page (section 2.8 of spec/tycho-scene.md). A small store holds the snapshot (the
- * shared inputs, the shown panels with their declared panels and inputs, the clock channel, and the layout), plus the
+ * shared inputs, the shown panels with their declared panels, inputs, and chosen cameras, the clock channel, and the layout), plus the
  * frame index and the playing flag, which are not part of the snapshot and are never stored. The
  * snapshot is immutable and is replaced on every change, thus the code that reads it compares references.
  */
-import { checkState, fits, inputDef } from '../evaluate/resolve.js';
+import { cameraName, checkState, fits, inputDef, shownCamera } from '../evaluate/resolve.js';
 import { checkKeyframes, isShare } from '../evaluate/timeline.js';
-import { ID_PATTERN, type Keyframes, type Layout, type ShownPanel, type Scene, type State, type InputValue } from '../scene.js';
+import { CAMERA_NAMES, ID_PATTERN, type CameraName, type Keyframes, type Layout, type ShownPanel, type Scene, type State, type InputValue } from '../scene.js';
 import { panelAreas, panelIds, removePanel, splitAt, type DropZone } from './layout.js';
 
 /** Which of the snapshot, the frame index, and the playing flag changed. */
@@ -162,6 +162,19 @@ export function withPanel(state: State, id: string, panel: ShownPanel): State {
   return { ...state, panels: put(state.panels, id, panel) };
 }
 
+/**
+ * The state after the camera switch of the shown panel `id` chose the camera `name` (rule `camera-switch`). The choice is kept only
+ * while it is not the declared camera, so that a panel at its declared camera is written in one way. The state stays as it is where
+ * the declared panel leaves the switch out.
+ */
+export function withCamera(scene: Scene, state: State, id: string, name: CameraName): State {
+  if (!Object.hasOwn(state.panels, id) || !CAMERA_NAMES.includes(name)) return state;
+  const { camera, ...rest } = state.panels[id]!;
+  const declared = scene.panels[rest.panel];
+  if (declared === undefined || declared.camera_switch === false || shownCamera(declared, { ...rest, camera }) === name) return state;
+  return withPanel(state, id, name === cameraName(declared.camera) ? rest : { ...rest, camera: name });
+}
+
 export function withLayout(state: State, layout: Layout): State {
   return { ...state, layout };
 }
@@ -192,7 +205,7 @@ export function swapLeaves(node: Layout, a: string, b: string): Layout {
 export type DropPayload = { kind: 'declared'; panel: string } | { kind: 'panel'; id: string };
 
 /**
- * A new shown panel of declared panel `panel`. It copies the inputs of the shown panel `target` when
+ * A new shown panel of declared panel `panel`. It copies the inputs and the camera of the shown panel `target` when
  * `target` shows the same declared panel, and else those of the first shown panel in layout order that
  * does, so that adding a declared panel that is already shown makes a copy of it. It starts from the
  * defaults of its inputs when no shown panel shows the declared panel.
@@ -200,13 +213,15 @@ export type DropPayload = { kind: 'declared'; panel: string } | { kind: 'panel';
 function shownCopy(state: State, panel: string, target: string): ShownPanel {
   const ids = [target, ...panelIds(state.layout)];
   const from = ids.map((id) => state.panels[id]).find((p) => p !== undefined && p.panel === panel);
-  return { panel, inputs: Object.assign(dict<InputValue>(), from?.inputs) };
+  const copy: ShownPanel = { panel, inputs: Object.assign(dict<InputValue>(), from?.inputs) };
+  if (from?.camera !== undefined) copy.camera = from.camera;
+  return copy;
 }
 
 /**
  * The state after a drop on the shown panel `target`. On an edge, a declared panel makes a new shown
  * panel there, and a shown panel moves there. On the center, a declared panel replaces the declared
- * panel that the target shows, which keeps its inputs, and a shown panel swaps places with it. A new
+ * panel that the target shows, which keeps its inputs and shows the declared camera, and a shown panel swaps places with it. A new
  * shown panel is not made once the state has `maxPanels` shown panels.
  */
 export function withDrop(scene: Scene, state: State, target: string, zone: DropZone, payload: DropPayload, maxPanels = Infinity): State {
@@ -219,7 +234,11 @@ export function withDrop(scene: Scene, state: State, target: string, zone: DropZ
     return without === null ? state : withLayout(state, splitAt(without, target, payload.id, zone));
   }
   if (!Object.hasOwn(scene.panels, payload.panel)) return state;
-  if (zone === 'centre') return base.panel === payload.panel ? state : withPanel(state, target, { ...base, panel: payload.panel });
+  if (zone === 'centre') {
+    if (base.panel === payload.panel) return state;
+    const { camera: _, ...kept } = base;
+    return withPanel(state, target, { ...kept, panel: payload.panel });
+  }
   if (Object.keys(state.panels).length >= maxPanels) return state;
   const id = newPanelId(state);
   return withLayout(withPanel(state, id, shownCopy(state, payload.panel, target)), splitAt(state.layout, target, id, zone));
@@ -321,7 +340,8 @@ function cleanLayout(node: unknown, keep: (id: string) => boolean, seen: Set<str
 /**
  * Repairs a stored state against a scene, as described in section 2.8. A shown panel whose declared
  * panel the scene lacks is dropped together with its layout leaf, and a value that does not fit its
- * input is dropped, as is a value of a shared input in a shown panel. A split keeps its keyframes, the
+ * input is dropped, as is a value of a shared input in a shown panel. A camera is kept where it is one of the
+ * camera switch and the declared panel offers the switch. A split keeps its keyframes, the
  * keyframes of its ratio (section 2.11), when they are valid, so that a restored layout still moves with
  * the timeline, and loses them otherwise. The repair falls back to `initial` once every panel is
  * dropped or when the clock channel is unknown. Beyond section 2.8,
@@ -339,6 +359,8 @@ export function repair(scene: Scene, stored: unknown): State {
   for (const [pid, p] of Object.entries(stored.panels)) {
     if (!ID_PATTERN.test(pid) || !isObject(p) || typeof p.panel !== 'string' || !Object.hasOwn(scene.panels, p.panel)) continue;
     panels[pid] = { panel: p.panel, inputs: keepValues(scene, p.inputs, 'per_panel') };
+    const camera = CAMERA_NAMES.find((name) => name === p.camera);
+    if (camera !== undefined && scene.panels[p.panel]!.camera_switch !== false) panels[pid].camera = camera;
   }
   const layout = cleanLayout(stored.layout, (id) => Object.hasOwn(panels, id), new Set());
   if (layout === undefined || layout === null) return initial();

@@ -528,6 +528,8 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         frame=s_frame,
         reference=ref,
         camera=s_cam,
+        # the keyframes of the camera tell the story of the page, and the axes of the panel are not called x, y, and z
+        camera_switch=False,
         layers=[s_morph, s_floor_3d, s_axes_xy_layer, s_axes_morph_z_layer, s_surface, s_axis_z_layer, *s_labels],
     )
     scene.panel(
@@ -536,6 +538,7 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         frame=z_frame,
         reference=ref,
         camera=z_cam,
+        camera_switch=False,
         layers=[z_morph, z_floor_3d, z_axes_xy_layer, z_surface, z_axis_z_layer, *z_labels],
     )
     scene.show("s_panel")

@@ -75,6 +75,7 @@ function compareCase(actual: { panels: Record<string, unknown> }, expected: Case
     const e = ep as { frame: unknown; layers: unknown[] } & Record<string, unknown>;
     for (const k of Object.keys(e)) if (k !== 'layers') compare((ap as Record<string, unknown>)[k], e[k], tol, `$.panels.${pid}.${k}`, out);
     if (e.layers === undefined) continue;
+    if ('camera' in ap !== 'camera' in e) out.push(`$.panels.${pid}.camera: ${'camera' in ap ? 'unexpected' : 'missing'}`);
     if (ap.layers.length !== e.layers.length) out.push(`$.panels.${pid}.layers: length ${ap.layers.length} != ${e.layers.length}`);
     else e.layers.forEach((el, i) => el !== null && compare(ap.layers[i], el, tol, `$.panels.${pid}.layers[${i}]`, out));
   }

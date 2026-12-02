@@ -632,6 +632,140 @@
   }
  },
  {
+  "name": "camera-switch: a shown panel that shows another camera than its declared one does not have a window",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main",
+     "camera": "xz"
+    },
+    "p2": {
+     "panel": "plot",
+     "camera": "3d"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "p1"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "p2"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "root",
+     "layers": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "p2": {
+     "frame": "root",
+     "layers": [
+      null
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "camera-switch: a shown panel whose camera is the name of its declared camera keeps the window of the keyframes",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main",
+     "camera": "xy"
+    },
+    "p2": {
+     "panel": "plot",
+     "camera": "xy"
+    }
+   },
+   "layout": {
+    "kind": "split",
+    "dir": "row",
+    "ratio": 0.5,
+    "a": {
+     "kind": "panel",
+     "id": "p1"
+    },
+    "b": {
+     "kind": "panel",
+     "id": "p2"
+    }
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "root",
+     "layers": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "camera": {
+      "center": [
+       0.0,
+       0.0
+      ],
+      "width": 2.0,
+      "height": null
+     }
+    },
+    "p2": {
+     "frame": "root",
+     "layers": [
+      null
+     ],
+     "camera": {
+      "center": [
+       0.0,
+       0.0
+      ],
+      "width": 2.0,
+      "height": 1.0
+     }
+    }
+   }
+  }
+ },
+ {
   "name": "frame -1",
   "source": "reference",
   "state": {

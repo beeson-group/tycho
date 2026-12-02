@@ -2154,7 +2154,8 @@ def inset_boxes():
 def timeline():
     """Clock keyframes with every ease, a jump and a hold, a layer clock on another channel, points revealed by two clocks and colored by
     a channel, labels at a point, at a point of a turning frame, at members and on the screen, and two cameras with keyframes, one
-    following the midpoint of two members and a member under a layer clock, and one of a free aspect with heights (section 2.11)."""
+    following the midpoint of two members and a member under a layer clock, and one of a free aspect with heights (section 2.11). The
+    states of two cases choose cameras with the camera switch (rule `camera-switch`)."""
     import pytycho as ty
 
     scene = ty.Scene(title="the timeline")
@@ -2379,6 +2380,39 @@ def timeline():
             },
         }
     )
+
+    def chosen(**cameras):
+        out = copy.deepcopy(state)
+        for pid, name in cameras.items():
+            out["panels"][pid]["camera"] = name
+        return out
+
+    # the camera switch: a camera of another name than the declared one does not have keyframes, hence the panel does not have a window
+    cases.append(
+        {
+            "name": "camera-switch: a shown panel that shows another camera than its declared one does not have a window",
+            "source": "analytic",
+            "state": chosen(p1="xz", p2="3d"),
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {"panels": {"p1": {"frame": "root", "layers": [None] * 9}, "p2": {"frame": "root", "layers": [None]}}},
+        }
+    )
+    cases.append(
+        {
+            "name": "camera-switch: a shown panel whose camera is the name of its declared camera keeps the window of the keyframes",
+            "source": "analytic",
+            "state": chosen(p1="xy", p2="xy"),
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {"frame": "root", "layers": [None] * 9, "camera": {"center": [0.0, 0.0], "width": 2.0, "height": None}},
+                    "p2": {"frame": "root", "layers": [None], "camera": {"center": [0.0, 0.0], "width": 2.0, "height": 1.0}},
+                }
+            },
+        }
+    )
     for i in range(-1, 21):
         cases.append(
             {
@@ -2451,6 +2485,24 @@ def timeline():
             "name": "points: a points layer whose reveal is trail",
             "rule": "points",
             "scene": with_layers(l2={"kind": "points", "sets": {"set": "pts"}, "members": "all", "reveal": "trail"}),
+        },
+        {"name": "state: a camera of a shown panel that is not 3d, xy, xz, or yz", "rule": "state", "state": chosen(p1="zx")},
+        {
+            "name": "state: a camera of a shown panel whose declared panel leaves the camera switch out",
+            "rule": "state",
+            "scene": {"panels": {"main": {"camera_switch": False}}},
+            "state": chosen(p1="xy"),
+        },
+        {
+            "name": "camera-switch: a camera_switch that is not a boolean",
+            "rule": "camera-switch",
+            "scene": {"panels": {"main": {"camera_switch": "off"}}},
+        },
+        {
+            "name": "camera-switch: a camera_switch that is not a boolean, on a declared panel that is not shown",
+            "rule": "camera-switch",
+            "scene": {"panels": {"plot": {"camera_switch": "off"}}},
+            "state": {**state, "panels": {"p1": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p1"}},
         },
     ]
     out = HERE / "timeline"

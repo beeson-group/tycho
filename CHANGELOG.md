@@ -24,6 +24,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The custom property `--tycho-accent-2` of the host replaces the violet of what the pointer or the keyboard touches in the viewer, e.g. a dragged panel handle and its drop marker. A page thus sets this color without `!important`, and with one value for each theme, since the viewer reads the property again when the `theme` attribute changes.
 - The new icon `magnifier`, a lens, is shown by a page beside a magnification factor, e.g. `tycho.icon('magnifier')` beside the caption ×8 of a picture magnified eight times.
 - The viewer fires the event `tycho-fps` when the text of its frame rate changes, with the draws of the last second, the late draws, and the refresh interval of the display, or with `null` once a second has passed without a draw (#133). The event is fired under `minimal` and `kiosk` as well, hence a page that hides the Playback group can show the rate in a strip beside the viewer.
+- A page that draws over the viewer, e.g. on a canvas over the panel area, counts its draws in the frame rate and in the event `tycho-fps` with `viewer.countDraw(now)` (#139). A frame drawn by both the page and the viewer is counted once.
 - The new icon `undo`, an arrow bent back, is shown by a page on a button that undoes a change, e.g. `tycho.icon('undo')`.
 
 ### Changed

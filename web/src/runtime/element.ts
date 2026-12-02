@@ -1555,13 +1555,16 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Feeds the frame rate with a draw presented at `now`, during playback or on demand. One timer shows dashes one second after the
-   * last draw, and it is set again only when it fires while draws still come, rather than at every draw.
+   * Counts a draw presented at `now`, the time given to a callback of requestAnimationFrame, in the frame rate. A page that draws over
+   * the viewer calls it after each of its draws. A time at or before the last counted draw is not counted, hence a frame drawn by both
+   * the page and the viewer is counted once. One timer shows dashes one second after the last draw, and it is set again only when it
+   * fires while draws still come, rather than at every draw.
    */
-  private countDraw(now: number): void {
+  countDraw(now: number): void {
+    if (now <= this.lastDraw) return;
     this.meter.note(now);
     this.lastDraw = now;
-    this.showRate(this.meter.report(now, this.store!.playing));
+    this.showRate(this.meter.report(now, this.store?.playing === true));
     if (this.rateTimer === 0) this.rateTimer = window.setTimeout(this.expireRate, 1000);
   }
 

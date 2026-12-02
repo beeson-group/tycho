@@ -1,0 +1,268 @@
+// Tests the renderer under Node, without WebGL, for a camera that was chosen with the camera switch of a panel (rule `camera-switch`).
+// The tests are about the camera that a shown panel shows, the place that a camera returns to, and the transition between two cameras.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { sceneTheme } from '../src/runtime/colors';
+import { GeometryCache } from '../src/runtime/geometry';
+import { FLIGHT_MS, PanelAreaRenderer, Shared, shownCameraSpec } from '../src/runtime/renderer';
+import { withCamera } from '../src/runtime/state';
+import type { Camera, CameraName, Panel, Scene, State } from '../src/scene';
+import { baseScene, MemoryStore } from './helpers';
+
+/**
+ * A panel of 400 by 400 CSS pixels under `camera` that draws one trajectory from (0, 0, 0) to (10, 1, 1) and the axes, planned and fitted
+ * without WebGL. With `draw`, the panel is planned, fitted, and laid out for a state as in a frame. With `choose`, the same is done for the
+ * camera `name` of the camera switch.
+ */
+function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => {}) {
+  const scene = baseScene({ version: '0.6' });
+  if (camera !== undefined) scene.panels.main!.camera = camera;
+  scene.panels.main!.layers.push({ kind: 'axes' });
+  edit(scene);
+  const data = new MemoryStore()
+    .add('off', [0, 2], 'uint32')
+    .add('pos', [
+      [0, 0, 0],
+      [10, 1, 1],
+    ])
+    .add('time', [0, 1]);
+  const geometry = new GeometryCache(scene, data);
+  const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
+  const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), retired: [], lastState: null, transitions: false });
+  const p = stage.panel('p1');
+  p.rect = { x: 0, y: 0, w: 400, h: 400 };
+  let state: State = scene.initial;
+  const draw = (next: State, rect = p.rect) => {
+    state = next;
+    stage.replan(p, state);
+    const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
+    p.rect = rect;
+    if (p.needsFit || (resized && !p.userMoved)) stage.fit(p);
+    else if (resized) stage.aspect(p);
+    stage.follow(p);
+  };
+  const choose = (name: CameraName, rect = p.rect) => draw(withCamera(scene, state, 'p1', name), rect);
+  draw(state);
+  /** The two ends of the trajectory in normalized device coordinates, from -1 to 1 across and up the panel, as the panel is drawn. */
+  const ends = (): number[] => {
+    const k = p.scene.scale;
+    p.drawn.updateMatrixWorld();
+    return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(10, 1, 1)].flatMap((v) => v.multiply(k).project(p.drawn).toArray().slice(0, 2));
+  };
+  const axes = () => [...p.draws.values()].find((d: { kind?: string }) => d.kind === 'axes');
+  return { scene, stage, p, draw, choose, ends, axes };
+}
+
+const close = (values: number[], digits: number) => values.map((v) => expect.closeTo(v, digits));
+
+describe('the camera that a shown panel shows (rule camera-switch)', () => {
+  const main = baseScene().panels.main!;
+  it('is the declared camera, with its keyframes and its turn, when no other camera was chosen', () => {
+    const turning: Panel = { ...main, camera: { kind: '3d', auto_rotate: 90 } };
+    expect(shownCameraSpec(turning, { panel: 'main' })).toBe(turning.camera);
+    expect(shownCameraSpec(turning, { panel: 'main', camera: '3d' })).toBe(turning.camera);
+    const keyed: Panel = { ...main, camera: { kind: '2d', plane: 'xz', keyframes: [{ at: 0, center: [0, 0], width: 2 }] } };
+    expect(shownCameraSpec(keyed, { panel: 'main', camera: 'xz' })).toBe(keyed.camera);
+    expect(shownCameraSpec(main, { panel: 'main' })).toEqual({ kind: '2d', plane: 'xy' });
+  });
+  it('is a camera of the chosen name without keyframes otherwise, which keeps the aspect of a declared 2d camera', () => {
+    const turning: Panel = { ...main, camera: { kind: '3d', auto_rotate: 90, up: 'y' } };
+    expect(shownCameraSpec(turning, { panel: 'main', camera: 'yz' })).toEqual({ kind: '2d', plane: 'yz' });
+    const keyed: Panel = { ...main, camera: { kind: '2d', plane: 'xz', aspect: 'free', keyframes: [{ at: 0, center: [0, 0], width: 2, height: 1 }] } };
+    expect(shownCameraSpec(keyed, { panel: 'main', camera: 'xy' })).toEqual({ kind: '2d', plane: 'xy', aspect: 'free' });
+    expect(shownCameraSpec(keyed, { panel: 'main', camera: '3d' })).toEqual({ kind: '3d' });
+    expect(shownCameraSpec(main, { panel: 'main', camera: '3d' })).toEqual({ kind: '3d' });
+  });
+  it('has a free aspect in a plane along whose two axes the declared 3d camera stretches differently', () => {
+    const stretched: Panel = { ...main, camera: { kind: '3d', stretch: [1, 1, 5] } };
+    expect(shownCameraSpec(stretched, { panel: 'main', camera: 'xy' })).toEqual({ kind: '2d', plane: 'xy' });
+    expect(shownCameraSpec(stretched, { panel: 'main', camera: 'xz' })).toEqual({ kind: '2d', plane: 'xz', aspect: 'free' });
+    expect(shownCameraSpec(stretched, { panel: 'main', camera: 'yz' })).toEqual({ kind: '2d', plane: 'yz', aspect: 'free' });
+  });
+});
+
+describe('a panel whose camera was switched', () => {
+  it('shows the chosen plane of its display frame, fitted to what it draws, with the axes of a 2d camera', () => {
+    const { p, choose, axes } = panel({ kind: '3d' });
+    expect(p.camera).toBeInstanceOf(THREE.PerspectiveCamera);
+    expect([p.view, axes().ticks]).toEqual([null, false]);
+    choose('xz');
+    expect(p.cameraSpec).toEqual({ kind: '2d', plane: 'xz' });
+    expect(p.camera).toBeInstanceOf(THREE.OrthographicCamera);
+    // x is drawn across the panel and z up it, and the trajectory from (0, 0, 0) to (10, 1, 1) is as wide as the panel less the margin
+    expect([p.view.x0, p.view.x1, p.view.y0, p.view.y1]).toEqual(close([-0.5, 10.5, -5, 6], 9));
+    expect(axes().ticks).toBe(true);
+    choose('yz');
+    expect([p.view.x0, p.view.x1, p.view.y0, p.view.y1]).toEqual(close([-0.05, 1.05, -0.05, 1.05], 9));
+  });
+  it('shows a 3d camera over a declared 2d camera, and the declared camera again with its keyframes', () => {
+    const keyed: Camera = { kind: '2d', keyframes: [{ at: 0, center: [5, 0.5], width: 4 }] };
+    const { p, choose, axes } = panel(keyed);
+    expect(axes().ticks).toBe(true);
+    choose('3d');
+    expect(p.cameraSpec).toEqual({ kind: '3d' });
+    expect(p.camera).toBeInstanceOf(THREE.PerspectiveCamera);
+    expect([p.view, axes().ticks]).toEqual([null, false]);
+    choose('xy');
+    expect(p.cameraSpec).toBe(keyed);
+  });
+  it('stretches what it draws only under the declared 3d camera', () => {
+    const { p, choose } = panel({ kind: '3d', stretch: [1, 1, 5] });
+    expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
+    choose('xz');
+    expect([p.scene.scale.toArray(), p.staticScene.scale.toArray()]).toEqual([
+      [1, 1, 1],
+      [1, 1, 1],
+    ]);
+    // z is fitted separately under the free aspect
+    expect([p.view.y0, p.view.y1]).toEqual(close([-0.05, 1.05], 9));
+    choose('3d');
+    expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
+  });
+});
+
+describe('the place of a camera before a switch', () => {
+  /** Pans and zooms the 2d camera of a panel as the viewer does, and returns the rectangle that is shown afterward. */
+  const move = ({ p, stage }: ReturnType<typeof panel>) => {
+    p.camera.position.x += 3;
+    p.camera.zoom = 2;
+    p.camera.updateProjectionMatrix();
+    p.userMoved = true;
+    stage.follow(p);
+    return { ...p.view };
+  };
+  it('is returned to after a switch to another camera and back', () => {
+    const t = panel({ kind: '2d' });
+    const moved = move(t);
+    t.choose('3d');
+    expect(t.p.userMoved).toBe(false);
+    t.choose('xz');
+    t.choose('xy');
+    expect(t.p.view).toEqual(moved);
+    expect(t.p.userMoved).toBe(true);
+    // the place of a 3d camera is kept as well
+    t.choose('3d');
+    t.p.camera.position.set(7, 8, 9);
+    t.p.userMoved = true;
+    t.choose('yz');
+    t.choose('3d');
+    expect(t.p.camera.position.toArray()).toEqual([7, 8, 9]);
+  });
+  it('keeps one unit as long across as up the panel when the panel was resized in between', () => {
+    const t = panel({ kind: '2d' });
+    const moved = move(t);
+    t.choose('xz', { x: 0, y: 0, w: 800, h: 400 });
+    t.choose('xy');
+    const v = t.p.view;
+    expect([v.y0, v.y1]).toEqual([moved.y0, moved.y1]);
+    expect(v.x1 - v.x0).toBeCloseTo(2 * (moved.x1 - moved.x0), 9);
+  });
+  it('is the fit for a camera that the viewer did not move', () => {
+    const t = panel({ kind: '2d' });
+    const fitted = { ...t.p.view };
+    t.choose('xz');
+    move(t);
+    t.choose('xy');
+    expect(t.p.view).toEqual(fitted);
+    expect(t.p.userMoved).toBe(false);
+  });
+  it('is forgotten by Reset view, by another declared panel, and by another scene', () => {
+    const forgets = (act: (t: ReturnType<typeof panel>) => void) => {
+      const t = panel({ kind: '2d' }, (scene) => {
+        scene.panels.other = { ...scene.panels.main!, camera: { kind: '2d' } };
+      });
+      const fitted = { ...t.p.view };
+      move(t);
+      t.choose('xz');
+      act(t);
+      t.choose('xy');
+      expect(t.p.view).toEqual(fitted);
+    };
+    forgets((t) => t.stage.refit('p1'));
+    forgets((t) => {
+      const shows = (declared: string): State => ({ ...t.scene.initial, panels: { p1: { panel: declared } } });
+      t.draw(shows('other'));
+      t.draw(shows('main'));
+      t.choose('xz');
+    });
+    forgets((t) => {
+      const next = structuredClone(t.scene);
+      t.stage.setScene(next, t.stage.ctx.geometry, true);
+      t.draw(withCamera(next, next.initial, 'p1', 'xz'));
+    });
+  });
+});
+
+describe('the transition of the camera switch', () => {
+  it('draws the panel as the camera before the switch showed it, then in between, and then with the chosen camera', () => {
+    for (const [declared, chosen, digits] of [
+      [{ kind: '2d' }, '3d', 2],
+      [{ kind: '3d' }, 'xz', 9],
+      [{ kind: '2d' }, 'yz', 2],
+      [{ kind: '3d', stretch: [1, 1, 5] }, 'xz', 9],
+      [{ kind: '2d', aspect: 'free' }, '3d', 2],
+    ] as const) {
+      const at = `${JSON.stringify(declared)} to ${chosen}`;
+      const t = panel(declared as Camera);
+      t.stage.transitions = true;
+      const before = t.ends();
+      t.choose(chosen);
+      expect(t.p.flight, at).not.toBeNull();
+      t.stage.fly(t.p, 1000);
+      expect(t.ends(), at).toEqual(close(before, digits));
+      t.stage.fly(t.p, 1000 + FLIGHT_MS / 2);
+      const between = t.ends();
+      expect(between.every(Number.isFinite), at).toBe(true);
+      t.stage.fly(t.p, 1000 + FLIGHT_MS);
+      expect(t.p.flight, at).toBeNull();
+      expect(t.p.drawn, at).toBe(t.p.camera);
+      const after = t.ends();
+      expect(between, at).not.toEqual(close(before, 3));
+      expect(between, at).not.toEqual(close(after, 3));
+      // the picture just before the end of a transition is close to the picture at its end
+      t.choose(chosen === '3d' ? 'xy' : '3d');
+      t.stage.fly(t.p, 3000);
+      t.stage.fly(t.p, 3000 + FLIGHT_MS);
+      t.choose(chosen);
+      t.stage.fly(t.p, 5000);
+      t.stage.fly(t.p, 5000 + FLIGHT_MS * 0.999);
+      expect(t.ends(), at).toEqual(close(after, 2));
+    }
+  });
+  it('starts a second switch from the picture that was drawn last', () => {
+    const t = panel({ kind: '2d' });
+    t.stage.transitions = true;
+    t.choose('3d');
+    t.stage.fly(t.p, 1000);
+    t.stage.fly(t.p, 1000 + FLIGHT_MS / 2);
+    const between = t.ends();
+    t.choose('xz');
+    t.stage.fly(t.p, 2000);
+    expect(t.ends()).toEqual(close(between, 9));
+  });
+  it('hides the labels of the panel while it runs', () => {
+    const t = panel({ kind: '3d' });
+    t.stage.transitions = true;
+    t.choose('xy');
+    t.stage.fly(t.p, 1000);
+    expect(t.stage.labelItems(t.p)).toEqual([]);
+    t.stage.fly(t.p, 1000 + FLIGHT_MS);
+    expect(t.stage.labelItems(t.p).length).toBeGreaterThan(0);
+  });
+  it('does not run without the option, for another declared panel, or before the camera was fitted', () => {
+    const still = panel({ kind: '2d' });
+    still.choose('3d');
+    expect(still.p.flight).toBeNull();
+    const other = panel({ kind: '2d' }, (scene) => {
+      scene.panels.other = { ...scene.panels.main!, camera: { kind: '3d' } };
+    });
+    other.stage.transitions = true;
+    other.draw({ ...other.scene.initial, panels: { p1: { panel: 'other' } } });
+    expect(other.p.flight).toBeNull();
+    const unfitted = panel({ kind: '2d' });
+    unfitted.stage.transitions = true;
+    unfitted.p.needsFit = true;
+    unfitted.choose('3d');
+    expect(unfitted.p.flight).toBeNull();
+  });
+});

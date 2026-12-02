@@ -1,11 +1,3 @@
-/**
- * Tiling layout: a binary tree of splits whose leaves are panels.
- *
- * A new panel dropped on an edge of an existing panel splits the existing panel along the same
- * edge, and one dropped on its center replaces it. Removing a panel collapses its parent split.
- * The tree is plain JSON, thus it can be stored and put into an export.
- */
-
 export type SplitDir = 'row' | 'col';
 export type DropZone = 'left' | 'right' | 'top' | 'bottom' | 'centre';
 
@@ -20,7 +12,6 @@ export function hasPanel(node: LayoutNode | null, id: string): boolean {
   return panelIds(node).includes(id);
 }
 
-/** Returns a new tree with `newId` placed relative to `targetId` in `zone`. */
 export function splitAt(node: LayoutNode, targetId: string, newId: string, zone: DropZone): LayoutNode {
   if (node.kind === 'panel') {
     if (node.id !== targetId) return node;
@@ -33,7 +24,6 @@ export function splitAt(node: LayoutNode, targetId: string, newId: string, zone:
   return { ...node, a: splitAt(node.a, targetId, newId, zone), b: splitAt(node.b, targetId, newId, zone) };
 }
 
-/** Returns the tree without `id`, or null if it was the only panel. */
 export function removePanel(node: LayoutNode, id: string): LayoutNode | null {
   if (node.kind === 'panel') return node.id === id ? null : node;
   const a = removePanel(node.a, id);
@@ -49,13 +39,11 @@ export function setRatio(node: LayoutNode, split: LayoutNode, ratio: number): La
   return { ...node, a: setRatio(node.a, split, ratio), b: setRatio(node.b, split, ratio) };
 }
 
-/** Panel ids with the area fraction each one occupies, for picking a split target. */
 export function panelAreas(node: LayoutNode, area = 1): { id: string; area: number }[] {
   if (node.kind === 'panel') return [{ id: node.id, area }];
   return [...panelAreas(node.a, area * node.ratio), ...panelAreas(node.b, area * (1 - node.ratio))];
 }
 
-/** The drop zone for a pointer at (x, y) inside a rectangle of size (w, h), i.e. the nearest edge within 28% of the side, or else the center. */
 export function zoneFor(x: number, y: number, w: number, h: number): DropZone {
   const fx = x / Math.max(1, w);
   const fy = y / Math.max(1, h);

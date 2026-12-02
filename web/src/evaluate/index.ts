@@ -82,7 +82,6 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
       }
     }
     const result: PanelResult = { frame: display, layers };
-    // a camera that was chosen with the camera switch does not have keyframes (rule `camera-switch`)
     if (declared.camera?.kind === '2d' && declared.camera.keyframes !== undefined && shownCamera(declared, panel!) === cameraName(declared.camera))
       result.camera = cameraAt(env, declared, sets, reference);
     panels[pid] = result;

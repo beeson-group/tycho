@@ -38,17 +38,10 @@ export function fits(v: Input, value: unknown): boolean {
   return typeof value === 'string' && v.values.includes(value);
 }
 
-/** The name of a declared camera (rule `camera-switch`). */
 export const cameraName = (camera: Panel['camera']): CameraName => (camera?.kind === '3d' ? '3d' : (camera?.plane ?? 'xy'));
 
-/** The name of the camera that a shown panel shows: the one that was chosen for it, or the one of its declared panel. */
 export const shownCamera = (declared: Panel, shown: ShownPanel): CameraName => shown.camera ?? cameraName(declared.camera);
 
-/**
- * Checks that a state is valid as section 2.8 defines it. Every shown panel names a declared panel, the layout
- * shows every panel once and does not repeat any, the clock channel is one of the scene's, every
- * value fits its input, and a camera is chosen only where the declared panel offers the camera switch. Undeclared input ids are ignored.
- */
 export function checkState(scene: Scene, state: State): void {
   if (!scene.clock.channels.includes(state.clock.channel))
     fail('clock', `the state's clock channel ${JSON.stringify(state.clock.channel)} is not one of the scene's clock channels`);

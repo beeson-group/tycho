@@ -1,47 +1,25 @@
-// The fit of a sketch and its closing rule, as pure functions of points on the screen. Points are flat arrays of x, y pairs in px.
-// A sketch is a uniform cubic B-spline. An open one is clamped at both ends. A closed one is periodic, and lists each control point once here.
-
-/** The degree of the spline of a sketch. */
 export const DEGREE = 3;
-/** The largest distance in px that a fitted spline may have from the samples of its stroke. */
 export const TOLERANCE = 4;
-/** The largest number of control points of a fitted spline. */
 export const MAX_CONTROL_POINTS = 128;
-/** The least distance in px between two samples that are kept. */
 export const SPACING = 2;
-/** The length in px below which a stroke is never closed. */
 export const MIN_CLOSED_LENGTH = 64;
-/** The largest number of samples to which the closing rule is applied in a frame of a stroke that is still drawn. */
 export const LIVE_SAMPLES = 1000;
 
 const MIN_CONTROL_POINTS = DEGREE + 1;
-/** The search for the number of control points tests every number up to this one, and hence finds the fewest that fit. */
 const ONE_AT_A_TIME = 64;
 const END_WEIGHT = 1e3;
 const SMOOTHING = 1e-4;
 
-/** A spline that was fitted to the samples of a stroke. */
 export interface Fit {
-  /** The control points, as flat x, y pairs. */
   points: Float64Array;
-  /** The parameter of each sample in the domain of the spline. */
   params: Float64Array;
-  /** The largest distance in px of a sample from the point of the spline at its parameter. */
   error: number;
 }
 
-/** A stroke that the closing rule closes. */
 export interface Closure {
-  /** Whether the stroke crosses itself or ends near its start. */
   how: 'crossing' | 'gap';
-  /**
-   * The samples of the closed stroke. After a crossing they start at the crossing, and the tails are left out. A stroke that ends near
-   * its start is cut at the point of its last quarter that is nearest to the start, which ends the samples.
-   */
   samples: Float64Array;
-  /** The distance in px from the end of the stroke to its start. A stroke that ends near its start is measured after its cut, and a crossing before it. */
   gap: number;
-  /** The closing radius of the whole stroke in px. */
   radius: number;
 }
 
@@ -49,10 +27,6 @@ const spanCount = (count: number, closed: boolean): number => (closed ? count : 
 const domainStart = (closed: boolean): number => (closed ? DEGREE : 0);
 const knot = (i: number, count: number, closed: boolean): number => (closed ? i : Math.min(Math.max(i - DEGREE, 0), count - DEGREE));
 
-/**
- * The knots of a spline of `count` control points. A closed spline repeats its first three control points at its end,
- * hence it has three knots more. The domain runs from the knot at the index of the degree to the knot at the number of control points.
- */
 export function knots(count: number, closed: boolean): Float64Array {
   const out = new Float64Array(count + DEGREE + 1 + (closed ? DEGREE : 0));
   for (let i = 0; i < out.length; i++) out[i] = knot(i, count, closed);
@@ -63,7 +37,6 @@ const N = new Float64Array(DEGREE + 1);
 const left = new Float64Array(DEGREE + 1);
 const right = new Float64Array(DEGREE + 1);
 
-/** Writes into `N` the four basis functions that are not zero at `u`, and returns the index of the first control point that they weigh. */
 function basis(u: number, count: number, closed: boolean): number {
   const k = Math.min(Math.max(Math.floor(u - domainStart(closed)), 0), spanCount(count, closed) - 1);
   const span = k + DEGREE;
@@ -82,7 +55,6 @@ function basis(u: number, count: number, closed: boolean): number {
   return k;
 }
 
-/** The length along the samples up to each of them, over the whole length. The chord that closes a closed stroke is counted. */
 function chordFractions(samples: ArrayLike<number>, closed: boolean): Float64Array {
   const m = samples.length >> 1;
   const t = new Float64Array(m);
@@ -92,7 +64,6 @@ function chordFractions(samples: ArrayLike<number>, closed: boolean): Float64Arr
   return t;
 }
 
-/** Solves `A x = b` for the two columns `bx` and `by` in place, by Gaussian elimination with partial pivoting. `A` has `n` rows. */
 function solve(A: Float64Array, bx: Float64Array, by: Float64Array, n: number): void {
   for (let k = 0; k < n; k++) {
     let pivot = k;
@@ -124,11 +95,6 @@ function solve(A: Float64Array, bx: Float64Array, by: Float64Array, n: number): 
   }
 }
 
-/**
- * The least-squares fit of `count` control points to samples at the chord fractions `t`. The ends of an open stroke are weighted
- * so that the spline ends at them. A light penalty on the second differences of the control points keeps spans with few samples well posed.
- * The error is measured as `deviation` does it with `limit`.
- */
 function fitAt(samples: ArrayLike<number>, t: Float64Array, closed: boolean, count: number, limit?: number): Fit {
   const m = t.length;
   const n = count;
@@ -166,17 +132,10 @@ function fitAt(samples: ArrayLike<number>, t: Float64Array, closed: boolean, cou
   return { points, params, error: deviation(points, closed, samples, params, limit) };
 }
 
-/** Fits a spline of `count` control points to the samples of a stroke. Each sample has a chord-length parameter. */
 export function fitSpline(samples: ArrayLike<number>, closed: boolean, count: number): Fit {
   return fitAt(samples, chordFractions(samples, closed), closed, count);
 }
 
-/**
- * The first number from `from` to `most` that passes, of the numbers that are tested. Every number is tested up to `ONE_AT_A_TIME`, since a
- * fit with one control point more may be further from its stroke. Above it each step is as long as the range that was tested, and the
- * search then halves the range between the last number that fails and the first that passes. It hence may skip a number that passes there,
- * and a search from 4 to 128 tests 7 numbers at most above 64. It returns `most` when no tested number passes.
- */
 export function fewest(from: number, most: number, passes: (n: number) => boolean): number {
   let lo = from - 1;
   let hi = lo;
@@ -195,11 +154,6 @@ export function fewest(from: number, most: number, passes: (n: number) => boolea
   return hi;
 }
 
-/**
- * Fits a spline to the samples of a stroke, with the first number of control points from `from` on that keeps it within the tolerance, as
- * `fewest` finds it. A spline has four control points at least. It has at most two more than the stroke has samples, which is the number
- * of control points of the cubic spline through every sample with a knot at each, up to the largest number.
- */
 export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MIN_CONTROL_POINTS): Fit {
   const most = Math.max(MIN_CONTROL_POINTS, Math.min(MAX_CONTROL_POINTS, (samples.length >> 1) + DEGREE - 1));
   const t = chordFractions(samples, closed);
@@ -210,15 +164,10 @@ export function fitStroke(samples: ArrayLike<number>, closed: boolean, from = MI
     return fit.error <= TOLERANCE;
   });
   const fit = fits.get(count)!;
-  // a fit that fails was measured up to its first sample beyond the tolerance
   if (fit.error > TOLERANCE) fit.error = deviation(fit.points, closed, samples, fit.params);
   return fit;
 }
 
-/**
- * The largest distance of a sample from the point of a spline at the parameter of the sample. The samples are measured in their order, up
- * to the first that is further than `limit`.
- */
 export function deviation(points: ArrayLike<number>, closed: boolean, samples: ArrayLike<number>, params: ArrayLike<number>, limit = Infinity): number {
   const n = points.length >> 1;
   let worst = 0;
@@ -236,7 +185,6 @@ export function deviation(points: ArrayLike<number>, closed: boolean, samples: A
   return worst;
 }
 
-/** `perSpan` points on each knot span of a spline, from its start on. The end of an open spline is added. A closed one is sampled once around. */
 export function samplePoints(points: ArrayLike<number>, closed: boolean, perSpan: number): Float64Array {
   const n = points.length >> 1;
   const spans = spanCount(n, closed);
@@ -255,7 +203,6 @@ export function samplePoints(points: ArrayLike<number>, closed: boolean, perSpan
 
 const d = new Float64Array(2 * (DEGREE + 1));
 
-/** Writes at `at` in `out` the blossom of the knot span `k` at the three arguments. The blossom at the ends of the span gives its Bézier points. */
 function blossom(points: ArrayLike<number>, n: number, closed: boolean, k: number, args: readonly number[], out: Float64Array, at: number): void {
   for (let j = 0; j <= DEGREE; j++) {
     d[2 * j] = points[2 * ((k + j) % n)];
@@ -273,7 +220,6 @@ function blossom(points: ArrayLike<number>, n: number, closed: boolean, k: numbe
   out[at + 1] = d[2 * DEGREE + 1];
 }
 
-/** The curve of a spline as cubic Bézier segments, one per knot span. The start point comes first, then three points per segment. */
 export function beziers(points: ArrayLike<number>, closed: boolean): Float64Array {
   const n = points.length >> 1;
   const spans = spanCount(n, closed);
@@ -289,12 +235,10 @@ export function beziers(points: ArrayLike<number>, closed: boolean): Float64Arra
   return out;
 }
 
-/** The radius in px around the start of a stroke of the length `length` within which its end closes it. */
 export function closingRadius(length: number): number {
   return Math.max(16, 0.08 * length);
 }
 
-/** The distance in px from the end of a stroke to its start, and the closing radius of the stroke. */
 export function ends(samples: ArrayLike<number>): { gap: number; radius: number } {
   const n = samples.length;
   let length = 0;
@@ -302,12 +246,6 @@ export function ends(samples: ArrayLike<number>): { gap: number; radius: number 
   return { gap: Math.hypot(samples[n - 2]! - samples[0]!, samples[n - 1]! - samples[1]!), radius: closingRadius(length) };
 }
 
-/**
- * Applies the closing rule to the samples of a stroke, and returns null for a stroke that stays open. A stroke is closed where its
- * last quarter first crosses its first quarter, and both tails are cut at the crossing. Otherwise it is closed when it ends within the
- * closing radius of its start, and its tail is cut at the point of its last quarter that is nearest to the start, so that a stroke
- * which runs on beside its start is not doubled there. The quarters are measured along the stroke.
- */
 export function closure(samples: ArrayLike<number>): Closure | null {
   const m = samples.length >> 1;
   if (m < 3) return null;
@@ -317,7 +255,6 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   if (length < MIN_CLOSED_LENGTH) return null;
   const from = (i: number): number => Math.hypot(samples[2 * i] - samples[0], samples[2 * i + 1] - samples[1]);
   const radius = closingRadius(length);
-  // The segment i runs from the sample i to the sample i + 1. Head segments start in the first quarter, and tail segments end in the last.
   let lastHeadSegment = 0;
   while (lastHeadSegment + 1 < m - 1 && s[lastHeadSegment + 1] < length / 4) lastHeadSegment++;
   let firstTailSegment = m - 2;
@@ -367,7 +304,6 @@ export function closure(samples: ArrayLike<number>): Closure | null {
     return { how: 'crossing', samples: out, gap: from(m - 1), radius };
   }
   if (from(m - 1) > radius) return null;
-  // the point at the fraction `at` of the segment `cut` is the nearest to the start, and the earliest along the stroke of points as near
   let cut = m - 2;
   let at = 1;
   let gap = from(m - 1);
@@ -398,7 +334,6 @@ export function closure(samples: ArrayLike<number>): Closure | null {
   return { how: 'gap', samples: out, gap, radius };
 }
 
-/** Keeps the first point and every point that is at least 2 px from the last one kept. The last point is kept when the first would be alone. */
 export function thin(points: ArrayLike<number>): Float64Array {
   const m = points.length >> 1;
   const out: number[] = [];
@@ -412,10 +347,6 @@ export function thin(points: ArrayLike<number>): Float64Array {
   return Float64Array.from(out);
 }
 
-/**
- * At most `most` of the samples of a stroke, namely every k-th sample from the first on, for the least k that leaves few enough, and the
- * last sample. A stroke of `most` samples or fewer is returned as it is.
- */
 export function subsample(samples: ArrayLike<number>, most: number): ArrayLike<number> {
   const m = samples.length >> 1;
   const step = Math.ceil((m - 1) / (most - 1));

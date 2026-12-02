@@ -1,59 +1,3 @@
-/**
- * <tycho-viewer>, the embeddable element of the TyCHO runtime.
- *
- * Attributes:
- *   scene     URL of scene.tys, or a CSS selector of a block that holds it
- *   data      URL of data.tyd, or a CSS selector of a block that holds it
- *   theme     `dark` or `light`, a built-in palette that replaces the scene's theme, followed when it changes
- *   autoplay  plays as soon as the scene is loaded and the element is visible
- *   kiosk     hides every control and plays as `autoplay` does, for a slide
- *   minimal   hides the Add panel group, the icons and the camera switch of the panel headers, the frame and rate readouts, the View
- *             group, and Export, for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the
- *             Add panel group, the icons, and the camera switch stay, for a slide on which panels are added by hand. With the value
- *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
- *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
- *   board     the id of a declared panel with a 2d camera. Every panel that shows it has a pencil button in its header, with which
- *             the person at the page enters and leaves the mode `sketch` of its board. The pencil stays under `minimal`.
- *
- * A block is a `<script type="application/octet-stream">` with base64 text, and `data-encoding="base64"` is the default and the
- * only encoding. Each file is taken from the viewer's own child block marked `data-tycho="scene"` or `data-tycho="data"`, else from
- * its attribute, else from the block with the id `tycho-scene` or `tycho-data`, as on a page written by an older version. The
- * clock is not started by `autoplay` or `kiosk` under `prefers-reduced-motion: reduce`.
- *
- * Methods for a presentation that steps through a scene (rule `steps` of the spec): `seek(t)` shows time `t` of the timeline paused,
- * `goto(step)` shows a step, given by its id or index, paused, `playTo(step)` plays from the current time and pauses at a step,
- * and `next()` and `previous()` go through the steps. The property `time` is the time shown, and `currentStep` the id of the last
- * step at or before it. The event `tycho-step` fires with `detail: { id, index, at }` when playback reaches a step.
- *
- * Methods for a page that computes what it shows: `loadArrays(scene, arrays)` shows a scene from typed arrays in memory, in place of
- * the scene shown, and `updateArrays(arrays)` replaces arrays of that scene. Both keep the WebGL context, the panels, and the state.
- * The event `tycho-input` fires with `detail: { id, value, panel }` when a control of the viewer changes the value of an input, and
- * `setInput(id, value, panel)` sets the value of an input without this event. Every draw of the viewer feeds the frame rate of the
- * Playback group, and the event `tycho-fps` fires with `detail: { drawn, late, refresh }` when the text of the rate changes, and with
- * `detail: null` one second after the last draw, also under `minimal` and `kiosk`.
- *
- * The custom properties `--tycho-background`, `--tycho-foreground`, and `--tycho-grid` of the host take precedence over the theme.
- * The custom property `--tycho-sketch` of the host is the color in which a board paints sketches and pulls.
- * The custom property `--tycho-accent-2` of the host replaces the violet of what the pointer or the keyboard touches, e.g. a
- * dragged panel handle and its drop marker, and it is read again when the `theme` attribute changes.
- * Text in HTML inherits the font of the host, and text drawn on a canvas is set in `--tycho-font` when it is set. The clock runs only
- * while the element intersects the viewport and the page is visible, and it resumes from where it stopped. Keys act only while the
- * element or a descendant has focus, and a key that the viewer uses does not reach the page.
- *
- * The page state is the snapshot of section 2.8 of spec/tycho-scene.md, kept in a Store, restored from
- * and saved to localStorage under a hash of scene.tys and repaired before use. The sketches of the boards with a pencil and the pressed pencils
- * are saved and restored with it, under a second key. The state and the boards of a scene that `loadArrays` showed are
- * neither restored nor saved. Shown panels tile the panel area according to the snapshot's layout.
- *
- * The top bar holds the title, the shared inputs, and the Add panel group, whose panel handles are
- * the scene's declared panels. Drag a panel handle onto a panel's edge to split it there or onto its center
- * to replace it, or click it to add a panel. A declared panel that is already shown
- * is added as a copy. Drag a panel by its header to move or swap it, and a gutter to
- * resize. With the camera switch in the header of a panel, a 3d camera or the plane xy, xz, or yz of the display frame is chosen
- * for this panel (rule `camera-switch`), unless its declared panel leaves the switch out. Under the panel area the caption readouts
- * are stat tiles, and the footer groups Playback, View, and Export. A colorbar over the parameter of a shared input of kind parameter
- * sets it. Every string from the scene is written as text (rule `plain-text`).
- */
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
 import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
@@ -139,12 +83,9 @@ import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
 const MAX_PANELS = 8;
-/** The height in CSS pixels between a panel's header and its tick row below which its colorbars are hidden, since their title and two ends would not fit. */
-const BAR_ROOM = 56;
-/** The minimum count of choices at which a shared top-bar tabs control falls back to a compact select. */
+const MIN_COLORBAR_ROOM = 56;
 const TOP_BAR_COMPACT_TABS_MIN_CHOICES = 8;
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
-/** The keys that move the view of a panel with a 3d camera, in groups, each with what they do. The keys of the group `turn` turn the view to the left and to the right. */
 const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true }[] = [
   { keys: ['X', 'Y', 'Z'], does: 'view from axis' },
   { keys: [',', '.'], does: 'turn 15°', turn: true },
@@ -152,9 +93,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-/** A phone on its side, whose controls stand beside the panel area. */
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
-/** The pages that are laid out for a phone, i.e. a narrow one and a phone on its side. A pole-zero pad starts collapsed on them. */
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
 const STYLE = `
@@ -211,10 +150,8 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-/* a closed dropdown shows a chevron that points right, and an open one shows it pointing down */
 .chev { transition: transform 0.15s; }
 .btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
-/* a select is drawn with the chevron of a .sel holder in place of the browser's arrow. a browser without :open leaves it pointing right */
 select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
   padding: 3px 26px 3px 6px; cursor: pointer; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .sel { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
@@ -264,7 +201,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panel-area > canvas.paint { pointer-events: none; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
-/* a press on the body of a panel is a gesture of the camera or of the board, and must not start a selection in the labels over it */
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
@@ -277,15 +213,12 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
 .pheader .pc:empty { display: none; }
 .pheader .sp { flex: 1 0 0; }
-/* the camera switch and the icons stay together at the right end, also on the row that a narrow header wraps them to. They wrap in turn
-   in a panel that is narrower than the group */
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
-/* the camera switch shows the name of the camera and a chevron under a native select at opacity 0, as the caret of a handle does */
 .pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; height: 24px; padding: 0 4px 0 6px;
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; min-width: 0; }
 .pheader .cam:hover { background: var(--raised); }
@@ -295,21 +228,17 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-/* a finger reaches the select over the border of the switch, from the top of the header to 9 px below the switch, which keeps its size */
 @media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
-/* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
 .handle .slot > :not(:first-child) { visibility: hidden; }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-/* the colorbars sit between the header, whose height the viewer writes as --header-height, and the row of x tick numbers, and shrink to fit */
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: 40px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the end numbers stand left of the bar, beyond the reach of the marker of a highlight */
 .cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
 .cbar-g { position: relative; width: 8px; border: 1px solid var(--line); }
 .cbar-g.live { width: 12px; pointer-events: auto; cursor: ns-resize; touch-action: none; }
@@ -333,10 +262,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .hint .keys { display: inline-flex; align-items: center; gap: 3px; }
 .hint kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--track); border-bottom-width: 2px;
   border-radius: 4px; background: var(--raised); color: var(--fg); font: inherit; font-weight: 600; line-height: 1; }
-/* a comma and a period are too small to tell apart at the size of the letters */
 .hint kbd.mark { align-items: end; padding-bottom: 7px; font-size: 17px; font-weight: 800; }
 .hint svg { width: 13px; height: 13px; color: var(--fg); }
-/* the keyframes are listed only where a pointer hovers, and not on a slide, where the audience would read them */
 @media (hover: hover) { .pbody:hover .hint { opacity: 1; } }
 .root.kiosk .hint, .root.minimal .hint, .root.picture .hint { display: none; }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
@@ -371,7 +298,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .picker-toggle svg { width: 14px; height: 14px; transition: transform 0.15s; }
 .picker-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .picker-toggle:hover { color: var(--fg); }
-/* the body scrolls in a panel area that is shorter than the pad, so that the head with its toggle stays in reach */
 .picker-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .picker-body > * { flex: none; }
 .pz-canvas, .pz-time { display: block; border: 1px solid var(--line); border-radius: 4px; touch-action: none; }
@@ -384,23 +310,17 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 @media (pointer: coarse) {
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
-  /* a finger presses the pencil within 6 px of its box, which stays the one of the other icons so that the header keeps its height.
-     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above. Below
-     the pencil and below the camera switch, an icon on the next row of a narrow header is over their reach, and keeps its whole box */
   .pheader .icon { position: relative; }
   .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
-/* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */
 @media ${PHONE_LANDSCAPE} {
   .picker:not(.collapsed) { width: auto; }
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }
   .pz-canvas { grid-row: 1 / span 4; }
-  /* the panel area takes the whole height of the viewer, and the controls beside it scroll. the viewer writes its height as --root-height */
   .root:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
   .root:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
-  /* the label of a panel handle is cut before the tools of the header wrap to a second row, and the handle takes the room the tools leave */
   .pheader .handle { flex: 1 1 6em; max-width: max-content; }
   .pheader .sp { display: none; }
 }
@@ -414,7 +334,6 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .cap select { background: none; border-color: transparent; }
 .cap select:hover { background: var(--raised); }
 .frame, .fps { color: var(--dim); font-size: 12px; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; text-align: right; }
-/* the rate reserves three digits as content, so that the dashes, 9 fps, and 120 fps take one width */
 .fps { box-sizing: content-box; min-width: 7ch; padding: 0 6px 0 4px; }
 .speed { font-variant-numeric: tabular-nums; }
 .why { color: var(--dim); }
@@ -453,7 +372,6 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 }
 `;
 
-/** What the Add panel group offers, i.e. a declared panel, with the label of its panel handle. */
 type Template = Extract<DropPayload, { kind: 'declared' }> & { label: string };
 type DragPayload = Template | Extract<DropPayload, { kind: 'panel' }>;
 
@@ -463,34 +381,24 @@ interface Widget {
   sync(scope: PanelScope): void;
 }
 
-/**
- * Shows a widget only while the time `t` of the timeline lies in its `show_range` (rule `control`), writing to the page only on a
- * change. A widget out of its range keeps its place, so that the other controls stay where they are (hard invariant 7, #131).
- */
 function showInRange(w: Widget, t: number): void {
   if (w.showRange === undefined) return;
   const out = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
   if (w.el.classList.contains('out') !== out) w.el.classList.toggle('out', out);
 }
 
-/**
- * The decimals that the readout of a number slider shows, i.e. those of its step, or else those of a hundredth of its range, and at
- * most six.
- */
 export function sliderDecimals(min: number, max: number, step?: number): number {
   if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
   for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
   return 6;
 }
 
-/** A readout's elements, which are stat tiles when its text splits, or else one line that also shows an error. */
 export interface ReadoutDom {
   parts: Readout['parts'];
   tiles: ReadoutTile[] | null;
   root: HTMLDivElement;
   list: HTMLElement | null;
   values: HTMLElement[];
-  /** The least width in ch of each value, which only grows, so that the tiles keep their places. */
   widths: number[];
   line: HTMLDivElement;
 }
@@ -499,7 +407,6 @@ interface BarDom {
   root: HTMLDivElement;
   title: HTMLDivElement;
   grad: HTMLDivElement;
-  /** The part of the bar a highlight's kernel lights. */
   band: HTMLSpanElement;
   mark: HTMLElement;
   hi: HTMLSpanElement;
@@ -518,25 +425,19 @@ interface PanelDom {
   handleLabel: HTMLSpanElement;
   select: HTMLSelectElement | null;
   meta: HTMLSpanElement;
-  /** The name and the select of the camera switch, or null when the declared panel leaves the switch out. */
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
-  /** The keys of a 3d camera, shown while the panel shows one. */
   hint: HTMLElement;
-  /** Enters and leaves the mode `sketch` of the board, on a panel that shows the declared panel of the attribute `board`. */
   pencil: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
   error: HTMLDivElement;
-  /** Returns the panel to its camera keyframes, shown while the viewer has moved it off them. */
   follow: HTMLButtonElement;
   drop: HTMLDivElement;
   dropLabel: HTMLSpanElement;
   bars: HTMLDivElement;
   barDom: BarDom[];
-  /** The snapshot the colorbars were last read for. */
   barsFor: State | null;
   widgets: Widget[];
-  /** The declared panel that the shown panel showed when its DOM was built. */
   panel: string;
 }
 
@@ -552,7 +453,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
-/** The keys of a 3d camera as key caps, each group over what they do, which a panel shows while the pointer is over it. */
 function buildHint(): HTMLElement {
   const hint = el('div', 'hint');
   for (const g of ORBIT_KEYS) {
@@ -575,11 +475,8 @@ function setText(e: HTMLElement, text: string): void {
 
 const stop = (ev: Event) => ev.stopPropagation();
 
-/**
- * Calls `move` at each move of the pointer that `capture` captured, and `end` once when the pointer is released, cancelled, or lost
- * by `capture`, or when the returned function is called. `end` is passed true only after a release. A move of a mouse without a
- * button down also ends it, since a release outside the window is not always dispatched to `capture`.
- */
+const releasedOutsideWindow = (e: PointerEvent): boolean => e.pointerType === 'mouse' && e.buttons === 0;
+
 function follow(capture: HTMLElement, move: (e: PointerEvent) => void, end: (released: boolean) => void): () => void {
   const types = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
   const done = (e: PointerEvent | null) => {
@@ -587,13 +484,12 @@ function follow(capture: HTMLElement, move: (e: PointerEvent) => void, end: (rel
     for (const t of types) capture.removeEventListener(t, done);
     end(e?.type === 'pointerup');
   };
-  const moved = (e: PointerEvent) => (e.pointerType === 'mouse' && e.buttons === 0 ? done(e) : move(e));
+  const moved = (e: PointerEvent) => (releasedOutsideWindow(e) ? done(e) : move(e));
   capture.addEventListener('pointermove', moved);
   for (const t of types) capture.addEventListener(t, done);
   return () => done(null);
 }
 
-/** A button that shows only an icon, named for assistive technology and in a tooltip. */
 function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): HTMLButtonElement {
   const b = el('button', cls);
   b.type = 'button';
@@ -604,14 +500,12 @@ function iconButton(name: IconName, label: string, tip: string, cls = 'icon'): H
   return b;
 }
 
-/** `select` in a holder that draws a chevron over its right end. */
 function withChevron(select: HTMLSelectElement): HTMLSpanElement {
   const holder = el('span', 'sel');
   holder.append(select, icon('chevronRight', 'chev'));
   return holder;
 }
 
-/** A group of controls on one surface, named for assistive technology. */
 function capsule(name: string, cls?: string): HTMLDivElement {
   const c = el('div', cls === undefined ? 'cap' : `cap ${cls}`);
   c.setAttribute('role', 'group');
@@ -619,7 +513,6 @@ function capsule(name: string, cls?: string): HTMLDivElement {
   return c;
 }
 
-/** A button group, one button per item, the current one pressed. */
 function seg(items: { id: string; label: string }[], onPick: (id: string) => void, name?: string): { el: HTMLDivElement; set(id: string): void } {
   const root = el('div', 'seg');
   root.setAttribute('role', 'group');
@@ -642,18 +535,12 @@ function seg(items: { id: string; label: string }[], onPick: (id: string) => voi
   };
 }
 
-/** Sets a range input's value and its filled part, which WebKit draws from `--p`. */
 function setRange(range: HTMLInputElement, value: number): void {
   range.value = String(value);
   const max = Number(range.max) - Number(range.min);
   range.style.setProperty('--p', `${max > 0 ? (100 * (Number(range.value) - Number(range.min))) / max : 0}%`);
 }
 
-/**
- * A handle holds a grip and a label in a body that drags. With `withSelect`, a caret follows the body, i.e. a chevron under a native
- * select at opacity 0, which opens the platform's picker and never starts a drag. The label takes the width of the widest of
- * `labels`, so that a change of the label does not move the parts beside the handle (hard invariant 7, #131).
- */
 export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
   const root = el('div', 'handle');
   const body = el('span', 'body');
@@ -676,11 +563,6 @@ export function buildHandle(text: string, withSelect: boolean, labels: readonly 
   return { root, body, label, select };
 }
 
-/**
- * The camera switch of a panel (rule `camera-switch`), i.e. the name of the camera that is shown and a chevron, under a native select at
- * opacity 0, which opens the platform's picker and never starts a drag. The name takes the width of the widest name, so that a switch
- * does not move the parts beside it (hard invariant 7).
- */
 function buildCameraSwitch() {
   const root = el('span', 'cam');
   const label = el('span', 'lbl');
@@ -700,7 +582,6 @@ function buildCameraSwitch() {
   return { root, label, select };
 }
 
-/** A readout's elements, as stat tiles when `readoutTiles` splits its parts, in a row under the panel area or stacked in a panel. */
 export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): ReadoutDom {
   const tiles = readoutTiles(parts);
   const root = el('div', `readout ${cls}`);
@@ -729,10 +610,6 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
   return { parts, tiles, root, list, values, widths, line };
 }
 
-/**
- * Widens the value of each tile of a readout to the most characters `chars` gives for its part, so that the tiles keep their places
- * while the values change (hard invariant 7, #131). A width only grows, e.g. over arrays that a page replaces at each frame of a drag.
- */
 export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][number]) => number | null): void {
   r.tiles?.forEach((t, i) => {
     const n = chars(r.parts[t.part]!) ?? 0;
@@ -742,7 +619,6 @@ export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][numbe
   });
 }
 
-/** Writes a readout: its value parts into the tiles, or the whole text, or an error, as a line. */
 export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string }): void {
   const ok = Array.isArray(pieces);
   const warn = ok && pieces.some((s) => s.includes('⚠'));
@@ -762,7 +638,6 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
   setText(r.line, ok ? pieces.join('') : pieces.error);
 }
 
-/** The words inside a drop marker. */
 export function dropText(payload: { kind: string }, zone: DropZone): string {
   const panel = payload.kind === 'panel';
   if (zone === 'centre') return panel ? 'swap' : 'replace';
@@ -774,19 +649,13 @@ function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/**
- * A scene without its trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels, as JSON. The top
- * bar, the footer, and the headers of the panels are built from this part of the scene alone, and the rest is written into them in place.
- */
 function controlsKey(scene: Scene): string {
   const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, label: null, layers: null }]);
   return JSON.stringify({ ...scene, title: null, clock: { ...scene.clock, seconds: null }, trajectory_sets: null, panels });
 }
 
-/** The distinct warnings of `loadArrays` that a viewer writes to the console. A page may give a scene with another warning at every frame. */
 const WARNINGS = 100;
 
-/** What `read` returns. An error of `read` that is not a TychoError is thrown as one of rule `scene`, so that every rejection has a rule. */
 function checked<T>(read: () => T): T {
   try {
     return read();
@@ -796,17 +665,12 @@ function checked<T>(read: () => T): T {
     try {
       why = `${e instanceof Error ? e.message : String(e)}`;
     } catch {
-      // e.g. an object without a prototype
       why = 'a value was thrown that has no text';
     }
     throw new TychoError('scene', `the scene and its arrays cannot be read: ${why}`);
   }
 }
 
-/**
- * A function that calls `run` at most once per animation frame. The first call in a frame is passed on at once. Of the later calls
- * in the same frame, the last one is passed on in the next frame.
- */
 export function oncePerFrame<T>(run: (value: T) => void): (value: T) => void {
   let waiting = false;
   let held: [T] | null = null;
@@ -827,7 +691,6 @@ export function oncePerFrame<T>(run: (value: T) => void): (value: T) => void {
   return pass;
 }
 
-/** HTMLElement where there is one, so that importing this module under Node does not throw. */
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 /**
@@ -842,7 +705,6 @@ export class TychoViewerElement extends Base {
   private geometry: GeometryCache | null = null;
   private store: Store | null = null;
   private renderer: PanelAreaRenderer | null = null;
-  /** The sketches and the pulls of the panels, which are kept when a scene is loaded. */
   private readonly board = new Board({
     renderer: () => this.renderer,
     panels: () => Object.keys(this.store?.state.panels ?? {}),
@@ -850,37 +712,26 @@ export class TychoViewerElement extends Base {
     inert: () => this.kiosk,
     invalidate: () => this.invalidate(),
     emit: (type, detail) => {
-      // a sketch is stored with the state once the drag that draws or changes it has ended
       if (type === 'tycho-sketch' && !(detail as SketchDetail).live) this.save();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
   });
-  /** The colors in use, or null before a scene loads. */
   private theme: Theme | null = null;
   private kiosk = false;
-  /** The value of the attribute `board`, or null without the attribute. */
   private boardPanel: string | null = null;
 
-  /** The declared panel whose shown panels have a pencil, i.e. the one of the attribute `board` when its camera is a 2d camera, or null. */
   private get pencilPanel(): string | null {
     const id = this.boardPanel;
     const panels = this.scene?.panels;
     return id === null || panels === undefined || !Object.hasOwn(panels, id) || panels[id]!.camera?.kind === '3d' ? null : id;
   }
-  /**
-   * What a twin made by `exportVideo` shows, or null for a viewer on the page. A twin is hidden, is drawn only by the export, and
-   * does not save its state. As `kiosk` it is the picture of a kiosk viewer, and as `picture` the panel area over its caption readouts.
-   */
   private twin: 'kiosk' | 'picture' | null = null;
   private minimal = false;
   private keepPanels = false;
   private slideMode = false;
   private loading = false;
-  /** Counts the loads begun, so that a load that a later one overtook drops its result. */
   private loads = 0;
-  /** The warnings that `loadArrays` wrote to the console, each of which is written once. It holds `WARNINGS` texts at most. */
   private readonly warned = new Set<string>();
-  /** The per-panel choice that the frame handle of a panel shows. */
   private choice: { id: string; def: Choice; label: string } | null = null;
 
   private root!: HTMLDivElement;
@@ -894,10 +745,8 @@ export class TychoViewerElement extends Base {
   private statsEl!: HTMLDivElement;
   private footer!: HTMLElement;
   private canvas: HTMLCanvasElement | null = null;
-  /** The 2D canvas over the panel area, on which labels, boxes, and overlays are painted. */
   private paintCanvas: HTMLCanvasElement | null = null;
 
-  /** The held progress, valid while the frame index is the one it was taken at. */
   private get heldProgress(): number | null {
     return this.heldValue !== null && this.store !== null && this.store.frame === this.heldFrame ? this.heldValue : null;
   }
@@ -906,11 +755,8 @@ export class TychoViewerElement extends Base {
     this.heldValue = q;
     if (q !== null && this.scene !== null) this.heldFrame = Math.min(this.scene.clock.frame_count - 1, Math.floor(q * this.scene.clock.frame_count));
   }
-  /** The progress shown while paused at a time between two frame indices, e.g. after `seek`, or null. */
   private heldValue: number | null = null;
-  /** The frame index at which `heldValue` was taken. Any other frame index, e.g. after a scrub, drops it. */
   private heldFrame = -1;
-  /** The loop position, unwrapped from the anchor of playback, at which `playTo` pauses, and the step it stops at. */
   private stopAt: { x: number; index: number } | null = null;
 
   private readonly panelDom = new Map<string, PanelDom>();
@@ -920,7 +766,6 @@ export class TychoViewerElement extends Base {
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
   private addHandles: HTMLElement[] = [];
-  /** The template of each panel handle of the Add panel group, with the elements that show its label. */
   private addLabels: { template: Template; label: HTMLElement }[] = [];
   private addButton: HTMLButtonElement | null = null;
   private addGroup: HTMLElement | null = null;
@@ -933,58 +778,37 @@ export class TychoViewerElement extends Base {
     channel: { set(id: string): void } | null;
   } | null = null;
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
-  /** Ends the drag of a panel or a panel handle in progress without a drop. A drag must be ended when the panels are built again under it. */
   private endDrag: (() => void) | null = null;
-  /** Closes the export row when it is open, and returns whether it was open. */
   private closeExport: (() => boolean) | null = null;
 
   private raf = 0;
-  /** The panel under the pointer, on which the keys of a 3d camera act, or null. */
   private hovered: string | null = null;
-  /** Whether the element intersects the viewport. It stays true where IntersectionObserver does not exist. */
   private intersecting = true;
-  /** Whether the animation loop may run, i.e. the element intersects the viewport and the page is visible. */
   private shown = false;
   private viewObserver: IntersectionObserver | null = null;
-  /**
-   * Whether the viewer made a new WebGL context for one that the browser took after the viewer was last shown. It does so once until
-   * it is shown again, so that viewers beyond the browser's limit of contexts do not take them from each other without end.
-   */
   private retook = false;
   private readonly onVisibility = () => this.syncShown();
   private dirty = true;
   private anchor = { index: 0, time: 0 };
-  /**
-   * The loop position that playback last reached, unwrapped from the anchor, or null while paused. A new anchor taken there stays in the
-   * loop from which the stop of playTo is counted.
-   */
   private reached: number | null = null;
   private speed = 1;
   private readonly meter = new FrameMeter();
-  /** The text of the frame rate last shown, which the event `tycho-fps` follows also when the Playback group is hidden or absent. */
   private rateText = fpsText(null);
-  /** The time of the last draw that fed the meter, and the timer that shows dashes one second after it, or 0 when it is not set. */
   private lastDraw = 0;
   private rateTimer = 0;
-  /** The panel area's size in CSS pixels, kept by the resize observer so that a draw never forces a layout. */
   private panelAreaSize = { w: 0, h: 0 };
   private saveTimer = 0;
   private resizeObserver: ResizeObserver | null = null;
-  /** Watches the header and the colorbars of every panel, whose sizes the labels are kept clear of. */
   private overlayObserver: ResizeObserver | null = null;
   private readonly onPageHide = () => this.flushSave();
   private unsubscribe: (() => void) | null = null;
   private lastPanels: State['panels'] | null = null;
   private lastLayout: Layout | null = null;
-  /** Restates the export's length when the speed changes. */
   private refreshExport: (() => void) | null = null;
-  /** Cancels the export that was started from the footer, if one is running. */
   private cancelExport: (() => void) | null = null;
-  /** The capsule, the options bar, and the note of the video export in the footer. */
   private exportParts: HTMLElement[] = [];
 
   connectedCallback(): void {
-    // a twin is set up by openTwin and not loaded from the page
     if (this.twin !== null) return;
     if (this.shadowRoot === null) this.buildShell();
     if (this.scene !== null) {
@@ -994,7 +818,6 @@ export class TychoViewerElement extends Base {
     }
     if (this.loading) return;
     this.loading = true;
-    // the parser may not have reached the blocks yet, whether they are children of the element or come after it
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void this.loadFromSources(), { once: true });
     else void this.loadFromSources();
   }
@@ -1049,7 +872,6 @@ export class TychoViewerElement extends Base {
     this.addEventListener('keydown', (ev) => this.onKey(ev));
   }
 
-  /** Shows an error in place of the panels, which ends the stroke or the pull that was drawn on them. */
   private fail(message: string): void {
     this.statusEl.hidden = false;
     this.statusEl.className = 'status error';
@@ -1057,7 +879,6 @@ export class TychoViewerElement extends Base {
     this.board.cancel();
   }
 
-  /** The element that `selector` matches, or null when it does not match any or is not a valid selector, as most URLs are not. */
   private select(selector: string): HTMLElement | null {
     const root = this.getRootNode() as Document | ShadowRoot;
     try {
@@ -1067,7 +888,6 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  /** The block or the URL of the scene or the data, by the order given at the top of this file, or null when the page gives neither. */
   private source(kind: 'scene' | 'data'): HTMLElement | string | null {
     for (const child of this.children) if (child.tagName === 'SCRIPT' && child.getAttribute('data-tycho') === kind) return child as HTMLElement;
     const value = this.getAttribute(kind);
@@ -1084,9 +904,7 @@ export class TychoViewerElement extends Base {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  /** Loads the scene that the page gives this viewer. A viewer without any source stays empty until a caller invokes `load`. */
   private async loadFromSources(): Promise<void> {
-    // the count of loads begun at which an error is shown, which is 0 while the sources are read and 1 during the load of their bytes
     let own = 0;
     try {
       const scene = this.source('scene');
@@ -1101,7 +919,6 @@ export class TychoViewerElement extends Base {
       own = 1;
       await this.load(new TextDecoder('utf-8').decode(sceneBytes), dataBytes);
     } catch (e) {
-      // a call of load or loadArrays made in the meantime takes precedence over the error, as over the bytes
       if (this.loads === own) this.fail(`the scene did not load: ${(e as Error).message}`);
     }
   }
@@ -1120,7 +937,6 @@ export class TychoViewerElement extends Base {
       data = await Container.parse(dataBytes);
       if (ticket !== this.loads) return;
       for (const w of validate(scene, data)) console.warn(`TyCHO: ${w}`);
-      // console.warn may be a function of the page that begins a later load
       if (ticket !== this.loads) return;
     } catch (e) {
       if (ticket !== this.loads) return;
@@ -1145,7 +961,6 @@ export class TychoViewerElement extends Base {
     this.recallBoards();
   }
 
-  /** The arrays of a scene that `loadArrays` showed, or null for a scene of `load` and before a scene loads. */
   private get memory(): MemoryArrays | null {
     const data = this.geometry?.data;
     return data instanceof MemoryArrays ? data : null;
@@ -1160,12 +975,10 @@ export class TychoViewerElement extends Base {
    * is still read.
    */
   async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
-    // a getter of the scene, of the arrays, or of the options may begin a later load, which takes precedence
     const ticket = this.loads;
     const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
       const data = new MemoryArrays(arrays);
-      // the scene shown is kept for its own text, so that swap leaves everything that is built from the scene alone
       const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
       for (const w of validate(next, data)) {
         if (this.warned.has(w) || this.warned.size >= WARNINGS) continue;
@@ -1195,16 +1008,10 @@ export class TychoViewerElement extends Base {
     if (ticket === this.loads) this.swap(scene, this.sceneText, data, true);
   }
 
-  /**
-   * Shows `scene` over `data` in place of the scene shown. The renderer, the store, and the state that `scene` can use stay. The top
-   * bar, the footer, and the headers of the panels stay as well, unless `scene` differs from the scene shown in more than its
-   * trajectory sets, its title, the seconds of its clock, and the labels and the layers of its panels.
-   */
   private swap(scene: Scene, text: string, data: MemoryArrays, keepView: boolean): void {
     if (this.shadowRoot === null) this.buildShell();
     this.loads++;
     const old = this.scene;
-    // an error in place of the panels, e.g. the one of a load that failed, gives way to the scene as it does in load
     const fresh = old === null || this.store === null || !this.statusEl.hidden;
     if (fresh) this.stop();
     else this.flushSave();
@@ -1240,14 +1047,12 @@ export class TychoViewerElement extends Base {
       return;
     }
     if (scene === old) {
-      // the stops of a slider over a parameter, the widths of the readouts, and the colorbars are read from the arrays
       this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)], true);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
       this.invalidate();
       return;
     }
-    // playTo goes on to its step when the new scene has the step at the same time, and the clock runs on without a stop otherwise
     const stop = this.stopAt;
     if (stop !== null && stop.index >= 0) {
       const was = old!.steps![stop.index]!;
@@ -1258,7 +1063,6 @@ export class TychoViewerElement extends Base {
       store.setFrameCount(scene.clock.frame_count);
       this.seekFrame(store.frame);
     }
-    // repair falls back to the whole initial state for a clock channel that the scene lacks, which would drop the inputs and the layout
     const kept = store.state;
     store.set(repair(scene, scene.clock.channels.includes(kept.clock.channel) ? kept : { ...kept, clock: scene.initial.clock }));
     if (!rebuilt) return;
@@ -1266,7 +1070,6 @@ export class TychoViewerElement extends Base {
     if (store.playing) this.showPlaying();
   }
 
-  /** Shows a playing clock on a Playback group built for a paused one. Playback keeps its anchor, from which the stop of playTo is counted. */
   private showPlaying(): void {
     const { anchor, reached } = this;
     this.onChange('playing');
@@ -1274,15 +1077,12 @@ export class TychoViewerElement extends Base {
     this.reached = reached;
   }
 
-  // lifecycle
-
   private start(): void {
     if (this.scene === null || this.store === null || this.renderer !== null || !this.isConnected) return;
     this.canvas = el('canvas');
     this.panelArea.insertBefore(this.canvas, this.panelsEl);
     this.paintCanvas = el('canvas', 'paint');
     this.panelArea.insertBefore(this.paintCanvas, this.panelsEl);
-    // a twin's frames are read back from its canvas after each draw
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
@@ -1290,7 +1090,6 @@ export class TychoViewerElement extends Base {
       viewerContexts.settle();
       this.invalidate();
     };
-    // an export draws a twin at once, and needs to know whether it can
     if (this.twin !== null && !this.connect()) return;
     this.unsubscribe = this.store.subscribe((change) => this.onChange(change));
     this.measurePanelArea();
@@ -1362,11 +1161,6 @@ export class TychoViewerElement extends Base {
     this.paintCanvas = null;
   }
 
-  /**
-   * Gives the renderer a WebGL context, on a new canvas when it held one before, and shows the error in place of the panels when
-   * the browser cannot make one. The renderer of a viewer on the page joins the pool of contexts, which may release it while the
-   * viewer is not shown.
-   */
   private connect(): boolean {
     const renderer = this.renderer!;
     try {
@@ -1388,12 +1182,10 @@ export class TychoViewerElement extends Base {
     this.renderer = null;
   }
 
-  /** The computed value of a custom property on the host, or an empty string when it is not set. */
   private hostProperty(name: string): string {
     return typeof getComputedStyle === 'undefined' ? '' : getComputedStyle(this).getPropertyValue(name).trim();
   }
 
-  /** Recolors the controls and a live renderer from the scene's theme, the `theme` attribute, and the custom properties of the host. */
   private applyTheme(): void {
     if (this.scene === null) return;
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
@@ -1402,8 +1194,6 @@ export class TychoViewerElement extends Base {
     if (this.store !== null && this.panelDom.size > 0) this.syncWidgets();
     this.invalidate();
   }
-
-  // state
 
   private recall(): State {
     const scene = this.scene!;
@@ -1428,7 +1218,6 @@ export class TychoViewerElement extends Base {
     this.saveTimer = 0;
     try {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
-      // a viewer without the attribute `board` leaves alone what a viewer with it stored for the same scene
       const panel = this.pencilPanel;
       if (panel === null) return;
       const boards: Record<string, { panel: string; axes: [number, number]; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
@@ -1442,12 +1231,9 @@ export class TychoViewerElement extends Base {
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
       else localStorage.removeItem(key);
-    } catch {
-      // localStorage may be unavailable, and the state and the boards are then not saved
-    }
+    } catch {}
   }
 
-  /** Shows on every pencil whether its panel is in the mode `sketch`. A pencil stays in its place and is disabled while its panel shows a 3d camera. */
   private syncPencils(): void {
     for (const [pid, dom] of this.panelDom) {
       if (dom.pencil === null) continue;
@@ -1456,13 +1242,6 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  /**
-   * Gives the shown panels with a pencil the sketches that were stored for the scene, from their control points, and presses the pencils
-   * that were pressed. A panel takes what was stored under its key while it shows the plane of the stored sketches, unless a load kept its
-   * board. A board without a pencil is left to the page that switched it on, which would otherwise find the sketches that it adds at its
-   * start doubled. The page is told of the sketches once all of them are added. What a viewer did not write is left out, from the first
-   * sketch that the board refuses.
-   */
   private recallBoards(): void {
     if (this.kiosk) return;
     let stored: unknown;
@@ -1483,9 +1262,7 @@ export class TychoViewerElement extends Base {
           if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
           if (b.pencil === true) this.board.setMode(pid, 'sketch');
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
-        } catch {
-          // the rest of the record of this panel cannot be read
-        }
+        } catch {}
       }
     });
     this.syncPencils();
@@ -1501,11 +1278,8 @@ export class TychoViewerElement extends Base {
         localStorage.removeItem(storageKey(this.sceneText));
         if (this.boardPanel !== null) localStorage.removeItem(storageKey(this.sceneText, 'boards'));
       }
-    } catch {
-      // localStorage may be unavailable, and a state was then never stored
-    }
+    } catch {}
     this.closeMenu(false);
-    // the page is told that the sketches are gone once the scene is in its initial state
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
@@ -1542,18 +1316,13 @@ export class TychoViewerElement extends Base {
     store.update((s) => withInput(scene, s, id, value, panel));
   }
 
-  /** Runs what a control of the viewer does to the state, and fires the event `tycho-input` for each input whose value changed. */
   private byControl(run: () => void): void {
     const before = this.store!.state;
     run();
-    // a listener may show another scene, hence the changes are read before the first event
     for (const detail of inputChanges(this.scene!, before, this.store!.state))
       this.dispatchEvent(new CustomEvent('tycho-input', { detail, bubbles: true, composed: true }));
   }
 
-  // the board, i.e. sketches and pulls on the panels of a 2d camera. The page `docs/api/javascript.md` describes each member.
-
-  /** The declared panel that a key shows and the two axes of its plane, which are null under a 3d camera, or null when no panel has the key. */
   private shownPanel(pid: string): { declared: string; axes: [number, number] | null } | null {
     const panels = this.store?.state.panels;
     if (panels === undefined || !Object.hasOwn(panels, pid)) return null;
@@ -1613,7 +1382,6 @@ export class TychoViewerElement extends Base {
     if (plane === null) return null;
     const area = this.panelArea.getBoundingClientRect();
     const box = this.getBoundingClientRect();
-    // a page may scale the viewer, and the rectangle is in the px of the viewer
     const k = box.width > 0 ? this.offsetWidth / box.width : 1;
     const { x0, x1, y0, y1 } = plane.view;
     return {
@@ -1650,8 +1418,6 @@ export class TychoViewerElement extends Base {
       this.meter.reset();
       const clock = this.scene!.clock;
       if (store.playing) {
-        // playback resumes from the time that was held, between two frame indices, and from the start once a clock that
-        // ends with a stop holds the end of its loop, as a video plays again (rule `steps`)
         const ended = clock.end === 'stop' && this.heldProgress !== null && this.heldProgress >= 1 - 2e-9;
         this.anchor = { index: ended ? 0 : this.heldProgress === null ? store.frame : this.heldProgress * clock.frame_count, time: performance.now() };
         this.heldProgress = null;
@@ -1672,7 +1438,6 @@ export class TychoViewerElement extends Base {
     if (this.raf === 0 && this.renderer !== null && this.shown && this.twin === null) this.raf = requestAnimationFrame((t) => this.tick(t));
   }
 
-  /** Stops the animation loop when the element stops being shown, and restarts it when the element comes back, with the clock where it paused. */
   private syncShown(): void {
     const shown = this.intersecting && !document.hidden;
     if (shown === this.shown) return;
@@ -1680,7 +1445,6 @@ export class TychoViewerElement extends Base {
     const renderer = this.renderer;
     if (shown) this.retook = false;
     if (renderer !== null && renderer.connected && this.twin === null) {
-      // a context that the browser took while the viewer was not shown is made again at the next draw, which joins the pool again
       if (shown && !renderer.live) renderer.release();
       else viewerContexts.use(renderer, shown);
     }
@@ -1696,16 +1460,10 @@ export class TychoViewerElement extends Base {
     this.invalidate();
   }
 
-  /** The loop position that playback last reached, between two frame indices, so that a new anchor does not move the picture back to a frame index. */
   private playPosition(): number {
     return this.reached ?? this.store!.frame;
   }
 
-  /**
-   * One animation frame. In live playback it maps wall time to a loop position, whose integer part is the
-   * frame index the controls show, and draws at the fractional progress every frame. Otherwise it draws
-   * if anything changed.
-   */
   private tick(now: number): void {
     this.raf = 0;
     this.board.flush();
@@ -1714,7 +1472,6 @@ export class TychoViewerElement extends Base {
     if (store.playing) {
       let x = loopPosition(this.anchor.index, now - this.anchor.time, 1000, clock.frame_count, this.speed, loopSeconds(clock));
       const stop = this.stopAt;
-      // a clock that ends with a stop holds the end of its loop, as a video does (rule `steps`)
       const end = clock.end === 'stop' ? Math.floor(this.anchor.index / clock.frame_count) * clock.frame_count + clock.frame_count * (1 - 1e-9) : Infinity;
       const target = Math.min(stop?.x ?? Infinity, end);
       if (x >= target) {
@@ -1758,7 +1515,6 @@ export class TychoViewerElement extends Base {
     if (wait <= 0) this.showRate(null);
   };
 
-  /** Shows the frame rate in the Playback group, and fires the event `tycho-fps` when its text changes. */
   private showRate(report: FrameReport | null): void {
     const text = fpsText(report);
     const t = this.playback;
@@ -1772,15 +1528,10 @@ export class TychoViewerElement extends Base {
     this.dispatchEvent(new CustomEvent('tycho-fps', { detail: report, bubbles: true, composed: true }));
   }
 
-  /** Reads the panel area's size once per resize, so that the draw loop never forces a layout. */
   private measurePanelArea(): void {
     this.panelAreaSize = { w: this.panelArea.clientWidth, h: this.panelArea.clientHeight };
   }
 
-  /**
-   * Draws the panel area and its overlays at the pixel ratio of the screen, at most 2, or at `ratio` when it is given, and returns
-   * whether it drew. It does not draw without a renderer, a WebGL context, or an area.
-   */
   private draw(ratio = Math.min(window.devicePixelRatio || 1, 2)): boolean {
     const renderer = this.renderer;
     const store = this.store!;
@@ -1789,7 +1540,6 @@ export class TychoViewerElement extends Base {
     const st = store.state;
     const { w, h } = this.panelAreaSize;
     if (w < 1 || h < 1) return false;
-    // a viewer makes its context when it first draws, and again after the pool released it, or after the browser took it once there is room
     const retake = renderer.connected && !renderer.live && this.twin === null && !this.retook && viewerContexts.room(renderer);
     if (retake) this.retook = true;
     if ((!renderer.connected || retake) && !this.connect()) return false;
@@ -1802,7 +1552,6 @@ export class TychoViewerElement extends Base {
     if (this.animatedLayout) this.layoutDom(q);
     for (const [pid, dom] of this.panelDom) {
       setText(dom.error, errors.get(pid) ?? '');
-      // a panel panned or zoomed off its camera keyframes offers to follow them again
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
@@ -1834,13 +1583,11 @@ export class TychoViewerElement extends Base {
     return true;
   }
 
-  /** Whether a split of the layout moves with the timeline, so that the panels' elements follow it at every frame. */
   private get animatedLayout(): boolean {
     const keyed = (n: Layout): boolean => n.kind === 'split' && (n.keyframes !== undefined || keyed(n.a) || keyed(n.b));
     return this.store !== null && keyed(this.store.state.layout);
   }
 
-  /** Paints the labels, the boxes, the panel fades, and the overlays over the panel area at progress `q`. */
   private paint(q: number, w: number, h: number, ratio: number): void {
     const c = this.paintCanvas;
     const renderer = this.renderer;
@@ -1878,8 +1625,6 @@ export class TychoViewerElement extends Base {
     return this.store === null ? null : walk(this.store.state.layout);
   }
 
-  // playback
-
   private hasPlayback(): boolean {
     return (this.scene?.controls ?? []).some((c) => c.kind === 'playback');
   }
@@ -1906,8 +1651,6 @@ export class TychoViewerElement extends Base {
     this.heldProgress = null;
     store.setFrame(store.frame + by);
   }
-
-  // steps (rule `steps`)
 
   /** The steps of the scene, in order of time. */
   get steps(): { id: string; at: number; label?: string }[] {
@@ -1972,7 +1715,6 @@ export class TychoViewerElement extends Base {
       return;
     }
     const target = (at > now ? 0 : 1) * frameCount + Math.min((at / L) * frameCount, frameCount * (1 - 1e-9));
-    // the target is counted from the loop of the time shown, hence playback takes a new anchor there, in [0, frameCount)
     if (store.playing) this.anchor = { index: positionProgress(this.playPosition(), frameCount) * frameCount, time: performance.now() };
     else this.heldProgress ??= store.frame / frameCount;
     store.setPlaying(true);
@@ -2011,7 +1753,6 @@ export class TychoViewerElement extends Base {
     if (typeof from === 'string') this.goto(from);
     else this.seek(from);
     if (typeof to === 'string') {
-      // a clock that ends with a stop does not play around to a stage behind the time shown
       if (this.scene.clock.end === 'stop' && this.steps[this.stepIndex(to)]!.at < this.time - 1e-9) this.goto(to);
       else this.playTo(to);
       return;
@@ -2030,7 +1771,6 @@ export class TychoViewerElement extends Base {
     this.stopAt = { x: target, index: -1 };
   }
 
-  /** Goes to a frame, playing on from there when playing. */
   private seekFrame(frame: number): void {
     const store = this.store!;
     store.setFrame(frame);
@@ -2044,10 +1784,6 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
-  /**
-   * Acts on a key that reached the element, and returns whether the viewer used it. A key used by a focused control counts as
-   * used, since a listener on the document, such as reveal.js's, sees the event retargeted to the element and cannot tell.
-   */
   private useKey(ev: KeyboardEvent): boolean {
     if (this.store === null || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
     if (ev.key === 'Escape') {
@@ -2058,8 +1794,6 @@ export class TychoViewerElement extends Base {
     }
     const action = keyAction(ev.key, ev.shiftKey, this.scene!.clock.frame_count, ev.code);
     const target = ev.composedPath()[0] as Element | undefined;
-    // a key that a focused control takes itself, such as Space on a button, is left to the control, and the other keys act
-    // on the viewer, so that 0 rewinds the loop right after a click on a tab
     if (target !== undefined && ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(target.tagName)) {
       if (controlUsesKey(target.tagName, (target as HTMLInputElement).type, ev.key)) return true;
     }
@@ -2077,7 +1811,6 @@ export class TychoViewerElement extends Base {
     if (action.kind === 'view' || action.kind === 'turn') {
       const renderer = this.renderer;
       const orbits = renderer?.orbitPanels() ?? [];
-      // the panel under the pointer, or every panel with a 3d camera when the pointer is over none of them
       const pids = this.hovered !== null && orbits.includes(this.hovered) ? [this.hovered] : orbits;
       if (renderer === null || pids.length === 0) return false;
       ev.preventDefault();
@@ -2107,7 +1840,6 @@ export class TychoViewerElement extends Base {
     this.invalidate();
   }
 
-  /** Moves the first shared slider by `by` stops, and returns false when there is not a slider with stops to move. */
   private stepSlider(by: number): boolean {
     const scene = this.scene!;
     const st = this.store!.state;
@@ -2208,8 +1940,6 @@ export class TychoViewerElement extends Base {
     this.placeExport();
   }
 
-  // video export
-
   /**
    * Exports a video of the current state, at the viewer's playback speed unless `options.speed` is set, and resolves to an MP4
    * blob. The frames show what a kiosk viewer of this size shows when `options.kiosk` is true, which is the default for a kiosk
@@ -2228,17 +1958,12 @@ export class TychoViewerElement extends Base {
     return runExport(source, { speed: this.speed, ...options });
   }
 
-  /** The size in CSS pixels of what an export shows at the size of this viewer, i.e. the whole viewer for a kiosk, and the panel area over the caption readouts otherwise. */
   private pictureSize(kiosk: boolean): { w: number; h: number } {
     if (kiosk) return { w: this.clientWidth, h: this.clientHeight };
     const stats = this.kiosk ? 0 : this.statsEl.offsetHeight;
     return { w: this.panelArea.clientWidth, h: this.panelArea.clientHeight + stats };
   }
 
-  /**
-   * Lays out a hidden twin of this viewer at w by h CSS pixels, with a frozen copy of the state, for an export to draw. The twin
-   * lives in this viewer's shadow root, hence it inherits the font, the custom properties, and the theme of this viewer.
-   */
   private async openTwin(kind: 'kiosk' | 'picture', w: number, h: number, ratio: number): Promise<Picture> {
     const twin = document.createElement(this.localName) as TychoViewerElement;
     twin.twin = kind;
@@ -2257,13 +1982,11 @@ export class TychoViewerElement extends Base {
     twin.titleEl.textContent = this.scene!.title ?? '';
     this.root.appendChild(twin);
     try {
-      // the theme is read from the computed style, which the twin has once it is in the page
       twin.applyTheme();
       twin.buildTopBar();
       twin.buildFooter();
       twin.start();
       if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot draw the panel area');
-      // a first frame builds the panels' draws, whose body images are decoded, and the fonts are loaded, before the video starts
       twin.drawAt(0, 0, ratio);
       await twin.renderer.ready();
       await document.fonts?.ready;
@@ -2284,10 +2007,8 @@ export class TychoViewerElement extends Base {
     };
   }
 
-  /** Draws a twin at frame index `index` and progress `q`, at `ratio` canvas pixels per CSS pixel. */
   private drawAt(index: number, q: number, ratio: number): void {
     this.store!.setFrame(index);
-    // the progress is held at the frame index of the export's schedule, which may round differently from the progress
     this.heldValue = q;
     this.heldFrame = index;
     this.measurePanelArea();
@@ -2296,7 +2017,6 @@ export class TychoViewerElement extends Base {
     this.draw(ratio);
   }
 
-  /** Builds the export capsule at the end of the footer, after removing the one built before, unless the attribute `noexport` is set. */
   private placeExport(): void {
     for (const part of this.exportParts) part.remove();
     this.exportParts = [];
@@ -2368,7 +2088,6 @@ export class TychoViewerElement extends Base {
       EXPORT_FPS.map((f) => [String(f), `${f} fps`]),
     );
     fps.value = '30';
-    // the size of the panels preset depends on the rate, since the size and the rate must fit one H.264 level together
     const panelsSize = () => sizePreset('panels', this.pictureSize(this.kiosk), window.devicePixelRatio || 1, Number(fps.value));
     const loops = select(
       'Loops',
@@ -2377,7 +2096,6 @@ export class TychoViewerElement extends Base {
     const info = el('span', 'info');
     const start = el('button', 'btn primary', 'Start');
     start.type = 'button';
-    // the progress and the Cancel button, which takes the place of Start, keep their places while idle (hard invariant 7, #131)
     const progress = el('progress', 'out');
     const cancel = el('button', 'btn out', 'Cancel');
     cancel.type = 'button';
@@ -2389,7 +2107,6 @@ export class TychoViewerElement extends Base {
       button.focus();
     });
     let running: AbortController | null = null;
-    // one loop at the highest rate that fits EXPORT_LIMITS at the current speed, or at the lowest rate when every rate exceeds them
     const preselect = () => {
       if (running !== null) return;
       const clock = this.scene!.clock;
@@ -2475,8 +2192,6 @@ export class TychoViewerElement extends Base {
     this.exportParts.push(bar);
   }
 
-  // the top bar
-
   private makeWidget(control: Exclude<Control, { kind: 'playback' }>, panel: string | undefined): Widget | null {
     const scene = this.scene!;
     const showRange = 'show_range' in control ? control.show_range : undefined;
@@ -2503,7 +2218,6 @@ export class TychoViewerElement extends Base {
     };
     const compactAt = panel === undefined ? TOP_BAR_COMPACT_TABS_MIN_CHOICES : 4;
     if (control.kind === 'tabs' && v.kind === 'choice' && v.values.length >= compactAt) {
-      // a compact select where a row of tabs would not fit
       const c = v as Choice;
       const select = el('select');
       c.values.forEach((value, i) => {
@@ -2549,8 +2263,6 @@ export class TychoViewerElement extends Base {
       range.step = '1';
       const out = el('output');
       let stops: number[] = [];
-      // the output takes the width of the widest value of the parameter in the arrays shown, or between them, which a drag on a colorbar
-      // sets. The width only grows (hard invariant 7, #131)
       let widthFor: unknown = null;
       let width = 7;
       range.addEventListener('input', () => {
@@ -2613,7 +2325,6 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
-  /** The per-panel choice that the frame handle of a panel shows, i.e. the one that the frame of a declared panel reads, or else the first. */
   private templateChoice(): { id: string; def: Choice; label: string } | null {
     const scene = this.scene!;
     const choices = Object.entries(scene.inputs ?? {}).filter(([, v]) => v?.kind === 'choice' && v.scope === 'per_panel') as [string, Choice][];
@@ -2624,7 +2335,6 @@ export class TychoViewerElement extends Base {
     return { id, def, label: tabs?.label ?? id };
   }
 
-  /** What the Add panel group offers, i.e. every declared panel by its label or id. */
   private templates(): Template[] {
     return Object.entries(this.scene!.panels).map(([id, p]) => ({ kind: 'declared' as const, panel: id, label: p!.label ?? id }));
   }
@@ -2660,7 +2370,6 @@ export class TychoViewerElement extends Base {
     this.reserveReadouts(this.captions);
   }
 
-  /** Reserves the widths of the tiles of `readouts` over the scene and the arrays shown, or only of the parts read from the arrays with `arraysOnly`. */
   private reserveReadouts(readouts: ReadoutDom[], arraysOnly = false): void {
     const scene = this.scene!;
     const sets = this.geometry!.sets;
@@ -2710,7 +2419,6 @@ export class TychoViewerElement extends Base {
     this.fitAddGroup();
   }
 
-  /** Writes the labels of the declared panels into the panel handles of the Add panel group, which stay, and closes the menu of the Add panel button. */
   private relabelAddGroup(): void {
     const templates = this.templates();
     let changed = false;
@@ -2726,7 +2434,6 @@ export class TychoViewerElement extends Base {
     this.fitAddGroup();
   }
 
-  /** Shows the panel handles on one line, or the single Add panel menu button when they would wrap. */
   private fitAddGroup(): void {
     const group = this.addGroup;
     const button = this.addButton;
@@ -2751,9 +2458,6 @@ export class TychoViewerElement extends Base {
     return r !== undefined && r.width < r.height;
   }
 
-  // menus
-
-  /** Opens a menu under `anchor`, or closes it when it is the one open. */
   private openMenu(anchor: HTMLElement, entries: MenuEntry[]): void {
     const again = this.menu?.anchor === anchor;
     this.closeMenu(false);
@@ -2851,7 +2555,6 @@ export class TychoViewerElement extends Base {
       const f = Object.hasOwn(scene.frames, frame) ? scene.frames[frame] : undefined;
       const frameLabel = f?.label ?? frame;
       dom.title.textContent = declared.label ?? panel.panel;
-      // the frame handle already names a panel whose title is empty or repeats the label of its frame
       dom.title.hidden = declaredCount < 2 || dom.title.textContent === '' || dom.title.textContent === frameLabel;
       const vf = declared.frame;
       const framedBy = typeof vf === 'string' ? null : vf.input;
@@ -2860,7 +2563,6 @@ export class TychoViewerElement extends Base {
         dom.select.value = value;
         setText(dom.handleLabel, choice.def.labels?.[choice.def.values.indexOf(value)] ?? value);
         dom.meta.textContent = frameLabel;
-        // a panel control over the frame already shows it
         dom.meta.hidden =
           framedBy === choice.id ||
           (framedBy !== null &&
@@ -2889,8 +2591,6 @@ export class TychoViewerElement extends Base {
     return values !== undefined && Object.hasOwn(values, id) ? values[id]! : v.default;
   }
 
-  // panels and layout
-
   private syncPanels(): void {
     const st = this.store!.state;
     this.board.keep();
@@ -2901,7 +2601,6 @@ export class TychoViewerElement extends Base {
       if (dom !== undefined) this.removePanelDom(pid);
       this.createPanelDom(pid, st.panels[pid]!);
     }
-    // a camera that the camera switch chose drops the board of its panel, and a 3d camera does not have a board
     this.syncPencils();
   }
 
@@ -2927,7 +2626,6 @@ export class TychoViewerElement extends Base {
     follow.hidden = true;
     follow.addEventListener('pointerdown', stop);
     follow.addEventListener('click', () => this.fitPanel(pid));
-    // the keys of a 3d camera act on the panel under the pointer
     const hint = buildHint();
     body.append(preadout, error, bars, drop, follow, hint);
     body.addEventListener('pointerenter', () => (this.hovered = pid));
@@ -3013,17 +2711,12 @@ export class TychoViewerElement extends Base {
     this.overlayObserver?.observe(dom.bars);
   }
 
-  /**
-   * Measures the header of a panel and writes its height as --header-height, which places the colorbars under it, hides the colorbars when
-   * they do not have room, and gives the renderer both boxes, which the labels are kept clear of. It reads the layout, hence it
-   * runs when the observer reports a change of size, or before a frame of an export, but not in the draw loop.
-   */
   private measureOverlay(pid: string, dom: PanelDom): void {
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
     if (dom.host.style.getPropertyValue('--header-height') !== value) dom.host.style.setProperty('--header-height', value);
     const bars = dom.bars;
-    bars.classList.toggle('tight', bars.clientHeight < BAR_ROOM);
+    bars.classList.toggle('tight', bars.clientHeight < MIN_COLORBAR_ROOM);
     let height = 0;
     for (const c of bars.children) height = Math.max(height, (c as HTMLElement).offsetHeight);
     const width = bars.offsetWidth;
@@ -3042,7 +2735,6 @@ export class TychoViewerElement extends Base {
     this.panelDom.delete(pid);
   }
 
-  /** Places panels and gutters where the layout tiles the panel area. */
   private layoutDom(q?: number): void {
     if (this.store === null) return;
     const { w, h } = this.panelAreaSize;
@@ -3089,9 +2781,6 @@ export class TychoViewerElement extends Base {
     follow(gutter, move, () => gutter.classList.remove('active'));
   }
 
-  // colorbars, one of which can set a parameter input
-
-  /** Writes a panel's colorbars from the renderer's data, in place, so that a drag on one survives the redraw it causes. */
   private syncBars(pid: string, dom: PanelDom): void {
     const scene = this.scene!;
     const bars = this.renderer!.colorbars(pid);
@@ -3119,7 +2808,6 @@ export class TychoViewerElement extends Base {
       }
       d.link = declared === undefined ? null : colorbarLink(scene, declared, b.label);
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
-      // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
       d.mark.hidden = marker === null;
       if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
@@ -3157,7 +2845,6 @@ export class TychoViewerElement extends Base {
     body.append(ticks, grad);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
-    // a pointer may move several times between two animation frames, and a page may compute an orbit at each event `tycho-input`
     const set = oncePerFrame((t: number) => this.setFromBar(d, t));
     grad.addEventListener('pointerdown', (ev) => {
       if (d.link === null || ev.button !== 0) return;
@@ -3192,10 +2879,6 @@ export class TychoViewerElement extends Base {
     return sliderStops({ scene: this.scene!, state: st, panel }, this.geometry!.sets, control);
   }
 
-  /**
-   * Sets the bar's parameter input to the value at `t` along the bar, between the stops, as a range input does. A page that draws a few
-   * members of a family may thus select among all of them, and a layer that reads the input selects the member nearest the value.
-   */
   private setFromBar(d: BarDom, t: number): void {
     if (d.link === null) return;
     const value = barValue(d.range[0], d.range[1], t);
@@ -3213,8 +2896,6 @@ export class TychoViewerElement extends Base {
     const input = d.link.input;
     this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
   }
-
-  // drag and drop, with pointer events so that it works on touch
 
   private startDrag(ev: PointerEvent, payload: DragPayload, capture: HTMLElement, handle: HTMLElement): void {
     if (ev.button !== 0 || this.store === null) return;

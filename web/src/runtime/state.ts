@@ -141,11 +141,6 @@ export function withPanel(state: State, id: string, panel: ShownPanel): State {
   return { ...state, panels: put(state.panels, id, panel) };
 }
 
-/**
- * The state after the camera switch of the shown panel `id` chose the camera `name` (rule `camera-switch`). The choice is kept only
- * while it is not the declared camera, so that a panel at its declared camera is written in one way. The state stays as it is where
- * the declared panel leaves the switch out.
- */
 export function withCamera(scene: Scene, state: State, id: string, name: CameraName): State {
   if (!Object.hasOwn(state.panels, id) || !CAMERA_NAMES.includes(name)) return state;
   const { camera, ...rest } = state.panels[id]!;

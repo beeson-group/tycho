@@ -12,6 +12,8 @@
  *             group and the icons of the panel headers stay, for a slide on which panels are added by hand. With the value
  *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
  *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
+ *   board     the id of a declared panel with a 2d camera. Every panel that shows it has a pencil button in its header, with which
+ *             the person at the page enters and leaves the mode `sketch` of its board. The pencil stays under `minimal`.
  *
  * A block is a `<script type="application/octet-stream">` with base64 text, and `data-encoding="base64"` is the default and the
  * only encoding. Each file is taken from the viewer's own child block marked `data-tycho="scene"` or `data-tycho="data"`, else from
@@ -39,7 +41,8 @@
  * element or a descendant has focus, and a key that the viewer uses does not reach the page.
  *
  * The page state is the snapshot of section 2.8 of spec/tycho-scene.md, kept in a Store, restored from
- * and saved to localStorage under a hash of scene.tys and repaired before use. The state of a scene that `loadArrays` showed is
+ * and saved to localStorage under a hash of scene.tys and repaired before use. The sketches of the boards and the pressed pencils
+ * are saved and restored with it, under a second key. The state and the boards of a scene that `loadArrays` showed are
  * neither restored nor saved. Shown panels tile the panel area according to the snapshot's layout.
  *
  * The top bar holds the title, the shared inputs, and the Add panel group, whose panel handles are
@@ -55,7 +58,7 @@ import { fail, TychoError } from '../errors.js';
 import { fits, inputDef, type PanelScope } from '../evaluate/resolve.js';
 import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type PanelView, type Sketch, type SketchOptions } from './board.js';
+import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -142,7 +145,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -246,6 +249,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .icon { width: 24px; height: 24px; }
+.pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -336,6 +340,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 @media (pointer: coarse) {
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
+  .pheader .pencil { width: 36px; height: 36px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 /* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */
@@ -459,6 +464,8 @@ interface PanelDom {
   handleLabel: HTMLSpanElement;
   select: HTMLSelectElement | null;
   meta: HTMLSpanElement;
+  /** Enters and leaves the mode `sketch` of the board, on a panel that shows the declared panel of the attribute `board`. */
+  pencil: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
   error: HTMLDivElement;
@@ -760,11 +767,17 @@ export class TychoViewerElement extends Base {
     shown: (pid) => this.shownPanel(pid),
     inert: () => this.kiosk,
     invalidate: () => this.invalidate(),
-    emit: (type, detail) => this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })),
+    emit: (type, detail) => {
+      // a sketch is stored with the state once the drag that draws or changes it has ended
+      if (type === 'tycho-sketch' && !(detail as SketchDetail).live) this.save();
+      this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+    },
   });
   /** The colors in use, or null before a scene loads. */
   private theme: Theme | null = null;
   private kiosk = false;
+  /** The declared panel of the attribute `board`, whose shown panels have a pencil, or null without the attribute. */
+  private boardPanel: string | null = null;
   /**
    * What a twin made by `exportVideo` shows, or null for a viewer on the page. A twin is hidden, is drawn only by the export, and
    * does not save its state. As `kiosk` it is the picture of a kiosk viewer, and as `picture` the panel area over its caption readouts.
@@ -909,6 +922,7 @@ export class TychoViewerElement extends Base {
 
   private buildShell(): void {
     this.kiosk = this.hasAttribute('kiosk') || this.twin === 'kiosk';
+    this.boardPanel = this.getAttribute('board');
     this.minimal = this.hasAttribute('minimal');
     const minTokens = this.minimal ? (this.getAttribute('minimal') ?? '').split(/\s+/) : [];
     this.keepPanels = minTokens.includes('panels');
@@ -1036,6 +1050,7 @@ export class TychoViewerElement extends Base {
     this.buildFooter();
     this.start();
     if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
+    this.recallBoards();
   }
 
   /** The arrays of a scene that `loadArrays` showed, or null for a scene of `load` and before a scene loads. */
@@ -1317,21 +1332,84 @@ export class TychoViewerElement extends Base {
     this.saveTimer = 0;
     try {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
+      const boards: Record<string, { panel: string; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
+      for (const [pid, sketches] of Object.entries(this.board.sketches)) {
+        const pencil = this.pencilOn(pid);
+        if (sketches.length === 0 && !pencil) continue;
+        boards[pid] = {
+          panel: this.shownPanel(pid)!.declared,
+          pencil,
+          sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })),
+        };
+      }
+      const key = storageKey(this.sceneText, 'boards');
+      if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
+      else localStorage.removeItem(key);
     } catch {
-      // localStorage may be unavailable, and the state is then not saved
+      // localStorage may be unavailable, and the state and the boards are then not saved
     }
   }
 
-  /** Returns to the scene's initial state and discards the stored state. */
+  /** Whether a shown panel has a pencil, i.e. shows the declared panel of the attribute `board`, that is pressed. */
+  private pencilOn(pid: string): boolean {
+    return this.shownPanel(pid)?.declared === this.boardPanel && this.board.mode(pid) === 'sketch';
+  }
+
+  /** Shows on every pencil whether its panel is in the mode `sketch`. */
+  private syncPencils(): void {
+    for (const [pid, dom] of this.panelDom) dom.pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+  }
+
+  /**
+   * Gives the shown panels the sketches that were stored for the scene, from their control points, and presses the pencils that were
+   * pressed. A panel takes what was stored under its key for the declared panel that it shows, unless a load kept its board. The page is
+   * told of the sketches once all of them are added. What a viewer did not write is left out, from the first sketch that the board refuses.
+   */
+  private recallBoards(): void {
+    if (this.kiosk) return;
+    let stored: unknown;
+    try {
+      stored = JSON.parse(localStorage.getItem(storageKey(this.sceneText, 'boards')) ?? 'null');
+    } catch {
+      return;
+    }
+    if (typeof stored !== 'object' || stored === null) return;
+    this.board.keep();
+    const kept = this.board.sketches;
+    this.board.batch(() => {
+      for (const [pid, b] of Object.entries(stored)) {
+        try {
+          const shown = this.shownPanel(pid);
+          if (shown?.axes == null || b.panel !== shown.declared || this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
+          if (b.pencil === true && shown.declared === this.boardPanel) this.board.setMode(pid, 'sketch');
+          for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
+        } catch {
+          // the rest of the record of this panel cannot be read
+        }
+      }
+    });
+    this.syncPencils();
+  }
+
+  /** Returns to the scene's initial state, removes the sketches of every board, releases every pencil, and discards what was stored of them. */
   reset(): void {
     if (this.scene === null || this.store === null) return;
+    const scene = this.scene;
+    const store = this.store;
     try {
-      if (this.memory === null) localStorage.removeItem(storageKey(this.sceneText));
+      if (this.memory === null) for (const kind of ['state', 'boards'] as const) localStorage.removeItem(storageKey(this.sceneText, kind));
     } catch {
       // localStorage may be unavailable, and a state was then never stored
     }
     this.closeMenu(false);
-    this.store.set(structuredClone(this.scene.initial));
+    // the page is told that the sketches are gone once the scene is in its initial state
+    this.board.batch(() => {
+      for (const pid of Object.keys(this.board.sketches)) {
+        this.board.clear(pid);
+        if (this.pencilOn(pid)) this.setBoardMode(pid, 'off');
+      }
+      store.set(structuredClone(scene.initial));
+    });
     for (const pid of this.panelDom.keys()) this.renderer?.refit(pid);
   }
 
@@ -1384,6 +1462,8 @@ export class TychoViewerElement extends Base {
   /** Sets what a press on a shown panel with a 2d camera does: `off` moves the camera, `sketch` draws a sketch, and `pull` draws a pull. */
   setBoardMode(panel: string, mode: BoardMode): void {
     this.board.setMode(panel, mode);
+    this.syncPencils();
+    this.save();
   }
 
   /** The sketches of every shown panel with a 2d camera, by the key of the panel. */
@@ -2768,11 +2848,15 @@ export class TychoViewerElement extends Base {
         pc.appendChild(w.el);
       }
     }
+    const flat = scene.panels[panel.panel]?.camera?.kind !== '3d';
+    const pencil = flat && panel.panel === this.boardPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
+    pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+    pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
     const home = iconButton('house', 'Reset view', 'Reset view: fit to what this panel draws (F resets every panel)');
     home.addEventListener('click', () => this.fitPanel(pid));
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
-    header.append(title, handle.root, meta, pc, el('span', 'sp'), home, close);
+    header.append(title, handle.root, meta, pc, el('span', 'sp'), ...(pencil === null ? [] : [pencil]), home, close);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
     this.panelsEl.appendChild(host);
@@ -2785,6 +2869,7 @@ export class TychoViewerElement extends Base {
       handleLabel: handle.label,
       select: handle.select,
       meta,
+      pencil,
       close,
       readouts,
       error,

@@ -37,6 +37,10 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-back
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
+## Offline copies
+
+A project saved for offline use is kept in the browser, in a cache of the signed-in account. Since a session cannot be checked while the browser is offline, these copies can be read by anyone with the same browser profile. They are deleted at a sign-out, at the sign-in of another account, when the project is refused by the server, and when four newer projects are saved. At a sign-out in one tab, the other open tabs of the app are sent to the sign-in page.
+
 ## Migrating existing talks
 
 Prepare a content-only project folder outside `SLIDES_DATA_DIR/projects` from an existing talk repository while preserving its git history and keeping customized files outside the template. Unmodified template files matching blob hashes of the template are stripped, while customized files under `theme/` or `brand/` trigger a shadowed-file warning so you can move them into `styles/`, `figures/`, or `media/` and update `index.html`. The source repository is not modified, and you can pass `--commit` once satisfied. While a symbolic link is left in the migrated folder, nothing is committed and the command exits with an error, since links are refused by the web app. Replace each reported link with the file it points to, then commit.

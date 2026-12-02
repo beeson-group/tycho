@@ -140,6 +140,7 @@ import { tile, type Rect } from './tiles.js';
 /** Width of the gutter between two panels, in CSS pixels. */
 export const GUTTER = 6;
 const HEAD_SIZE = 9;
+const SMALLEST_ZOOMED_OUT_HEAD = 3;
 /** The length of an arrowhead in CSS pixels when the layer does not set one, and its width as a fraction of its length. */
 const ARROWHEAD_SIZE = 10;
 const ARROWHEAD_WIDTH = 0.8;
@@ -1429,6 +1430,9 @@ export class MarkerSprites {
   /** The width of the stroke the texture was drawn with, which may move with the timeline as the size does. */
   private texEdge = -1;
   private edgeWidth: number | undefined;
+  private atScaleOne = 0;
+  private scale = 1;
+  shape = 0;
 
   constructor(marker: Marker, size: number, tinted: boolean) {
     this.marker = marker;
@@ -1456,7 +1460,9 @@ export class MarkerSprites {
   setSize(size: number, edgeWidth = this.edgeWidth): void {
     this.edgeWidth = edgeWidth;
     const marker: Marker = { ...this.marker, edge_width: edgeWidth };
-    this.material.size = size + markerStroke(marker, size);
+    this.shape = size;
+    this.atScaleOne = size + markerStroke(marker, size);
+    this.material.size = this.atScaleOne * this.scale;
     const want = Math.max(1, size);
     const edge = edgeWidth ?? 0;
     if (Math.abs(want / Math.max(this.texSize, 1e-9) - 1) > 0.05 || Math.abs(edge - this.texEdge) > 0.05 * Math.max(edge, 0.5)) {
@@ -1472,6 +1478,11 @@ export class MarkerSprites {
 
   setOpacity(opacity: number): void {
     this.material.opacity = opacity;
+  }
+
+  setScale(scale: number): void {
+    this.scale = scale;
+    this.material.size = this.atScaleOne * scale;
   }
 
   /** Room for `n` points. */
@@ -1826,6 +1837,13 @@ export class TrajectoryDraw implements Draw {
    */
   get isStatic(): boolean {
     return this.clocks === null && !this.referenceContext && !this.keyframed;
+  }
+
+  zoomOut(zoom: number): void {
+    if (this.heads === null) return;
+    const scale = Math.max(Math.min(1, zoom), Math.min(1, SMALLEST_ZOOMED_OUT_HEAD / this.heads.shape));
+    this.heads.setScale(scale);
+    this.glow?.setScale(scale);
   }
 
   /** Moves a layer in the reference trajectory's context into the display frame at the reference trajectory's reading, or hides it when the reference does not match a set (rule `read-from`). */
@@ -2799,6 +2817,7 @@ class PanelRender {
   readonly target = new THREE.Vector3();
   /** The angle in radians by which the clock has turned a 3d camera since the fit. */
   turned = 0;
+  homeDistance = 1;
   /** What a 2d camera showed at the last frame, or null under a 3d camera. */
   view: PlaneView | null = null;
   /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
@@ -2824,6 +2843,12 @@ class PanelRender {
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
 
+function zoomPastHome(p: PanelRender): number {
+  const cam = p.camera;
+  if (cam instanceof THREE.OrthographicCamera) return cam.zoom;
+  return p.homeDistance / Math.max(1e-12, cam.position.distanceTo(p.controls?.target ?? p.target));
+}
+
 /** A camera that the user moved, as it is kept while the panel shows another camera of the camera switch. */
 interface KeptView {
   camera: AnyCamera;
@@ -2832,6 +2857,7 @@ interface KeptView {
   halfHeight: number;
   turned: number;
   atWindow: boolean;
+  homeDistance: number;
 }
 
 /** What a camera shows, in the terms that are blended between two cameras in the transition of the camera switch. */
@@ -3295,6 +3321,7 @@ export class PanelAreaRenderer implements ContextHolder {
           halfHeight: p.halfHeight,
           turned: p.turned,
           atWindow: p.atWindow,
+          homeDistance: p.homeDistance,
         });
       else p.keptViews.delete(key);
       if (this.transitions && !p.needsFit)
@@ -3313,7 +3340,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.userMoved = kept !== undefined;
     if (kept !== undefined) {
       p.target.copy(kept.target);
-      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow } = kept);
+      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance } = kept);
       this.aspect(p);
     }
     this.makeControls(p);
@@ -3648,6 +3675,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const vertical = (cam.fov * Math.PI) / 360;
       const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
       const dist = (radius / Math.sin(half)) * 1.08;
+      p.homeDistance = dist;
       cam.near = dist / 1000;
       cam.far = dist * 1000 + center.length();
       cam.position.copy(center).addScaledVector(normal, dist);
@@ -3770,6 +3798,8 @@ export class PanelAreaRenderer implements ContextHolder {
       }
       // a dash pattern starts where its trajectory enters the panel area, widened by one device pixel, as matplotlib clips a line to its figure
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
+      const zoom = zoomPastHome(p);
+      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
     }
     for (const [pid] of drawn) {
       const p = this.panel(pid);
@@ -4050,6 +4080,7 @@ export class PanelAreaRenderer implements ContextHolder {
       cam.position.copy(center).addScaledVector(toward, radius);
     } else if (cam instanceof THREE.PerspectiveCamera) {
       const dist = hw / (Math.tan((cam.fov * Math.PI) / 360) * aspect);
+      p.homeDistance = dist;
       cam.aspect = aspect;
       cam.near = dist / 1000;
       cam.far = dist + 10 * radius;

@@ -68,7 +68,7 @@ export function renderLaunchAgents({
     }),
     'org.beeson.slides-server.plist': plistXml({
       label: 'org.beeson.slides-server',
-      programArgs: ['/bin/sh', '-c', `${envLoader} "${join(absRepo, 'app', 'server', 'main.ts')}"`],
+      programArgs: ['/bin/sh', '-c', `${envLoader} --experimental-strip-types "${join(absRepo, 'app', 'server', 'main.ts')}"`],
       workingDirectory: absRepo,
       logPath: join(logDir, 'slides-server.log'),
       errPath: join(logDir, 'slides-server.log'),

@@ -42,6 +42,7 @@ export function stageMetadataSnapshot(dataDir, destDir) {
   mkdirSync(destDir, { recursive: true });
   let files = 0;
   let skippedLarge = 0;
+  const warnings = [];
 
   const storeJson = join(dataDir, 'store.json');
   if (existsSync(storeJson)) {
@@ -53,9 +54,13 @@ export function stageMetadataSnapshot(dataDir, destDir) {
   if (existsSync(convexDb)) {
     mkdirSync(join(destDir, 'convex'), { recursive: true });
     const targetDb = join(destDir, 'convex', 'db.sqlite3');
+    rmSync(targetDb, { force: true });
     try {
-      execFileSync('sqlite3', [convexDb, `.backup '${targetDb.replace(/'/g, "''")}'`], { stdio: 'pipe' });
-    } catch {
+      execFileSync('sqlite3', [convexDb, `VACUUM INTO '${targetDb.replace(/'/g, "''")}'`], { stdio: 'pipe' });
+    } catch (e) {
+      const reason = String(e.stderr || e.message).trim().split('\n')[0];
+      warnings.push(`sqlite3 could not snapshot convex/db.sqlite3 (${reason}), and the file was copied while the database may be in use`);
+      rmSync(targetDb, { force: true });
       copyFileSync(convexDb, targetDb);
     }
     files++;
@@ -68,7 +73,7 @@ export function stageMetadataSnapshot(dataDir, destDir) {
     skippedLarge += res.skippedLarge;
   }
 
-  return { files, skippedLarge };
+  return { files, skippedLarge, warnings };
 }
 
 export function runBackup(options = {}) {
@@ -78,13 +83,20 @@ export function runBackup(options = {}) {
   const resticRepo = options.resticRepo ?? process.env.SLIDES_RESTIC_REPOSITORY ?? '';
   const gitRemote = options.gitRemote ?? process.env.SLIDES_BACKUP_GITHUB_REPO ?? '';
   const dryRun = options.dryRun === true;
-  const summary = { mirror: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0 };
+  const summary = { mirror: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, warnings: [] };
 
   if (resticRepo) {
-    if (!dryRun) {
-      execFileSync('restic', ['-r', resticRepo, 'backup', dataDir, '--exclude', 'exports'], { stdio: 'inherit' });
+    if (dryRun) {
+      summary.mirror = 'dry-run-restic';
+    } else {
+      try {
+        execFileSync('restic', ['-r', resticRepo, 'backup', dataDir, '--exclude', 'exports'], { stdio: 'inherit' });
+        summary.mirror = 'restic-ok';
+      } catch (e) {
+        summary.mirror = 'restic-failed';
+        summary.warnings.push(`restic: ${e.message}`);
+      }
     }
-    summary.mirror = dryRun ? 'dry-run-restic' : 'restic-ok';
   } else if (sshTarget) {
     if (!dryRun) {
       try {
@@ -121,6 +133,7 @@ export function runBackup(options = {}) {
       const counts = stageMetadataSnapshot(dataDir, stage);
       summary.files = counts.files;
       summary.skippedLarge = counts.skippedLarge;
+      summary.warnings.push(...counts.warnings);
       if (!dryRun) {
         execFileSync('git', ['-C', stage, 'add', '-A'], { env: gitEnv, stdio: 'pipe' });
         const dirty = execFileSync('git', ['-C', stage, 'status', '--porcelain'], { env: gitEnv, encoding: 'utf8' }).trim();

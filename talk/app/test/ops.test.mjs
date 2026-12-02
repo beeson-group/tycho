@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { runBackup } from '../ops/backup.mjs';
+import { runBackup, stageMetadataSnapshot } from '../ops/backup.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
 import { migrateTalkFolder } from '../ops/migrate-talks.mjs';
 
@@ -23,7 +23,8 @@ test('renderLaunchAgents emits valid plists for Convex, server, and nightly back
     'org.beeson.slides-server.plist',
   ]);
   assert.match(plists['org.beeson.slides-convex.plist'], /convex-local-backend/);
-  assert.match(plists['org.beeson.slides-server.plist'], /app\/server\/main\.ts/);
+  assert.match(plists['org.beeson.slides-server.plist'], /exec "\/opt\/homebrew\/bin\/node" --experimental-strip-types "\/srv\/slides\/app\/server\/main\.ts"/);
+  assert.doesNotMatch(plists['org.beeson.slides-backup.plist'], /--experimental-strip-types/);
   assert.match(plists['org.beeson.slides-backup.plist'], /<key>Hour<\/key>\s*<integer>3<\/integer>/);
   for (const xml of Object.values(plists)) {
     assert.doesNotMatch(xml, /tail46620a/);
@@ -52,6 +53,8 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   const res = runBackup({ dataDir, gitRemote: bare });
   assert.equal(res.metadataGit, 'pushed');
   assert.equal(res.skippedLarge, 1);
+  assert.equal(res.warnings.length, 1);
+  assert.match(res.warnings[0], /^sqlite3 could not snapshot convex\/db\.sqlite3 .*copied/);
 
   const tracked = execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' });
   assert.match(tracked, /store\.json/);
@@ -59,6 +62,42 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   assert.match(tracked, /projects\/prj_1\/\.session\/history\.jsonl/);
   assert.doesNotMatch(tracked, /big\.mp4/);
   assert.doesNotMatch(tracked, /out\.pdf/);
+});
+
+test('a failed restic run is recorded, and the metadata snapshot is still pushed to git', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-ops-restic-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dataDir = join(root, 'data');
+  const bare = join(root, 'backups.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(join(dataDir, 'store.json'), '{"users":[]}\n');
+
+  const res = runBackup({ dataDir, resticRepo: join(root, 'no-such-restic-repo'), gitRemote: bare });
+  assert.equal(res.mirror, 'restic-failed');
+  assert.match(res.warnings[0], /^restic: /);
+  assert.equal(res.metadataGit, 'pushed');
+  const tracked = execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' });
+  assert.match(tracked, /store\.json/);
+});
+
+test('the Convex database is snapshot by sqlite3 into a folder whose path holds quotes and spaces', (t) => {
+  try {
+    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
+  } catch {
+    t.skip('sqlite3 is not installed');
+    return;
+  }
+  const root = mkdtempSync(join(tmpdir(), 'slides-ops-sqlite-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dataDir = join(root, "Ann's data");
+  mkdirSync(join(dataDir, 'convex'), { recursive: true });
+  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('kept');"]);
+  const dest = join(root, "it's a \"stage\" ; .quit");
+
+  const counts = stageMetadataSnapshot(dataDir, dest);
+  assert.deepEqual(counts.warnings, []);
+  assert.equal(execFileSync('sqlite3', [join(dest, 'convex', 'db.sqlite3'), 'SELECT v FROM t;'], { encoding: 'utf8' }).trim(), 'kept');
 });
 
 test('migrateTalkFolder strips legacy template files, pins theme version, and creates a clean local commit', (t) => {

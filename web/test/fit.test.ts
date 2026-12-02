@@ -177,6 +177,25 @@ function boxPanel(camera: Camera, edit: (scene: Scene) => void = () => {}) {
   return { stage, p };
 }
 
+describe('the fit of a 3d camera in perspective', () => {
+  it('shows the bounding sphere of what the panel draws within its height and its width, whatever the shape of the panel', () => {
+    const distance = (w: number, h: number) => {
+      const { stage, p } = boxPanel({ kind: '3d' });
+      p.rect = { x: 0, y: 0, w, h };
+      stage.fit(p);
+      const d = p.camera.position.distanceTo(p.target);
+      const seen = Math.asin(p.box.getSize(new THREE.Vector3()).length() / 2 / d);
+      const half = (p.camera.fov * Math.PI) / 360;
+      expect(seen).toBeLessThan(half);
+      expect(seen).toBeLessThan(Math.atan(Math.tan(half) * p.camera.aspect));
+      return d;
+    };
+    distance(390, 782);
+    // a panel wider than tall keeps the distance of a square one
+    expect(distance(844, 318)).toBeCloseTo(distance(400, 400), 9);
+  });
+});
+
 describe("an 3d camera's stretch and turn (2.7)", () => {
   const near = (v: THREE.Vector3) => v.toArray().map((x) => expect.closeTo(x, 9));
   it('stretches what the panel draws, fits the stretched box, and draws every axis at one length after the stretch', () => {

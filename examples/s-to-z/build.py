@@ -553,7 +553,6 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
 
     # Controls staged along the storyboard timeline
     if not slide:
-        scene.action_control("Replay Morph", "marginal", "morph", show_range=(12.0, end_t))
         scene.slider(period, label="T")
     scene.toggle_control(toggles_2d["stable"], label="\u03c3 < 0", color=VIOLET, show_range=(0.0, 20.99))
     scene.toggle_control(toggles_2d["unstable"], label="\u03c3 > 0", color=ORANGE, show_range=(0.0, 20.99))
@@ -562,6 +561,7 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
     scene.toggle_control(toggles_2d["omega"], label="const \u03c9", show_range=(0.0, 20.99))
     if not slide:
         scene.toggle_control(toggles_2d["aliasing"], label="Aliasing", color=ALIAS, show_range=(6.0, 20.99))
+        scene.action_control("Replay Morph", "marginal", "morph", show_range=(12.0, end_t))
         scene.tabs(preset, label="Preset", show_range=(21.0, end_t))
     scene.tabs(scale, label="Scale", show_range=(21.0, end_t))
     if not slide:

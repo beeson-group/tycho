@@ -8,6 +8,14 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- A scene draws a network diagram, i.e. a feed-forward neural network as columns of neurons with a connection from each neuron to every neuron of the next column, with `scene.network_diagram(id, frame=, neurons=, pulses=, duration=, color=, size=)` (#161). At each time of `pulses`, a pulse lights the diagram from the first column to the last, e.g. each time a guidance network is queried along a flight. The method returns the layers for a panel. They are `trajectories` and `points` layers with keyframes of their opacity, hence the scene format stays at 0.6 and the runtime does not change.
+
+## [0.4.0] - 2026-12-02
+
+Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.
+
+### Added
+
 - `pytycho` supports Python 3.15, with CI coverage on Ubuntu and macOS (#68).
 - A 3d camera takes keyframes, `ty.camera_keyframe_3d(at, center=, width=, azimuth=, elevation=)`, each with the point that the camera looks at, the width that the panel shows there, and the two angles of the direction that the camera looks from (#56). The camera blends them over the timeline, e.g. from a view down the up axis, which matches a 2d camera, into a tilted one.
 - `<tycho-viewer minimal="slide">` keeps the View group while hiding the playback speed selector and step navigation, locks a populated header row to a constant minimum height when controls swap, and collapses empty viewer titles (#57). `build_html` and `Scene.write_html` also take `minimal`, and `Scene.write_html` accepts `title`.
@@ -35,7 +43,6 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A Riemann zeta function example (`examples/zeta/build.py`) shows the `σ + jω` plane with the critical strip and the critical line morph into their image under the function, summed from 40 terms, in one page that explains this truncation order in a tooltip (#67).
 - The header of a panel has a camera switch, with which the person at the page chooses a 3d camera or the plane xy, xz, or yz of the display frame for this panel (#95). A page that shows one frame in 3d and in a plane thus declares one panel for the frame. The panel moves to the chosen camera in a short transition, and a camera whose view was moved shows this view again when it is chosen again. The choice is kept in the state of the page, under the new key `camera` of a shown panel in scene format 0.6, and a board works on a panel after a switch to a plane. The pencil of a board stays in its place while its panel shows a 3d camera, where it is disabled, and the stored sketches of a board are added again only on the plane in which they were drawn. In pytycho, `scene.panel(..., camera_switch=False)` leaves the switch out, e.g. for data that have only two dimensions, as the Broucke example does, and `scene.show(..., camera="xz")` starts a shown panel at a camera.
 - A body may have a radius, a texture, rings, and a portrait, and a body layer with `true_size` draws it at its true size (#163). Under a 3d camera, the body is a sphere that turns with the frame of the body, and under a 2d camera it is its portrait, seen from the portrait longitude and latitude with north up. The sphere is lit from the viewer, and it hides the parts of the current orbit, its trail, its head, the axes, and the grid behind it. The dot of the layer fades out while the sphere grows from one to two dot sizes on the screen, and the label is placed 3 px beyond the limb of the sphere. In pytycho, `scene.body(..., radius=, texture=, rings=, portrait=)` takes the name of a shipped map, e.g. `texture="jupiter"` and `rings="saturn"`, or the path or the bytes of an image. pytycho ships maps of the Sun, Earth, the Moon, Mars, Phobos, Jupiter, Europa, Saturn, Enceladus, and Titan, and of the rings of Saturn, and a scene embeds only the maps of its bodies. A scene with a radius lists the feature `bodies.radius` in `requires`, and the scene format stays at 0.6.
-- A scene draws a network diagram, i.e. a feed-forward neural network as columns of neurons with a connection from each neuron to every neuron of the next column, with `scene.network_diagram(id, frame=, neurons=, pulses=, duration=, color=, size=)` (#161). At each time of `pulses`, a pulse lights the diagram from the first column to the last, e.g. each time a guidance network is queried along a flight. The method returns the layers for a panel. They are `trajectories` and `points` layers with keyframes of their opacity, hence the scene format stays at 0.6 and the runtime does not change.
 
 ### Changed
 
@@ -181,7 +188,8 @@ Version 0.2.0 introduces the scene grammar, i.e. a general vocabulary from which
 - The npm package bundles three.js and mp4-muxer, and it does not have any runtime dependencies, hence installing it does not install any other package.
 - Both packages declare the license `Apache-2.0 AND MIT`, since the bundle carries MIT-licensed code, and they ship `NOTICE` and `THIRD_PARTY_NOTICES.md`. Every bundle starts with a comment listing the bundled packages. Every page that pytycho writes inlines the bundle, and thus carries the same comment.
 
-[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/beeson-group/tycho/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/beeson-group/tycho/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/beeson-group/tycho/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/beeson-group/tycho/releases/tag/v0.2.0

@@ -55,6 +55,30 @@ def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
     assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == set()
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        "broucke/build.py",
+        "manifolds/build.py",
+        "s-to-z/build.py",
+        "zeta/build.py",
+        "board/build.py",
+        "periodic-orbit-catalog/build.py",
+        "periodic-orbit-catalog/pack.py",
+    ],
+)
+def test_an_example_prints_its_help(script, capsys):
+    spec = importlib.util.spec_from_file_location(script.replace("/", "_").removesuffix(".py"), EXAMPLES / script)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(SystemExit) as exit:
+        module.main(["--help"])
+    assert exit.value.code == 0
+    assert "usage:" in capsys.readouterr().out
+
+
 @pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
 def test_broucke_example_builds_a_valid_scene(tmp_path):
     jsonschema = pytest.importorskip("jsonschema")

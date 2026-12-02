@@ -63,6 +63,8 @@ const DEEPEST = 1 / 2000;
 const ROUNDOFF = 1e-3;
 // the repository of pydylan, with which the members past the ends of JPL's families were computed
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
+// two markers of the parameter panel closer than this, in CSS pixels, are drawn as one, so that neither is hidden under the other
+const MERGE = 9;
 // the zoom of a drag with the right button, as the logarithm of its factor per pixel. as in a panel of the viewer, 100 px zoom by two
 const ZOOM_DRAG = Math.LN2 / 100;
 
@@ -1402,17 +1404,38 @@ function drawChart() {
   g.stroke();
   g.restore();
   placeMarks(
-    bifurcations.map((b) => {
-      const i = Math.floor(b.at);
-      const f = b.at - i;
-      const [x0, y0] = at(i);
-      const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
-      const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-      const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-      const { hollow = false, collision = false } = BIFURCATION[b.type];
-      return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
-    }),
+    mergeMarks(
+      bifurcations.map((b) => {
+        const i = Math.floor(b.at);
+        const f = b.at - i;
+        const [x0, y0] = at(i);
+        const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
+        const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
+        const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
+        const { hollow = false, collision = false } = BIFURCATION[b.type];
+        return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
+      }),
+    ),
   );
+}
+
+/**
+ * Joins the markers closer than MERGE into one, whose tooltip lists the tooltips of all, one per line. The joined marker has the shape of
+ * its first diamond, or else of its first hollow circle, or else of its first cross, and is `crossed` when a cross is hidden under this shape.
+ */
+function mergeMarks(marks) {
+  const groups = [];
+  for (const mark of marks) {
+    const group = groups.find(([first]) => Math.hypot(mark.x - first.x, mark.y - first.y) < MERGE);
+    if (group) group.push(mark);
+    else groups.push([mark]);
+  }
+  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
+  return groups.map((group) => {
+    const shape = group.reduce((best, mark) => (rank(mark) < rank(best) ? mark : best));
+    const crossed = !shape.collision && group.some((mark) => mark.collision);
+    return { ...shape, tip: group.map((mark) => mark.tip).join('\n'), crossed };
+  });
 }
 
 /**
@@ -1432,10 +1455,11 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip, hollow, collision, shown }, k) => {
+  marks.forEach(({ x, y, tip, hollow, collision, crossed, shown }, k) => {
     nodes[k].hidden = !shown;
     nodes[k].classList.toggle('hollow', hollow);
     nodes[k].classList.toggle('collision', collision);
+    nodes[k].classList.toggle('crossed', crossed);
     nodes[k].style.left = `${x}px`;
     nodes[k].style.top = `${y}px`;
     nodes[k].dataset.tip = tip;

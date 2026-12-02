@@ -702,7 +702,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
-        expect(seen.on.map((m) => m.tip)).toEqual([
+        // markers closer than a few pixels are one, whose tooltip lists theirs, one per line
+        expect(seen.on.flatMap((m) => m.tip.split('\n'))).toEqual([
           doubling,
           tripling,
           quadrupling,
@@ -719,8 +720,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ]);
         const diamond = seen.on[0]!;
         expect(diamond).toMatchObject({ hollow: false, round: '0px', turned: true });
+        expect(seen.on.filter((m) => m.hollow).length).toBeGreaterThan(0);
         for (const m of seen.on) {
-          const hollow = /^Period-(tripling|quadrupling)/.test(m.tip);
+          const hollow = m.tip.split('\n').every((tip) => /^Period-(tripling|quadrupling)/.test(tip));
           expect(m.hollow).toBe(hollow);
           if (hollow) {
             expect(m).toMatchObject({ round: '50%', turned: false });
@@ -774,6 +776,52 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         // a cross is two bars of the color of the text, turned by 45 degrees, without the border and the fill of the diamond
         expect(seen.cross).toMatchObject({ border: '0px', turned: true, size: seen.diamond });
         expect(seen.cross.image.match(/linear-gradient/g)).toHaveLength(2);
+      });
+
+      it('merges a collision and a bifurcation at one place into one marker, which names both and is not hidden', async () => {
+        const seen = await run<{ before: string[]; after: number; tips: string[]; label: string; reached: boolean; turned: boolean; cross: string }>(`
+          const { slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), 'jacobi');
+          const visible = () => [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden);
+          const before = visible().map((m) => m.dataset.tip);
+          const stored = slot.record.bifurcations;
+          const bifurcation = stored.find((b) => b.type === 'fold' || b.type === 'doubling' || b.type === 'tangent');
+          slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }];
+          await set(control('chart-x'), 'jacobi');
+          const marks = visible();
+          const merged = marks.find((m) => m.classList.contains('crossed'));
+          merged.scrollIntoView({ block: 'center' });
+          const box = merged.getBoundingClientRect();
+          const out = {
+            before,
+            after: marks.length,
+            tips: merged.dataset.tip.split('\\n'),
+            label: merged.getAttribute('aria-label'),
+            reached: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === merged,
+            turned: getComputedStyle(merged, '::before').transform !== 'none',
+            cross: getComputedStyle(merged, '::after').backgroundImage,
+          };
+          scrollTo(0, 0);
+          slot.record.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        expect(seen.after).toBe(seen.before.length);
+        expect(seen.tips).toHaveLength(2);
+        expect(seen.before).toContain(seen.tips[0]);
+        expect(seen.tips[1]).toBe(krein);
+        expect(seen.label).toBe(seen.tips.join('\n'));
+        // the marker is the diamond of the bifurcation with the cross of the collision drawn over it
+        expect(seen.reached).toBe(true);
+        expect(seen.turned).toBe(true);
+        expect(seen.cross.match(/linear-gradient/g)).toHaveLength(2);
       });
 
       it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {

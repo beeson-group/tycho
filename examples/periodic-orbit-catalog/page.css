@@ -232,6 +232,7 @@ input[type='checkbox'] {
   background: var(--fg);
   color: var(--bg);
   font-size: 12px;
+  white-space: pre-line;
   pointer-events: none;
 }
 
@@ -708,6 +709,16 @@ button[name='home'] {
   background:
     linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
     linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
+}
+
+.mark.crossed::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 8px);
+  background:
+    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
+    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
+  transform: rotate(45deg);
 }
 
 @media (pointer: coarse) {

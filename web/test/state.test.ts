@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Layout, Scene, State } from '../src/scene';
-import { fnv1a, inputChanges, newPanelId, repair, storageKey, Store, swapLeaves, withChannel, withDrop, withoutPanel, withInput } from '../src/runtime/state';
+import {
+  fnv1a,
+  inputChanges,
+  newPanelId,
+  repair,
+  storageKey,
+  Store,
+  swapLeaves,
+  withCamera,
+  withChannel,
+  withDrop,
+  withoutPanel,
+  withInput,
+} from '../src/runtime/state';
 import { loadCorpus } from './corpus';
 
 // the two-panels scene has one declared panel v, the clock channels t and @index, and the inputs frame (choice, per panel),
@@ -155,6 +168,58 @@ describe('repair (section 2.8)', () => {
     expect(Object.keys(r.panels)).toEqual(['__proto__']);
     expect(Object.hasOwn(r.panels, '__proto__')).toBe(true);
     expect(r.layout).toEqual({ kind: 'panel', id: '__proto__' });
+  });
+});
+
+describe('the camera of a shown panel (rule camera-switch)', () => {
+  // the declared panel v of two-panels has the default camera, a 2d camera of the plane xy, and w is a copy of it without the switch
+  const withFlat = (): Scene => {
+    const s = scene();
+    s.panels.w = { ...s.panels.v!, camera_switch: false };
+    return s;
+  };
+
+  it('is kept by the switch while it differs from the declared camera, and the state stays the same on a choice that is shown already', () => {
+    const s = scene();
+    const xz = withCamera(s, s.initial, 'p1', 'xz');
+    expect(xz.panels.p1).toEqual({ ...s.initial.panels.p1!, camera: 'xz' });
+    expect(xz.panels.p2).toBe(s.initial.panels.p2);
+    expect(withCamera(s, xz, 'p1', 'xz')).toBe(xz);
+    expect(withCamera(s, s.initial, 'p1', 'xy')).toBe(s.initial);
+    // back at the declared camera, the panel does not hold the key
+    expect(withCamera(s, xz, 'p1', 'xy').panels.p1).toEqual(s.initial.panels.p1);
+    expect(withCamera(s, xz, 'p1', '3d').panels.p1!.camera).toBe('3d');
+  });
+
+  it('is not set for a panel that is not shown, for a name that is not a camera, and where the declared panel leaves the switch out', () => {
+    const s = withFlat();
+    const flat = { ...s.initial, panels: { ...s.initial.panels, p1: { panel: 'w' } } };
+    expect(withCamera(s, s.initial, 'p9', 'xz')).toBe(s.initial);
+    expect(withCamera(s, s.initial, 'p1', 'zx' as never)).toBe(s.initial);
+    expect(withCamera(s, flat, 'p1', 'xz')).toBe(flat);
+  });
+
+  it('is kept by repair where it is a camera of the switch, and dropped otherwise', () => {
+    const s = withFlat();
+    const st = stored();
+    st.panels.p1!.camera = '3d';
+    st.panels.p2!.camera = 'zx' as never;
+    st.panels.p3 = { panel: 'w', camera: 'xz' };
+    const r = repair(s, st);
+    expect(r.panels.p1!.camera).toBe('3d');
+    expect('camera' in r.panels.p2!).toBe(false);
+    expect(r.panels.p3).toEqual({ panel: 'w', inputs: {} });
+  });
+
+  it('is copied to a copy of its panel, and dropped when the panel shows another declared panel', () => {
+    const s = withFlat();
+    const xz = withCamera(s, s.initial, 'p2', 'xz');
+    const copied = withDrop(s, xz, 'p2', 'bottom', { kind: 'declared', panel: 'v' });
+    expect(copied.panels.p3).toEqual({ panel: 'v', inputs: s.initial.panels.p2!.inputs, camera: 'xz' });
+    const replaced = withDrop(s, xz, 'p2', 'centre', { kind: 'declared', panel: 'w' });
+    expect(replaced.panels.p2).toEqual({ panel: 'w', inputs: s.initial.panels.p2!.inputs });
+    // a swap of two panels moves each with its camera
+    expect(withDrop(s, xz, 'p1', 'centre', { kind: 'panel', id: 'p2' }).panels).toBe(xz.panels);
   });
 });
 

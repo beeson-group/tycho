@@ -7,9 +7,9 @@
  *   theme     `dark` or `light`, a built-in palette that replaces the scene's theme, followed when it changes
  *   autoplay  plays as soon as the scene is loaded and the element is visible
  *   kiosk     hides every control and plays as `autoplay` does, for a slide
- *   minimal   hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export,
- *             for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the Add panel
- *             group and the icons of the panel headers stay, for a slide on which panels are added by hand. With the value
+ *   minimal   hides the Add panel group, the icons and the camera switch of the panel headers, the frame and rate readouts, the View
+ *             group, and Export, for a slide on which the controls of the scene are still worked by hand. With the value `panels`, the
+ *             Add panel group, the icons, and the camera switch stay, for a slide on which panels are added by hand. With the value
  *             `slide`, the View group (home and reset buttons) stays while playback speed and step navigation are hidden.
  *   noexport  leaves the Export video capsule out of the footer, followed when it changes. The method `exportVideo` stays.
  *   board     the id of a declared panel with a 2d camera. Every panel that shows it has a pencil button in its header, with which
@@ -49,14 +49,26 @@
  * the scene's declared panels. Drag a panel handle onto a panel's edge to split it there or onto its center
  * to replace it, or click it to add a panel. A declared panel that is already shown
  * is added as a copy. Drag a panel by its header to move or swap it, and a gutter to
- * resize. Under the panel area the caption readouts are stat tiles, and the footer groups Playback,
- * View, and Export. A colorbar over the parameter of a shared input of kind parameter sets it. Every
- * string from the scene is written as text (rule `plain-text`).
+ * resize. With the camera switch in the header of a panel, a 3d camera or the plane xy, xz, or yz of the display frame is chosen
+ * for this panel (rule `camera-switch`), unless its declared panel leaves the switch out. Under the panel area the caption readouts
+ * are stat tiles, and the footer groups Playback, View, and Export. A colorbar over the parameter of a shared input of kind parameter
+ * sets it. Every string from the scene is written as text (rule `plain-text`).
  */
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { fits, inputDef, type PanelScope } from '../evaluate/resolve.js';
-import type { Choice, Control, Layout, ShownPanel, Readout, Scene, State, InputValue } from '../scene.js';
+import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
+import {
+  CAMERA_NAMES,
+  type CameraName,
+  type Choice,
+  type Control,
+  type Layout,
+  type ShownPanel,
+  type Readout,
+  type Scene,
+  type State,
+  type InputValue,
+} from '../scene.js';
 import { validate } from '../validate.js';
 import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
@@ -109,7 +121,20 @@ import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
-import { inputChanges, repair, storageKey, Store, withAdd, withChannel, withDrop, withLayout, withoutPanel, withInput, type DropPayload } from './state.js';
+import {
+  inputChanges,
+  repair,
+  storageKey,
+  Store,
+  withAdd,
+  withCamera,
+  withChannel,
+  withDrop,
+  withLayout,
+  withoutPanel,
+  withInput,
+  type DropPayload,
+} from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
@@ -145,7 +170,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .pheader, .root.kiosk .picker { display: none; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -172,6 +197,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .icon { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
   background: none; color: var(--dim); cursor: pointer; }
 .icon:hover { background: var(--raised); color: var(--fg); }
+.icon:disabled { opacity: 0.45; cursor: default; background: none; color: var(--dim); }
 .icon svg { width: 16px; height: 16px; }
 .icon.play { color: var(--fg); }
 .icon.play.on { color: var(--accent); }
@@ -247,12 +273,28 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .pc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 0 1 auto; min-width: 0; }
 .pheader select { padding: 0 20px 0 4px; font-size: 11px; }
 .pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
+.pheader .pc:empty { display: none; }
 .pheader .sp { flex: 1 0 0; }
+/* the camera switch and the icons stay together at the right end, also on the row that a narrow header wraps them to. They wrap in turn
+   in a panel that is narrower than the group */
+.pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
+/* the camera switch shows the name of the camera and a chevron under a native select at opacity 0, as the caret of a handle does */
+.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; height: 24px; padding: 0 4px 0 6px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; min-width: 0; }
+.pheader .cam:hover { background: var(--raised); }
+.pheader .cam .slot { overflow: hidden; }
+.pheader .cam .slot > :not(:first-child) { visibility: hidden; }
+.pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
+.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
+.pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+/* a finger reaches the select over the border of the switch, from the top of the header to 9 px below the switch, which keeps its size */
+@media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 /* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
@@ -341,8 +383,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
   /* a finger presses the pencil within 6 px of its box, which stays the one of the other icons so that the header keeps its height.
-     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above */
-  .pheader .pencil { position: relative; }
+     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above. Below
+     the pencil and below the camera switch, an icon on the next row of a narrow header is over their reach, and keeps its whole box */
+  .pheader .icon { position: relative; }
   .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
@@ -467,6 +510,10 @@ interface PanelDom {
   handleLabel: HTMLSpanElement;
   select: HTMLSelectElement | null;
   meta: HTMLSpanElement;
+  /** The name and the select of the camera switch, or null when the declared panel leaves the switch out. */
+  camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
+  /** The keys of a 3d camera, shown while the panel shows one. */
+  hint: HTMLElement;
   /** Enters and leaves the mode `sketch` of the board, on a panel that shows the declared panel of the attribute `board`. */
   pencil: HTMLButtonElement | null;
   close: HTMLButtonElement;
@@ -619,6 +666,30 @@ export function buildHandle(text: string, withSelect: boolean, labels: readonly 
     root.appendChild(holder);
   }
   return { root, body, label, select };
+}
+
+/**
+ * The camera switch of a panel (rule `camera-switch`), i.e. the name of the camera that is shown and a chevron, under a native select at
+ * opacity 0, which opens the platform's picker and never starts a drag. The name takes the width of the widest name, so that a switch
+ * does not move the parts beside it (hard invariant 7).
+ */
+function buildCameraSwitch() {
+  const root = el('span', 'cam');
+  const label = el('span', 'lbl');
+  const slot = el('span', 'slot');
+  slot.append(label, ...CAMERA_NAMES.map((name) => el('span', 'lbl', name)));
+  for (const sizer of [...slot.children].slice(1)) sizer.setAttribute('aria-hidden', 'true');
+  const select = el('select');
+  select.setAttribute('aria-label', 'Camera');
+  select.title = 'Camera: 3d, or a plane of the display frame';
+  for (const name of CAMERA_NAMES) {
+    const o = el('option', undefined, name);
+    o.value = name;
+    select.appendChild(o);
+  }
+  root.append(slot, icon('chevronRight', 'chev'), select);
+  root.addEventListener('pointerdown', stop);
+  return { root, label, select };
 }
 
 /** A readout's elements, as stat tiles when `readoutTiles` splits its parts, in a row under the panel area or stacked in a panel. */
@@ -779,8 +850,15 @@ export class TychoViewerElement extends Base {
   /** The colors in use, or null before a scene loads. */
   private theme: Theme | null = null;
   private kiosk = false;
-  /** The declared panel of the attribute `board`, whose shown panels have a pencil, or null without the attribute. */
+  /** The value of the attribute `board`, or null without the attribute. */
   private boardPanel: string | null = null;
+
+  /** The declared panel whose shown panels have a pencil, i.e. the one of the attribute `board` when its camera is a 2d camera, or null. */
+  private get pencilPanel(): string | null {
+    const id = this.boardPanel;
+    const panels = this.scene?.panels;
+    return id === null || panels === undefined || !Object.hasOwn(panels, id) || panels[id]!.camera?.kind === '3d' ? null : id;
+  }
   /**
    * What a twin made by `exportVideo` shows, or null for a viewer on the page. A twin is hidden, is drawn only by the export, and
    * does not save its state. As `kiosk` it is the picture of a kiosk viewer, and as `picture` the panel area over its caption readouts.
@@ -1197,7 +1275,7 @@ export class TychoViewerElement extends Base {
     this.paintCanvas = el('canvas', 'paint');
     this.panelArea.insertBefore(this.paintCanvas, this.panelsEl);
     // a twin's frames are read back from its canvas after each draw
-    const twin = this.twin === null ? {} : { preserveDrawingBuffer: true, coarseDrags: false };
+    const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
     this.renderer.onContext = () => {
@@ -1341,13 +1419,15 @@ export class TychoViewerElement extends Base {
     try {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
       // a viewer without the attribute `board` leaves alone what a viewer with it stored for the same scene
-      if (this.boardPanel === null) return;
-      const boards: Record<string, { panel: string; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
+      const panel = this.pencilPanel;
+      if (panel === null) return;
+      const boards: Record<string, { panel: string; axes: [number, number]; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
       for (const [pid, sketches] of Object.entries(this.board.sketches)) {
-        if (this.shownPanel(pid)!.declared !== this.boardPanel) continue;
+        const shown = this.shownPanel(pid)!;
+        if (shown.declared !== panel || shown.axes === null) continue;
         const pencil = this.board.mode(pid) === 'sketch';
         if (sketches.length === 0 && !pencil) continue;
-        boards[pid] = { panel: this.boardPanel, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
+        boards[pid] = { panel, axes: shown.axes, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
       }
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
@@ -1357,16 +1437,21 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  /** Shows on every pencil whether its panel is in the mode `sketch`. */
+  /** Shows on every pencil whether its panel is in the mode `sketch`. A pencil stays in its place and is disabled while its panel shows a 3d camera. */
   private syncPencils(): void {
-    for (const [pid, dom] of this.panelDom) dom.pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+    for (const [pid, dom] of this.panelDom) {
+      if (dom.pencil === null) continue;
+      dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
+      dom.pencil.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+    }
   }
 
   /**
    * Gives the shown panels with a pencil the sketches that were stored for the scene, from their control points, and presses the pencils
-   * that were pressed. A panel takes what was stored under its key, unless a load kept its board. A board without a pencil is left to the
-   * page that switched it on, which would otherwise find the sketches that it adds at its start doubled. The page is told of the sketches
-   * once all of them are added. What a viewer did not write is left out, from the first sketch that the board refuses.
+   * that were pressed. A panel takes what was stored under its key while it shows the plane of the stored sketches, unless a load kept its
+   * board. A board without a pencil is left to the page that switched it on, which would otherwise find the sketches that it adds at its
+   * start doubled. The page is told of the sketches once all of them are added. What a viewer did not write is left out, from the first
+   * sketch that the board refuses.
    */
   private recallBoards(): void {
     if (this.kiosk) return;
@@ -1383,7 +1468,8 @@ export class TychoViewerElement extends Base {
       for (const [pid, b] of Object.entries(stored)) {
         try {
           const shown = this.shownPanel(pid);
-          if (shown?.axes == null || shown.declared !== this.boardPanel || b.panel !== shown.declared) continue;
+          if (shown?.axes == null || shown.declared !== this.pencilPanel || b.panel !== shown.declared) continue;
+          if (b.axes?.[0] !== shown.axes[0] || b.axes[1] !== shown.axes[1]) continue;
           if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
           if (b.pencil === true) this.board.setMode(pid, 'sketch');
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
@@ -1413,7 +1499,7 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
-        if (this.shownPanel(pid)!.declared === this.boardPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
+        if (this.shownPanel(pid)!.declared === this.pencilPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
       }
       store.set(structuredClone(scene.initial));
     });
@@ -1461,9 +1547,10 @@ export class TychoViewerElement extends Base {
   private shownPanel(pid: string): { declared: string; axes: [number, number] | null } | null {
     const panels = this.store?.state.panels;
     if (panels === undefined || !Object.hasOwn(panels, pid)) return null;
-    const declared = panels[pid]!.panel;
-    const camera = this.scene?.panels[declared]?.camera;
-    return { declared, axes: camera?.kind === '3d' ? null : planeAxes(camera ?? {}) };
+    const shown = panels[pid]!;
+    const declared = this.scene?.panels[shown.panel];
+    const camera = declared === undefined ? 'xy' : shownCamera(declared, shown);
+    return { declared: shown.panel, axes: camera === '3d' ? null : planeAxes({ plane: camera }) };
   }
 
   /** Sets what a press on a shown panel with a 2d camera does: `off` moves the camera, `sketch` draws a sketch, and `pull` draws a pull. */
@@ -2775,6 +2862,12 @@ export class TychoViewerElement extends Base {
         dom.meta.hidden = true;
       }
       dom.close.hidden = Object.keys(st.panels).length < 2;
+      const camera = shownCamera(declared, panel);
+      if (dom.camera !== null) {
+        dom.camera.select.value = camera;
+        setText(dom.camera.label, camera);
+      }
+      dom.hint.hidden = camera !== '3d';
     }
     this.playback?.channel?.set(st.clock.channel);
   }
@@ -2798,6 +2891,8 @@ export class TychoViewerElement extends Base {
       if (dom !== undefined) this.removePanelDom(pid);
       this.createPanelDom(pid, st.panels[pid]!);
     }
+    // a camera that the camera switch chose drops the board of its panel, and a 3d camera does not have a board
+    this.syncPencils();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
@@ -2822,9 +2917,9 @@ export class TychoViewerElement extends Base {
     follow.hidden = true;
     follow.addEventListener('pointerdown', stop);
     follow.addEventListener('click', () => this.fitPanel(pid));
-    body.append(preadout, error, bars, drop, follow);
     // the keys of a 3d camera act on the panel under the pointer
-    if (scene.panels[panel.panel]?.camera?.kind === '3d') body.append(buildHint());
+    const hint = buildHint();
+    body.append(preadout, error, bars, drop, follow, hint);
     body.addEventListener('pointerenter', () => (this.hovered = pid));
     body.addEventListener('pointerleave', () => {
       if (this.hovered === pid) this.hovered = null;
@@ -2859,15 +2954,18 @@ export class TychoViewerElement extends Base {
         pc.appendChild(w.el);
       }
     }
-    const flat = scene.panels[panel.panel]?.camera?.kind !== '3d';
-    const pencil = flat && panel.panel === this.boardPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
+    const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
     pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
     const home = iconButton('house', 'Reset view', 'Reset view: fit to what this panel draws (F resets every panel)');
     home.addEventListener('click', () => this.fitPanel(pid));
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
-    header.append(title, handle.root, meta, pc, el('span', 'sp'), ...(pencil === null ? [] : [pencil]), home, close);
+    const camera = scene.panels[panel.panel]?.camera_switch === false ? null : buildCameraSwitch();
+    camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
+    const tools = el('span', 'tools');
+    tools.append(...(camera === null ? [] : [camera.root]), ...(pencil === null ? [] : [pencil]), home, close);
+    header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
     this.panelsEl.appendChild(host);
@@ -2880,6 +2978,8 @@ export class TychoViewerElement extends Base {
       handleLabel: handle.label,
       select: handle.select,
       meta,
+      camera,
+      hint,
       pencil,
       close,
       readouts,

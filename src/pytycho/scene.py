@@ -2665,6 +2665,7 @@ class Scene:
         reference: Mapping[str, Any],
         layers: Sequence[Mapping[str, Any]],
         camera: Mapping[str, Any] | None = None,
+        camera_switch: bool = True,
         label: str | None = None,
         opacity: Any = None,
         margin: Mapping[str, float] | None = None,
@@ -2674,6 +2675,10 @@ class Scene:
         ``margin`` holds the fractions ``top``, ``right``, ``bottom``, and ``left`` of the panel that the camera does not draw into,
         and ``opacity``, a number or keyframes, fades every shown copy of the panel (section 2.11). A declared panel is put on the
         page by :meth:`show`, or by naming its id in the :meth:`layout`.
+
+        The header of a shown panel offers the camera switch, with which the person at the page chooses a 3d camera or a 2d camera of
+        the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
+        only two dimensions.
         """
         self._new(self._panels, id, "panel")
         if not isinstance(reference, Mapping) or set(reference) != {"sets", "member"}:
@@ -2690,6 +2695,10 @@ class Scene:
         }
         if camera is not None:
             out["camera"] = _camera(camera)
+        if not isinstance(camera_switch, bool):
+            raise SceneError(f"camera-switch: the camera_switch of panel {id!r} is {camera_switch!r}, not True or False")
+        if not camera_switch:
+            out["camera_switch"] = False
         if label is not None:
             out["label"] = _text(label, "a panel label")
         if margin is not None:
@@ -2706,13 +2715,19 @@ class Scene:
         self._panels[id] = out
         return id
 
-    def show(self, id: str, *, panel: str | None = None, inputs: Mapping[str | Input, Any] | None = None) -> str:
+    def show(self, id: str, *, panel: str | None = None, inputs: Mapping[str | Input, Any] | None = None, camera: str | None = None) -> str:
         """Adds a shown panel ``id`` to the initial state, which shows the declared ``panel`` (by default ``id``) with the values
-        that it gives to its per-panel inputs."""
+        that it gives to its per-panel inputs.
+
+        ``camera`` is the camera that the camera switch of the panel starts at, one of ``"3d"``, ``"xy"``, ``"xz"``, and ``"yz"``
+        (rule `camera-switch`). By default the panel starts at its declared camera.
+        """
         self._new(self._shown, id, "shown panel")
         out: dict[str, Any] = {
             "panel": _check_id(_id(panel if panel is not None else id), f"state: the declared panel of shown panel {id!r}")
         }
+        if camera is not None:
+            out["camera"] = _enum(camera, ("3d", "xy", "xz", "yz"), f"state: the camera of shown panel {id!r}")
         if inputs:
             out["inputs"] = {
                 _check_id(_id(k), "an input id"): self._value(v, f"input: the value of {_id(k)!r} in shown panel {id!r}")
@@ -3360,6 +3375,11 @@ class Scene:
         for sid, shown_panel in state["panels"].items():
             if shown_panel["panel"] not in self._panels:
                 out.append(f"state: shown panel {sid!r} shows {shown_panel['panel']!r}, which is not a declared panel")
+            elif "camera" in shown_panel and not self._panels[shown_panel["panel"]].get("camera_switch", True):
+                out.append(
+                    f"state: shown panel {sid!r} has the camera {shown_panel['camera']!r}, but its declared panel "
+                    f"{shown_panel['panel']!r} leaves the camera switch out"
+                )
             held(shown_panel.get("inputs", {}), f"shown panel {sid!r}", "per_panel")
 
         shown = _leaves(state["layout"])

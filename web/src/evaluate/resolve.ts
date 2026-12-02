@@ -1,6 +1,7 @@
 /** Inputs and references, rules `input-scope` to `members`. */
 import { fail } from '../errors.js';
-import type { Layer, Layout, MemberRef, ShownPanel, Scene, Panel, SetQuery, State, StringValue, InputRef, Input, InputValue } from '../scene.js';
+import { CAMERA_NAMES } from '../scene.js';
+import type { CameraName, Layer, Layout, MemberRef, ShownPanel, Scene, Panel, SetQuery, State, StringValue, InputRef, Input, InputValue } from '../scene.js';
 import type { SetData } from './sets.js';
 
 /** One panel of one state, where a value is read. */
@@ -42,10 +43,16 @@ export function fits(v: Input, value: unknown): boolean {
   return typeof value === 'string' && v.values.includes(value);
 }
 
+/** The name of a declared camera (rule `camera-switch`). */
+export const cameraName = (camera: Panel['camera']): CameraName => (camera?.kind === '3d' ? '3d' : (camera?.plane ?? 'xy'));
+
+/** The name of the camera that a shown panel shows: the one that was chosen for it, or the one of its declared panel. */
+export const shownCamera = (declared: Panel, shown: ShownPanel): CameraName => shown.camera ?? cameraName(declared.camera);
+
 /**
  * Checks that a state is valid as section 2.8 defines it. Every shown panel names a declared panel, the layout
- * shows every panel once and does not repeat any, the clock channel is one of the scene's, and every
- * value fits its input. Undeclared input ids are ignored.
+ * shows every panel once and does not repeat any, the clock channel is one of the scene's, every
+ * value fits its input, and a camera is chosen only where the declared panel offers the camera switch. Undeclared input ids are ignored.
  */
 export function checkState(scene: Scene, state: State): void {
   if (!scene.clock.channels.includes(state.clock.channel))
@@ -62,6 +69,10 @@ export function checkState(scene: Scene, state: State): void {
   for (const [pid, panel] of Object.entries(state.panels)) {
     if (!Object.hasOwn(scene.panels, panel!.panel)) fail('state', `shown panel ${pid} names ${JSON.stringify(panel!.panel)}, which is not a declared panel`);
     values(panel!.inputs, `panel ${pid}`);
+    if (panel!.camera === undefined) continue;
+    if (!CAMERA_NAMES.includes(panel!.camera)) fail('state', `the camera of shown panel ${pid} is ${JSON.stringify(panel!.camera)}, not 3d, xy, xz, or yz`);
+    if (scene.panels[panel!.panel]!.camera_switch === false)
+      fail('state', `shown panel ${pid} has the camera ${panel!.camera}, but its declared panel ${panel!.panel} leaves the camera switch out`);
   }
   const shown = layoutIds(state.layout).sort();
   if (shown.length !== ids.length || shown.some((id, i) => id !== ids.slice().sort()[i])) {

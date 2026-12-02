@@ -354,7 +354,7 @@ test('links to GitHub are checked against the account, and only the git routes c
   assert.deepEqual(await srv.store.listScheduledBackups(), []);
 });
 
-test('a project keeps its history on a relink, a branch with unrelated history is refused with a pointer to a new project, and the backup interval of the refused branch can still be changed', async (t) => {
+test('a project keeps its history on a relink, a branch with unrelated history is refused with a pointer to an empty repository or a new branch, and the backup interval of the refused branch can still be changed', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-unrelated-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [first, other, empty] = ['first.git', 'other.git', 'empty.git'].map((name) => join(root, name));
@@ -370,7 +370,7 @@ test('a project keeps its history on a relink, a branch with unrelated history i
   const status = async (base) => (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: alice.cookie } })).json();
   const refused = async (res) => {
     assert.equal(res.status, 409);
-    assert.match((await res.json()).error, /unrelated.*new project/);
+    assert.match((await res.json()).error, /unrelated.*an empty repository or a branch that does not exist yet/);
   };
 
   const project = await newProject(srv, alice, 'Relinked');
@@ -389,6 +389,8 @@ test('a project keeps its history on a relink, a branch with unrelated history i
   await refused(await post(srv, alice.cookie, `${unlinkedBase}/git/link`, { repo: other }));
   assert.equal(git(srv.pool.projectDir(unlinked.id), 'remote'), '');
   assert.equal((await status(unlinkedBase)).githubRepo, null);
+  assert.equal((await post(srv, alice.cookie, `${unlinkedBase}/git/link`, { repo: other, branch: 'slides' })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${unlinkedBase}/git/commit`, { message: 'New branch', sync: true })).json()).pushed, true);
 
   assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: empty, autoBackupMinutes: 5 })).status, 200);
   assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Relinked', sync: true })).json()).pushed, true);

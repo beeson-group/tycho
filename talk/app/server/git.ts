@@ -304,7 +304,7 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
 }
 
 const unrelatedHistory = (branch: string) =>
-  new GitError(`the history of branch ${branch} is unrelated to the history of this project, create a new project and pull the branch into it`, 409);
+  new GitError(`the history of branch ${branch} is unrelated to the history of this project, link an empty repository or a branch that does not exist yet, or pull a branch with an index.html into a new project`, 409);
 
 const related = (dir: string, a: string, b: string): Promise<boolean> =>
   runGit(dir, ['merge-base', a, b]).then(

@@ -250,3 +250,34 @@ test('a traced backdrop is drawn on under the old view of a flip, in both direct
   }
   assert.deepEqual(page.errors, []);
 });
+
+const layersLeft = `(() => ({
+  theme: Beeson.theme.get(),
+  named: [...document.body.querySelectorAll('*')].map((el) => getComputedStyle(el).viewTransitionName).filter((name) => name && name !== 'none'),
+}))()`;
+
+test('two presses of d before the update of the first flip flip the mode twice, and leave no layer of a flip behind', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ motion: true });
+  await page.goto(deckUrl('test-deck.html', 'theme=dark'));
+  await page.waitFor(deckSettled);
+  await page.evaluate('Reveal.slide(1), Reveal.slide(0), true');
+  await page.waitFor(`Beeson.backdrops.some((o) => o.tracing && Reveal.getCurrentSlide().contains(o.el))`, 10000);
+  const lifted = await page.evaluate(`(() => {
+    ${flips.key};
+    const deck = document.querySelector('.reveal').style.viewTransitionName;
+    ${flips.key};
+    return deck;
+  })()`);
+  assert.equal(lifted, 'flip-deck', 'the first flip is not drawn over the traced backdrop of the title slide');
+  await page.waitFor(`!document.documentElement.matches('.to-dark, .to-light')`, 60000);
+  assert.deepEqual(await page.evaluate(layersLeft), { theme: 'dark', named: [] });
+  await page.evaluate(flips.key);
+  await page.waitFor(`Beeson.theme.get() === 'light' && !document.documentElement.matches('.to-dark, .to-light')`, 60000);
+  assert.deepEqual(await page.evaluate(layersLeft), { theme: 'light', named: [] });
+  await page.evaluate(`(() => { ${flips.key}; document.activeViewTransition.skipTransition(); return true; })()`);
+  await page.waitFor(`Beeson.theme.get() === 'dark' && !document.documentElement.matches('.to-dark, .to-light')`, 60000);
+  assert.deepEqual(await page.evaluate(layersLeft), { theme: 'dark', named: [] }, 'a skipped flip leaves a layer behind');
+  assert.deepEqual(page.errors, []);
+});

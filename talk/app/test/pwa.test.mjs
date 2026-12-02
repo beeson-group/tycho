@@ -126,6 +126,40 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await second.waitFor(SIGNED_IN, 10000);
 });
 
+test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const first = await browser.newPage({ width: 1280, height: 800 });
+  const second = await browser.newPage({ width: 1280, height: 800 });
+  await first.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(first, 'claudio'), 200);
+  await first.goto(`${running.url}/`);
+  await first.waitFor(SIGNED_IN);
+
+  await second.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `{
+      sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads')) + 1));
+      const ask = window.fetch;
+      let release;
+      const held = new Promise((done) => (release = done));
+      window.releaseMe = release;
+      window.fetch = (input, init) => {
+        if (String(input) !== '/api/auth/me') return ask.call(window, input, init);
+        window.meAsked = true;
+        return held.then(() => ask.call(window, input, init));
+      };
+    }`,
+  });
+  await second.goto(`${running.url}/`);
+  await second.waitFor('window.meAsked === true');
+  await first.evaluate(`fetch('/api/auth/me').then((r) => r.json()).then(({ user }) => new BroadcastChannel('beeson-slides-account').postMessage(user.id))`);
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal(await second.evaluate(`sessionStorage.getItem('loads')`), '1');
+  await second.evaluate('window.releaseMe()');
+  await second.waitFor(SIGNED_IN);
+});
+
 test('a boot that finds no signed-in account clears the offline caches of the last one', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });

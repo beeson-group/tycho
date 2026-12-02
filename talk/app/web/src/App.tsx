@@ -55,7 +55,7 @@ export function App() {
     );
   }, [attempt]);
 
-  const userId = user?.id ?? null;
+  const userId = user === undefined ? undefined : (user?.id ?? null);
   useEffect(() => {
     if (userId) {
       void bindAccountCache(userId);
@@ -63,7 +63,7 @@ export function App() {
     }
     if (!accounts) return;
     accounts.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (data === userId) return;
+      if (userId === undefined || data === userId) return;
       if (data === null) setUser(null);
       else window.location.reload();
     };

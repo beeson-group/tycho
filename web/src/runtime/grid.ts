@@ -27,6 +27,7 @@ uniform float uFade;
 uniform vec3 uColor;
 uniform vec3 uZero;
 uniform float uOpacity;
+uniform mat4 uClip;
 in vec3 vNear;
 in vec3 vDirection;
 out vec4 color;
@@ -50,6 +51,8 @@ void main() {
   float alpha = max(a, zero) * fade * uOpacity;
   if (!(t > 0.0)) alpha = 0.0;
   color = vec4(mix(uColor, uZero, zero), alpha);
+  vec4 c = uClip * vec4(r, 1.0);
+  gl_FragDepth = t > 0.0 ? clamp(0.5 + 0.5 * c.z / c.w, 0.0, 1.0) : 1.0;
 }`;
 
 export class GridPlane {
@@ -66,6 +69,7 @@ export class GridPlane {
   constructor(color: Rgb, zero: Rgb) {
     this.u = {
       uInverse: { value: new THREE.Matrix4() },
+      uClip: { value: new THREE.Matrix4() },
       uPerspective: { value: true },
       uForward: { value: new THREE.Vector3() },
       uNormal: { value: this.normal },
@@ -109,7 +113,8 @@ export class GridPlane {
     const cam = camera.position;
     const scale = this.u.uScale!.value as THREE.Vector2;
     this.rotation.copy(camera.matrixWorldInverse).setPosition(0, 0, 0);
-    (this.u.uInverse!.value as THREE.Matrix4).multiplyMatrices(camera.projectionMatrix, this.rotation).invert();
+    const clip = (this.u.uClip!.value as THREE.Matrix4).multiplyMatrices(camera.projectionMatrix, this.rotation);
+    (this.u.uInverse!.value as THREE.Matrix4).copy(clip).invert();
     this.u.uLevel!.value = this.depth - cam.dot(this.normal);
     const perspective = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
     this.u.uPerspective!.value = perspective;

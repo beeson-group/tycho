@@ -242,54 +242,6 @@ export function withAdd(
   return withDrop(scene, state, largest.id, tall(largest.id) ? 'bottom' : 'right', payload, maxPanels);
 }
 
-/** Where a chip's menu puts a panel, either where there is most room or where a drop on a panel would. */
-export type Placement = { kind: 'add' } | { kind: 'drop'; target: string; zone: DropZone };
-
-export interface MenuItem {
-  label: string;
-  placement: Placement;
-  disabled: boolean;
-  /** The item opens a new group of the menu. */
-  group: boolean;
-}
-
-/**
- * The menu of a chip in the Add panel group, which offers from the keyboard what dragging does. It
- * lists Add panel, then for each panel in layout order Split it right, Split it below, and Replace
- * it. The function `name` gives a panel's name, which is numbered where two panels share one. An
- * item that would add a panel beyond `maxPanels` is disabled.
- */
-export function chipMenu(state: State, name: (id: string) => string, maxPanels: number): MenuItem[] {
-  const full = Object.keys(state.panels).length >= maxPanels;
-  const ids = panelIds(state.layout);
-  const names = ids.map(name);
-  const items: MenuItem[] = [{ label: 'Add panel', placement: { kind: 'add' }, disabled: full, group: false }];
-  ids.forEach((id, i) => {
-    const repeated = names.filter((n) => n === names[i]).length > 1;
-    const n = repeated ? `${names[i]} (${names.slice(0, i + 1).filter((x) => x === names[i]).length})` : names[i]!;
-    items.push(
-      { label: `Split ${n} right`, placement: { kind: 'drop', target: id, zone: 'right' }, disabled: full, group: true },
-      { label: `Split ${n} below`, placement: { kind: 'drop', target: id, zone: 'bottom' }, disabled: full, group: false },
-      { label: `Replace ${n}`, placement: { kind: 'drop', target: id, zone: 'centre' }, disabled: false, group: false },
-    );
-  });
-  return items;
-}
-
-/** The state after a chip's menu item: `withAdd` or `withDrop` with the chip's payload. */
-export function withPlacement(
-  scene: Scene,
-  state: State,
-  placement: Placement,
-  payload: Extract<DropPayload, { kind: 'declared' }>,
-  maxPanels: number,
-  tall: (id: string) => boolean,
-): State {
-  return placement.kind === 'add'
-    ? withAdd(scene, state, payload, maxPanels, tall)
-    : withDrop(scene, state, placement.target, placement.zone, payload, maxPanels);
-}
-
 // storage of the state
 
 /** The 32-bit FNV-1a hash (Fowler-Noll-Vo) of the UTF-8 bytes of `text`, as eight hex digits. */

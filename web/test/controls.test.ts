@@ -1,5 +1,6 @@
 // Tests the controls of a panel's camera under Node, with a stand-in for the element they listen on.
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
 import type { Camera } from '../src/scene';
@@ -108,5 +109,43 @@ describe('the keys of an 3d camera', () => {
     p.stage.turnBy('p', 90);
     expect(p.camera.position.toArray()).toEqual(before.toArray());
     expect(p.stage.orbitPanels()).toEqual([]);
+  });
+});
+
+describe('a drag that zooms a 3d camera', () => {
+  // the zoom of a drag is set through _handleMouseMoveDolly and the base 0.95 of _getZoomScale in OrbitControls, which a release of three may change
+  type Dolly = {
+    _handleMouseMoveDolly(e: { clientX: number; clientY: number }): void;
+    _handleMouseWheel(e: { clientX: number; clientY: number; deltaY: number }): void;
+  };
+  const distance = (p: ReturnType<typeof panel>) => p.camera.position.length();
+
+  it('zooms in by a factor of 2 for each 100 px up the panel, and out by as much down it', () => {
+    const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
+    const controls = p.controls as unknown as Dolly & { zoomSpeed: number };
+    const start = distance(p);
+    controls._handleMouseMoveDolly({ clientX: 0, clientY: -100 });
+    expect(start / distance(p)).toBeCloseTo(2, 9);
+    controls._handleMouseMoveDolly({ clientX: 0, clientY: -50 });
+    expect(start / distance(p)).toBeCloseTo(2 ** 0.5, 9);
+    expect(controls.zoomSpeed).toBe(1);
+  });
+
+  it('still makes the controls when three no longer has the method', () => {
+    const proto = OrbitControls.prototype as unknown as Partial<Dolly>;
+    const dolly = proto._handleMouseMoveDolly;
+    delete proto._handleMouseMoveDolly;
+    try {
+      expect(() => panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7])).not.toThrow();
+    } finally {
+      proto._handleMouseMoveDolly = dolly;
+    }
+  });
+
+  it('leaves the wheel at the speed of three', () => {
+    const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
+    const start = distance(p);
+    (p.controls as unknown as Dolly)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
+    expect(start / distance(p)).toBeCloseTo(1 / 0.95, 9);
   });
 });

@@ -712,16 +712,16 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const count = s.controlPoints.length / 3;
     const curve = Array.from({ length: 201 }, (_, i) => splineAt(s, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
     const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
-    const handle = Array.from({ length: count }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!)).sort(
+    const farthest = Array.from({ length: count }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!)).sort(
       (a, b) => away(b) - away(a),
     )[0]!;
-    expect(away(handle)).toBeGreaterThan(6);
+    expect(away(farthest)).toBeGreaterThan(6);
     for (const mode of ['sketch', 'pull', 'off', 'sketch']) {
       await call(`v.setBoardMode('p1', '${mode}')`);
       await frames();
       if (mode === 'sketch') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
       else expect((await pixel(curve[100]!))[3], mode).toBe(0);
-      expect((await pixel(handle))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
+      expect((await pixel(farthest))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
       expect((await call<Record<string, Read[]>>(`v.sketches`)).p1, mode).toEqual([s]);
     }
     // a pull on a panel that keeps a sketch paints its band alone
@@ -731,7 +731,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     await frames();
     expect(await pixel([cx + 150, cy + 100])).toEqual(ORANGE);
     expect((await pixel(curve[100]!))[3]).toBe(0);
-    expect((await pixel(handle))[3]).toBe(0);
+    expect((await pixel(farthest))[3]).toBe(0);
     await mouse('mouseReleased', [cx + 190, cy + 130]);
     await call(`v.setBoardMode('p1', 'sketch')`);
     await frames();

@@ -130,6 +130,7 @@ import {
 import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
+import { GridPlane } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -145,6 +146,8 @@ const OUTLINE_MIN_SIZE = 8;
 /** Along a trail, the width and the opacity at the tail, as fractions of those at the head, when the layer does not set a taper. */
 const TAPER_WIDTH = 0.25;
 const TAPER_OPACITY = 0.35;
+/** The zoomSpeed of OrbitControls at which a drag of dy CSS px zooms by 2 ** (dy / 100), where three zooms by 0.95 ** (zoomSpeed * dy / 100). */
+const DRAG_ZOOM_SPEED = Math.log(2) / -Math.log(0.95);
 
 const HIDDEN = 'vec4(2.0, 2.0, 2.0, 1.0)';
 
@@ -2517,10 +2520,10 @@ class InsetBoxDraw implements Draw {
 // axes and grid
 
 /**
- * Lines of an axes or a grid layer. Under a 2d camera, axes spanning the view, a grid that
- * numbers its lines, and under a free aspect a grid without numbers follow the visible rectangle
- * and are laid out again whenever it moves. Every other mark is laid out from the fitted box: the
- * grid in the view plane, and the three axes from the origin, both ways when they span the view.
+ * Lines of an axes or a grid layer. Under a 2d camera, axes spanning the view and every grid
+ * follow the visible rectangle and are laid out again whenever it moves. Under a 3d camera the
+ * grid is a plane without an edge, see grid.ts. The three axes are laid out from the origin and
+ * the fitted box, both ways when they span the view.
  */
 class MarkDraw implements Draw {
   readonly key: string;
@@ -2537,6 +2540,10 @@ class MarkDraw implements Draw {
   private readonly theme: Theme;
   private readonly lines: THREE.LineSegments;
   private shown = '';
+  /** A grid without numbers under an equal aspect, whose cells are square. */
+  private readonly square: boolean;
+  /** The grid under a 3d camera. */
+  readonly plane: GridPlane | null;
   /** Axis tips, for the labels of axes laid out from the box. */
   tips: THREE.Vector3[] = [];
 
@@ -2553,12 +2560,14 @@ class MarkDraw implements Draw {
       this.full = false;
       this.ticks = plane && (layer.labels ?? plane);
     }
-    // under a free aspect a grid without numbers is laid out across the view too, at a step for each axis, since one step from the box suits only one of them
-    this.follows = this.ticks || (layer.kind === 'grid' && freeAspect(cam));
+    this.follows = this.ticks || (layer.kind === 'grid' && plane);
+    this.square = layer.kind === 'grid' && !this.ticks && !freeAspect(cam);
     const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false });
     this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
     this.lines.frustumCulled = false;
     this.group.add(this.lines);
+    this.plane = layer.kind === 'grid' && !plane ? new GridPlane(hexRgb(ctx.theme.grid), hexRgb(mixHex(ctx.theme.grid, ctx.theme.foreground, 0.3))) : null;
+    if (this.plane !== null) this.group.add(this.plane.mesh);
   }
 
   private set(pos: number[], col: number[]): void {
@@ -2593,26 +2602,14 @@ class MarkDraw implements Draw {
         new THREE.Vector3(0, 0, len(seen.z) / stretch.z),
       ];
       for (const tip of this.tips) add(this.full ? tip.clone().negate() : new THREE.Vector3(), tip, fg, 0.8);
-    } else {
-      const { right, up, normal } = cameraBasis(cam.kind === '2d' ? cam : { kind: '2d', plane: cam.up === 'x' ? 'yz' : cam.up === 'y' ? 'xz' : 'xy' });
-      const step = niceStep(ext, 8);
-      const grid = hexRgb(this.theme.grid);
-      const zero = hexRgb(mixHex(this.theme.grid, this.theme.foreground, 0.3));
-      const c0 = center.dot(right);
-      const c1 = center.dot(up);
+    } else if (this.plane !== null && cam.kind === '3d') {
+      const { right, up, normal } = cameraBasis({ kind: '2d', plane: cam.up === 'x' ? 'yz' : cam.up === 'y' ? 'xz' : 'xy' });
       // the grid lies at 0 along the normal axis when the data spans 0 there, else through the center of the data
       const k = Math.abs(normal.x) > 0.5 ? 'x' : Math.abs(normal.y) > 0.5 ? 'y' : 'z';
       const axis = new THREE.Vector3();
       axis[k] = 1;
-      const depth = box.min[k] <= 0 && box.max[k] >= 0 ? 0 : center[k];
-      const reach = 2.5 * ext;
-      const i0 = Math.floor((c0 - reach) / step);
-      const i1 = Math.ceil((c0 + reach) / step);
-      const j0 = Math.floor((c1 - reach) / step);
-      const j1 = Math.ceil((c1 + reach) / step);
-      const at = (a: number, b: number) => right.clone().multiplyScalar(a).addScaledVector(up, b).addScaledVector(axis, depth);
-      for (let i = i0; i <= i1; i++) add(at(i * step, j0 * step), at(i * step, j1 * step), i === 0 ? zero : grid, 1);
-      for (let j = j0; j <= j1; j++) add(at(i0 * step, j * step), at(i1 * step, j * step), j === 0 ? zero : grid, 1);
+      this.plane.place(right, up, axis, box.min[k] <= 0 && box.max[k] >= 0 ? 0 : center[k], niceStep(ext, 8), stretch);
+      return;
     }
     this.set(pos, col);
   }
@@ -2620,7 +2617,9 @@ class MarkDraw implements Draw {
   /** Lays the lines out across a 2d camera's visible rectangle, unless they are already laid out for it. */
   follow(v: PlaneView, cam: Camera & { kind: '2d' }): void {
     if (!this.follows) return;
-    const key = [v.x0, v.x1, v.y0, v.y1, v.stepX, v.stepY].join(',');
+    const stepX = this.square ? Math.min(v.stepX, v.stepY) : v.stepX;
+    const stepY = this.square ? stepX : v.stepY;
+    const key = [v.x0, v.x1, v.y0, v.y1, stepX, stepY].join(',');
     if (key === this.shown) return;
     this.shown = key;
     const { right, up } = cameraBasis(cam);
@@ -2639,8 +2638,8 @@ class MarkDraw implements Draw {
     } else {
       const grid = hexRgb(this.theme.grid);
       const zero = hexRgb(mixHex(this.theme.grid, this.theme.foreground, 0.3));
-      for (const x of multiples(v.x0, v.x1, v.stepX)) add(x, v.y0, x, v.y1, x === 0 ? zero : grid, 1);
-      for (const y of multiples(v.y0, v.y1, v.stepY)) add(v.x0, y, v.x1, y, y === 0 ? zero : grid, 1);
+      for (const x of multiples(v.x0, v.x1, stepX)) add(x, v.y0, x, v.y1, x === 0 ? zero : grid, 1);
+      for (const y of multiples(v.y0, v.y1, stepY)) add(v.x0, y, v.x1, y, y === 0 ? zero : grid, 1);
     }
     this.set(pos, col);
   }
@@ -2650,6 +2649,7 @@ class MarkDraw implements Draw {
   dispose(): void {
     this.lines.geometry.dispose();
     (this.lines.material as THREE.Material).dispose();
+    this.plane?.dispose();
   }
 }
 
@@ -3072,11 +3072,22 @@ export class PanelAreaRenderer implements ContextHolder {
     const c = new OrbitControls(p.camera, p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;
+    c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.DOLLY };
+    // three gives the wheel, a pinch, and a drag one zoomSpeed, hence it is raised for the drag alone, and a three without the method zooms a drag at its own speed
+    const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
+    const dolly = controls._handleMouseMoveDolly?.bind(c);
+    if (dolly !== undefined) {
+      controls._handleMouseMoveDolly = (e) => {
+        c.zoomSpeed = DRAG_ZOOM_SPEED;
+        dolly(e);
+        c.zoomSpeed = 1;
+      };
+    }
     if (p.cameraSpec.kind === '2d') {
       c.enableRotate = false;
       c.zoomToCursor = true;
       // the controls follow every pointer from its press on, hence two fingers pan and zoom also when one finger does not
-      c.mouseButtons = { LEFT: p.board ? null : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      c.mouseButtons.LEFT = p.board ? null : THREE.MOUSE.PAN;
       c.touches = { ONE: p.board ? null : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
     // new controls aim the camera at the origin, and a camera that is kept, as across setScene, looks at its target again
@@ -3509,6 +3520,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.autoRotate(p, q);
       this.follow(p);
       for (const d of p.draws.values()) if (d instanceof BodyDraw) d.clip(p.camera);
+      for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
       const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
       const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);

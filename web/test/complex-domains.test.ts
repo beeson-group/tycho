@@ -11,7 +11,7 @@ import type { DataArray, DataStore } from '../src/container.js';
 import { TychoError } from '../src/errors.js';
 import type { Control, Scene, SurfaceLayer } from '../src/scene.js';
 import { validate } from '../src/validate.js';
-import { byClass, installDom } from './dom-shim.js';
+import { byClass, byTag, installDom } from './dom-shim.js';
 
 function cMul(a: [number, number], b: [number, number]): [number, number] {
   return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
@@ -207,6 +207,25 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const joined = pieces.join('');
     expect(joined).toContain('Causal ROC: σ > 0.20, |z| > 1.22 (FT & DTFT diverge) ⚠');
     expect(joined.endsWith('⚠')).toBe(true);
+  });
+
+  it('shows the toggle of the pad as a chevron, which the stylesheet turns down while the pad is open', () => {
+    const { doc, uninstall } = installDom();
+    const prevDoc = globalThis.document;
+    globalThis.document = doc as unknown as Document;
+    try {
+      const ctrl: Extract<Control, { kind: 'points_2d' }> = { kind: 'points_2d', input: 'poles', label: 'Poles & Zeros (s)' };
+      const picker = new PoleZeroPicker(ctrl, true, () => {});
+      for (const c of byTag(picker.el as never, 'canvas')) c.getContext = () => null;
+      const toggle = byClass(picker.el as never, 'picker-toggle')[0]!;
+      const state = () => [toggle.textContent, byClass(toggle, 'i-chevronRight').length, toggle.getAttribute('aria-expanded')];
+      expect(state()).toEqual(['', 1, 'false']);
+      toggle.click();
+      expect(state()).toEqual(['', 1, 'true']);
+    } finally {
+      globalThis.document = prevDoc;
+      uninstall();
+    }
   });
 
   it('keeps magnetic axis snapping disabled until the picker Snap toggle is checked', () => {

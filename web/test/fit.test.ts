@@ -347,7 +347,23 @@ describe('a 2d camera with a free aspect (2.7)', () => {
       return { follows: draw.follows, xs: [...xs].sort((a, b) => a - b), ys: [...ys].sort((a, b) => a - b) };
     };
     expect(grid({ kind: '2d', aspect: 'free' })).toEqual({ follows: true, xs: [0, 2, 4, 6, 8, 10], ys: [0, 0.2, 0.4, 0.6, 0.8, 1] });
-    expect(grid({ kind: '2d' }).follows).toBe(false);
+  });
+  it('lays a grid without numbers under an equal aspect out across the view after a pan, with square cells', () => {
+    const { stage, p } = widePanel({ kind: '2d' }, [{ kind: 'grid', labels: false }]);
+    p.camera.position.x += 30;
+    p.camera.position.y -= 7;
+    stage.follow(p);
+    const pos = p.draws.get(1).lines.geometry.getAttribute('position').array as Float32Array;
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let i = 0; i < pos.length; i += 6) if (pos[i] === pos[i + 3]) xs.push(pos[i]!);
+    for (let i = 0; i < pos.length; i += 6) if (pos[i + 1] === pos[i + 4]) ys.push(pos[i + 1]!);
+    xs.sort((a, b) => a - b);
+    ys.sort((a, b) => a - b);
+    const step = xs[1]! - xs[0]!;
+    const { x0, x1, y0, y1 } = p.view;
+    expect(ys[1]! - ys[0]!).toBeCloseTo(step, 6);
+    expect([xs[0]! - x0, x1 - xs.at(-1)!, ys[0]! - y0, y1 - ys.at(-1)!].every((gap) => gap >= -1e-6 && gap < step)).toBe(true);
   });
   it('draws positive half-axes as long as a round fraction of the box along each axis', () => {
     const tips = (camera: Camera) =>

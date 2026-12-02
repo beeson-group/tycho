@@ -50,7 +50,7 @@ Each term is defined in the [glossary](glossary.md), and each key that a call wr
   The trail is a stretch of 30 percent of the loop that follows the moving point, and the head is a marker at the moving point.
   The reference trajectory of the panel, trajectory 0 of `loop`, is the trajectory that bodies and readouts follow.
 - Two shown panels, `p1` and `p2`, show the same declared panel, one in each frame, side by side.
-  The tabs over `frame` are a control, and since `frame` is held per panel, they appear in the header of each panel as a chip (a small button) that shows the frame of the panel.
+  The tabs over `frame` are a control, and since `frame` is held per panel, they appear in the header of each panel as a frame handle, i.e. a small button that shows the frame of the panel.
   The playback is the control that plays the clock.
 
 ## What the page shows
@@ -64,7 +64,7 @@ The runtime reads the angle stored with each sample, and between two samples it 
 You can work the page in the following ways.
 
 - Space or the play button starts and stops the animation, and the left and right arrow keys move by one frame index.
-- The caret (the small arrow) of a panel's frame chip switches the frame of the panel.
+- The chevron (the small arrow) of the frame handle of a panel switches the frame of the panel.
 - The clock tabs in the footer change the clock channel.
 - The Add panel menu in the top bar offers the declared panel `main`, and adding it makes a copy with a new id.
   Dragging a panel by its header rearranges the layout.

@@ -288,8 +288,13 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
   const attrs: Record<string, string | null> = {};
   for (const name of LIVE_ATTRS) {
     const raw = el.getAttribute(name);
-    const now = raw !== null && (name === 'src' || name === 'poster') ? stripMediaBust(raw.startsWith('blob:') ? (media.pathOf(raw) ?? raw) : raw) : raw;
-    if (now !== (file.attrs[name] ?? null)) attrs[name] = now;
+    const before = file.attrs[name] ?? null;
+    let now = raw;
+    if (raw !== null && (name === 'src' || name === 'poster')) {
+      now = stripMediaBust(raw.startsWith('blob:') ? (media.pathOf(raw) ?? raw) : raw);
+      if (before !== null && now === stripMediaBust(before)) now = before;
+    }
+    if (now !== before) attrs[name] = now;
   }
   if (Object.keys(attrs).length) edit.attrs = attrs;
   return edit;

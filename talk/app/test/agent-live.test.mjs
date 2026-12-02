@@ -428,17 +428,24 @@ test('a refreshed image in an edited paragraph is saved with its clean address',
   t.after(() => page.close());
   await page.evaluate(`${E}.session.managed(true)`);
   const from = '<p>Design the complete slide first, then break it up into steps.';
-  const text = page.source.replace(from, '<p>Design <img src="demo/figure-dark.png" alt="" style="width: 40px; height: 20px"> the complete slide first, then break it up into steps.');
+  const dark = '<img src="demo/figure-dark.png?a=1&amp;&amp;b=2#view" alt="" style="width: 40px; height: 20px">';
+  const light = '<img src="demo/figure-light.png?" alt="light" style="width: 40px; height: 20px">';
+  const authored = `<p>Design ${dark} the complete ${light} slide first, then break it up into steps.`;
+  const text = page.source.replace(from, authored);
   assert.notEqual(text, page.source);
   assert.equal((await applyOn(page, text)).reload, false);
-  await page.evaluate(`document.querySelector('.reveal p img[alt=""]').setAttribute('src', 'demo/figure-dark.png?slides-v=abc123')`);
+  const refreshed = bustUrl('demo/figure-dark.png?a=1&&b=2#view', 'abc123');
+  assert.equal(refreshed, 'demo/figure-dark.png?a=1&b=2&slides-v=abc123#view');
+  await page.evaluate(`document.querySelector('.reveal p img[alt=""]').setAttribute('src', ${JSON.stringify(refreshed)})`);
   const host = `document.querySelector('.reveal p img[alt=""]').closest('p')`;
   await page.evaluate(`Reveal.slide(...Object.values(Reveal.getIndices(${host}.closest('section'))))`);
   await front(page);
   await caretAtEnd(page, host);
   await typeKeys(page, ' Now');
   const saved = await page.evaluate(`${E}.render()`);
-  assert.match(saved, /<img src="demo\/figure-dark\.png" alt="" style="width: 40px; height: 20px"> the complete slide first, then break it up into steps\.[^<]* Now<\/p>/);
+  const at = saved.indexOf(`<p>Design ${dark}`);
+  const para = saved.slice(at, saved.indexOf('</p>', at) + 4);
+  assert.ok(at >= 0 && para.startsWith(authored) && para.endsWith(' Now</p>'), para);
   assert.doesNotMatch(saved, /slides-v/);
 });
 

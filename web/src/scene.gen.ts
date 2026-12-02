@@ -454,6 +454,10 @@ export type Layer =
        */
       size?: number;
       /**
+       * With true_size, the body is drawn at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)
+       */
+      true_size?: boolean;
+      /**
        * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
        */
       visible?: InputRef;
@@ -2170,7 +2174,7 @@ export interface ChannelRef {
   channel: Name;
 }
 /**
- * A body is a named point, e.g. a primary of the three-body problem, without a radius or a shape. (rule `body`)
+ * A body is a named point, e.g. a primary of the three-body problem. With a radius, it is also a sphere. (rules `body` and `body-radius`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "body".
@@ -2196,6 +2200,44 @@ export interface Body {
    * A uint8 array of the data container with this name holds a PNG, JPEG, or WebP image, which is drawn in place of the disc of the body.
    */
   image?: Name;
+  /**
+   * The radius of the sphere of the body is given in the length unit of the frame of the body. (rule `body-radius`)
+   */
+  radius?: number;
+  /**
+   * A uint8 array of the data container with this name holds an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)
+   */
+  texture?: Name;
+  /**
+   * The rings of the body lie in the xy plane of its frame. (rule `body-radius`)
+   */
+  rings?: {
+    /**
+     * The radius of the inner edge is given in the length unit of the frame of the body.
+     */
+    inner: number;
+    /**
+     * The radius of the outer edge is given in the length unit of the frame of the body, and it is larger than the inner radius.
+     */
+    outer: number;
+    /**
+     * A uint8 array of the data container with this name holds a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.
+     */
+    texture: Name;
+  };
+  /**
+   * The point of the surface at the center of the portrait, i.e. of the body drawn under a 2d camera, is given by its longitude and latitude. (rule `true-size`)
+   */
+  portrait?: {
+    /**
+     * The longitude is given in radians, east positive, and it is 0 by default.
+     */
+    longitude?: number;
+    /**
+     * The latitude is given in radians, north positive, and it is 0 by default.
+     */
+    latitude?: number;
+  };
 }
 /**
  * A trajectory set holds trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)

@@ -224,11 +224,23 @@ The rules for frames follow.
 ### 2.4 Bodies
 
 A body is a point with a `frame` and a `position` in this frame, three scalars that are each a number or an attribute (section 2.2).
+A body with a `radius` is also a sphere of this radius about its position, in the length unit of its frame.
+The surface of the sphere is fixed in the frame of the body.
+Its north pole lies on the +z axis of this frame, longitude 0 lies on the +x axis, and longitude 90 degrees east lies on the +y axis.
 
-The rule for bodies follows.
+The rules for bodies follow.
 
 - `body`. A reader rejects a body that is named but not declared, whose frame is not declared, or whose position is not three scalars.
   The `image` of a body names a `uint8` array of the data container.
+- `body-radius`. The `radius` of a body is a positive number.
+  The `texture` of a body names a `uint8` array of the data container that holds an equirectangular map of the surface as a PNG, JPEG, or WebP file.
+  Longitude -180 degrees lies at the left edge of the map, longitude 0 at its center, and the north pole at its top edge.
+  The `rings` of a body hold `inner` and `outer`, the radii of the inner and the outer edge of the rings in the length unit of the frame of the body, and a `texture`.
+  This texture names a `uint8` array that holds a PNG or WebP image of a radial strip, with its left edge at `inner` and its right edge at `outer`, and its alpha is the opacity of the rings.
+  The rings lie in the xy plane of the frame of the body.
+  The `portrait` of a body holds a `longitude` and a `latitude` in radians, each 0 when left out, i.e. the point of the surface at the center of the portrait (rule `true-size`).
+  A reader rejects a `radius` that is not positive, a `texture`, `rings`, or `portrait` on a body without a `radius`, and rings whose `inner` is not positive or not smaller than `outer`.
+  A writer lists the feature `bodies.radius` in `requires` (section 4) for a scene with a body that has a `radius`.
 
 ### 2.5 Inputs and references
 
@@ -360,6 +372,12 @@ The rules for declared panels and layers follow.
   The layer transforms the body's position into the display frame in the contexts of the samples `k` and `k + 1` of the reference trajectory in its revolution (rule `segment`), and blends the two results by the weight `w`, as in rule `segment`.
   With a `trail`, the layer also gives the body's position at every vertex of the trail that rules `polyline`, `trail-wrap`, and `revolutions` define on the reference trajectory for the trail's fraction, so that a body fixed in the rotating frame leaves a trail of its path in an inertial frame.
   Each of these positions is taken in the context of its vertex, i.e. the two blended contexts for an end point and the sample's context for a stored sample, each in the vertex's revolution.
+- `true-size`. A `body` layer with `"true_size": true` draws its body at its radius (rule `body-radius`).
+  Under a `3d` camera, the body is drawn as its sphere, seen from the camera.
+  Under a `2d` camera, it is drawn as its portrait, i.e. as the sphere seen from above the point of its `portrait`, with north up.
+  The layer also gives `axes`, three vectors, where `axes[j]` is the image in the display frame of the point at the distance `radius` from the position of the body along axis `j` of the frame of the body, minus the image of the position.
+  Each vector is taken in the contexts of the samples `k` and `k + 1` of the reference trajectory and blended by the weight `w`, as the position is (rule `body-layer`).
+  A reader rejects a `true_size` that is not a boolean, and a `true_size` of `true` on a layer whose body does not have a `radius`.
 - `visible`. The `visible` of a layer refers to a toggle (section 2.5), and a reader rejects a `visible` that refers to anything else.
   A layer with a `visible` is omitted while its toggle is false.
   The references of an omitted layer are still checked at load, so that turning the toggle on cannot uncover an error.
@@ -723,6 +741,7 @@ When the set query of a `trajectories` layer does not match any set, the layer's
 A member's `line` is the polyline that the layer's `reveal` defines, and it is empty when the trajectory is hidden (rule `before-after`).
 The `head` and `trail` keys are present only when the layer carries a head or a trail, respectively, and `head` is `null` when the trajectory is hidden.
 When the set query of the reference trajectory does not match any set, a body layer's `position` is `null` and its `trail` is empty, and a `trajectories` layer that reads from the reference trajectory gives an empty `line` and a `null` head for every member (rule `read-from`).
+A body layer with `true_size` also gives `axes` (rule `true-size`), which is `null` when its `position` is `null`.
 A layer omitted by rule `visible` does not appear in the list.
 
 For a shown panel that shows a parameter panel (rule `parameter-panel`), the evaluator returns the parameter and the scale of each axis, and one entry per layer.
@@ -759,11 +778,12 @@ The features of version 0.6 are the following.
 - `layers.surface` is the `surface` layer (rule `surface`).
 - `controls.action` is the `action` control (rule `action-control`).
 - `panels.parameters` is the parameter panel (rule `parameter-panel`).
+- `bodies.radius` is the `radius`, the `texture`, the `rings`, and the `portrait` of a body, and the `true_size` of a `body` layer (rules `body-radius` and `true-size`).
 
 Several keys are not features, since a reader that ignores one of them still draws every trajectory, only at another scale, from another side, at another pace, or at another opacity.
 They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin, the opacity, and the `camera_switch` of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.
 
 The following features do not exist yet.
 They are reserved here so that they can be listed in `requires` once they exist.
-They are `panels.plot`, `frames.quaternion` (an orientation from a quaternion channel), `frames.body_axis` (an axis from one body to another), `bodies.trajectory`, and `bodies.radius`.
+They are `panels.plot`, `frames.quaternion` (an orientation from a quaternion channel), `frames.body_axis` (an axis from one body to another), and `bodies.trajectory`.
 They are not part of version 0.6.

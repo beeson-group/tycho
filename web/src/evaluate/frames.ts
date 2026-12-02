@@ -173,9 +173,14 @@ export class Frames {
     return q;
   }
 
-  bodyPosition(bodyId: string, frame: string, ctx: Context): Vec3 {
+  bodyRadius(bodyId: string): number | undefined {
+    return this.body(bodyId).radius;
+  }
+
+  bodyPosition(bodyId: string, frame: string, ctx: Context, axis = -1, offset = 0): Vec3 {
     const body = this.body(bodyId);
     const p = body.position.map((s) => scalarValue(s, ctx)) as Vec3;
+    if (axis >= 0) p[axis]! += offset;
     return this.transform(p, body.frame, frame, ctx);
   }
 

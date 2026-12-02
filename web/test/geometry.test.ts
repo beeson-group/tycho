@@ -151,7 +151,7 @@ const VARIANTS: Partial<TrajectoriesLayer>[] = [
   { reveal: 'trail', trail: { fraction: 0.5 }, before: 'clamp', after: 'hidden' },
 ];
 
-const seen = { wraps: 0, hidden: 0, pieces: 0, revolutions: 0, deep: 0, reference: 0 };
+const seen = { wraps: 0, hidden: 0, pieces: 0, revolutions: 0, deep: 0, reference: 0, axes: 0 };
 
 const takesVariant = (scene: Scene, l: Layer): boolean =>
   l.kind === 'trajectories' && ((scene.clock.revolutions ?? 1) === 1 || ('set' in l.sets && scene.trajectory_sets[l.sets.set]?.periodic === true));
@@ -286,6 +286,10 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
                   const got: Vec3 = [0, 0, 0];
                   table.vertex(point(tc, at.u, false, at.revolution), got);
                   expect(got, `${pid} layer ${li} frame ${i}+${half}`).toEqual(want.position);
+                  if (want.axes != null) {
+                    expect(table.axes(point(tc, at.u, false, at.revolution), geo.frames.bodyRadius(def.body)!)).toEqual(want.axes);
+                    seen.axes++;
+                  }
                   if (def.trail !== undefined) {
                     let tail = loopReading - n * def.trail.fraction;
                     if (tail < 0 && !reference.set.periodic) tail = 0;
@@ -322,8 +326,9 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
 });
 
 describe('the corpus sweep above', () => {
-  it('met periodic wraps, trails across revolution joints and below revolution -1, hidden trajectories, end pieces, and layers in the reference trajectory context', () => {
+  it('met periodic wraps, trails across revolution joints and below revolution -1, hidden trajectories, end pieces, layers in the reference trajectory context, and the axes of true-size bodies', () => {
     expect(seen.reference).toBeGreaterThan(0);
+    expect(seen.axes).toBeGreaterThan(0);
     expect(seen.wraps).toBeGreaterThan(0);
     expect(seen.revolutions).toBeGreaterThan(0);
     expect(seen.deep).toBeGreaterThan(0);

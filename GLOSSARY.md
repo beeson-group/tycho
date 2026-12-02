@@ -238,6 +238,12 @@ An input that stores a mutable list of 2D coordinates edited in a compact 2D pic
 
 Avoid "picker_state".
 
+## Portrait
+
+The form of a body with a true size under a 2d camera, i.e. its sphere seen from the portrait longitude and latitude, with north up on the screen, whatever the plane of the panel. pytycho sets the portrait of each shipped map, e.g. Jupiter at its Great Red Spot.
+
+Avoid "face" and "disc".
+
 ## Pull
 
 A vector that the person at the page draws on a board by a drag, from an origin to the pointer, as the band of a slingshot is pulled. The viewer sends the pull to the page while it is drawn, and keeps nothing of it.
@@ -322,6 +328,12 @@ The control that sets a choice, with one tab per value.
 
 A string that labels a whole trajectory set, by which a set is found among others.
 
+## Texture
+
+The equirectangular map of the surface of a body, or the radial strip of its rings, stored as a PNG, JPEG, or WebP file in a `uint8` array.
+
+Avoid "skin", and avoid "image", which is the picture drawn in place of the dot of a body.
+
 ## Toggle
 
 An input that holds true or false, and the control, drawn as a checkbox, that sets it.
@@ -337,6 +349,12 @@ Avoid "track", "trace", and "curve".
 Trajectories that share a frame and a meaning, such as a family of periodic orbits, a manifold, or a grid of initial conditions.
 
 Avoid "track set" and "family" for a set that is not a family.
+
+## True size
+
+The size at which a body layer with `true_size` draws a body, i.e. its radius, as a sphere under a 3d camera and as its portrait under a 2d camera. The dot of the layer is drawn while the sphere is smaller than the dot on the screen.
+
+Avoid "real size" and "globe".
 
 ## Truncation order
 

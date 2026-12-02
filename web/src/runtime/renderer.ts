@@ -112,6 +112,7 @@ import {
 import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
+import { BodySphere, decodedMap, dotFade, mapTexture, portraitBasis } from './sphere.js';
 import { GridPlane } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
@@ -1945,9 +1946,17 @@ class BodyDraw implements Draw {
   readonly label: string | null;
   readonly size: number;
   at: THREE.Vector3 | null = null;
+  extent: number;
+  covers = false;
   collided = false;
+  private axes: [Vec3, Vec3, Vec3] | null = null;
+  private opacity = 1;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
+  private readonly sphere: BodySphere | null;
+  private readonly radius: number | undefined;
+  private readonly portrait: THREE.Matrix4 | null;
+  private readonly baseAlphaTest: number;
   private readonly geometry: GeometryCache;
   private readonly scratch = new Float64Array(3);
   private capacity = 0;
@@ -1963,8 +1972,29 @@ class BodyDraw implements Draw {
     const body = Object.hasOwn(bodies, layer.body) ? bodies[layer.body] : undefined;
     this.label = body?.label ?? null;
     this.size = layer.size ?? BODY_SIZE;
+    this.extent = this.size / 2;
     const color = new THREE.Color(...hexRgb(body?.color !== undefined ? themed(body.color, ctx.theme) : ctx.theme.foreground));
-    this.ready = Promise.resolve();
+    const decodes: Promise<void>[] = [];
+    const decode = (name: string, what: 'image' | 'texture' | 'rings texture', rule: string, use: (t: THREE.Texture) => void) => {
+      const bytes = ctx.geometry.bytes(name);
+      const t = what === 'image' ? decodedTextures.get(bytes) : decodedMap(bytes);
+      if (t !== undefined && t !== null) {
+        use(t);
+        return;
+      }
+      decodes.push(
+        (what === 'image' ? imageTexture(bytes) : mapTexture(bytes, what === 'texture' ? 'surface' : 'rings')).then(
+          (t) => {
+            use(t);
+            onImage();
+          },
+          () => {
+            this.imageError = new TychoError(rule, `body ${layer.body} has ${what} ${name}, which cannot be decoded as a PNG, JPEG, or WebP file`);
+            onImage();
+          },
+        ),
+      );
+    };
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3).setUsage(THREE.DynamicDrawUsage));
     this.point = new THREE.Points(
@@ -1986,40 +2016,50 @@ class BodyDraw implements Draw {
       const m = this.point.material as THREE.PointsMaterial;
       m.color.setRGB(1, 1, 1);
       m.alphaTest = 0.01;
-      const bytes = ctx.geometry.bytes(image);
-      m.map = decodedTextures.get(bytes) ?? null;
-      if (m.map === null) {
-        this.point.visible = false;
-        this.ready = imageTexture(bytes).then(
-          (t) => {
-            m.map = t;
-            m.needsUpdate = true;
-            onImage();
-          },
-          () => {
-            this.imageError = new TychoError('timeline', `body ${layer.body} has image ${image}, which cannot be decoded as a PNG, JPEG, or WebP file`);
-            onImage();
-          },
-        );
-      }
+      m.map = null;
+      decode(image, 'image', 'timeline', (t) => {
+        m.map = t;
+        m.needsUpdate = true;
+      });
     }
+    this.baseAlphaTest = (this.point.material as THREE.PointsMaterial).alphaTest;
     this.trail = new THREE.Line(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false }),
     );
     this.trail.frustumCulled = false;
     this.group.add(this.trail, this.point);
+    this.radius = layer.true_size === true ? body?.radius : undefined;
+    this.sphere = null;
+    this.portrait = null;
+    if (this.radius !== undefined && body !== undefined) {
+      const radius = this.radius;
+      const rings = body.rings === undefined ? null : { inner: body.rings.inner / radius, outer: body.rings.outer / radius };
+      const sphere = new BodySphere(color, rings);
+      this.sphere = sphere;
+      this.portrait = portraitBasis(body.portrait?.longitude ?? 0, body.portrait?.latitude ?? 0).transpose();
+      if (body.texture !== undefined) decode(body.texture, 'texture', 'body-radius', (t) => sphere.setMap(t));
+      if (body.rings !== undefined) decode(body.rings.texture, 'rings texture', 'body-radius', (t) => sphere.setRingsMap(t));
+      this.group.add(...sphere.objects);
+    }
+    this.ready = Promise.all(decodes).then(() => undefined);
+  }
+
+  get trueSize(): boolean {
+    return this.sphere !== null;
   }
 
   update(env: LayerEnv, layer: BodyLayer, reference: PanelPlan['reference']): void {
     if (this.imageError !== null) throw this.imageError;
     const opacity = opacityAt(this.layer.opacity, timeAt(env.clock, env.q));
+    this.opacity = opacity;
     (this.point.material as THREE.PointsMaterial).opacity = opacity;
     (this.trail.material as THREE.LineBasicMaterial).opacity = 0.6 * opacity;
     if (reference === null) {
       this.point.visible = false;
       this.trail.visible = false;
       this.at = null;
+      this.axes = null;
       return;
     }
     const { set, trajectory } = reference;
@@ -2029,7 +2069,9 @@ class BodyDraw implements Draw {
     const loopReading = revolutions * bound(tc.reading(env.clock, env.q))!;
     const at = revolutionOf(loopReading, revolutions);
     const s = this.scratch;
-    table.vertex(point(tc, at.u, false, at.revolution), s);
+    const v = point(tc, at.u, false, at.revolution);
+    table.vertex(v, s);
+    this.axes = this.radius === undefined ? null : table.axes(v, this.radius);
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
     this.at = new THREE.Vector3(s[0], s[1], s[2]);
     const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2060,13 +2102,69 @@ class BodyDraw implements Draw {
   }
 
   extend(box: THREE.Box3): void {
-    if (this.at !== null) box.expandByPoint(this.at);
+    if (this.at === null) return;
+    box.expandByPoint(this.at);
+    if (this.axes === null) return;
+    const r = Math.hypot(...this.axes[0]);
+    box.expandByPoint(this.at.clone().addScalar(r)).expandByPoint(this.at.clone().addScalar(-r));
   }
 
-  clip(camera: THREE.Camera): void {
-    if (!this.hasImage || this.at === null) return;
-    const v = this.at.clone().project(camera);
-    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
+  place(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
+    this.extent = this.size / 2;
+    this.covers = false;
+    const m = this.point.material as THREE.PointsMaterial;
+    if (this.hasImage && this.at !== null) {
+      const v = this.at.clone().project(camera);
+      if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
+    }
+    const sphere = this.sphere;
+    if (sphere === null) return;
+    m.opacity = this.opacity;
+    m.alphaTest = this.baseAlphaTest;
+    if (this.at === null || this.axes === null || this.opacity <= 0) {
+      sphere.hide();
+      return;
+    }
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements;
+    const right = new THREE.Vector3(e[0], e[1], e[2]).normalize();
+    const up = new THREE.Vector3(e[4], e[5], e[6]).normalize();
+    const back = new THREE.Vector3(e[8], e[9], e[10]).normalize();
+    const r = Math.hypot(...this.axes[0]);
+    const center = this.at.clone().multiply(stretch);
+    const c = center.clone().project(camera);
+    const px = (d: THREE.Vector3) => {
+      const q = center.clone().addScaledVector(d, r).project(camera);
+      return Math.hypot(((q.x - c.x) * rect.w) / 2, ((q.y - c.y) * rect.h) / 2);
+    };
+    const rx = px(right);
+    const ry = px(up);
+    const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? Math.sqrt(rx * ry) : 0;
+    const fade = dotFade(this.size, rs);
+    if (fade === null) {
+      sphere.hide();
+      return;
+    }
+    const dot = this.opacity * (1 - fade);
+    m.opacity = dot;
+    m.alphaTest = this.baseAlphaTest * Math.max(dot, 1e-3);
+    if (dot <= 0) this.point.visible = false;
+    const linear =
+      spec.kind === '2d'
+        ? new THREE.Matrix4()
+            .makeBasis(right.clone().multiplyScalar((rs * r) / rx), up.clone().multiplyScalar((rs * r) / ry), back.clone().multiplyScalar(r))
+            .multiply(this.portrait!)
+        : new THREE.Matrix4().makeBasis(new THREE.Vector3(...this.axes[0]), new THREE.Vector3(...this.axes[1]), new THREE.Vector3(...this.axes[2]));
+    const toViewer = camera instanceof THREE.OrthographicCamera ? back : camera.position.clone().sub(center).normalize();
+    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity);
+    this.extent = Math.max(this.size / 2, rs);
+    const cx = ((c.x + 1) / 2) * rect.w;
+    const cy = ((1 - c.y) / 2) * rect.h;
+    this.covers = rs > Math.hypot(Math.max(cx, rect.w - cx), Math.max(cy, rect.h - cy));
+  }
+
+  testTrailDepth(on: boolean): void {
+    (this.trail.material as THREE.LineBasicMaterial).depthTest = on;
   }
 
   private get hasImage(): boolean {
@@ -2080,6 +2178,7 @@ class BodyDraw implements Draw {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.sphere?.dispose();
   }
 }
 
@@ -2313,6 +2412,11 @@ class MarkDraw implements Draw {
     this.lines.geometry = g;
   }
 
+  testDepth(on: boolean): void {
+    (this.lines.material as THREE.LineBasicMaterial).depthTest = on;
+    if (this.plane !== null) this.plane.mesh.material.depthTest = on;
+  }
+
   layout(box: THREE.Box3, cam: Camera, stretch = new THREE.Vector3(1, 1, 1)): void {
     if (this.follows || this.box !== null) return;
     const center = box.getCenter(new THREE.Vector3());
@@ -2472,6 +2576,8 @@ class PanelRender {
   board = false;
   readonly keptViews = new Map<string, KeptView>();
   transition: Transition | null = null;
+  trueSize = false;
+  depthTested = false;
 
   constructor(id: string) {
     this.id = id;
@@ -2483,6 +2589,20 @@ class PanelRender {
 }
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
+
+function testLiveDepth(p: PanelRender): void {
+  const on = p.trueSize;
+  p.depthTested = on;
+  for (const d of p.draws.values()) {
+    if (d instanceof BodyDraw) d.testTrailDepth(on);
+    else if (d instanceof MarkDraw) d.testDepth(on);
+    else if (d instanceof TrajectoryDraw && d.group.parent === p.scene)
+      d.group.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (m !== undefined) for (const x of Array.isArray(m) ? m : [m]) x.depthTest = on;
+      });
+  }
+}
 
 function zoomPastHome(p: PanelRender): number {
   const cam = p.camera;
@@ -3057,7 +3177,7 @@ export class PanelAreaRenderer implements ContextHolder {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${lp.set?.id ?? ''}\0${plan.display}\0${JSON.stringify(lp.layer)}\0${color}\0${theme}`;
         } else if (lp.kind === 'morph' || lp.kind === 'surface') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
-        } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}`;
+        } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}`;
         else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
         keep.add(lp.index);
         const old = p.draws.get(lp.index);
@@ -3119,6 +3239,7 @@ export class PanelAreaRenderer implements ContextHolder {
       (inStaticRun ? p.staticScene : p.scene).add(d.group);
       if (inStaticRun) keys.push(d.key);
     }
+    p.trueSize = [...p.draws.values()].some((d) => d instanceof BodyDraw && d.trueSize);
     const staticKey = keys.join('\n');
     if (staticKey !== p.staticKey) {
       p.staticKey = staticKey;
@@ -3276,7 +3397,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.autoRotate(p, q);
       this.follow(p);
       this.runTransition(p);
-      for (const d of p.draws.values()) if (d instanceof BodyDraw) d.clip(p.drawn);
+      for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
       for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
       const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
@@ -3303,7 +3424,9 @@ export class PanelAreaRenderer implements ContextHolder {
       const y = h - rect.y - rect.h;
       gl.setViewport(rect.x, y, rect.w, rect.h);
       gl.setScissor(rect.x, y, rect.w, rect.h);
+      if (p.trueSize || p.depthTested) testLiveDepth(p);
       this.drawStatic(p);
+      if (p.trueSize) gl.clearDepth();
       gl.render(p.scene, p.drawn);
       this.placeLabels(p);
     }
@@ -3361,13 +3484,14 @@ export class PanelAreaRenderer implements ContextHolder {
           ticksAndTitles.push(add(title, tip, 4, Math.abs(tip.clone().multiply(k).normalize().dot(sight)) > 0.99));
         });
       } else if (d instanceof BodyDraw && d.label !== null && d.at !== null && d.group.visible) {
-        const item = add(d.label, d.at, d.size / 2 + 3, false);
-        const r = d.size / 2;
+        const r = d.extent;
+        const item = add(d.label, d.at, r + 3, d.covers);
         const cx = item.x - r - 3;
-        const disc = item.hidden ? null : [cx - r, item.y - r, cx + r, item.y + r];
-        if (bars !== null && labelOver(item, bars)) {
+        const disc = (d.trueSize ? d.covers : item.hidden) ? null : [cx - r, item.y - r, cx + r, item.y + r];
+        const outside = d.trueSize && !d.covers && (item.hidden || labelBox(item)[2] > ox + p.rect.w);
+        if (outside || (bars !== null && labelOver(item, bars))) {
           items.pop();
-          const left = add(d.label, d.at, -(d.size / 2 + 3), false);
+          const left = add(d.label, d.at, -(r + 3), d.covers);
           left.align = 'end';
           bodies.push({ item: left, disc, draw: d, index });
         } else bodies.push({ item, disc, draw: d, index });
@@ -3379,7 +3503,7 @@ export class PanelAreaRenderer implements ContextHolder {
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
     const shown: (readonly number[])[] = [];
     const above: (readonly number[])[] = [];
-    for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.size - a.draw.size || a.index - b.index)) {
+    for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.extent - a.draw.extent || a.index - b.index)) {
       const box = labelBox(item);
       const clear = draw.collided ? LABEL_REVEAL_HYSTERESIS : 0;
       draw.collided = !item.hidden && (shown.some((s) => boxesOverlap(box, s, clear)) || above.some((s) => boxesOverlap(box, s, clear)));

@@ -367,7 +367,7 @@
       }
     },
     "body": {
-      "description": "A body is a named point, e.g. a primary of the three-body problem, without a radius or a shape. (rule `body`)",
+      "description": "A body is a named point, e.g. a primary of the three-body problem. With a radius, it is also a sphere. (rules `body` and `body-radius`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -394,6 +394,58 @@
         "image": {
           "description": "A uint8 array of the data container with this name holds a PNG, JPEG, or WebP image, which is drawn in place of the disc of the body.",
           "$ref": "#/$defs/name"
+        },
+        "radius": {
+          "description": "The radius of the sphere of the body is given in the length unit of the frame of the body. (rule `body-radius`)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "texture": {
+          "description": "A uint8 array of the data container with this name holds an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)",
+          "$ref": "#/$defs/name"
+        },
+        "rings": {
+          "description": "The rings of the body lie in the xy plane of its frame. (rule `body-radius`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inner",
+            "outer",
+            "texture"
+          ],
+          "properties": {
+            "inner": {
+              "description": "The radius of the inner edge is given in the length unit of the frame of the body.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "outer": {
+              "description": "The radius of the outer edge is given in the length unit of the frame of the body, and it is larger than the inner radius.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "texture": {
+              "description": "A uint8 array of the data container with this name holds a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.",
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        "portrait": {
+          "description": "The point of the surface at the center of the portrait, i.e. of the body drawn under a 2d camera, is given by its longitude and latitude. (rule `true-size`)",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "longitude": {
+              "description": "The longitude is given in radians, east positive, and it is 0 by default.",
+              "type": "number"
+            },
+            "latitude": {
+              "description": "The latitude is given in radians, north positive, and it is 0 by default.",
+              "type": "number",
+              "minimum": -1.5707963267948966,
+              "maximum": 1.5707963267948966
+            }
+          }
         }
       }
     },
@@ -1587,6 +1639,10 @@
               "description": "The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.",
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "true_size": {
+              "description": "With true_size, the body is drawn at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)",
+              "type": "boolean"
             },
             "visible": {
               "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",

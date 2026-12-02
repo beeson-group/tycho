@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,23 +109,33 @@ function sceneBoxes(slides: Record<string, any>[]): Map<number, { width: number;
   return boxes;
 }
 
-async function stageDeckForChrome(projectDir: string, html: string, tex: string | null, overlays: Record<string, string>): Promise<{ dir: string; deck: string; cleanup: () => void }> {
+function linkOrCopy(target: string, path: string, log: (message: string) => void): void {
+  try {
+    symlinkSync(target, path);
+    return;
+  } catch (e) {
+    log(`export staging: could not link ${target}, copying it instead: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    cpSync(target, path, { recursive: true });
+  } catch (e) {
+    log(`export staging: could not copy ${target}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+async function stageDeckForChrome(projectDir: string, html: string, tex: string | null, overlays: Record<string, string>, log: (message: string) => void): Promise<{ dir: string; deck: string; cleanup: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), 'slides-export-stage-'));
   for (const entry of readdirSync(projectDir)) {
     if (entry.startsWith('.') || entry === 'index.html' || entry === 'tex.js' || entry === 'project.json') continue;
-    try {
-      symlinkSync(join(projectDir, entry), join(dir, entry));
-    } catch {}
+    linkOrCopy(join(projectDir, entry), join(dir, entry), log);
   }
   for (const [mount, target] of Object.entries(overlays)) {
-    if (!existsSync(join(dir, mount)) && existsSync(target)) {
-      symlinkSync(target, join(dir, mount));
-    }
+    if (!existsSync(join(dir, mount)) && existsSync(target)) linkOrCopy(target, join(dir, mount), log);
   }
   const deck = join(dir, 'index.html');
   writeFileSync(deck, html, 'utf8');
   if (tex !== null) writeFileSync(join(dir, 'tex.js'), tex, 'utf8');
-  else if (existsSync(join(projectDir, 'tex.js'))) symlinkSync(join(projectDir, 'tex.js'), join(dir, 'tex.js'));
+  else if (existsSync(join(projectDir, 'tex.js'))) linkOrCopy(join(projectDir, 'tex.js'), join(dir, 'tex.js'), log);
   return { dir, deck, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -170,6 +180,12 @@ export class ExportQueue {
 
   async drain(): Promise<void> {
     this.closed = true;
+    const pending = this.queue.splice(0);
+    await Promise.all(
+      pending.map((task) =>
+        this.store.updateExportJob(task.job.id, { status: 'failed', progress: 0, error: 'Server shutting down' }).catch((e: unknown) => this.log(`export ${task.job.id}: could not mark it failed: ${e instanceof Error ? e.message : String(e)}`)),
+      ),
+    );
     await Promise.all([...this.activePromise]);
   }
 
@@ -216,7 +232,7 @@ export class ExportQueue {
         return;
       }
 
-      const staged = await stageDeckForChrome(root, html, tex, resolved.overlays);
+      const staged = await stageDeckForChrome(root, html, tex, resolved.overlays, this.log);
       try {
         if (job.format === 'pdf') {
           await this.store.updateExportJob(job.id, { status: 'running', progress: 30, message: `Rendering ${job.mode} mode PDF in Chrome` });

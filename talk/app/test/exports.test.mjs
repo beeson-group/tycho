@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
+import { ExportQueue } from '../server/exports.ts';
 import { startAppServer } from '../server/http.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -177,4 +178,35 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
   assert.equal(pdfLightBytes.subarray(0, 5).toString('utf8'), '%PDF-');
   assert.notEqual(pdfDarkBytes.compare(pdfLightBytes), 0);
   assert.equal(pptxBytes.subarray(0, 2).toString('utf8'), 'PK');
+});
+
+test('draining the export queue marks every queued job that has not started as failed', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-drain-test-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const updates = [];
+  let release;
+  const held = new Promise((r) => (release = r));
+  const store = {
+    async updateExportJob(id, patch) {
+      updates.push({ id, ...patch });
+      if (id === 'first' && patch.status === 'running') await held;
+    },
+  };
+  const pool = {
+    get() {
+      throw new Error('no project');
+    },
+  };
+  const queue = new ExportQueue({ dataDir, exportConcurrency: 1 }, store, pool);
+  const job = (id) => ({ job: { id, projectId: 'p', format: 'single', mode: 'dark' }, projectSlug: 'talk', themeVersion: 'current' });
+  queue.enqueue(job('first'));
+  queue.enqueue(job('second'));
+  const drained = queue.drain();
+  release();
+  await drained;
+  assert.deepEqual(
+    updates.filter((u) => u.id === 'second'),
+    [{ id: 'second', status: 'failed', progress: 0, error: 'Server shutting down' }],
+  );
+  assert.equal(updates.filter((u) => u.id === 'first').at(-1).status, 'failed');
 });

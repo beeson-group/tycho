@@ -37,7 +37,7 @@ export type ClientEvents = {
 };
 
 export type Hooks = {
-  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[]): Side | Promise<Side> | null;
+  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[], latest?: () => Whole | null): Side | Promise<Side> | null;
   ready?(text: string): boolean;
   held?(text: string): string[];
   defer?(): Promise<void> | null;
@@ -381,7 +381,7 @@ export class Client {
           sync.edit(text);
           stale = true;
         }
-        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox);
+        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox, () => this.fresh);
         if (side) {
           this.deciding = true;
           for (const fn of this.driveWaiters.splice(0)) fn();
@@ -400,7 +400,7 @@ export class Client {
           if (this.resync(text, v) !== null) stale = true;
         }
         if (this.inbox.length && this.merge(this.inbox.splice(0)) !== null) stale = true;
-        if (!stale) break;
+        if (!stale && !this.rewrites.length) break;
         read = sync.version;
         if (!(await this.applyMine())) break;
       }

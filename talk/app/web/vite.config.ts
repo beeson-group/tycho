@@ -1,12 +1,22 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const BRAND = ['favicon-32x32.png', 'favicon-192x192.png', 'apple-touch-icon-180x180.png'];
+
+const brandIcons = (): Plugin => ({
+  name: 'beeson-brand-icons',
+  generateBundle() {
+    for (const name of BRAND) this.emitFile({ type: 'asset', fileName: `brand/${name}`, source: readFileSync(resolve(here, '..', '..', 'brand', name)) });
+  },
+});
 
 export default defineConfig({
   root: here,
   publicDir: resolve(here, 'public'),
+  plugins: [brandIcons()],
   esbuild: {
     jsx: 'automatic',
   },

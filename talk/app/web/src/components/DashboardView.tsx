@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type PendingInvite, type Project, type User } from '../api.ts';
-import { getOfflineProjectIds, setProjectOffline } from '../offline.ts';
+import { api, copyText, type AppConfig, type PendingInvite, type Project, type User } from '../api.ts';
+import { getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 
 type Props = {
   user: User;
+  config: AppConfig;
   mode: 'dark' | 'light';
   onToggleMode: () => void;
   onOpenProject: (id: string) => void;
@@ -18,12 +19,14 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenAdmin, onLogout }: Props) {
+export function DashboardView({ user, config, mode, onToggleMode, onOpenProject, onOpenAdmin, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
   const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineProjectIds());
+  const [savingOffline, setSavingOffline] = useState<string | null>(null);
+  const [cliError, setCliError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showNew, setShowNew] = useState(false);
@@ -97,17 +100,27 @@ export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenA
   };
 
   const toggleOffline = async (projectId: string) => {
-    const next = await setProjectOffline(projectId, !offlineIds.has(projectId));
-    setOfflineIds(next);
+    setSavingOffline(projectId);
+    setError('');
+    try {
+      const answer = offlineIds.has(projectId) ? await removeProjectOffline(projectId) : await saveProjectOffline(projectId, config);
+      if (!answer.ok) setError(answer.error ?? 'The project could not be saved for offline use');
+    } finally {
+      setOfflineIds(getOfflineProjectIds());
+      setSavingOffline(null);
+    }
   };
 
   const openCliModal = async () => {
     setShowCli(true);
     setCreatedToken('');
+    setCliError('');
     try {
       const { tokens } = await api.listCliTokens();
       setCliTokens(tokens);
-    } catch {}
+    } catch (err) {
+      setCliError(err instanceof Error ? err.message : 'Could not load tokens');
+    }
   };
 
   const createToken = async (e: FormEvent) => {
@@ -119,14 +132,19 @@ export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenA
       const { tokens } = await api.listCliTokens();
       setCliTokens(tokens);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create token');
+      setCliError(err instanceof Error ? err.message : 'Could not create token');
     }
   };
 
   const revokeToken = async (id: string) => {
-    await api.revokeCliToken(id);
-    const { tokens } = await api.listCliTokens();
-    setCliTokens(tokens);
+    setCliError('');
+    try {
+      await api.revokeCliToken(id);
+      const { tokens } = await api.listCliTokens();
+      setCliTokens(tokens);
+    } catch (err) {
+      setCliError(err instanceof Error ? err.message : 'Could not revoke the token');
+    }
   };
 
   return (
@@ -220,8 +238,8 @@ export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenA
                   <a className="btn sm" href={`/p/${encodeURIComponent(p.id)}/index.html`} target="_blank" rel="noreferrer">
                     Present
                   </a>
-                  <button type="button" className="btn sm" onClick={() => toggleOffline(p.id)}>
-                    {offline ? 'Remove offline' : 'Available offline'}
+                  <button type="button" className="btn sm" disabled={savingOffline !== null} onClick={() => void toggleOffline(p.id)}>
+                    {savingOffline === p.id ? 'Saving…' : offline ? 'Remove offline' : 'Save for offline'}
                   </button>
                   <button type="button" className="btn sm" onClick={() => duplicate(p)}>
                     Duplicate
@@ -294,12 +312,13 @@ export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenA
                 </div>
                 <div className="row">
                   <input className="field mono" readOnly value={createdToken} />
-                  <button type="button" className="btn sm" onClick={() => void navigator.clipboard?.writeText(createdToken)}>
+                  <button type="button" className="btn sm" onClick={() => void copyText(createdToken).catch((err: Error) => setCliError(err.message))}>
                     Copy
                   </button>
                 </div>
               </div>
             )}
+            {cliError && <div className="error-line">{cliError}</div>}
             <div className="stack">
               {cliTokens.map((t) => (
                 <div className="row" key={t.id} style={{ justifyContent: 'space-between' }}>
@@ -307,7 +326,7 @@ export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenA
                     <strong>{t.name}</strong> {t.revoked && <span className="chip warn">revoked</span>}
                   </div>
                   {!t.revoked && (
-                    <button type="button" className="btn danger sm" onClick={() => revokeToken(t.id)}>
+                    <button type="button" className="btn danger sm" onClick={() => void revokeToken(t.id)}>
                       Revoke
                     </button>
                   )}

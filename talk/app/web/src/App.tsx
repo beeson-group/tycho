@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { api, type AppConfig, type User } from './api.ts';
+import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
 import { AdminView } from './components/AdminView.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
+import { bindAccountCache, clearAccountCaches } from './offline.ts';
 
 type Route = { name: 'dashboard' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 
@@ -19,6 +20,8 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [offline, setOffline] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<'dark' | 'light'>(() => (localStorage.getItem('beeson-app-mode') === 'light' ? 'light' : 'dark'));
 
   useEffect(() => {
@@ -33,20 +36,57 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void Promise.all([api.config(), api.me()])
-      .then(([cfg, me]) => {
-        setConfig(cfg);
-        setUser(me.user);
-      })
-      .catch(() => {
+    setOffline(false);
+    void api.config().then(setConfig, () => setOffline(true));
+    void api.me().then(
+      (me) => setUser(me.user),
+      (err: unknown) => {
+        if (err instanceof HttpError) setUser(null);
+        else setOffline(true);
+      },
+    );
+  }, [attempt]);
+
+  useEffect(() => {
+    if (user) void bindAccountCache(user.id);
+  }, [user?.id]);
+
+  useEffect(
+    () =>
+      onUnauthorized(() => {
+        void clearAccountCaches();
+        setUser(null);
+      }),
+    [],
+  );
+
+  const signOut = () => {
+    void api
+      .logout()
+      .catch(() => {})
+      .finally(() => {
+        void clearAccountCaches();
         setUser(null);
       });
-  }, []);
+  };
 
   const navigate = (path: string) => {
     window.history.pushState(null, '', path);
     setRoute(parseRoute(path));
   };
+
+  if (offline && (user === undefined || !config)) {
+    return (
+      <div className="login-wrap">
+        <div className="stack" style={{ alignItems: 'center' }}>
+          <p className="muted">Beeson Slides cannot reach the server. Signing in needs the network.</p>
+          <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (user === undefined || !config) {
     return (
@@ -76,17 +116,18 @@ export function App() {
   }
 
   if (route.name === 'project') {
-    return <WorkspaceView projectId={route.id} onBack={() => navigate('/')} />;
+    return <WorkspaceView projectId={route.id} config={config} onBack={() => navigate('/')} />;
   }
 
   return (
     <DashboardView
       user={user}
+      config={config}
       mode={mode}
       onToggleMode={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}
       onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)}
       onOpenAdmin={() => navigate('/admin')}
-      onLogout={() => void api.logout().then(() => setUser(null))}
+      onLogout={signOut}
     />
   );
 }

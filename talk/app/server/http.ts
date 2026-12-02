@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
@@ -176,6 +176,8 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
   createReadStream(target).pipe(res);
   return true;
 }
+
+const fileVersion = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
 
 export async function startAppServer(
   config: ServerConfig,
@@ -653,6 +655,13 @@ export async function startAppServer(
           return;
         }
         if (method === 'GET') {
+          if (normalizeRelPath(relPath) === 'index.html') {
+            await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
+              const text = session!.authority.text;
+              writeJson(res, 200, { path: 'index.html', isText: true, size: Buffer.byteLength(text), text, version: String(session!.authority.version) });
+            });
+            return;
+          }
           const found = await readProjectFile(dir, relPath, JSON_MAX);
           if (!found) {
             writeJson(res, 404, { error: 'file not found' });
@@ -662,6 +671,7 @@ export async function startAppServer(
             path: relPath,
             isText: found.isText,
             size: found.bytes.length,
+            version: fileVersion(found.bytes),
             ...(found.isText ? { text: found.bytes.toString('utf8') } : { base64: found.bytes.toString('base64') }),
           });
           return;
@@ -672,7 +682,17 @@ export async function startAppServer(
             return;
           }
           const bytes = await readBody(req, config.uploadMaxBytes);
-          await withProject(res, auth.tokenHash, access, canEdit, normalizeRelPath(relPath) === 'index.html', async (_again, session) => {
+          const isDeck = normalizeRelPath(relPath) === 'index.html';
+          const expected = typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : null;
+          await withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
+            if (expected !== null) {
+              const found = isDeck ? null : await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null);
+              const actual = isDeck && session ? String(session.authority.version) : found ? fileVersion(found.bytes) : '';
+              if (actual !== expected) {
+                writeJson(res, 412, { error: 'the file changed since it was opened, open it again' });
+                return;
+              }
+            }
             const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, 200, result);

@@ -1,72 +1,378 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { conflictGroups, resolvePerConflict, wholeTags } from '../../src/session/client/conflicts.ts';
+import { balanced } from '../../src/editor/merge.ts';
+import { conflictGroups, decide, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const ORIGIN = 'https://slides.test';
 
-test('built PWA shell, manifest, service worker, and SPA routes are served cleanly', async (t) => {
+async function boot(t, extra = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-pwa-test-'));
-  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 });
+  const config = loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0, ...extra });
   const running = await startAppServer(config, { log: () => {} });
   t.after(async () => {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });
   });
+  return running;
+}
 
-  const rootRes = await fetch(`${running.url}/`);
-  assert.equal(rootRes.status, 200);
-  const rootHtml = await rootRes.text();
+async function call(base, path, { method = 'GET', cookie, body, headers = {} } = {}) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    redirect: 'manual',
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      ...(method === 'GET' ? {} : { origin: base, 'x-slides-app': '1' }),
+      ...(body !== undefined && typeof body !== 'string' ? { 'content-type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = text;
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  return { status: res.status, data, headers: res.headers, setCookie: res.headers.getSetCookie?.() ?? [] };
+}
+
+async function signIn(base, login) {
+  const res = await call(base, '/api/auth/dev-login', { method: 'POST', body: { login, name: login, isOrgMember: true } });
+  return res.setCookie.find((c) => c.startsWith('slides_session=')).split(';')[0];
+}
+
+test('built PWA shell, manifest icons, service worker, config, and SPA routes are served cleanly', async (t) => {
+  const running = await boot(t);
+  const rootHtml = await (await fetch(`${running.url}/`)).text();
   assert.match(rootHtml, /Beeson Slides/);
   assert.match(rootHtml, /manifest\.webmanifest/);
 
-  const manifestRes = await fetch(`${running.url}/manifest.webmanifest`);
-  assert.equal(manifestRes.status, 200);
-  const manifest = await manifestRes.json();
+  const manifest = await (await fetch(`${running.url}/manifest.webmanifest`)).json();
   assert.equal(manifest.display, 'standalone');
+  const sizes = manifest.icons.map((i) => i.sizes);
+  assert.ok(sizes.includes('192x192') && sizes.includes('32x32'));
+  for (const icon of manifest.icons) {
+    const res = await fetch(`${running.url}${icon.src}`);
+    assert.equal(res.status, 200, icon.src);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+  }
 
-  const swRes = await fetch(`${running.url}/sw.js`);
-  assert.equal(swRes.status, 200);
-  const swText = await swRes.text();
-  assert.match(swText, /CACHE_PROJECT/);
+  const swText = await (await fetch(`${running.url}/sw.js`)).text();
+  assert.match(swText, /PREFETCH_PROJECT/);
 
-  const spaRes = await fetch(`${running.url}/project/example-id`);
-  assert.equal(spaRes.status, 200);
-  assert.match(await spaRes.text(), /<div id="root"><\/div>/);
+  const config = await (await fetch(`${running.url}/api/config`)).json();
+  assert.equal(config.deckOrigin, null);
+
+  const spa = await fetch(`${running.url}/project/example-id`);
+  assert.match(await spa.text(), /<div id="root"><\/div>/);
 });
+
+test('file reads carry a version, and writes with a stale version are refused instead of overwriting', async (t) => {
+  const running = await boot(t);
+  const base = running.url;
+  const cookie = await signIn(base, 'claudio');
+  const created = await call(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Versions', kind: 'talk' } });
+  const id = created.data.project.id;
+
+  const first = await call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\a}{1}\n' });
+  assert.equal(first.status, 200);
+  const read = await call(base, `/api/projects/${id}/files/preamble.tex`, { cookie });
+  assert.ok(read.data.version);
+  const other = await call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\b}{2}\n' });
+  assert.equal(other.status, 200);
+  const stale = await call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: 'mine', headers: { 'if-match': read.data.version } });
+  assert.equal(stale.status, 412);
+  assert.match((await call(base, `/api/projects/${id}/files/preamble.tex`, { cookie })).data.text, /\\b/);
+
+  const deck = await call(base, `/api/projects/${id}/files/index.html`, { cookie });
+  assert.ok(deck.data.version);
+  const edited = deck.data.text.replace('</section>', '<p>First</p></section>');
+  const ok = await call(base, `/api/projects/${id}/files/index.html`, { method: 'PUT', cookie, body: edited, headers: { 'if-match': deck.data.version } });
+  assert.equal(ok.status, 200);
+  const late = await call(base, `/api/projects/${id}/files/index.html`, { method: 'PUT', cookie, body: deck.data.text, headers: { 'if-match': deck.data.version } });
+  assert.equal(late.status, 412);
+  assert.match((await call(base, `/api/projects/${id}/files/index.html`, { cookie })).data.text, /<p>First<\/p>/);
+
+  const ticket = await call(base, `/api/projects/${id}/ticket`, { method: 'POST', cookie });
+  assert.equal(ticket.status, 200);
+  assert.match(ticket.data.launchUrl, new RegExp(`/p/${id}/\\.auth\\?ticket=`));
+});
+
+const fakeClient = { shell: { slidesAt: () => [1] } };
 
 test('per-conflict three-way merge supports mine, theirs, and both independently while auto-merging clean edits', () => {
   const base = '<section>\n<h2>First</h2>\n<p>Alpha</p>\n<p>Beta</p>\n<p>Gamma</p>\n</section>';
   const mine = '<section>\n<h2>Mine</h2>\n<p>One</p>\n<p>Beta</p>\n<p>Gamma-ours</p>\n</section>';
   const theirs = '<section>\n<h2>Theirs</h2>\n<p>Two</p>\n<p>Beta-clean</p>\n<p>Gamma</p>\n</section>';
-  const fakeClient = { shell: { slidesAt: () => [1] } };
   const groups = conflictGroups(fakeClient, base, mine, theirs);
   assert.equal(groups.length, 2);
-
   const mixed = resolvePerConflict(base, mine, theirs, groups, ['theirs', 'both']);
   assert.ok(mixed.includes('<h2>Theirs</h2>'));
   assert.ok(mixed.includes('Two') && mixed.includes('One'));
   assert.ok(mixed.includes('<p>Beta-clean</p>'));
   assert.ok(mixed.includes('<p>Gamma-ours</p>'));
+  assert.ok(balanced(mixed));
 });
 
-test('keep both falls back to mine when a conflicting fragment splits a tag', () => {
-  assert.ok(wholeTags('<p class="a>b">One</p>'));
-  assert.ok(wholeTags('plain text'));
-  assert.ok(!wholeTags('p class="m">M'));
-  assert.ok(!wholeTags('<p class="m"'));
-  assert.ok(!wholeTags('M</p'));
+test('keep both widens to the enclosing element instead of producing unbalanced markup', () => {
+  const base = '<div class="slides">\n<section>\n<p><em>Alpha</em></p>\n</section>\n</div>';
+  const mine = '<div class="slides">\n<section>\n<p>Alpha <em>Beta</em></p>\n</section>\n</div>';
+  const theirs = '<div class="slides">\n<section>\n<p><strong>Alpha</strong> <em>Beta</em></p>\n</section>\n</div>';
+  const groups = conflictGroups(fakeClient, base, mine, theirs);
+  assert.equal(groups.length, 1);
+  assert.ok(groups[0].both);
+  const out = resolvePerConflict(base, mine, theirs, groups, ['both']);
+  assert.ok(balanced(out), out);
+  assert.ok(out.includes('<p><strong>Alpha</strong> <em>Beta</em></p>\n<p>Alpha <em>Beta</em></p>'), out);
+  assert.ok(out.startsWith('<div class="slides">\n<section>\n') && out.endsWith('\n</section>\n</div>'));
+});
 
-  const base = '<div><p>A</p></div>';
-  const at = base.indexOf('p>A');
+test('keep both is refused and falls back to mine where no balanced region exists', () => {
+  assert.ok(wholeTags('<p class="a>b">One</p>'));
+  assert.ok(!wholeTags('p class="m">M'));
+  const base = '<p>Alpha\n';
+  const mine = '<p>Beta\n';
+  const theirs = '<p>Gamma\n';
+  const groups = conflictGroups(fakeClient, base, mine, theirs);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].both, null);
+  assert.equal(resolvePerConflict(base, mine, theirs, groups, ['both']), mine);
+
+  const at = '<div><p>A</p></div>'.indexOf('p>A');
   const ours = { start: at, end: at + 3, text: 'p class="m">M' };
-  const theirs = { start: at, end: at + 3, text: 'p class="t">T' };
-  const mine = base.slice(0, at) + ours.text + base.slice(at + 3);
-  const other = base.slice(0, at) + theirs.text + base.slice(at + 3);
-  const groups = [{ start: at, end: at + 3, ours: [ours], theirs: [theirs], slide: 1, mineText: '', theirsText: '', removed: false }];
-  assert.equal(resolvePerConflict(base, mine, other, groups, ['both']), '<div><p class="m">M</p></div>');
+  const other = { start: at, end: at + 3, text: 'p class="t">T' };
+  const split = [{ start: at, end: at + 3, ours: [ours], theirs: [other], slide: 1, mineText: '', theirsText: '', removed: false }];
+  const b = '<div><p>A</p></div>';
+  assert.equal(resolvePerConflict(b, b.slice(0, at) + ours.text + b.slice(at + 3), b.slice(0, at) + other.text + b.slice(at + 3), split, ['both']), '<div><p class="m">M</p></div>');
+});
+
+function dialogClient(answers, log = []) {
+  globalThis.document ??= fakeDocument();
+  return {
+    managed: true,
+    ended: false,
+    on: () => () => {},
+    shell: {
+      slidesAt: () => [1],
+      onSlides: () => '',
+      download: () => {},
+      dialog: (options) => {
+        log.push(options);
+        return { el: { remove() {} }, close() {}, open: async () => answers.shift() ?? 'ours' };
+      },
+    },
+  };
+}
+
+function fakeDocument() {
+  const element = () => ({ className: '', textContent: '', title: '', disabled: false, type: '', id: '', append() {}, setAttribute() {}, addEventListener() {} });
+  return { createElement: element, getElementById: () => null, head: { append() {} } };
+}
+
+test('the draft is set aside before the choices apply, and a failed snapshot applies nothing', async (t) => {
+  const saved = snapshots.setAside;
+  t.after(() => (snapshots.setAside = saved));
+  const base = '<h2>Base</h2>\n<p>x</p>';
+  const draft = '<h2>Draft</h2>\n<p>x</p>';
+  const theirs = '<h2>Server</h2>\n<p>x</p>';
+  const order = [];
+  snapshots.setAside = async (text) => {
+    order.push(`aside:${text}`);
+    await new Promise((done) => setTimeout(done, 20));
+    order.push('saved');
+    return { id: 'a' };
+  };
+  const out = await decide(dialogClient(['theirs']), base, draft, theirs, () => theirs);
+  order.push('applied');
+  assert.deepEqual(order, [`aside:${draft}`, 'saved', 'applied']);
+  assert.equal(out.choice.side, 'theirs');
+  assert.equal(out.text, theirs);
+
+  snapshots.setAside = async () => {
+    throw new Error('offline');
+  };
+  assert.equal(await decide(dialogClient(['theirs', 'close']), base, draft, theirs, () => theirs), null);
+});
+
+test('an edit that arrives while the dialog is open and overlaps a choice prompts again instead of being dropped', async (t) => {
+  const saved = snapshots.setAside;
+  t.after(() => (snapshots.setAside = saved));
+  snapshots.setAside = async () => ({ id: 'a' });
+  const base = '<h2>Base</h2>\n<p>x</p>';
+  const draft = '<h2>Draft</h2>\n<p>x</p>';
+  const shown = '<h2>Server</h2>\n<p>x</p>';
+  const later = '<h2>Later</h2>\n<p>x</p>';
+  const dialogs = [];
+  const out = await decide(dialogClient(['ours', 'theirs'], dialogs), base, draft, shown, () => later);
+  assert.equal(dialogs.length, 2);
+  assert.equal(out.text, later);
+
+  const clean = '<h2>Server</h2>\n<p>y</p>';
+  const once = [];
+  const merged = await decide(dialogClient(['ours'], once), base, draft, shown, () => clean);
+  assert.equal(once.length, 1);
+  assert.equal(merged.text, '<h2>Draft</h2>\n<p>y</p>');
+  assert.equal(merged.again, true);
+
+  assert.deepEqual(rebaseChoice(shown, draft, later), { text: draft, clashes: 1 });
+  assert.equal(rebaseChoice(shown, draft, clean).clashes, 0);
+});
+
+class FakeCache {
+  constructor() {
+    this.map = new Map();
+  }
+  key(r) {
+    return new URL(typeof r === 'string' ? r : r.url, ORIGIN).href;
+  }
+  async match(r) {
+    const hit = this.map.get(this.key(r));
+    return hit ? hit.clone() : undefined;
+  }
+  async put(r, res) {
+    this.map.set(this.key(r), res);
+  }
+  async delete(r) {
+    return this.map.delete(this.key(r));
+  }
+  async keys() {
+    return [...this.map.keys()].map((u) => new Request(u));
+  }
+}
+
+class BasicResponse extends Response {
+  get type() {
+    return 'basic';
+  }
+  clone() {
+    const copy = super.clone();
+    Object.defineProperty(copy, 'type', { value: 'basic' });
+    return copy;
+  }
+}
+
+function serviceWorker(routes) {
+  const store = new Map();
+  const handlers = {};
+  const fetched = [];
+  const caches = {
+    open: async (name) => {
+      if (!store.has(name)) store.set(name, new FakeCache());
+      return store.get(name);
+    },
+    keys: async () => [...store.keys()],
+    delete: async (name) => store.delete(name),
+  };
+  const fetch = async (input) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, ORIGIN);
+    fetched.push(url.pathname + url.search);
+    const route = routes[url.pathname + url.search] ?? routes[url.pathname];
+    if (!route) throw new TypeError('network down');
+    if (route instanceof Error) throw route;
+    return new BasicResponse(route.body ?? 'ok', { status: route.status ?? 200, headers: route.headers ?? {} });
+  };
+  const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
+  const context = vm.createContext({ self, caches, fetch, Response, Request, URL, Headers, console, setTimeout });
+  vm.runInContext(readFileSync(join(REPO_ROOT, 'app', 'web', 'public', 'sw.js'), 'utf8'), context);
+  async function dispatch(type, extra = {}) {
+    const waits = [];
+    let responded = null;
+    const event = { ...extra, waitUntil: (p) => waits.push(p), respondWith: (p) => (responded = p) };
+    handlers[type](event);
+    const response = responded ? await responded.catch((e) => e) : null;
+    await Promise.all(waits);
+    return { response, responded: !!responded };
+  }
+  return {
+    store,
+    fetched,
+    routes,
+    dispatch,
+    message: async (data) => {
+      const answers = [];
+      await dispatch('message', { data, origin: ORIGIN, ports: [{ postMessage: (v) => answers.push(v) }] });
+      return JSON.parse(JSON.stringify(answers[0]));
+    },
+    get: (path) => dispatch('fetch', { request: new Request(`${ORIGIN}${path}`) }),
+  };
+}
+
+test('the service worker keeps public shell and config apart from account caches, and clears them on sign-out', async () => {
+  const sw = serviceWorker({
+    '/': { body: '<html></html>', headers: { 'Content-Type': 'text/html' } },
+    '/index.html': { body: '<html></html>', headers: { 'Content-Type': 'text/html' } },
+    '/manifest.webmanifest': { body: '{}' },
+    '/api/config': { body: '{"deckOrigin":null}' },
+    '/api/projects': { body: '{"projects":[1]}' },
+    '/api/auth/me': { body: '{"user":{"id":"u"}}' },
+  });
+  sw.store.set('beeson-slides-projects-v1', new FakeCache());
+  sw.store.set('someone-elses-cache', new FakeCache());
+  await sw.dispatch('install');
+  await sw.dispatch('activate');
+  assert.deepEqual([...sw.store.keys()].sort(), ['beeson-slides-shell-v2', 'someone-elses-cache']);
+  assert.ok(await sw.store.get('beeson-slides-shell-v2').match('/api/config'));
+
+  delete sw.routes['/api/config'];
+  const offlineConfig = await sw.get('/api/config');
+  assert.equal(await offlineConfig.response.text(), '{"deckOrigin":null}');
+
+  assert.equal((await sw.get('/api/auth/me')).responded, false);
+  assert.equal((await sw.get('/s/token/index.html')).responded, false);
+  assert.equal((await sw.get('/p/x/.session/events')).responded, false);
+
+  assert.deepEqual(await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' }), { ok: true });
+  await sw.get('/api/projects');
+  const first = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
+  assert.ok(await first.match('/api/projects'));
+
+  delete sw.routes['/api/projects'];
+  assert.equal(await (await sw.get('/api/projects')).response.text(), '{"projects":[1]}');
+
+  sw.routes['/api/projects'] = { status: 401, body: '{}' };
+  await sw.get('/api/projects');
+  assert.equal(await first.match('/api/projects'), undefined);
+
+  await sw.message({ type: 'SET_USER', key: 'bbbbbbbbbbbbbbbb' });
+  assert.ok(!sw.store.has('beeson-slides-user-aaaaaaaaaaaaaaaa-v2'));
+  assert.ok(sw.store.has('beeson-slides-user-bbbbbbbbbbbbbbbb-v2'));
+  await sw.message({ type: 'CLEAR_USER_CACHES' });
+  assert.deepEqual([...sw.store.keys()].filter((k) => k.startsWith('beeson-slides-user-')), []);
+});
+
+test('offline prefetch takes only paths of its project, skips no-store answers, answers after caching, and keeps four projects', async () => {
+  const routes = {};
+  for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+    routes[`/p/${id}/theme/beeson.css`] = { body: 'css' };
+    routes[`/p/${id}/index.html`] = { body: 'deck', headers: { 'Cache-Control': 'no-store' } };
+  }
+  routes['/p/p2/theme/beeson.css'] = { body: 'css' };
+  const sw = serviceWorker(routes);
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
+
+  const answer = await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/beeson.css', '/p/p1/index.html', 'https://evil.test/p/p1/x.js', '//evil.test/x', '/p/p2/theme/beeson.css', '/api/admin/users'] });
+  assert.deepEqual(answer, { ok: true, count: 1 });
+  assert.ok(await cache.match('/p/p1/theme/beeson.css'));
+  assert.equal(await cache.match('/p/p1/index.html'), undefined);
+  assert.ok(!sw.fetched.some((u) => u.includes('evil') || u.includes('/p/p2/') || u.includes('/api/admin')));
+
+  const broken = await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/missing.png'] });
+  assert.equal(broken.ok, false);
+
+  for (const id of ['p2', 'p3', 'p4', 'p5']) await sw.message({ type: 'PREFETCH_PROJECT', projectId: id, urls: [`/p/${id}/theme/beeson.css`] });
+  assert.equal(await cache.match('/p/p1/theme/beeson.css'), undefined);
+  assert.ok(await cache.match('/p/p5/theme/beeson.css'));
+
+  delete sw.routes['/p/p5/theme/beeson.css'];
+  assert.equal(await (await sw.get('/p/p5/theme/beeson.css')).response.text(), 'css');
+  await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p5' });
+  assert.equal(await cache.match('/p/p5/theme/beeson.css'), undefined);
 });

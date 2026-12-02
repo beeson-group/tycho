@@ -348,9 +348,15 @@ export function install(client: Client): void {
   button.setAttribute('aria-haspopup', 'dialog');
   button.title = 'Share the link of the session';
   if (client.managed && window.parent === window) button.hidden = true;
+  let parentOrigin: string | null = null;
+  if (window.parent !== window) {
+    window.addEventListener('message', (ev) => {
+      if (ev.source === window.parent && (ev.data as { type?: unknown } | null)?.type === 'slides:parent') parentOrigin = ev.origin;
+    });
+  }
   button.addEventListener('click', () => {
     if (client.managed) {
-      if (window.parent !== window) window.parent.postMessage({ type: 'slides:share' }, location.origin);
+      if (window.parent !== window) window.parent.postMessage({ type: 'slides:share' }, parentOrigin ?? location.origin);
       return;
     }
     openShare(client);

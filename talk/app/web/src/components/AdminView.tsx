@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Project, type User } from '../api.ts';
+import { api, copyText, type Project, type User } from '../api.ts';
 
 type Props = {
   onBack: () => void;
@@ -182,7 +182,7 @@ export function AdminView({ onBack, onOpenProject }: Props) {
               <div>
                 <strong className="mono">@{a.login}</strong> {a.note && <span className="muted">· {a.note}</span>}
               </div>
-              <button type="button" className="btn danger sm" onClick={() => void api.adminRemoveAllowlist(a.id).then(load)}>
+              <button type="button" className="btn danger sm" onClick={() => void api.adminRemoveAllowlist(a.id).then(load, (err: Error) => setError(err.message || 'Could not remove the login'))}>
                 Remove
               </button>
             </div>
@@ -204,7 +204,7 @@ export function AdminView({ onBack, onOpenProject }: Props) {
         {lastInviteUrl && (
           <div className="row" style={{ marginBottom: 12 }}>
             <input className="field mono" style={{ flex: 1 }} readOnly value={lastInviteUrl} />
-            <button type="button" className="btn sm" onClick={() => void navigator.clipboard?.writeText(lastInviteUrl)}>
+            <button type="button" className="btn sm" onClick={() => void copyText(lastInviteUrl).catch((err: Error) => setError(err.message))}>
               Copy link
             </button>
           </div>
@@ -216,7 +216,7 @@ export function AdminView({ onBack, onOpenProject }: Props) {
                 {i.token.slice(0, 10)}… ({i.usedCount}/{i.maxUses}) {i.revoked && <span className="chip warn">revoked</span>}
               </div>
               {!i.revoked && (
-                <button type="button" className="btn danger sm" onClick={() => void api.adminRevokeInvite(i.id).then(load)}>
+                <button type="button" className="btn danger sm" onClick={() => void api.adminRevokeInvite(i.id).then(load, (err: Error) => setError(err.message || 'Could not revoke the invite'))}>
                   Revoke
                 </button>
               )}

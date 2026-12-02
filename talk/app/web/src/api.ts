@@ -58,6 +58,7 @@ export type AppConfig = {
   devAuth: boolean;
   currentThemeVersion: string;
   availableThemeVersions: string[];
+  deckOrigin: string | null;
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;
@@ -81,12 +82,30 @@ export type ExportJob = {
   updatedAt: number;
 };
 
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const unauthorized = new Set<() => void>();
+
+export function onUnauthorized(fn: () => void): () => void {
+  unauthorized.add(fn);
+  return () => unauthorized.delete(fn);
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
   const res = await fetch(path, {
     credentials: 'same-origin',
     ...init,
     headers: {
       ...(init.body && typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      ...(method === 'GET' || method === 'HEAD' ? {} : { 'X-Slides-App': '1' }),
       ...(init.headers ?? {}),
     },
   });
@@ -98,10 +117,20 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     data = { error: text };
   }
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/api/auth/')) for (const fn of unauthorized) fn();
     const msg = (data as { error?: string } | null)?.error || `Request failed (${res.status})`;
-    throw new Error(msg);
+    throw new HttpError(msg, res.status);
   }
   return data as T;
+}
+
+export async function copyText(text: string): Promise<void> {
+  if (!navigator.clipboard?.writeText) throw new Error('This browser does not allow copying here, select the text and copy it by hand');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    throw new Error('The text could not be copied, select it and copy it by hand');
+  }
 }
 
 export const api = {
@@ -145,7 +174,7 @@ export const api = {
     request<{ currentVersion: string; targetVersion: string; hits: { rule: string; count: number }[] }>(
       `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
     ),
-  runUpgrade: (projectId: string, targetVersion?: string) =>
+  runUpgrade: (projectId: string, targetVersion: string) =>
     request<{ previousVersion: string; themeVersion: string; hits: { rule: string; count: number }[]; texUpdated: boolean }>(
       `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
       { method: 'POST', body: JSON.stringify({ targetVersion }) },
@@ -154,14 +183,18 @@ export const api = {
   listFiles: (projectId: string) =>
     request<{ files: FileEntry[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
   readFile: (projectId: string, path: string) =>
-    request<{ path: string; isText: boolean; size: number; text?: string; base64?: string }>(
+    request<{ path: string; isText: boolean; size: number; version: string; text?: string; base64?: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
     ),
-  writeFile: (projectId: string, path: string, content: string | Blob) =>
+  writeFile: (projectId: string, path: string, content: string | Blob, expectedVersion?: string) =>
     request<{ ok: true; path: string; size: number }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
-      { method: 'PUT', body: content },
+      { method: 'PUT', body: content, headers: expectedVersion ? { 'If-Match': expectedVersion } : {} },
     ),
+  rawFileUrl: (projectId: string, path: string) =>
+    `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}?raw=1`,
+  createProjectTicket: (projectId: string) =>
+    request<{ ticket: string; launchUrl: string }>(`/api/projects/${encodeURIComponent(projectId)}/ticket`, { method: 'POST' }),
   renameFile: (projectId: string, from: string, to: string) =>
     request<{ ok: true; from: string; to: string }>(`/api/projects/${encodeURIComponent(projectId)}/files-rename`, {
       method: 'POST',

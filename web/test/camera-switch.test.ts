@@ -167,6 +167,23 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
     t.choose('xz');
     expect(length()).toBeCloseTo(Math.hypot(5, 1, 0) + Math.hypot(5, 1, 10), 4);
   });
+  it('keeps the draw of a trajectories layer with a dash or a fill through a switch that leaves what the draw holds as it is', () => {
+    const trajectories = ({ p }: ReturnType<typeof panel>) => [...p.draws.values()].find((d: object) => 'setPixels' in d);
+    // under an equal aspect, a dash is measured along the trajectory in three dimensions, whatever the camera
+    const dashed = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { dash: [4, 2] }));
+    const dash = trajectories(dashed);
+    for (const name of ['xz', '3d', 'yz', 'xy'] as const) {
+      dashed.choose(name);
+      expect(trajectories(dashed), name).toBe(dash);
+    }
+    // a fill is laid out in the plane xy under a 3d camera as well
+    const filled = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { fill: {} }));
+    const fillXy = trajectories(filled);
+    filled.choose('3d');
+    expect(trajectories(filled)).toBe(fillXy);
+    filled.choose('xz');
+    expect(trajectories(filled)).not.toBe(fillXy);
+  });
 });
 
 describe('the place of a camera before a switch', () => {

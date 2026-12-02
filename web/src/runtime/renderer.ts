@@ -3498,8 +3498,9 @@ export class PanelAreaRenderer implements ContextHolder {
         if (lp.kind === 'trajectories') {
           if (lp.set === null) continue;
           const color = `${JSON.stringify(lp.color ?? null)}\0${theme}`;
-          // a fill and the arclengths of a dash are laid out in the plane of the camera
-          const plane = lp.layer.fill === undefined && lp.layer.dash === undefined ? '' : cameraName(spec);
+          // a fill is laid out in the plane of the camera, and so are the arclengths of a dash under a free aspect
+          const free = spec.kind === '2d' && spec.aspect === 'free';
+          const plane = lp.layer.fill !== undefined || (lp.layer.dash !== undefined && free) ? String(spec.kind === '2d' ? planeAxes(spec) : [0, 1]) : '';
           key = `trajectory\0${plan.declaredId}\0${lp.index}\0${lp.set.id}\0${plan.display}\0${lp.channel ?? ''}\0${color}\0${plane}`;
         } else if (lp.kind === 'arrow') {
           if (lp.set === null) continue;

@@ -344,7 +344,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   assert.deepEqual(writeHarnessHooks(dir, cli), []);
   const cursor = JSON.parse(readFileSync(join(dir, '.cursor', 'hooks.json'), 'utf8'));
   assert.equal(cursor.version, 1);
-  assert.deepEqual(Object.keys(cursor.hooks).sort(), ['afterFileEdit', 'beforeReadFile', 'stop']);
+  assert.deepEqual(Object.keys(cursor.hooks).sort(), ['afterFileEdit', 'afterMCPExecution', 'afterShellExecution', 'beforeReadFile', 'stop']);
   assert.match(cursor.hooks.afterFileEdit[0].command, /hook cursor afterFileEdit$/);
 
   const claudePre = parseHookPayload('claude', 'PreToolUse', JSON.stringify({ session_id: 'abc 123', transcript_path: '/x', cwd: '/y', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/y/index.html', old_string: 'a', new_string: 'b' } }));
@@ -636,6 +636,53 @@ test('a read-only agent turn leaves the local save of a person to the person', a
     assert.ok(session.authority.text.includes(saved), harness);
   }
   assert.deepEqual(session.history.list().versions.filter((v) => v.origin?.kind === 'agent'), []);
+});
+
+const HOOK_FILES = { claude: '.claude/settings.local.json', codex: '.codex/hooks.json', cursor: '.cursor/hooks.json' };
+const matches = (matcher, tool) => !matcher || matcher === '*' || (/^[\w\s,|-]+$/.test(matcher) ? matcher.split(/[|,]/).map((m) => m.trim()).includes(tool) : new RegExp(matcher).test(tool));
+
+async function fire(dir, env, harness, event, payload) {
+  const { hooks } = JSON.parse(readFileSync(join(dir, HOOK_FILES[harness]), 'utf8'));
+  let answer = null;
+  for (const entry of hooks[event] ?? []) {
+    if (!matches(entry.matcher, payload.tool_name ?? '')) continue;
+    for (const { command } of entry.hooks ?? [entry]) {
+      const ours = command.match(/ hook (\w+) (\w+)$/);
+      if (ours) answer = await hookCommand(ours[1], ours[2], JSON.stringify({ hook_event_name: event, ...payload }), dir, env);
+    }
+  }
+  return answer;
+}
+
+async function hookedProject(title, dir) {
+  const { srv, token, env } = lab;
+  const { project, session } = await liveProject(title);
+  await loginCommand({ serverUrl: srv.url, token }, env);
+  await openProjectCommand(project.slug, dir, env);
+  const file = join(dir, 'index.html');
+  const edit = (text) => writeFileSync(file, readFileSync(file, 'utf8').replace(/<p>(Start editing here\.|Edited in [^<]*)<\/p>/, `<p>${text}</p>`));
+  return { session, env, edit };
+}
+
+test('an agent edit made in a shell or by another tool is a version of the agent', async () => {
+  const dir = join(root, 'shell-edit-talk');
+  const { session, env, edit } = await hookedProject('Shell Edit Talk', dir);
+  const turns = [
+    ['claude', { session_id: 'sh-bash' }, 'PreToolUse', 'PostToolUse', 'Stop', { tool_name: 'Bash', tool_input: { command: "sed -i '' 's/a/b/' index.html" } }],
+    ['claude', { session_id: 'sh-mcp' }, 'PreToolUse', 'PostToolUse', 'Stop', { tool_name: 'mcp__files__write_file', tool_input: { path: 'index.html' } }],
+    ['cursor', { conversation_id: 'sh-cursor' }, 'beforeShellExecution', 'afterShellExecution', 'stop', { command: "sed -i '' 's/a/b/' index.html" }],
+  ];
+  for (const [harness, ids, before, after, stop, call] of turns) {
+    const text = `Edited in ${Object.values(ids)[0]}.`;
+    await fire(dir, env, harness, before, { ...ids, ...call });
+    edit(text);
+    await fire(dir, env, harness, after, { ...ids, ...call });
+    const done = await fire(dir, env, harness, stop, ids);
+    assert.ok(done?.versionId, `${harness} ${call.tool_name ?? call.command}`);
+    const version = session.history.list().versions.find((v) => v.id === done.versionId);
+    assert.deepEqual([version?.origin?.kind, version?.origin?.harness], ['agent', harness]);
+    assert.ok(session.authority.text.includes(text));
+  }
 });
 
 test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {

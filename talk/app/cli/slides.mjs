@@ -18,6 +18,7 @@ const HOOK_TIMEOUT_MS = 1500;
 const TURNS_KEPT = 32;
 const HOOK_TAG = /[\\/]slides\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
 const HARNESSES = ['claude', 'codex', 'cursor', 'antigravity'];
+const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|mcp__.*';
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
 const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
 const MODES = new Set(['dark', 'light']);
@@ -560,8 +561,8 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
   };
   attempt('.claude/settings.local.json', (data) =>
     eventHooks(data, {
-      PreToolUse: { matcher: 'Read|Edit|Write|MultiEdit', hooks: [run('claude', 'PreToolUse')] },
-      PostToolUse: { matcher: 'Edit|Write|MultiEdit', hooks: [run('claude', 'PostToolUse')] },
+      PreToolUse: { matcher: `^(Read|${CLAUDE_WRITERS})$`, hooks: [run('claude', 'PreToolUse')] },
+      PostToolUse: { matcher: `^(${CLAUDE_WRITERS})$`, hooks: [run('claude', 'PostToolUse')] },
       Stop: { hooks: [run('claude', 'Stop')] },
     }),
   );
@@ -576,6 +577,8 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
     const merged = eventHooks(data, {
       beforeReadFile: { command: command('cursor', 'beforeReadFile') },
       afterFileEdit: { command: command('cursor', 'afterFileEdit') },
+      afterShellExecution: { command: command('cursor', 'afterShellExecution') },
+      afterMCPExecution: { command: command('cursor', 'afterMCPExecution') },
       stop: { command: command('cursor', 'stop') },
     });
     return { ...merged, version: data.version ?? 1 };
@@ -730,7 +733,7 @@ export function parseHookPayload(harness, event, raw) {
   const tool = String(data.tool_name ?? call?.name ?? '');
   const input = data.tool_input && typeof data.tool_input === 'object' ? data.tool_input : call?.args && typeof call.args === 'object' ? call.args : {};
   const turnDone = name === 'stop';
-  const isPost = name === 'posttooluse' || name === 'afterfileedit';
+  const isPost = name === 'posttooluse' || name.startsWith('after');
   const editing = name === 'afterfileedit' || /edit|write|replace|patch|create/i.test(tool);
   const reading = name === 'beforereadfile' || /read|view|grep|glob|search|list|find/i.test(tool);
   const edit = Array.isArray(data.edits) ? data.edits[0] : null;

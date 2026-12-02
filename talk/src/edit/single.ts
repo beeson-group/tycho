@@ -1,8 +1,8 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join } from 'node:path';
+import { extname, join } from 'node:path';
 import { decodeAttr, tokenize, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
-import { fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
+import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
 const AT = 'http://talk.invalid/t/';
@@ -22,6 +22,7 @@ const mimeOf = (name: string) => (MIME[extname(name).toLowerCase()] ?? 'applicat
 const base64Length = (size: number) => 4 * Math.ceil(size / 3);
 const ONE_MAX = 384 * 1024 * 1024;
 const LARGE = ' (over 384 MB)';
+const EXTERNAL = /^\s*(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 
 async function readAt(found: Found, from: number, to: number): Promise<Buffer> {
   const out = Buffer.allocUnsafe(to - from);
@@ -79,11 +80,17 @@ export class Single {
   }
 }
 
-export type Built = { single: Single; missing: string[] };
+export type Built = { single: Single; missing: string[]; external: string[] };
 
-export async function singleOf(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays): Promise<Built> {
+export async function singleOf(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (most: number) => boolean = () => true): Promise<Built | null> {
   const tokens = tokenize(html);
   const missing: string[] = [];
+  const external: string[] = [];
+  const outside = (value: string) => {
+    const url = decodeAttr(value).trim();
+    if (EXTERNAL.test(url) && !/^(data|blob):/i.test(url) && !external.includes(url)) external.push(url);
+  };
+  let inline = 0;
   const edits: { start: number; end: number; parts: (string | Buffer | Found)[] }[] = [];
   const files = new Map<string, string | Buffer | Found>();
   let total = 0;
@@ -110,6 +117,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   };
   const text = (bytes: Buffer): Buffer => {
     total += base64Length(bytes.length);
+    inline += base64Length(bytes.length);
     return bytes;
   };
   const styleOf = async (name: string, file: string): Promise<Buffer | null> => {
@@ -121,7 +129,10 @@ export async function singleOf(root: string, html: string, tex: string | null, l
       const value = m[1] ?? m[2] ?? m[3];
       if (urls.has(value)) continue;
       const at = await locate(value, dir);
-      if (at === undefined) continue;
+      if (at === undefined) {
+        outside(value);
+        continue;
+      }
       const bytes = at && (await readFile(at.file).catch(() => null));
       if (!at || !bytes) missing.push(`${name}: ${value}`);
       else urls.set(value, `url("data:${mimeOf(at.name)};base64,${bytes.toString('base64')}")`);
@@ -130,7 +141,10 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   };
   const dataOf = async (tag: string, value: string, style: boolean): Promise<(string | Buffer | Found)[] | null> => {
     const at = await locate(value);
-    if (at === undefined) return null;
+    if (at === undefined) {
+      outside(value);
+      return null;
+    }
     if (at && at.name === 'tex.js' && tex !== null) return ['data:text/javascript;base64,', text(Buffer.from(tex, 'utf8'))];
     if (at && style) {
       const css = await styleOf(at.name, at.file);
@@ -174,8 +188,12 @@ export async function singleOf(root: string, html: string, tex: string | null, l
           const at = await locate(a.value);
           if (at && MATHJAX.test(at.name)) {
             const dir = at.name.slice(0, at.name.lastIndexOf('/'));
-            const folder = dirname(at.file);
-            for (const name of await walk(folder)) if (`${dir}/${name}` !== at.name) await keep(`${dir}/${name}`, join(folder, ...name.split('/')));
+            const folder = await dirInside(root, dir.split('/'), overlays);
+            for (const name of folder ? await walk(folder) : []) {
+              if (`${dir}/${name}` === at.name) continue;
+              const file = await fileInside(root, `${dir}/${name}`.split('/'), overlays);
+              if (file) await keep(`${dir}/${name}`, file);
+            }
           }
         }
       }
@@ -232,6 +250,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     }
   };
   if (total + html.length > limit) throw new SingleTooLarge(total + html.length);
+  if (!admit(Buffer.byteLength(html) + inline + BLOCK)) return null;
   let at = 0;
   for (const e of edits) {
     push(Buffer.from(html.slice(at, e.start), 'utf8'));
@@ -240,7 +259,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   }
   push(Buffer.from(html.slice(at), 'utf8'));
   flush();
-  return { single: new Single(parts, size, parts.reduce((n, p) => n + (p.bytes?.length ?? 0), 0)), missing };
+  return { single: new Single(parts, size, parts.reduce((n, p) => n + (p.bytes?.length ?? 0), 0)), missing, external };
 }
 
 export class SingleTooLarge extends Error {

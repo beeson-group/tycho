@@ -28,6 +28,7 @@ export type CommentsOptions = {
   log?: (message: string) => void;
   every?: number;
   maxBytes?: number;
+  maxThreads?: number;
 };
 
 export type Failure = { status: number; error: string };
@@ -110,6 +111,7 @@ export class Comments {
   private readonly log: (message: string) => void;
   private readonly every: number;
   private readonly maxBytes: number;
+  private readonly maxThreads: number;
   private threads = new Map<string, Comment>();
   private seenBy = new Map<string, number>();
   private bytes = 0;
@@ -142,6 +144,7 @@ export class Comments {
     this.log = options.log ?? (() => {});
     this.every = options.every ?? 1000;
     this.maxBytes = options.maxBytes ?? RELAY_BODY / 2;
+    this.maxThreads = options.maxThreads ?? THREADS_MAX;
     this.text = authority.text;
     this.sum = checksum(this.text);
     try {
@@ -190,7 +193,7 @@ export class Comments {
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
     if (this.locked) return readOnly();
-    if (this.threads.size >= THREADS_MAX) return fail(409, `a deck holds at most ${THREADS_MAX} threads`);
+    if (this.threads.size >= this.maxThreads) return fail(409, `a deck holds at most ${this.maxThreads} threads`);
     if (this.bytes + bytesOf(text) > this.maxBytes) return tooLarge();
     const n = typeof body.base === 'string' ? this.authority.reach(body.base) : null;
     if (n === null) return fail(409, 'base is not in the log, read the deck again');
@@ -448,7 +451,7 @@ export class Comments {
       return this.unreadable();
     }
     const d = data as { sum?: unknown; comments?: unknown; seen?: unknown };
-    if (!d || typeof d !== 'object' || typeof d.sum !== 'string' || !Array.isArray(d.comments) || d.comments.length > THREADS_MAX || !d.seen || typeof d.seen !== 'object') return this.unreadable();
+    if (!d || typeof d !== 'object' || typeof d.sum !== 'string' || !Array.isArray(d.comments) || d.comments.length > Math.max(THREADS_MAX, this.maxThreads) || !d.seen || typeof d.seen !== 'object') return this.unreadable();
     let bad = 0;
     for (const raw of d.comments) {
       const t = readThread(raw);

@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, gzip } from 'node:zlib';
 import { decodeAttr, REFERENCE_IN_ATTR, tokenize } from '../editor/tokens.ts';
-import { fileInside, hiddenSegment, segmentsOf, servedSegment, type Overlays } from './http.ts';
+import { fileInside, hiddenSegment, looseName, sameName, segmentsOf, servedSegment, type Overlays } from './http.ts';
 
 const OUTPUTS = new Set(['check', 'slides.pdf', 'slides.pptx']);
 export const MOST_FILES = 0xffff;
@@ -49,16 +49,16 @@ type Source = { name: string; file: string; size: number; mtime: Date; run: bool
 export type Deck = { html: string; bom: boolean; tex: string | null };
 
 const nameOf = (name: string) => (process.platform === 'darwin' ? name.normalize('NFC') : name);
-const same = (name: string) => name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD');
-const loose = (name: string) => same(name).replace(/\p{M}/gu, '');
+const same = sameName;
+const loose = looseName;
 
-async function walk(root: string, dir: string[], above: string[], out: Source[], prefix: string[] = []): Promise<void> {
+async function walk(root: string, dir: string[], above: string[], out: Source[], prefix: string[] = [], skip: Set<string> = new Set()): Promise<void> {
   const realRoot = await realpath(root).catch(() => null);
   if (realRoot === null) return;
   const real = dir.length ? await realpath(join(realRoot, ...dir)).catch(() => null) : realRoot;
   if (real === null || above.includes(real) || (dir.length > 0 && !real.startsWith(realRoot + sep))) return;
   const shown = !relative(realRoot, real).split(sep).some(hiddenSegment);
-  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html')));
+  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html' || skip.has(loose(name)))));
   const links = await Promise.all(names.map((name) => lstat(join(real, name)).catch(() => null)));
   for (const [i, name] of names.entries()) {
     const path = [...dir, name];
@@ -298,9 +298,10 @@ export class Zip {
   }
 }
 
-export async function zipOf(root: string, top: string, { html, bom, tex }: Deck, limit: number, admit: (most: number) => boolean, overlays?: Overlays): Promise<Zip | null> {
+export async function zipOf(root: string, top: string, { html, bom, tex }: Deck, limit: number, admit: (most: number) => boolean, overlays?: Overlays, exclude: string[] = []): Promise<Zip | null> {
   const found: Source[] = [];
-  await walk(root, [], [], found);
+  const skip = new Set([...exclude, ...Object.keys(overlays ?? {}).filter(servedSegment)].map(loose));
+  await walk(root, [], [], found, [], skip);
   if (overlays) {
     const seen = new Set(found.map((f) => loose(f.name)));
     for (const [mount, dir] of Object.entries(overlays).sort(([a], [b]) => (a < b ? -1 : 1))) {

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, statSync, type Stats } from 'node:fs';
 import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compileFigure, deckFigures, figureHash, figureStates, findTools, readFigure, STYLE } from '../../scripts/figures.mjs';
+import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, insideReader, readFigure, STYLE } from '../../scripts/figures.mjs';
 import type { FigureError, FigureState } from '../session/protocol.ts';
 import { renameRetried, signature } from './disk.ts';
 
@@ -13,7 +13,7 @@ const LISTING = '\0figures';
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
 type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string };
-type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal }) => Promise<Compiled>;
+type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
 type Preview = { name: string; source: string; box: Box; done: (answer: PreviewAnswer) => void };
@@ -25,6 +25,7 @@ export type FigureOptions = {
   stable?: number;
   compile?: Compile;
   tools?: Tools;
+  isolated?: boolean;
 };
 
 export class FigureWatcher {
@@ -37,6 +38,8 @@ export class FigureWatcher {
   private stable: number;
   private compile: Compile;
   private tools: Tools;
+  private isolated: boolean;
+  private reader: ReturnType<typeof insideReader> | undefined;
   private readonly compiler: FigureState['compiler'];
   private watched = new Map<string, string>();
   private seen: { sig: string; at: number } | null = null;
@@ -65,7 +68,9 @@ export class FigureWatcher {
     this.stable = options.stable ?? STABLE;
     this.compile = options.compile ?? compileFigure;
     this.tools = options.tools ?? findTools();
-    this.compiler = this.tools.latex && this.tools.dvisvgm ? 'found' : 'missing';
+    this.isolated = options.isolated === true;
+    this.reader = this.isolated ? insideReader(dir) : undefined;
+    this.compiler = this.tools.latex && this.tools.dvisvgm && (!this.isolated || options.compile || canConfine()) ? 'found' : 'missing';
     this.evaluate();
   }
 
@@ -137,17 +142,17 @@ export class FigureWatcher {
     const sig = this.watched.get(file) ?? '';
     const cached = this.read.get(name);
     if (cached && sig && cached.sig === sig && !this.recent.has(file)) return cached.figure;
-    const figure = readFigure(this.dir, name) as Output | null;
+    const figure = readFigure(this.dir, name, this.reader) as Output | null;
     this.read.set(name, { sig, figure });
     return figure;
   }
 
   private states(): State[] {
-    return figureStates(this.dir, this.html, (name: string) => this.output(name)) as State[];
+    return figureStates(this.dir, this.html, (name: string) => this.output(name), this.reader) as State[];
   }
 
   private key(figure: State, inputs: string[], listing: string): string {
-    return `${figureHash({ dir: this.dir, source: figure.text!, box: figure.box, inputs })}\n${listing}`;
+    return `${figureHash({ dir: this.dir, source: figure.text!, box: figure.box, inputs, reader: this.reader })}\n${listing}`;
   }
 
   private evaluate(): void {
@@ -230,7 +235,7 @@ export class FigureWatcher {
     const controller = new AbortController();
     this.running = { controller, client };
     try {
-      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal });
+      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated });
       return controller.signal.aborted ? null : out;
     } finally {
       this.running = null;
@@ -264,9 +269,11 @@ export class FigureWatcher {
     }
     const now = this.states().find((f) => f.name === name);
     if (now?.text !== figure.text || JSON.stringify(now?.box) !== JSON.stringify(figure.box)) return this.evaluate();
-    const file = join(this.dir, 'figures', `${name}.js`);
-    const tmp = join(this.dir, 'figures', `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
+    const folder = this.isolated ? insideOf(this.dir, 'figures') : join(this.dir, 'figures');
+    const file = join(folder ?? this.dir, `${name}.js`);
+    const tmp = join(folder ?? this.dir, `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
     try {
+      if (folder === null) throw new Error('figures is a link out of the talk folder');
       await writeFile(tmp, out.text);
       await renameRetried(tmp, file);
       delete this.errors[name];

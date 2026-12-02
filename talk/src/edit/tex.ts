@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { insideOf } from '../../scripts/figures.mjs';
 import { citedKeys, folderTex, skippedLines, texScript } from '../texfile.ts';
 import { renameRetried, signature } from './disk.ts';
 
@@ -19,13 +20,14 @@ export type DerivedTex = {
   key: string;
 };
 
-export function deriveTex(dir: string, html: string): DerivedTex {
+export function deriveTex(dir: string, html: string, contained = false): DerivedTex {
   const files = new Map<string, string>();
   const unread: string[] = [];
   const hash = createHash('sha256');
   const text = (name: string): string | null => {
-    const file = join(dir, name);
+    const file = contained ? insideOf(dir, name) : join(dir, name);
     try {
+      if (file === null) throw Object.assign(new Error(`${name} is outside the talk folder`), { code: 'ENOENT' });
       files.set(name, signature(statSync(file)));
       const read = readFileSync(file, 'utf8');
       if (name === 'preamble.tex' || name === 'references.bib') hash.update(`${name}\n${read.length}\n${read}`);
@@ -47,6 +49,7 @@ export type TexOptions = {
   onWriteError?: (message: string | null) => void;
   stable?: number;
   retry?: number;
+  contained?: boolean;
 };
 
 const unreadLine = (unread: string[]) => `tex.js is not written, since ${unread.join(', and ')}`;
@@ -61,6 +64,7 @@ export class TexWriter {
   private onWriteError: (message: string | null) => void;
   private stable: number;
   private retry: number;
+  private contained: boolean;
   private html: string;
   private keys: string;
   private watched: Map<string, string>;
@@ -86,9 +90,10 @@ export class TexWriter {
     this.onWriteError = options.onWriteError ?? (() => {});
     this.stable = options.stable ?? STABLE;
     this.retry = options.retry ?? RETRY;
+    this.contained = options.contained === true;
     this.html = html;
     this.keys = keysOf(html);
-    const derived = deriveTex(dir, html);
+    const derived = deriveTex(dir, html, this.contained);
     this.watched = derived.files;
     this.texts = derived.key;
     this.texSig = sigOf(this.file);
@@ -171,7 +176,7 @@ export class TexWriter {
     const html = this.html;
     const settled = this.settled;
     this.settled = null;
-    const derived = deriveTex(this.dir, html);
+    const derived = deriveTex(this.dir, html, this.contained);
     const base = settled ?? this.watched;
     if ([...derived.files].some(([name, sig]) => base.has(name) && base.get(name) !== sig)) return;
     const settle = () => {

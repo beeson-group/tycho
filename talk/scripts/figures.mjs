@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 
 export const PX_PER_PT = 3.6;
 const PT_PER_BP = 72.27 / 72;
@@ -14,6 +13,10 @@ const SOURCE = 'beeson-figure-source';
 const PREAMBLE = 'beeson-figure-preamble';
 const SLACK = 0.5;
 const PASS_TIME = 120_000;
+export const CONFINED_PASS_TIME = Number(process.env.SLIDES_TEX_TIMEOUT_MS) || 30_000;
+export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'LANG', 'LC_ALL'];
+const SANDBOX = '/usr/bin/sandbox-exec';
+const SYSTEM_READS = ['/System', '/usr', '/bin', '/sbin', '/private/etc', '/private/var/db/dyld', '/dev', '/Library/TeX', '/opt/homebrew'];
 
 const read = (file, encoding = 'utf8') => {
   try {
@@ -28,6 +31,25 @@ const isFile = (file) => {
   } catch {
     return false;
   }
+};
+const realOf = (path) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+};
+export const canConfine = () => process.platform === 'darwin' && isFile(SANDBOX);
+export function insideOf(dir, rel) {
+  const base = realOf(dir);
+  const real = base && realOf(join(base, rel));
+  if (!real || !real.startsWith(base + sep)) return null;
+  return relative(base, real).split(sep).some((s) => s.startsWith('.')) ? null : real;
+}
+export const insideReader = (dir) => (file, encoding = 'utf8') => {
+  const rel = relative(dir, file);
+  const real = rel && !rel.startsWith('..') && !isAbsolute(rel) ? insideOf(dir, rel) : null;
+  return real ? read(real, encoding) : null;
 };
 const list = (dir) => {
   try {
@@ -60,6 +82,39 @@ export function findTools(env = process.env) {
   return { latex: find('latex'), dvisvgm: find('dvisvgm') };
 }
 
+export function texEnv(env, stage) {
+  const kept = {};
+  for (const key of TEX_ENV_KEYS) if (env[key] !== undefined) kept[key] = env[key];
+  return { ...kept, openin_any: 'p', openout_any: 'p', shell_escape: 'f', TEXMFOUTPUT: stage, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+}
+
+const sbpl = (path) => JSON.stringify(path);
+
+export function sandboxProfile(stage, tools) {
+  const reads = new Set([...SYSTEM_READS, stage]);
+  for (const tool of tools) {
+    reads.add(dirname(tool));
+    const real = realOf(tool);
+    if (!real) continue;
+    reads.add(dirname(real));
+    const root = resolve(dirname(real), '..', '..');
+    if (root.split(sep).filter(Boolean).length >= 2) reads.add(root);
+    const local = join(dirname(root), 'texmf-local');
+    if (dirname(root).split(sep).filter(Boolean).length >= 2) reads.add(local);
+  }
+  const paths = [...reads].flatMap((path) => [...new Set([path, realOf(path) ?? path])]);
+  return [
+    '(version 1)',
+    '(deny default)',
+    '(allow process-fork process-exec)',
+    '(allow sysctl-read)',
+    '(allow mach-lookup)',
+    '(allow file-read-metadata)',
+    `(allow file-read* (literal "/") ${paths.map((path) => `(subpath ${sbpl(path)})`).join(' ')})`,
+    `(allow file-write* (subpath ${sbpl(stage)}) (literal "/dev/null"))`,
+  ].join('\n');
+}
+
 function run(command, args, options, signal) {
   return new Promise((done) => {
     if (signal?.aborted) {
@@ -68,7 +123,9 @@ function run(command, args, options, signal) {
     }
     let child;
     try {
-      child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const { confine, timeout, ...spawnOptions } = options;
+      const [file, argv] = confine ? [SANDBOX, ['-p', sandboxProfile(confine, [command]), command, ...args]] : [command, args];
+      child = spawn(file, argv, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       done({ error });
       return;
@@ -78,10 +135,11 @@ function run(command, args, options, signal) {
       child[key].setEncoding('utf8');
       child[key].on('data', (chunk) => (out[key] = (out[key] + chunk).slice(-65536)));
     }
+    const limit = options.timeout ?? PASS_TIME;
     const timer = setTimeout(() => {
-      out.error = new Error(`it did not end within ${PASS_TIME / 1000} s`);
+      out.error = new Error(`it did not end within ${limit / 1000} s`);
       child.kill('SIGKILL');
-    }, PASS_TIME);
+    }, limit);
     const stop = () => {
       out.error ??= new Error('the compile was stopped');
       child.kill('SIGKILL');
@@ -207,10 +265,10 @@ function errorsOf(log, { name, dir, texts }) {
   });
 }
 
-export function figureHash({ dir, source, box = {}, inputs, texts = {} }) {
+export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read }) {
   const hash = createHash('sha256');
   const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
-  const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : read(file, encoding));
+  const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
   add('style', given('style', STYLE));
   add('wrapper', wrapperOf());
@@ -229,45 +287,82 @@ export function figureScript(name, figure) {
   return `${lines.join('\n')}\n`;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal }) {
+function stageFigures(dir, stage) {
+  const copied = new Set();
+  const walk = (rel) => {
+    const real = insideOf(dir, rel);
+    if (!real) return;
+    for (const name of list(real)) {
+      if (name.startsWith('.')) continue;
+      const path = `${rel}/${name}`;
+      let info;
+      try {
+        info = lstatSync(join(real, name));
+      } catch {
+        continue;
+      }
+      if (info.isSymbolicLink()) continue;
+      if (info.isDirectory()) {
+        mkdirSync(join(stage, path), { recursive: true });
+        walk(path);
+      } else if (info.isFile() && !/\.js$/i.test(name)) {
+        copyFileSync(join(real, name), join(stage, path), constants.COPYFILE_FICLONE);
+        copied.add(path);
+      }
+    }
+  };
+  mkdirSync(join(stage, 'figures'), { recursive: true });
+  walk('figures');
+  return copied;
+}
+
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false }) {
   const started = Date.now();
   dir = resolve(dir);
-  source ??= readFileSync(join(dir, 'figures', `${name}.tex`), 'utf8');
+  const reader = isolated ? insideReader(dir) : read;
+  source ??= isolated ? reader(join(dir, 'figures', `${name}.tex`)) : readFileSync(join(dir, 'figures', `${name}.tex`), 'utf8');
+  if (source === null) return { errors: [{ file: `figures/${name}.tex`, line: null, message: `figures/${name}.tex is not read` }] };
   for (const tool of ['latex', 'dvisvgm']) {
     if (!tools[tool]) return { errors: [{ file: null, line: null, message: `${tool} is not found` }] };
   }
-  const preamble = read(join(dir, 'preamble.tex'));
+  if (isolated && !canConfine()) return { errors: [{ file: null, line: null, message: 'TikZ figures of a project are compiled only on a host where TeX is confined, with sandbox-exec of macOS' }] };
+  const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
   const used = (inputs = []) => {
     const texts = { style, preamble };
     for (const file of inputs) {
-      const text = read(join(dir, file), 'latin1');
+      const text = reader(join(dir, file), 'latin1');
       let changed = true;
       try {
         changed = statSync(join(dir, file)).mtimeMs >= started;
       } catch {}
       texts[file] = changed ? '\u0002changed during the compile' : text;
     }
-    return figureHash({ dir, source, box, inputs, texts });
+    return figureHash({ dir, source, box, inputs, texts, reader });
   };
-  const temporary = mkdtempSync(join(tmpdir(), 'beeson-figure-'));
-  const env = { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
+  const copied = isolated ? stageFigures(dir, temporary) : null;
+  const env = isolated ? texEnv(process.env, temporary) : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  const base = isolated ? temporary : dir;
+  const spawned = isolated ? { cwd: temporary, env, confine: temporary, timeout: CONFINED_PASS_TIME } : { cwd: dir, env };
   let passes = 0;
   const pass = async (mode, fit) => {
     passes += 1;
     const wrapper = wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
-    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], { cwd: dir, env }, signal);
+    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
     const fls = read(join(temporary, `${WRAPPER}.fls`));
     const inputs = new Set();
     for (const [, path] of (fls ?? '').matchAll(/^INPUT (.+)$/gm)) {
-      const local = relative(dir, resolve(dir, path.trim()));
-      if (local && !local.startsWith('..') && !isAbsolute(local)) inputs.add(local.split('\\').join('/'));
+      const local = relative(base, resolve(base, path.trim()));
+      if (!local || local.startsWith('..') || isAbsolute(local)) continue;
+      const named = local.split('\\').join('/');
+      if (!copied || copied.has(named)) inputs.add(named);
     }
-    if (latex.status !== 0) return { errors: errorsOf(read(join(temporary, `${WRAPPER}.log`)) ?? latex.stdout ?? '', { name, dir, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
+    if (latex.status !== 0) return { errors: errorsOf(read(join(temporary, `${WRAPPER}.log`)) ?? latex.stdout ?? '', { name, dir: base, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
     const file = join(temporary, `${WRAPPER}.svg`);
-    const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], { cwd: dir, env }, signal);
+    const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], spawned, signal);
     const text = read(file);
     if (svg.error || svg.status !== 0 || text === null) {
       return { errors: [{ file: `figures/${name}.tex`, line: null, message: `dvisvgm failed: ${(svg.error?.message ?? svg.stderr ?? '').trim().split(/\r?\n/).pop()}` }] };
@@ -349,23 +444,33 @@ export function writeFigure(dir, name, text) {
   writeFileSync(join(dir, 'figures', `${name}.js`), text);
 }
 
-export function readFigure(dir, name) {
-  const text = read(join(dir, 'figures', `${name}.js`));
-  if (text === null) return null;
-  try {
-    const window = {};
-    vm.runInNewContext(text, { window });
-    return window.beesonFigures?.[name] ?? null;
-  } catch {
-    return null;
+export function parseFigure(text, name) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  if (lines[0] !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
+  const figure = {};
+  let i = 1;
+  for (; i < lines.length && lines[i] !== '};'; i++) {
+    const entry = /^  ("(?:[^"\\]|\\.)*"): (.*),$/.exec(lines[i]);
+    if (!entry) return null;
+    try {
+      figure[JSON.parse(entry[1])] = JSON.parse(entry[2]);
+    } catch {
+      return null;
+    }
   }
+  return i < lines.length && lines.slice(i + 1).every((line) => line.trim() === '') ? figure : null;
+}
+
+export function readFigure(dir, name, reader = read) {
+  const text = reader(join(dir, 'figures', `${name}.js`));
+  return text === null ? null : parseFigure(text, name);
 }
 
 export function figureStatus(deck) {
   return figureStates(dirname(resolve(deck)), readFileSync(deck, 'utf8')).map(({ text, output, ...figure }) => figure);
 }
 
-export function figureStates(dir, html, output = (name) => readFigure(dir, name)) {
+export function figureStates(dir, html, output = (name) => readFigure(dir, name), reader = read) {
   const seen = new Set();
   const figures = [];
   for (const { name, box } of deckFigures(html)) {
@@ -376,12 +481,12 @@ export function figureStates(dir, html, output = (name) => readFigure(dir, name)
     if (seen.has(name)) continue;
     seen.add(name);
     const entry = { name, box, file: `figures/${name}.js`, source: `figures/${name}.tex` };
-    const source = read(join(dir, entry.source));
+    const source = reader(join(dir, entry.source));
     const figure = output(name);
     Object.assign(entry, { text: source, output: figure });
     if (source === null) entry.state = 'no source';
-    else if (!figure) entry.state = read(join(dir, entry.file)) === null ? 'missing' : 'stale';
-    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [] }) ? 'current' : 'stale';
+    else if (!figure) entry.state = reader(join(dir, entry.file)) === null ? 'missing' : 'stale';
+    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
     figures.push(entry);
   }
   return figures;

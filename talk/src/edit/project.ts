@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
@@ -25,6 +25,9 @@ const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
+const SHOWN_FOLDERS = new Set(['theme', 'brand', 'styles', 'media']);
+const SHOWN_FIGURES = /\.(js|svg|png|jpe?g|webp|avif|gif|pdf|json|csv)$/i;
+const MANAGED_EXCLUDED = ['project.json'];
 const MB = 1024 * 1024;
 const DEFAULT_MEDIA_MAX = Number(process.env.SLIDES_MEDIA_MAX_BYTES) || MEDIA_MAX;
 const DEFAULT_UPLOADS_MAX = Number(process.env.SLIDES_UPLOADS_MAX) || 1000;
@@ -163,6 +166,21 @@ function keepUnwritten(root: string, text: string): string | null {
   return null;
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export function shownToShowLink(segments: string[]): boolean {
+  const first = segments[0].toLowerCase();
+  if (segments.length === 1) return first === 'tex.js';
+  if (SHOWN_FOLDERS.has(first)) return true;
+  return first === 'figures' && segments.length === 2 && SHOWN_FIGURES.test(segments[1]);
+}
+
 function boxOf(value: unknown): Box | null {
   if (!value || typeof value !== 'object') return null;
   const box: Box = { width: null, height: null };
@@ -233,6 +251,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   };
   const ZIP_PIECE = 2 * 1024 * 1024;
   const sessionDir = join(root, '.session');
+  if (managed && (isLink(sessionDir) || isLink(join(root, 'index.html')))) throw new Error('index.html or .session is a link, which a managed project does not follow');
   mkdirSync(sessionDir, { recursive: true });
   try {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
@@ -247,7 +266,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, text, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, text, { log, contained: managed, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
@@ -264,7 +283,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onWriteError: (e) => people.writeFailed(e),
   });
   const people = new People(authority, join(sessionDir, 'people.json'), log);
-  const figures = new FigureWatcher(root, text, { log, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, text, { log, isolated: managed, onChange: () => people.news() });
   const history = new History(sessionDir, authority, { ...options.history, log });
   history.onChange(() => {
     touch();
@@ -355,12 +374,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, managed);
       const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
       let reserved = 0;
       let zip: Zip | null;
       try {
-        zip = await zipOf(root, zipName, deck, limits.zipMax, (most) => !zipsFull(most) && ((building += reserved = most), true), overlays);
+        zip = await zipOf(root, zipName, deck, limits.zipMax, (most) => !zipsFull(most) && ((building += reserved = most), true), overlays, managed ? MANAGED_EXCLUDED : []);
       } catch (e) {
         if (!(e instanceof TooLarge)) throw e;
         if (e.files > MOST_FILES) return error(413, `The zip of the talk folder would hold more than ${MOST_FILES.toLocaleString('en-US')} files, the most that a zip holds.`);
@@ -380,21 +399,24 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, managed);
       let built;
+      let reserved = 0;
       try {
-        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays);
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (most) => !zipsFull(most) && ((building += reserved = most), true));
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);
         return error(413, `The single web page would be ${size} MB, over the limit of ${Math.floor(limits.zipMax / MB)} MB for a download.`);
+      } finally {
+        building -= reserved;
       }
       dropZip(client);
       if (closed) return error(503, 'the edit command is stopping');
-      if (zipsFull(built.single.held)) return error(503, 'The edit command is busy with other downloads. Try again in a minute.');
+      if (!built || zipsFull(built.single.held)) return error(503, 'The edit command is busy with other downloads. Try again in a minute.');
       const id = randomBytes(8).toString('hex');
       zips.set(client, { id, zip: built.single, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
-      return json(200, { id, size: built.single.size, name: `${zipName}.html`, missing: built.missing });
+      return json(200, { id, size: built.single.size, name: `${zipName}.html`, missing: built.missing, external: built.external });
     }
     const held = zips.get(client);
     if (!held || held.id !== route.slice(route.indexOf('/') + 1)) return error(404, 'the zip is not kept any more');
@@ -538,6 +560,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (typeof name !== 'string' || !FIGURE_NAME.test(name) || WINDOWS_DEVICES.test(name)) return error(400, 'the name of a figure is letters, digits, - and _');
     return oneAtATime(async () => {
       const file = join(real, `${name}.tex`);
+      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `figures/${name}.tex is not a file of the talk folder`);
       const current = await readFile(file, 'utf8').catch((e) => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw e;
@@ -815,6 +838,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const segments = segmentsOf(rest);
     if (!segments) return error(404, 'not found');
     if (segments.length === 1 && segments[0].toLowerCase() === 'index.html') return indexHtml(request, caller);
+    if (managed && caller?.role === 'show' && !shownToShowLink(segments)) return error(404, 'not found');
     const file = await fileInside(root, segments, overlays);
     if (!file) return error(404, 'not found');
     return serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);

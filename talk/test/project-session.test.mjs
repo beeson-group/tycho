@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { inflateRawSync } from 'node:zlib';
+import { canConfine, compileFigure, findTools } from '../scripts/figures.mjs';
 import { openProject, readProjectMeta } from '../theme/edit.mjs';
 
 const DECK = `<!doctype html>
@@ -246,4 +248,243 @@ test('disconnectUser immediately ends active polls and revokes tokens', async (t
     editor,
   );
   assert.equal(afterRevoke.status, 404);
+});
+
+const OVERLAY_JS = 'window.Beeson = {};\n';
+const OVERLAY_CSS = 'body { color: #fff; }\n';
+
+async function hello(project, caller) {
+  const res = await project.handle(req('POST', '/p/1/.session/hello', { body: { name: '' } }), '.session/hello', caller);
+  assert.equal(res.status, 200);
+  return JSON.parse(res.body);
+}
+
+async function download(project, kind, token, caller) {
+  const made = await project.handle(req('POST', `/p/1/.session/${kind}`, { query: `token=${encodeURIComponent(token)}` }), `.session/${kind}`, caller);
+  assert.equal(made.status, 200, made.body);
+  const meta = JSON.parse(made.body);
+  const pieces = [];
+  for (let at = 0; at < meta.size; ) {
+    const piece = await project.handle(req('GET', `/p/1/.session/${kind}/${meta.id}`, { query: `token=${encodeURIComponent(token)}&at=${at}` }), `.session/${kind}/${meta.id}`, caller);
+    assert.equal(piece.status, 200);
+    pieces.push(piece.body);
+    at += piece.body.length;
+  }
+  return { meta, bytes: Buffer.concat(pieces) };
+}
+
+function unzip(bytes) {
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = bytes.readUInt16LE(end + 10);
+  let at = bytes.readUInt32LE(end + 16);
+  const files = new Map();
+  for (let i = 0; i < count; i++) {
+    const method = bytes.readUInt16LE(at + 10);
+    const packed = bytes.readUInt32LE(at + 20);
+    const nameLength = bytes.readUInt16LE(at + 28);
+    const extra = bytes.readUInt16LE(at + 30);
+    const comment = bytes.readUInt16LE(at + 32);
+    const local = bytes.readUInt32LE(at + 42);
+    const name = bytes.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const dataAt = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const data = bytes.subarray(dataAt, dataAt + packed);
+    files.set(name, method === 8 ? inflateRawSync(data) : Buffer.from(data));
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}
+
+const dataOf = (html, pattern) => {
+  const m = pattern.exec(html);
+  assert.ok(m, `${pattern} is in the single web page`);
+  return Buffer.from(m[1], 'base64').toString('utf8');
+};
+
+test('pinned overlays win over stale theme files of the project in live serving, the single web page, and the zip, which leaves out project.json', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  mkdirSync(join(projectDir, 'theme'));
+  writeFileSync(join(projectDir, 'theme', 'beeson.js'), 'window.Beeson = "stale";\n');
+  writeFileSync(join(projectDir, 'theme', 'beeson.css'), 'body { color: red; }\n');
+  writeFileSync(join(projectDir, 'theme', 'old.js'), 'window.old = 1;\n');
+  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<p>Hello world</p>', '<p>Hello world</p><img src="https://example.com/far.png">'));
+  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+
+  const js = await project.handle(req('GET', '/p/1/theme/beeson.js'), 'theme/beeson.js', owner);
+  assert.equal(readFileSync(js.body.file, 'utf8'), OVERLAY_JS);
+  const css = await project.handle(req('GET', '/p/1/theme/beeson.css'), 'theme/beeson.css', owner);
+  assert.equal(readFileSync(css.body.file, 'utf8'), OVERLAY_CSS);
+  assert.equal((await project.handle(req('GET', '/p/1/theme/old.js'), 'theme/old.js', owner)).status, 404);
+
+  const { token } = await hello(project, owner);
+  const single = await download(project, 'single', token, owner);
+  assert.deepEqual(single.meta.missing, []);
+  assert.deepEqual(single.meta.external, ['https://example.com/far.png']);
+  const page = single.bytes.toString('utf8');
+  assert.equal(dataOf(page, /<script src="data:text\/javascript;base64,([^"]+)"/), OVERLAY_JS);
+  assert.equal(dataOf(page, /<link rel="stylesheet" href="data:text\/css;base64,([^"]+)"/), OVERLAY_CSS);
+
+  const zip = unzip((await download(project, 'zip', token, owner)).bytes);
+  assert.equal(zip.get('orbital-talk/theme/beeson.js')?.toString('utf8'), OVERLAY_JS);
+  assert.equal(zip.get('orbital-talk/theme/beeson.css')?.toString('utf8'), OVERLAY_CSS);
+  assert.equal(zip.get('orbital-talk/brand/mark.svg')?.toString('utf8'), '<svg></svg>\n');
+  assert.ok(!zip.has('orbital-talk/theme/old.js'));
+  assert.ok(!zip.has('orbital-talk/project.json'));
+  assert.ok(zip.has('orbital-talk/index.html'));
+});
+
+test('a show link reads the deck and its published files only', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  mkdirSync(join(projectDir, 'figures'));
+  mkdirSync(join(projectDir, 'media'));
+  writeFileSync(join(projectDir, 'preamble.tex'), '\\newcommand{\\unpublished}{1}\n');
+  writeFileSync(join(projectDir, 'references.bib'), '@misc{a, title={b}}\n');
+  writeFileSync(join(projectDir, 'figures', 'fig.tex'), '\\draw (0,0) -- (1,1);\n');
+  writeFileSync(join(projectDir, 'figures', 'fig.js'), '(window.beesonFigures ??= {})["fig"] = {\n};\n');
+  writeFileSync(join(projectDir, 'media', 'a.png'), Buffer.from([1, 2, 3]));
+  writeFileSync(join(projectDir, 'notes.md'), 'draft\n');
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const show = { userId: 'show-anon', name: 'Show', role: 'show' };
+  const status = async (path, caller = show) => (await project.handle(req('GET', `/p/1/${path}`), path, caller)).status;
+  for (const path of ['index.html', 'theme/beeson.css', 'brand/mark.svg', 'media/a.png', 'figures/fig.js']) assert.equal(await status(path), 200, path);
+  for (const path of ['project.json', 'preamble.tex', 'references.bib', 'figures/fig.tex', 'notes.md']) assert.equal(await status(path), 404, path);
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+  assert.equal(await status('preamble.tex', owner), 200);
+});
+
+test('a viewer comments up to the configured number of threads and writes no figure, source, or version, and an editor cannot submit with the token of another editor', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir }, comments: { maxThreads: 1 } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const viewer = { userId: 'gh-viewer-2', name: 'Jannik', role: 'viewer' };
+  const first = { userId: 'gh-editor-3', name: 'Ryne', role: 'editor' };
+  const second = { userId: 'gh-editor-4', name: 'Bea', role: 'editor' };
+  const v = await hello(project, viewer);
+  const a = await hello(project, first);
+  const b = await hello(project, second);
+  const post = (route, body, caller) => project.handle(req('POST', `/p/1/.session/${route}`, { body }), `.session/${route}`, caller);
+
+  assert.equal((await post('figures/source', { token: v.token, name: 'fig', base: null, source: 'x' }, viewer)).status, 403);
+  assert.equal((await post('figures/data', { token: v.token, stem: 'd', text: '1,2' }, viewer)).status, 403);
+  assert.equal((await post('figures/preview', { token: v.token, name: 'fig', source: 'x', box: { width: null, height: null } }, viewer)).status, 403);
+  assert.equal((await project.handle(req('PUT', '/p/1/.session/source/references.bib', { body: { token: v.token, base: '', text: '@misc{x}' } }), '.session/source/references.bib', viewer)).status, 403);
+  assert.equal((await post('history/0/restore', { token: v.token }, viewer)).status, 403);
+  assert.equal((await post('aside', { token: v.token, text: 'x' }, viewer)).status, 403);
+
+  const slideStart = DECK.indexOf('<section>');
+  const comment = (text) => post('comments', { token: v.token, anchor: null, slide: { start: slideStart, end: slideStart + 9 }, base: v.v, text }, viewer);
+  assert.equal((await comment('One')).status, 200);
+  assert.equal((await comment('Two')).status, 409);
+  const listed = await project.handle(req('GET', '/p/1/.session/comments', { query: `token=${encodeURIComponent(v.token)}` }), '.session/comments', viewer);
+  assert.deepEqual(JSON.parse(listed.body).comments.map((x) => x.text), ['One']);
+
+  const at = DECK.indexOf('Hello world');
+  const stolen = await post('op', { token: a.token, client: a.client, seq: 1, base: a.v, patches: [{ start: at, end: at + 5, text: 'Stole' }] }, second);
+  assert.equal(stolen.status, 200);
+  assert.equal(JSON.parse(stolen.body).ok, false);
+  assert.ok(!project.authority.text.includes('Stole'));
+  const own = await post('op', { token: b.token, client: b.client, seq: 1, base: b.v, patches: [{ start: at, end: at + 5, text: 'Owned' }] }, second);
+  assert.equal(JSON.parse(own.body).ok, true);
+});
+
+test('a saved edit keeps every byte of index.html outside the edited text, with its byte order mark and line ends', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const original = `﻿${DECK.replace(/\n/g, '\r\n').replace('<p>Hello world</p>', '<p  class=x>Hello\tworld</p>')}`;
+  writeFileSync(join(projectDir, 'index.html'), original);
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const editor = { userId: 'gh-editor-3', name: 'Ryne', role: 'editor' };
+  const e = await hello(project, editor);
+  const at = project.authority.text.indexOf('Hello');
+  const op = await project.handle(req('POST', '/p/1/.session/op', { body: { token: e.token, client: e.client, seq: 1, base: e.v, patches: [{ start: at, end: at + 5, text: 'Orbit' }] } }), '.session/op', editor);
+  assert.equal(JSON.parse(op.body).ok, true);
+  await project.close();
+  assert.ok(readFileSync(join(projectDir, 'index.html')).equals(Buffer.from(original.replace('Hello\tworld', 'Orbit\tworld'), 'utf8')));
+});
+
+test('a managed project reads no source through a link out of its folder and refuses a linked deck', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  writeFileSync(join(base, 'secret.tex'), '\\newcommand{\\leaked}{TOPSECRET}\n');
+  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'preamble.tex'));
+  mkdirSync(join(projectDir, 'figures'));
+  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'figures', 'fig.tex'));
+  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const editor = { userId: 'gh-editor-3', name: 'Ryne', role: 'editor' };
+  const e = await hello(project, editor);
+  const write = await project.handle(req('POST', '/p/1/.session/figures/source', { body: { token: e.token, name: 'fig', base: '', source: 'x' } }), '.session/figures/source', editor);
+  assert.equal(write.status, 403);
+  assert.ok(!write.body.includes('TOPSECRET'));
+  const zip = (await download(project, 'zip', e.token, editor)).bytes;
+  assert.ok(!zip.includes('TOPSECRET'));
+  assert.ok(!inflateAll(zip).includes('TOPSECRET'));
+  assert.equal(readFileSync(join(base, 'secret.tex'), 'utf8'), '\\newcommand{\\leaked}{TOPSECRET}\n');
+
+  const linked = join(base, 'linked');
+  mkdirSync(linked);
+  symlinkSync(join(projectDir, 'index.html'), join(linked, 'index.html'));
+  assert.throws(() => openProject({ root: linked, managed: true }), /link/);
+});
+
+function inflateAll(bytes) {
+  return [...unzip(bytes).values()].map((b) => b.toString('utf8')).join('\n');
+}
+
+test('a TikZ figure of a project is compiled in a staged folder, with an environment of TeX alone and no secret of the server', { skip: !canConfine() }, async (t) => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-env-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'bin'));
+  writeFileSync(join(base, 'talk', 'figures', 'data.csv'), 'x,y\n1,2\n');
+  writeFileSync(join(base, 'outside.csv'), 'secret\n');
+  symlinkSync(join(base, 'outside.csv'), join(base, 'talk', 'figures', 'linked.csv'));
+  const latex = join(base, 'bin', 'latex');
+  writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
+  chmodSync(latex, 0o755);
+  process.env.SLIDES_INTERNAL_SECRET = 'server-only-value';
+  process.env.CONVEX_DEPLOY_KEY = 'convex-only-value';
+  t.after(() => {
+    delete process.env.SLIDES_INTERNAL_SECRET;
+    delete process.env.CONVEX_DEPLOY_KEY;
+  });
+  const out = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\draw (0,0) -- (1,1);', tools: { latex, dvisvgm: latex }, isolated: true });
+  const lines = out.errors.map((e) => e.message);
+  const text = lines.join('\n');
+  assert.ok(!text.includes('server-only-value') && !text.includes('convex-only-value'), text);
+  assert.ok(!/^(SLIDES_|CONVEX_|GITHUB_)/m.test(text), text);
+  for (const line of ['openin_any=p', 'openout_any=p', 'shell_escape=f']) assert.ok(lines.includes(line), line);
+  const pwd = lines.find((line) => line.startsWith('PWD='));
+  assert.ok(pwd && !pwd.includes(join(base, 'talk')), pwd);
+  assert.ok(lines.includes('data.csv'));
+  assert.ok(!lines.includes('linked.csv'));
+  assert.ok(!lines.includes('secret'));
+});
+
+const tools = findTools();
+test('TeX of a project figure reads the files of its folder and no file outside it', { skip: !(canConfine() && tools.latex && tools.dvisvgm) }, async (t) => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-confined-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  writeFileSync(join(base, 'talk', 'figures', 'part.tex'), '\\draw (0,0) -- (1,1);\n');
+  writeFileSync(join(base, 'secret.tex'), 'TOPSECRETWORD\n');
+  const good = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\begin{tikzpicture}\\input{figures/part}\\end{tikzpicture}\n', tools, isolated: true });
+  assert.ok(good.figure, JSON.stringify(good.errors));
+  assert.deepEqual(good.figure.inputs, ['figures/part.tex']);
+  const bad = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: `\\begin{tikzpicture}\\node {\\input{${join(base, 'secret.tex')}}};\\end{tikzpicture}\n`, tools, isolated: true });
+  assert.ok(bad.errors?.length);
+  assert.ok(!JSON.stringify(bad).includes('TOPSECRETWORD'));
 });

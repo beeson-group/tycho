@@ -26,6 +26,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The viewer fires the event `tycho-fps` when the text of its frame rate changes, with the draws of the last second, the late draws, and the refresh interval of the display, or with `null` once a second has passed without a draw (#133). The event is fired under `minimal` and `kiosk` as well, hence a page that hides the Playback group can show the rate in a strip beside the viewer.
 - A page that draws over the viewer, e.g. on a canvas over the panel area, counts its draws in the frame rate and in the event `tycho-fps` with `viewer.countDraw(now)` (#139). A frame drawn by both the page and the viewer is counted once.
 - The new icon `undo`, an arrow bent back, is shown by a page on a button that undoes a change, e.g. `tycho.icon('undo')`.
+- A `ty.morph` layer takes the map `zeta`, `ty.morph(map="zeta", terms=n, alpha=, items=)`, which deforms lines and regions of the complex plane into their images under the Riemann zeta function, summed from `n` terms of an alternating series with the weights of Borwein's algorithm (#67). The scene format 0.6 states the sum in rule `morph`, and the conformance corpus holds cases for it.
+- A Riemann zeta function example (`examples/zeta/build.py`) shows the `σ + jω` plane with the critical strip and the critical line morph into their image under the function, summed from 40 terms, in one page that explains this truncation order in a tooltip (#67).
 
 ### Changed
 

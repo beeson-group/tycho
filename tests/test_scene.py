@@ -1296,3 +1296,95 @@ def test_a_parameter_panel_alone_is_a_scene():
     scene.readout("caption", {"parameter": "gone"})
     scene.readout("panel", {"channel": "gone"})
     assert len(scene.to_document()["readouts"]) == 3
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(16)
+
+
+def true_size(**body: Any) -> ty.Scene:
+    scene = ty.Scene()
+    rot = scene.frame("rot", label="rotating")
+    scene.frame("inertial", parent=rot, rotation=ty.rotation("z", ty.channel("a")))
+    scene.frame("scaled", parent=rot, origin=[ty.attr("d"), 0.0, 0.0], rotation=ty.rotation("x", 0.25), scale=ty.attr("k"))
+    turned = scene.frame("turned", parent=rot, origin=[ty.attr("d"), 0.0, 0.0], rotation=ty.rotation("z", np.pi))
+    b1 = scene.body("b1", frame=turned, position=[0.0, 0.0, 0.0], **body)
+    b2 = scene.body("b2", frame=rot, position=[-0.3, 0.0, 0.0], radius=0.05)
+    b3 = scene.body("b3", frame=rot, position=[0.0, 0.4, 0.0])
+    loop = scene.trajectory_set("loop", frame=rot, attrs={"d": 0.5, "k": 2.0}, periodic=True)
+    loop.add(LOOP, channels={"a": ANGLE})
+    loop.describe("a", interp="linear")
+    frame = scene.choice("frame", ["rot", "inertial", "scaled"], scope="per_panel")
+    scene.clock("fraction", channels=["@index", "a"], frame_count=8)
+    layers = [ty.body(b1, true_size=True), ty.body(b2, true_size=True, trail=0.5), ty.body(b1), ty.body(b3, true_size=False)]
+    scene.panel("v", frame=frame, reference=ty.reference(loop, 0), layers=layers, camera={"kind": "3d"})
+    scene.show("p1", panel="v")
+    return scene
+
+
+def test_true_size_through_the_api_gives_the_corpus_answers():
+    scene = true_size(radius=0.1, texture=PNG, rings={"inner": 0.15, "outer": 0.25, "texture": PNG}, portrait=(0.5, 0.2))
+    document, data = scene.to_document(), scene.to_container()
+    assert document["requires"] == ["bodies.radius"]
+    assert document["bodies"]["b1"]["portrait"] == {"longitude": 0.5, "latitude": 0.2}
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
+    for case in json.loads((CORPUS / "true-size" / "cases.json").read_text()):
+        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+
+
+def test_a_texture_is_stored_from_bytes_or_a_path(tmp_path):
+    path = tmp_path / "map.webp"
+    path.write_bytes(WEBP)
+    for texture in (WEBP, path, str(path)):
+        scene = true_size(radius=0.1, texture=texture)
+        document, data = scene.to_document(), scene.to_container()
+        assert document["bodies"]["b1"]["texture"] == "bodies/b1/texture"
+        assert "portrait" not in document["bodies"]["b1"]
+        assert ty.container.Container(data).array("bodies/b1/texture").tobytes() == WEBP
+
+
+@pytest.mark.parametrize("name", ["sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", "titan"])
+def test_a_shipped_map_is_stored_once_with_its_portrait(name):
+    scene = true_size(radius=0.1, texture=name)
+    scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], radius=0.02, texture=name)
+    document, data = scene.to_document(), scene.to_container()
+    assert document["bodies"]["b1"]["texture"] == document["bodies"]["twin"]["texture"] == f"maps/{name}"
+    stored = ty.container.Container(data).array(f"maps/{name}").tobytes()
+    assert stored[:4] == b"RIFF"
+    assert stored[8:12] == b"WEBP"
+    assert document["bodies"]["b1"].get("portrait") == ty.scene._PORTRAITS.get(name)
+
+
+def test_the_rings_of_saturn_scale_with_its_radius():
+    scene = true_size(radius=2.0, texture="saturn", rings="saturn")
+    rings = scene.to_document()["bodies"]["b1"]["rings"]
+    assert rings["texture"] == "maps/saturn-rings"
+    assert rings["inner"] == pytest.approx(2.0 * 74658 / 60268)
+    assert rings["outer"] == pytest.approx(2.0 * 136775 / 60268)
+    assert document_bytes(scene, "maps/saturn-rings")[:4] == b"RIFF"
+
+
+def document_bytes(scene: ty.Scene, name: str) -> bytes:
+    return ty.container.Container(scene.to_container()).array(name).tobytes()
+
+
+def test_true_size_is_checked():
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*radius"):
+        true_size(radius=0.0)
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*not a radius"):
+        true_size(texture=PNG)
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*not a radius"):
+        true_size(portrait=(0.1, 0.0))
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*rings"):
+        true_size(radius=0.1, rings={"inner": 0.3, "outer": 0.2, "texture": PNG})
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*PNG"):
+        true_size(radius=0.1, texture=b"GIF89a")
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*PNG or WebP"):
+        true_size(radius=0.1, rings={"inner": 0.15, "outer": 0.25, "texture": b"\xff\xd8\xff" + bytes(8)})
+    with pytest.raises(ty.SceneError, match=r"^true-size:"):
+        ty.body("b1", true_size=cast(Any, 1))
+    scene = true_size(radius=0.1)
+    scene._panels["v"]["layers"].append(ty.body("b3", true_size=True))
+    with pytest.raises(ty.SceneError, match=r"true-size: .*b3"):
+        scene.to_document()

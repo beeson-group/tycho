@@ -113,7 +113,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
-  morph: ['kind', 'map', 'alpha', 'period', 'items', 'opacity', 'visible'],
+  morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];

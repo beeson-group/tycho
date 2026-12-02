@@ -191,21 +191,22 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     ];
     expect(() => validate(withIrisAndClip, data)).not.toThrow();
 
-    const zetaScene = (change: Record<string, unknown>) => {
+    const zetaScene = (change: Record<string, unknown>): Scene => {
       const scene = structuredClone(withIrisAndClip);
       const layer = scene.panels.main!.layers[0] as unknown as Record<string, unknown>;
       delete layer.period;
       Object.assign(layer, { map: 'zeta', terms: 24 }, change);
-      return () => validate(scene, data);
+      return scene;
     };
-    expect(zetaScene({})).not.toThrow();
-    expect(zetaScene({ terms: 0 })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ terms: 2.5 })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ terms: undefined })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ period: 1 })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ items: [{ kind: 'line', from: [0, { nyquist: 1 }], to: [1, 2] }] })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ map: 'conformal_exp', period: undefined })).toThrow(/^\[morph\]/);
-    expect(zetaScene({ map: 'conformal_exp', period: 1 })).toThrow(/^\[morph\]/);
+    expect(validate(zetaScene({}), data)).toEqual([]);
+    const zetaRejected = (change: Record<string, unknown>) => expect(() => validate(zetaScene(change), data));
+    zetaRejected({ terms: 0 }).toThrow(/^\[morph\]/);
+    zetaRejected({ terms: 2.5 }).toThrow(/^\[morph\]/);
+    zetaRejected({ terms: undefined }).toThrow(/^\[morph\]/);
+    zetaRejected({ period: 1 }).toThrow(/^\[morph\]/);
+    zetaRejected({ items: [{ kind: 'line', from: [0, { nyquist: 1 }], to: [1, 2] }] }).toThrow(/^\[morph\]/);
+    zetaRejected({ map: 'conformal_exp', period: undefined }).toThrow(/^\[morph\]/);
+    zetaRejected({ map: 'conformal_exp', period: 1 }).toThrow(/^\[morph\]/);
 
     const badOrigin = structuredClone(withIrisAndClip);
     (badOrigin.panels.main!.layers[0] as { items: Array<Record<string, unknown>> }).items[0]!.reveal_origin = [0];

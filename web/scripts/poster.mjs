@@ -5,10 +5,12 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromeArgs, closeChrome } from './chrome.mjs';
 
-const [page, out, size = '1920x1080'] = process.argv.slice(2);
+const [page, out, size = '1920x1080', at = 'middle'] = process.argv.slice(2);
 const [width, height] = size.split('x').map(Number);
-if (page === undefined || out === undefined || !(width > 0 && height > 0)) {
-  console.error('usage: node web/scripts/poster.mjs <page.html> <poster.png> [WIDTHxHEIGHT, by default 1920x1080]');
+if (page === undefined || out === undefined || !(width > 0 && height > 0) || !(at === 'middle' || Number(at) >= 0)) {
+  console.error(
+    'usage: node web/scripts/poster.mjs <page.html> <poster.png> [WIDTHxHEIGHT, by default 1920x1080] [SECONDS, by default the middle of the loop]',
+  );
   process.exit(2);
 }
 const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -76,7 +78,7 @@ try {
     if (!v?.state) throw new Error('a <tycho-viewer> of the page did not load a scene within 60 s');
     v.seek(1e9);
     const length = v.time;
-    v.seek((length / 2) * (1 + 1e-6));
+    v.seek(${at === 'middle' ? '(length / 2) * (1 + 1e-6)' : `Math.min(${Number(at)}, length)`});
     await sleep(1500);
     return Math.round(v.time * 1000) / 1000 + ' s of ' + Math.round(length * 1e6) / 1e6 + ' s';
   })()`;

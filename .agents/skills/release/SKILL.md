@@ -40,11 +40,11 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    node web/scripts/poster.mjs examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png
    node web/scripts/poster.mjs examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png
    ```
-   Take the still of each preview the same way at 1280 by 720. The website shows it before a preview is loaded.
+   Take the still of each preview the same way at 1280 by 720. The website shows it before a preview is loaded. The still of s-to-z is taken at 24 s, since its picture is mostly black in the middle of the loop.
    ```sh
    node web/scripts/poster.mjs examples/broucke/broucke-preview.html examples/broucke/broucke-preview.png 1280x720
    node web/scripts/poster.mjs examples/manifolds/manifolds-preview.html examples/manifolds/manifolds-preview.png 1280x720
-   node web/scripts/poster.mjs examples/s-to-z/s-to-z-preview.html examples/s-to-z/s-to-z-preview.png 1280x720
+   node web/scripts/poster.mjs examples/s-to-z/s-to-z-preview.html examples/s-to-z/s-to-z-preview.png 1280x720 24
    node web/scripts/poster.mjs examples/periodic-orbit-catalog/periodic-orbit-catalog-preview.html examples/periodic-orbit-catalog/periodic-orbit-catalog-preview.png 1280x720
    ```
 3. Convert the screen recording of the Broucke page to the GIF of the README. Claudio Vestini records this video for each release, while he uses the page in a full-screen browser, hence ask him for the file. The picture of the README is loaded from `https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif`, hence it is broken whenever this file is missing from the latest release. Add `-t SECONDS` before each `-i recording.mov` to cut the end of the recording, where the browser bar or the recording controls come into view.

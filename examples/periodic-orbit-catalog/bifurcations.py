@@ -1,4 +1,4 @@
-"""The bifurcations of the family branches of the periodic orbit catalog, for the parameter panel of its page.
+"""The bifurcations and collisions of the family branches of the periodic orbit catalog, for the parameter panel of its page.
 
 This module is imported by ``pack.py``, which calls ``find`` once per system with all members of every branch, and stores the
 result in the input of ``build.py``. The module imports only NumPy.
@@ -35,6 +35,18 @@ the one before, only the first is kept. The catalog gives one stability index fo
 which the same index, computed from its monodromy matrix, differs from the catalog by more than ``AGREEMENT`` is left out, since its
 monodromy matrix is not accurate.
 
+Collisions: a nontrivial pair of eigenvalues is elliptic when its index is inside (-1, 1), i.e. when both eigenvalues are on the
+unit circle, and hyperbolic when its index is outside [-1, 1]. The two nontrivial pairs collide where the two indices become equal,
+and turn from two real indices into a complex pair or back. The square of half the difference of the two indices is real. It is
+positive for two real indices and negative for a complex pair, and it is followed in place of the two indices, as the product is
+followed at a crossing. Along a near-Keplerian family, the errors of the integration make the two indices a complex pair with a tiny
+imaginary part. A member is therefore on a side only when half the difference is larger than ``COLLISION`` in size. The indices of a
+planar member are real, so its in-plane and out-of-plane indices cross without a collision. At a collision, both indices are equal
+to half their sum, which is interpolated linearly to the place of the collision. Where half the sum is inside (-1, 1), two elliptic
+pairs collide, and the collision is a Krein collision, of the type ``krein``. Otherwise two hyperbolic pairs collide, and the
+collision is of the type ``hyperbolic``. Collisions are placed, and runs of collisions of one type are kept as their first, as
+crossings are. No family is born at a collision.
+
 Families: at a period-multiplying bifurcation of multiple n, a family with about n times the period starts, and the followed family
 keeps its period. The families born at a bifurcation of multiple n are the other branches of the same system with a member that lies
 on the bifurcating orbit within ``MATCH[n]``, and whose period is n times its period within the relative ``PERIOD``. Near the
@@ -69,6 +81,8 @@ AGREEMENT = 0.01
 # differences of order ORDER, over WINDOW members on each side
 NOISE = 8.0
 DEPTH = 1e-5
+# a member is on one side of a collision when half the difference of its two indices is larger than COLLISION in size
+COLLISION = 1e-3
 ORDER = 6
 WINDOW = 32
 MERGE = 2
@@ -224,11 +238,12 @@ def scatter(value: np.ndarray) -> np.ndarray:
 
 
 def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray | None = None) -> list[tuple[float, str]]:
-    """The bifurcations along an ordered branch, as the fractional index and the type of each, in their order along the branch.
+    """The bifurcations and collisions along an ordered branch, as the fractional index and the type of each, in their order along the
+    branch.
 
     ``nu`` holds the indices of ``stability_indices``, and ``pieces`` the members that start a new piece of the branch. With
     ``stability``, the index of each member in the catalog, a member whose ``catalog_index`` differs from it by more than the relative
-    ``AGREEMENT`` is left out, together with the crossings on both sides of it.
+    ``AGREEMENT`` is left out, together with the crossings and collisions on both sides of it.
     """
     breaks = {int(i) for i in pieces}
     turn = np.diff(jacobi)
@@ -236,25 +251,30 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
     if stability is not None:
         trusted &= np.abs(catalog_index(nu) - stability) <= AGREEMENT * np.abs(stability)
     blocked = np.cumsum(~trusted)
-    found = []
-    for kind, (critical, _) in CRITICAL.items():
-        # the product is real also for a complex pair of indices, and its sign changes where one index crosses the critical value
-        value = ((nu[:, 0] - critical) * (nu[:, 1] - critical)).real
+
+    def changes(value: np.ndarray, sided: np.ndarray):
+        """Each change of the sign of ``value`` between two neighbors of ``sided`` in one piece, as these two members, the member
+        before the change, and the place of the change."""
         above = value >= 0
-        # a member with the product within NOISE times its scatter of zero, or with an index within DEPTH of the critical value, is on
-        # neither side
-        depth = np.abs(nu - critical).min(1)
-        sided = np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)) & (depth > DEPTH))
-        last = -np.inf
         for i, j in itertools.pairwise(sided):
             if above[i] == above[j] or blocked[i] != blocked[j] or any(k in breaks for k in range(i + 1, j + 1)):
                 continue
             # between the two members the sign changes an odd number of times, and the place is taken from the middle change
-            changes = i + np.flatnonzero(above[i:j] != above[i + 1 : j + 1])
-            k = changes[len(changes) // 2]
+            signs = i + np.flatnonzero(above[i:j] != above[i + 1 : j + 1])
+            k = signs[len(signs) // 2]
+            yield i, j, k, round(float(k + value[k] / (value[k] - value[k + 1])), 3)
+
+    found = []
+    for kind, (critical, _) in CRITICAL.items():
+        # the product is real also for a complex pair of indices, and its sign changes where one index crosses the critical value
+        value = ((nu[:, 0] - critical) * (nu[:, 1] - critical)).real
+        # a member with the product within NOISE times its scatter of zero, or with an index within DEPTH of the critical value, is on
+        # neither side
+        depth = np.abs(nu - critical).min(1)
+        last = -np.inf
+        for i, j, k, at in changes(value, np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)) & (depth > DEPTH))):
             if kind != "tangent" and step(nu[k], nu[k + 1], critical) > COARSE:
                 continue
-            at = round(float(k + value[k] / (value[k] - value[k + 1])), 3)
             # a run of crossings, each within MERGE members of the one before, is kept as its first crossing
             last, previous = int(at), last
             if int(at) - previous < MERGE:
@@ -262,6 +282,14 @@ def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray 
             near = turn[max(i - 1, 0) : j + 1]
             fold = kind == "tangent" and (near > 0).any() and (near < 0).any()
             found.append((at, "fold" if fold else kind))
+    gap = (((nu[:, 0] - nu[:, 1]) / 2) ** 2).real
+    half = ((nu[:, 0] + nu[:, 1]) / 2).real
+    last = {}
+    for _, _, k, at in changes(gap, np.flatnonzero(trusted & (np.abs(gap) > COLLISION**2))):
+        kind = "krein" if abs(np.interp(at, [k, k + 1], half[k : k + 2])) < 1 else "hyperbolic"
+        last[kind], previous = int(at), last.get(kind, -np.inf)
+        if int(at) - previous >= MERGE:
+            found.append((at, kind))
     return sorted(found)
 
 
@@ -323,12 +351,13 @@ def orbit(state: np.ndarray, period: float, mu: float) -> np.ndarray:
 
 
 def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Callable = map) -> dict[str, list[dict]]:
-    """The bifurcations of every branch of one system, each with ``at``, ``type``, and ``into``, the keys of the families born there.
+    """The bifurcations and collisions of every branch of one system, each with ``at``, ``type``, and ``into``, the keys of the families
+    born there.
 
     Each key of ``branches`` maps to the ``state``, ``period``, ``jacobi``, ``stability``, and ``pieces`` of its branch, and to
-    ``planar``, which is true for a family in the plane of the primaries. Each key of
-    ``mirrors`` is a branch that is the mirror image of the branch it maps to, and its crossings are taken from this branch. The
-    integrations are run with ``map``, in chunks of at most ``CHUNK`` members, and ``pack.py`` passes the ``map`` of a process pool.
+    ``planar``, which is true for a family in the plane of the primaries. Each key of ``mirrors`` is a branch that is the mirror image
+    of the branch it maps to, and its crossings and collisions are taken from this branch. The integrations are run with ``map``, in
+    chunks of at most ``CHUNK`` members, and ``pack.py`` passes the ``map`` of a process pool.
     """
     chunks = [(key, start) for key in branches if key not in mirrors for start in range(0, len(branches[key]["period"]), CHUNK)]
     parts = map(
@@ -346,14 +375,21 @@ def find(branches: dict[str, dict], mu: float, mirrors: dict[str, str], map: Cal
             value[:, 0], value[:, 1] = np.real(value[:, 0] + value[:, 1] - value[:, 2]), value[:, 2]
     found = {key: crossings(nu[key][:, :2], branches[key]["jacobi"], branches[key]["pieces"], branches[key].get("stability")) for key in nu}
     places = [(key, at, kind, round(at)) for key in branches for at, kind in found.get(mirrors.get(key, key), [])]
-    orbits = map(
-        orbit,
-        [branches[key]["state"][member] for key, _, _, member in places],
-        [branches[key]["period"][member] for key, _, _, member in places],
-        [mu] * len(places),
+    births = [place for place in places if place[2] in MULTIPLE]
+    orbits = iter(
+        map(
+            orbit,
+            [branches[key]["state"][member] for key, _, _, member in births],
+            [branches[key]["period"][member] for key, _, _, member in births],
+            [mu] * len(births),
+        )
     )
     out: dict[str, list[dict]] = {key: [] for key in branches}
-    for (key, at, kind, member), samples in zip(places, orbits, strict=True):
+    for key, at, kind, member in places:
+        if kind not in MULTIPLE:
+            out[key].append({"at": at, "type": kind, "into": []})
+            continue
+        samples = next(orbits)
         large, small, vertical = nu[mirrors.get(key, key)][member].real
         critical = CRITICAL["tangent" if kind == "fold" else kind][0]
         # the index that crosses is the one nearer to the critical value at the member nearest to the crossing

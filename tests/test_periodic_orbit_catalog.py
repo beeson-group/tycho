@@ -635,6 +635,52 @@ def test_the_input_has_folds_where_neither_the_mirror_image_nor_a_family_of_anot
     assert [b["into"] for b in _bifurcations(full_input, key, "fold") if abs(b["at"] - at) <= 2] == [[]]
 
 
+def _collisions(data: Container, kind: str) -> set[tuple[str, int]]:
+    """The branches that are not mirror images, each with the member before each of its collisions of the type ``kind``."""
+    return {
+        (e["key"], int(b["at"]))
+        for e in data.meta["catalog"]["branches"]
+        if not e["mirror_of"]
+        for b in e["bifurcations"]
+        if b["type"] == kind
+    }
+
+
+# the members before the Krein collisions of the investigation of #109. the last three are between the same two members as a fold
+KREIN = {
+    ("sun-mars/butterfly/N", 1372),
+    ("earth-moon/butterfly/N", 2331),
+    ("saturn-titan/butterfly/N", 1213),
+    ("earth-moon/halo/L1/N", 4250),
+    ("sun-earth/butterfly/N", 1250),
+    ("mars-phobos/butterfly/N", 509),
+    ("jupiter-europa/butterfly/N", 1636),
+}
+
+
+@pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
+def test_the_input_has_the_krein_collisions_of_two_elliptic_pairs(full_input):
+    assert _collisions(full_input, "krein") == KREIN
+
+
+# the members before the collisions of two hyperbolic pairs of the investigation of #109. one member with two real indices between two
+# complex pairs is the end of a collision on each side, and only the first of the two is kept
+HYPERBOLIC = {
+    "sun-earth/butterfly/N": [482, 488, 891, 957, 1182],
+    "sun-mars/butterfly/N": [433, 436, 936, 1017, 1290],
+    "earth-moon/butterfly/N": [120, 434, 1066, 1149, 2172, 2199],
+    "mars-phobos/butterfly/N": [86, 422, 438],
+    "jupiter-europa/butterfly/N": [494, 665, 676, 1127, 1135, 1400, 1444, 1591],
+    "saturn-enceladus/butterfly/N": [742, 888, 890, 1236, 1440, 1473],
+    "saturn-titan/butterfly/N": [417, 442, 841, 909, 1141, 1145],
+}
+
+
+@pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
+def test_the_input_has_the_collisions_of_two_hyperbolic_pairs_on_the_butterfly_families_only(full_input):
+    assert _collisions(full_input, "hyperbolic") == {(key, member) for key, members in HYPERBOLIC.items() for member in members}
+
+
 @pytest.mark.usefixtures("without_bifurcations")
 def test_planarity_is_determined_by_the_family_definition(tmp_path):
     folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
@@ -856,11 +902,12 @@ def test_a_complex_pair_of_indices_does_not_cross():
 
 
 def test_a_crossing_is_found_between_a_real_pair_around_the_critical_value_and_a_complex_pair():
-    # the two indices can meet, and become a complex pair, only on one side of the critical value
+    # the two indices can meet, and become a complex pair, only on one side of the critical value. here they meet above 1, after one
+    # of them has crossed 1, and the two pairs of multipliers collide off the unit circle
     nu = np.array([[0.7, 1.3], [0.8, 1.2], [1.05 + 0.1j, 1.05 - 0.1j], [1.1 + 0.2j, 1.1 - 0.2j]])
     found = bifurcations.crossings(nu, jacobi=np.arange(4.0), pieces=[])
-    assert [kind for _, kind in found] == ["tangent"]
-    assert 1 < found[0][0] < 2
+    assert [kind for _, kind in found] == ["tangent", "hyperbolic"]
+    assert 1 < found[0][0] < found[1][0] < 2
 
 
 def test_a_period_multiplying_crossing_is_left_out_where_its_index_changes_by_more_than_half_between_two_members():
@@ -869,6 +916,40 @@ def test_a_period_multiplying_crossing_is_left_out_where_its_index_changes_by_mo
         # the indices are ordered by their size, as stability_indices orders them, and they swap their places where -1 is crossed
         nu = np.array([sorted((-2.99 + slope * k, 1.05), key=abs, reverse=True) for k in s], dtype=complex)
         assert [kind for _, kind in bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[])] == kinds
+
+
+@pytest.mark.parametrize(("center", "kind"), [(0.3, "krein"), (-0.7, "krein"), (-8.7, "hyperbolic"), (5.0, "hyperbolic")])
+def test_two_real_indices_that_become_a_complex_pair_collide_on_the_unit_circle_or_off_it(center, kind):
+    # half the difference of the two indices is real before member 20.4 and imaginary after it
+    half = np.sqrt((1e-3 * (20.4 - np.arange(40.0))).astype(complex))
+    nu = np.column_stack([center + half, center - half])
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == [(20.4, kind)]
+    assert bifurcations.crossings(nu[::-1], jacobi=np.arange(40.0), pieces=[]) == [(18.6, kind)]
+
+
+def test_two_indices_that_are_a_complex_pair_within_the_noise_do_not_collide():
+    # along a near-Keplerian family, both indices stay near 1, and the errors of the integration make them a complex pair at times
+    half = np.where(np.arange(40) % 3 == 0, 1e-5j, 2e-3)
+    nu = np.column_stack([1 + half, 1 - half])
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == []
+
+
+def test_two_pairs_collide_on_the_unit_circle_where_one_index_has_crossed_1_by_the_next_member():
+    # on three butterfly families, a Krein collision and a crossing of 1 are between the same two members
+    nu = np.array([[0.6 + 0.3j, 0.6 - 0.3j], [0.62 + 0.1j, 0.62 - 0.1j], [1.29, 0.05], [1.5, 0.1]])
+    found = bifurcations.crossings(nu, jacobi=np.arange(4.0), pieces=[])
+    assert [kind for _, kind in found] == ["krein", "tangent"]
+    assert 1 < found[0][0] < found[1][0] < 2
+
+
+def test_collisions_of_one_type_within_two_members_are_one_collision_and_collisions_of_two_types_are_two():
+    # one member with two real indices lies between two complex pairs
+    for nu, kinds in (
+        ([[-8.7 + 0.3j, -8.7 - 0.3j], [-8.8, -8.6], [-8.7 + 0.3j, -8.7 - 0.3j]], ["hyperbolic"]),
+        ([[-1.3 + 0.05j, -1.3 - 0.05j], [-1.2, -0.8], [-0.7 + 0.05j, -0.7 - 0.05j]], ["hyperbolic", "krein"]),
+    ):
+        found = bifurcations.crossings(np.array(nu), jacobi=np.arange(3.0), pieces=[])
+        assert [kind for _, kind in found if kind in ("krein", "hyperbolic")] == kinds
 
 
 _ANGLE = np.linspace(0.0, 2 * np.pi, 400, endpoint=False)
@@ -927,6 +1008,16 @@ def test_the_indices_of_a_planar_member_are_the_indices_of_the_two_blocks_of_its
     found = _found({"planar": branch}, {})["planar"]
     assert [b["type"] for b in found] == ["tangent"]
     assert abs(found[0]["at"] - 5.5) < 1e-3
+
+
+def test_the_in_plane_and_the_out_of_plane_index_of_a_planar_member_cross_without_a_collision():
+    # the two indices cross at member 5.5, where the errors of the integration make them a complex pair, which a spatial member can be
+    vertical = np.linspace(0.3, 0.5, 12)
+    half = np.where(np.abs(np.arange(12) - 5.5) < 2, 0.01j, 0.4 - vertical)
+    for planar, kinds in ((True, []), (False, ["krein", "krein"])):
+        branch = _branch(0.4 - half, vertical, planar=planar)
+        branch["nu"][:, 0] = 0.4 + half
+        assert [b["type"] for b in _found({"branch": branch}, {})["branch"]] == kinds
 
 
 def test_a_branch_is_not_born_at_a_bifurcation_of_its_mirror_image():
@@ -994,7 +1085,7 @@ def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp
         for bifurcation in b["bifurcations"]:
             assert set(bifurcation) == {"at", "type", "into"}
             assert 0 <= bifurcation["at"] <= b["count"] - 1
-            assert bifurcation["type"] in {"tangent", "fold", "doubling", "tripling", "quadrupling"}
+            assert bifurcation["type"] in {"tangent", "fold", "doubling", "tripling", "quadrupling", "krein", "hyperbolic"}
             assert all(key in branches and key != b["key"] for key in bifurcation["into"])
             assert bifurcation["type"] != "fold" or not bifurcation["into"]
     assert "earth-moon/lyapunov/L1" in next(b for b in branches["earth-moon/halo/L1/N"]["bifurcations"] if b["into"])["into"]

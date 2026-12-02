@@ -46,5 +46,5 @@ The function `runtime_js` returns the bundled browser runtime, i.e. the JavaScri
 
 ```{eval-rst}
 .. automodule:: pytycho.html
-   :members: runtime_js
+   :members: runtime_js, build_html, build_embed, write_html
 ```

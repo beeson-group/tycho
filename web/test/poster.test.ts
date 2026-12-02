@@ -81,6 +81,16 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
     }, 90000);
   }
 
+  it('is taken at the size given after the two paths', async () => {
+    const out = join(dir, 'sized.png');
+    await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, 'minimal.html'), out, '1280x720'], {
+      env: { ...process.env, CHROME: chromePath! },
+      timeout: 80000,
+    });
+    const png = readFileSync(out);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 720]);
+  }, 90000);
+
   it('closes its Chrome and removes its profile when it is ended by a signal', async () => {
     const blank = join(dir, 'blank.html');
     writeFileSync(blank, '<!doctype html><title>blank</title>');

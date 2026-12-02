@@ -5,9 +5,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromeArgs, closeChrome } from './chrome.mjs';
 
-const [page, out] = process.argv.slice(2);
-if (page === undefined || out === undefined) {
-  console.error('usage: node web/scripts/poster.mjs <page.html> <poster.png>');
+const [page, out, size = '1920x1080'] = process.argv.slice(2);
+const [width, height] = size.split('x').map(Number);
+if (page === undefined || out === undefined || !(width > 0 && height > 0)) {
+  console.error('usage: node web/scripts/poster.mjs <page.html> <poster.png> [WIDTHxHEIGHT, by default 1920x1080]');
   process.exit(2);
 }
 const MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -62,7 +63,7 @@ try {
       ws.send(JSON.stringify({ id, method, params }));
     });
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: pathToFileURL(resolve(page)).href });
   await load;
   const seek = `(async () => {

@@ -2802,7 +2802,11 @@ class PanelRender {
   view: PlaneView | null = null;
   /** The board of the viewer draws with the left mouse button and with one finger, which then do not pan a 2d camera. */
   board = false;
-  /** Where the user left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again. */
+  /**
+   * Where the user left the other cameras of the camera switch, by the key of the camera. A camera returns there when it is chosen again.
+   * The views are forgotten by `refit`, hence by a scene that is shown without `keepView`, and when the panel shows another declared panel
+   * or gets another camera without the camera switch.
+   */
   readonly keptViews = new Map<string, KeptView>();
   /** The transition of the camera switch that is running, or null. */
   transition: Transition | null = null;
@@ -3076,8 +3080,9 @@ export class PanelAreaRenderer implements ContextHolder {
   /**
    * Draws `scene` over `geometry` from the next frame on, in place of the scene drawn so far. The WebGL context, the panels, their
    * cameras, and their controls stay. The next frame builds every draw again, and the draws of the scene drawn so far are disposed
-   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, unless its
-   * panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted to what it draws.
+   * of after it, so that three keeps the shader programs that both use. With `keepView` a camera stays where it is, as do the
+   * views of `keptViews`, unless its panel shows another declared panel or has another camera in `scene`. Without it, each panel is fitted
+   * to what it draws.
    */
   setScene(scene: Scene, geometry: GeometryCache, keepView: boolean): void {
     this.retireDraws();
@@ -3472,10 +3477,11 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     const prev = p.plan;
     const spec = plan.camera;
+    const same = prev !== null && prev.declaredId === plan.declaredId;
+    if (!same) p.keptViews.clear();
     // another camera of the same declared panel of the same scene was chosen with the camera switch
-    const switched = prev !== null && prev.declaredId === plan.declaredId && prev.scope.scene === scene;
-    if (!switched) p.keptViews.clear();
-    if (prev === null || prev.declaredId !== plan.declaredId || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
+    const switched = same && prev.scope.scene === scene;
+    if (!same || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
     // a new display frame, reference's trajectory set, or trajectory layer's trajectory set refits the camera. otherwise the camera stays where the user left it
     const content = contentKey(plan);
     if (content !== p.content) {

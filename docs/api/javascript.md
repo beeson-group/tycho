@@ -563,6 +563,7 @@ A page that gives the scene as an object hence builds it with its keys in the sa
 
 Without options, each panel is fitted to what it draws, as after `load`.
 With `{keepView: true}`, the camera of each panel stays where it is.
+The views that a panel keeps for the other cameras of its camera switch stay as well.
 A panel that shows another declared panel or another camera than before is fitted even then.
 The scene, the state, and the views are those of the new scene once the promise resolves, and the picture is drawn in the next animation frame.
 

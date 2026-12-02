@@ -205,7 +205,7 @@ describe('the place of a camera before a switch', () => {
     expect([v.y0, v.y1]).toEqual([moved.y0, moved.y1]);
     expect(v.x1 - v.x0).toBeCloseTo(2 * (moved.x1 - moved.x0), 9);
   });
-  it('is the fit for a camera that the viewer did not move', () => {
+  it('is the fit for a camera that the user did not move', () => {
     const t = panel({ kind: '2d' });
     const fitted = { ...t.p.view };
     t.choose('xz');
@@ -214,7 +214,7 @@ describe('the place of a camera before a switch', () => {
     expect(t.p.view).toEqual(fitted);
     expect(t.p.userMoved).toBe(false);
   });
-  it('is forgotten by Reset view, by another declared panel, and by another scene', () => {
+  it('is forgotten by Reset view, by another declared panel, and by a scene that is shown without its views kept', () => {
     const forgets = (act: (t: ReturnType<typeof panel>) => void) => {
       const t = panel({ kind: '2d' }, (scene) => {
         scene.panels.other = { ...scene.panels.main!, camera: { kind: '2d' } };
@@ -235,9 +235,29 @@ describe('the place of a camera before a switch', () => {
     });
     forgets((t) => {
       const next = structuredClone(t.scene);
-      t.stage.setScene(next, t.stage.ctx.geometry, true);
+      t.stage.setScene(next, t.stage.ctx.geometry, false);
       t.draw(withCamera(next, next.initial, 'p1', 'xz'));
     });
+  });
+  it('stays through a scene that is shown with its views kept, unless the panel has another camera in this scene', () => {
+    const shown = (edit: (next: Scene) => void) => {
+      const t = panel({ kind: '2d' });
+      const moved = move(t);
+      t.choose('xz');
+      const next = structuredClone(t.scene);
+      edit(next);
+      t.stage.setScene(next, t.stage.ctx.geometry, true);
+      t.draw(withCamera(next, next.initial, 'p1', 'xz'));
+      t.draw(withCamera(next, next.initial, 'p1', 'xy'));
+      return { t, moved };
+    };
+    const same = shown(() => {});
+    expect([same.t.p.view, same.t.p.userMoved]).toEqual([same.moved, true]);
+    const other = shown((next) => {
+      next.panels.main!.camera = { kind: '2d', aspect: 'free' };
+    });
+    expect([other.t.p.view, other.t.p.userMoved]).not.toEqual([other.moved, true]);
+    expect(other.t.p.userMoved).toBe(false);
   });
 });
 

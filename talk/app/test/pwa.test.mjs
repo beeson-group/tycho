@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { balanced } from '../../src/editor/merge.ts';
@@ -78,6 +79,23 @@ test('built PWA shell, manifest icons, service worker, config, and SPA routes ar
 
   const spa = await fetch(`${running.url}/project/example-id`);
   assert.match(await spa.text(), /<div id="root"><\/div>/);
+});
+
+test('a project that is gone or not shared says so, and offers only the way back to the projects', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const owner = await signIn(running.url, 'owner');
+  const created = await call(running.url, '/api/projects', { method: 'POST', cookie: owner, body: { title: 'Private talk' } });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'stranger', name: 'Stranger', isOrgMember: true }) }).then((r) => r.status)`);
+  await page.goto(`${running.url}/project/${encodeURIComponent(created.data.project.id)}`);
+  await page.waitFor(`document.body.textContent.includes('This project does not exist, or it is not shared with you.')`);
+  const bar = await page.evaluate(`[...document.querySelectorAll('.workspace-bar button')].map((b) => b.textContent.trim())`);
+  assert.deepEqual(bar, ['Projects']);
+  assert.equal(await page.evaluate(`document.body.textContent.includes('Loading…')`), false);
+  assert.equal(await page.evaluate(`!!document.querySelector('iframe')`), false);
 });
 
 test('file reads carry a version, and writes with a stale version are refused instead of overwriting', async (t) => {

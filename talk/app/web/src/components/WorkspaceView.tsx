@@ -77,6 +77,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
+  const [missing, setMissing] = useState(false);
 
   const canEdit = project ? project.role === 'admin' || project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'admin' || project.role === 'owner' : false;
@@ -90,7 +91,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setSizeWarning(res.sizeWarning);
       setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.deckOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open project');
+      if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
+      else setError(err instanceof Error ? err.message : 'Could not open project');
     }
   };
 
@@ -357,6 +359,20 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setSavingOffline(false);
     }
   };
+
+  if (missing)
+    return (
+      <div className="workspace">
+        <header className="workspace-bar">
+          <button type="button" className="btn sm" onClick={onBack}>
+            Projects
+          </button>
+        </header>
+        <div className="empty-state" style={{ margin: 16 }}>
+          This project does not exist, or it is not shared with you.
+        </div>
+      </div>
+    );
 
   return (
     <div className="workspace">

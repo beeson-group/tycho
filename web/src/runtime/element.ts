@@ -41,7 +41,7 @@
  * element or a descendant has focus, and a key that the viewer uses does not reach the page.
  *
  * The page state is the snapshot of section 2.8 of spec/tycho-scene.md, kept in a Store, restored from
- * and saved to localStorage under a hash of scene.tys and repaired before use. The sketches of the boards and the pressed pencils
+ * and saved to localStorage under a hash of scene.tys and repaired before use. The sketches of the boards with a pencil and the pressed pencils
  * are saved and restored with it, under a second key. The state and the boards of a scene that `loadArrays` showed are
  * neither restored nor saved. Shown panels tile the panel area according to the snapshot's layout.
  *
@@ -1340,15 +1340,14 @@ export class TychoViewerElement extends Base {
     this.saveTimer = 0;
     try {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
+      // a viewer without the attribute `board` leaves alone what a viewer with it stored for the same scene
+      if (this.boardPanel === null) return;
       const boards: Record<string, { panel: string; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
       for (const [pid, sketches] of Object.entries(this.board.sketches)) {
-        const pencil = this.pencilOn(pid);
+        if (this.shownPanel(pid)!.declared !== this.boardPanel) continue;
+        const pencil = this.board.mode(pid) === 'sketch';
         if (sketches.length === 0 && !pencil) continue;
-        boards[pid] = {
-          panel: this.shownPanel(pid)!.declared,
-          pencil,
-          sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })),
-        };
+        boards[pid] = { panel: this.boardPanel, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
       }
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
@@ -1358,20 +1357,16 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  /** Whether a shown panel has a pencil, i.e. shows the declared panel of the attribute `board`, that is pressed. */
-  private pencilOn(pid: string): boolean {
-    return this.shownPanel(pid)?.declared === this.boardPanel && this.board.mode(pid) === 'sketch';
-  }
-
   /** Shows on every pencil whether its panel is in the mode `sketch`. */
   private syncPencils(): void {
     for (const [pid, dom] of this.panelDom) dom.pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
   }
 
   /**
-   * Gives the shown panels the sketches that were stored for the scene, from their control points, and presses the pencils that were
-   * pressed. A panel takes what was stored under its key for the declared panel that it shows, unless a load kept its board. The page is
-   * told of the sketches once all of them are added. What a viewer did not write is left out, from the first sketch that the board refuses.
+   * Gives the shown panels with a pencil the sketches that were stored for the scene, from their control points, and presses the pencils
+   * that were pressed. A panel takes what was stored under its key, unless a load kept its board. A board without a pencil is left to the
+   * page that switched it on, which would otherwise find the sketches that it adds at its start doubled. The page is told of the sketches
+   * once all of them are added. What a viewer did not write is left out, from the first sketch that the board refuses.
    */
   private recallBoards(): void {
     if (this.kiosk) return;
@@ -1388,8 +1383,9 @@ export class TychoViewerElement extends Base {
       for (const [pid, b] of Object.entries(stored)) {
         try {
           const shown = this.shownPanel(pid);
-          if (shown?.axes == null || b.panel !== shown.declared || this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
-          if (b.pencil === true && shown.declared === this.boardPanel) this.board.setMode(pid, 'sketch');
+          if (shown?.axes == null || shown.declared !== this.boardPanel || b.panel !== shown.declared) continue;
+          if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
+          if (b.pencil === true) this.board.setMode(pid, 'sketch');
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
         } catch {
           // the rest of the record of this panel cannot be read
@@ -1405,7 +1401,10 @@ export class TychoViewerElement extends Base {
     const scene = this.scene;
     const store = this.store;
     try {
-      if (this.memory === null) for (const kind of ['state', 'boards'] as const) localStorage.removeItem(storageKey(this.sceneText, kind));
+      if (this.memory === null) {
+        localStorage.removeItem(storageKey(this.sceneText));
+        if (this.boardPanel !== null) localStorage.removeItem(storageKey(this.sceneText, 'boards'));
+      }
     } catch {
       // localStorage may be unavailable, and a state was then never stored
     }
@@ -1414,7 +1413,7 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
-        if (this.pencilOn(pid)) this.setBoardMode(pid, 'off');
+        if (this.shownPanel(pid)!.declared === this.boardPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
       }
       store.set(structuredClone(scene.initial));
     });

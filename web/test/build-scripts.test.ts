@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -19,6 +22,18 @@ describe('the build does not depend on the shell', () => {
       expect(read(path), path).not.toMatch(/\.pathname/);
     }
   });
+
+  it('runs the command line of notices.mjs when the script is called through a symlink', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tycho-notices-'));
+    try {
+      const link = join(dir, 'web');
+      symlinkSync(web, link, 'junction');
+      const out = execFileSync(process.execPath, [join(link, 'scripts', 'notices.mjs')], { encoding: 'utf8' });
+      expect(out).toMatch(/^\/\*! TyCHO runtime /);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
 
   it('gives the banner as a comment that heads the bundles', async () => {
     const { banner } = (await import('../scripts/notices.mjs')) as { banner: () => Promise<string> };

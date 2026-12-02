@@ -3,8 +3,7 @@
 // this comment, and with --check it fails unless ../NOTICE and ../THIRD_PARTY_NOTICES.md name every
 // bundled package at its installed version.
 // The package list comes from the metafile of esbuild, thus a newly bundled package cannot be missed.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -62,7 +61,7 @@ async function check() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   if (process.argv.includes('--check')) await check();
   else process.stdout.write(await banner());
 }

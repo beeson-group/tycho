@@ -46,7 +46,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
-- On Windows, `npm --prefix web run build` writes valid bundles that start with the comment of the third-party notices, since the build is a Node script, `web/scripts/build.mjs`, that does not depend on the shell (#73).
+- A finger pressed on a panel while a pen or a mouse is pressed on it, or the reverse, is left out of the camera controls (#92). The controls raised two uncaught errors, `TypeError` for `x` of an undefined position, at the press and at the release of the finger. On a board, the finger still cancels the stroke or the pull of the pen.
 - A compact select whose longest label is wider than the page is narrowed to the page, and its label ends in an ellipsis (#79). On a phone, the select ran past the right edge of the screen, and its chevron was cut off.
 - A panel with a 3d camera in perspective that is taller than wide shows the whole of what it draws after a fit, and the drawing is no longer cut at the left and the right (#141).
 - A drag on a colorbar moves its input smoothly, as a range input does, and the event `tycho-input` gives the value under the pointer (#110). The value was snapped to the members that the colored layer draws. A page that draws a preview of a family, e.g. 30 of its 430 members, could thus select only every 14th member on the bar. The marker of the bar sits at the value of the input, as the thumb of a range input, and the keys of the bar still step from member to member.
@@ -63,6 +63,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The header of a panel with an empty label starts with its frame handle. A space of about 40 px was left before the frame handle. A label that a page later writes in place with `loadArrays` is shown.
 - No part of the viewer moves when a control is used, when the clock plays or steps, when an export starts or ends, or when `loadArrays` or `updateArrays` change the data (#130). A control outside its `show_range` is hidden in its place. The values of the readouts, the outputs of the sliders, and the frame handle of a panel are as wide as their widest value, and the Cancel button of an export takes the place of its Start button. A refusal of an export is written on one line, and its whole text is the tooltip of this line. On the s-to-z page, the panels were 89 px shorter at the last step than at the first, and the Start button of an export moved 242 px to the left when it was pressed.
 - `web/scripts/poster.mjs` takes the poster of a page whose viewer is made by a script of the page, or whose scene does not declare a Playback group, e.g. the page of the periodic orbit catalog (#135). It moves the viewer to the middle of its loop with the methods `seek` and `time`. It stopped with an error on such a page, since it moved the scrubber of a viewer that it looked for once, when the page was loaded.
+- On Windows, `npm --prefix web run build` writes valid bundles that start with the comment of the third-party notices, since the build is a Node script, `web/scripts/build.mjs`, that does not depend on the shell (#73).
 
 ## [0.3.1] - 2026-11-21
 

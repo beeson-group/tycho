@@ -118,8 +118,8 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 
 This page shows the plane of `s = σ + jω` morph into its image under the Riemann zeta function over a 14-second timeline.
 The grid lines of constant `σ` and constant `ω`, the critical strip `0 < σ < 1`, and the half plane `σ > 1`, in which the series of the zeta function converges, are deformed together, while the camera zooms from the plane to its image.
-The critical line `σ = 1/2`, drawn in cyan, passes the origin at each zero of the function, e.g. at `ω = 14.1347`.
-The series diverges for `σ ≤ 1`, hence the page sums 40 terms of its alternating version with the weights of Borwein's algorithm, which is accurate while `|ω|` stays below about 40.
+The image of the critical line `σ = 1/2`, drawn in cyan, passes the origin at each zero on the line, e.g. at `ω = 14.1347`.
+The series diverges for `σ ≤ 1`, hence the page sums 40 terms of its alternating version with the weights of Borwein's algorithm, which is accurate for `σ ≥ 1/2` while `|ω|` stays below about 40.
 
 The page is the viewer inside a short page of its own, which shows this truncation order beside an info icon that explains it.
 The controls of the page are the following.

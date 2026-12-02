@@ -1277,3 +1277,7 @@ def test_a_parameter_panel_alone_is_a_scene():
     document = scene.to_document()
     assert list(document["initial"]["panels"]) == ["chart"]
     evaluate(document, scene.to_container(), document["initial"], 0)
+    # a parameter panel does not have a reference trajectory, hence a part over it is not read, and it is not checked (section 2.9)
+    scene.readout("caption", {"parameter": "gone"})
+    scene.readout("panel", {"channel": "gone"})
+    assert len(scene.to_document()["readouts"]) == 3

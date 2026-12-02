@@ -47,7 +47,7 @@ const scene = {
     yaxis: { kind: 'choice', values: ['period', 'energy', 'radius'], labels: ['Period', 'Energy', 'Radius'], default: 'period', scope: 'per_panel' },
   },
   controls: [{ kind: 'slider', input: 'r', label: 'radius', domain: { set: 'family' } }, { kind: 'playback' }],
-  readouts: [{ place: 'caption', parts: ['r = ', { parameter: 'radius', digits: 4 }] }],
+  readouts: [{ place: 'caption', parts: ['r = ', { parameter: 'radius', digits: 4 }] }, { place: 'panel', parts: ['T = ', { parameter: 'period', digits: 4 }] }],
   clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
   panels: {
     chart: {
@@ -190,6 +190,22 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       it('reads the caption from the first panel that is not a parameter panel', async () => {
         await open(s);
         expect(await chrome.evaluate<string>(`q('.stats').textContent`)).toContain('0.2000');
+      });
+
+      it('keeps the row of the caption while every shown panel is a parameter panel, in which a panel readout is not shown', async () => {
+        await open(s);
+        expect(await chrome.evaluate<number[]>(`[...viewer.shadowRoot.querySelectorAll('.panel')].map((p) => p.querySelectorAll('.readout').length)`)).toEqual([
+          0, 1,
+        ]);
+        const places = `(() => {
+          const rect = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+          return { caption: rect(q('.stats .readout')), tile: rect(q('.stats .readout dt')), area: rect(q('.panels')) };
+        })()`;
+        const before = await chrome.evaluate(places);
+        await chrome.evaluate(`(async () => { viewer.shadowRoot.querySelectorAll('button[aria-label="Close panel"]')[1].click(); await frames(3); })()`);
+        expect(await chrome.evaluate<string[]>(`Object.keys(viewer.state.panels)`)).toEqual(['p1']);
+        expect(await chrome.evaluate(places)).toEqual(before);
+        expect(await chrome.evaluate<string[]>(`[q('.stats .readout dt').textContent, q('.stats .readout dd b').textContent]`)).toEqual(['r', '—']);
       });
 
       it('makes the member under a click current, as the slider does', async () => {

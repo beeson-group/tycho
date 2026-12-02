@@ -520,6 +520,8 @@ Each part is a string, shown as it is, or one of the following.
 In a shown panel, the parameter, the attribute, and the channel are those of the reference trajectory, at its fraction along.
 The channel is blended between the two samples of rule `segment` in the context of the revolution of the reference trajectory (rule `revolutions`), unless its `interp` is `hold` (rule `timeline-parts`), and the fraction along is clamped to `[0, 1]` as in rule `body-layer`.
 In the caption they are those of the first shown panel in layout order that does not show a parameter panel (rule `parameter-panel`), and so is the value of a per-panel `{"input"}` part.
+A parameter panel does not have a reference trajectory, hence a panel readout is not shown in a shown panel that shows one.
+While every shown panel shows a parameter panel, the caption is read through the first shown panel in layout order, and a part that reads the reference trajectory, i.e. a `parameter`, an `attr`, or a `channel` part, does not have a value.
 A writer rejects a part that refers to a parameter, an attribute, or a channel that the set of the reference trajectory does not carry, for every value the inputs can take.
 Readouts do not have a template language, i.e. a readout is the list of its parts, without a format string.
 

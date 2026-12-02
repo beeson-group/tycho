@@ -1743,7 +1743,7 @@ export class TychoViewerElement extends Base {
       dom.plot?.draw(ratio);
     }
     const first = captionPanel(scene, st);
-    for (const r of this.captions) fillReadout(r, first === null ? [] : this.pieces(first, r.parts, q));
+    for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
       setRange(this.playback.scrub, store.frame);
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);

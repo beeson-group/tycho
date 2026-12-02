@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
 import { PALETTES } from '../src/runtime/colors';
+import { GeometryCache } from '../src/runtime/geometry';
 import { axisScale, axisTicks, nearestHit, parameterTitle, plotBox, plotData, steppedValue, zoomWindow, type PlotData } from '../src/runtime/parameters';
-import { isParameterPanel, type Scene, type State } from '../src/scene';
+import { captionPanel, readoutPieces } from '../src/runtime/readouts';
+import { isParameterPanel, type Readout, type Scene, type State } from '../src/scene';
 import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
 
@@ -194,5 +196,24 @@ describe('validate', () => {
     expect(message({ channel: 't', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* not a #rrggbb color or a colormap over a parameter$/);
     expect(message({ channel: 't', thresholds: [0], colors: ['#000000', '#ffffff'] })).toMatch(/^\[parameter-panel\] /);
     expect(message('red')).toMatch(/^\[parameter-panel\] /);
+  });
+});
+
+describe('the caption', () => {
+  const c = loadCorpus('parameter-panel');
+  const alone: State = { ...c.scene.initial, panels: { chart: { panel: 'chart' }, axes: { panel: 'axes' } }, layout: c.scene.initial.layout };
+  alone.layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'chart' }, b: { kind: 'panel', id: 'axes' } };
+  it('is read through the first shown panel that is not a parameter panel, and through the first shown panel when every one is', () => {
+    const both: State = {
+      ...c.scene.initial,
+      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'chart' }, b: { kind: 'panel', id: 'orbits' } },
+    };
+    expect(captionPanel(c.scene, both)).toBe('orbits');
+    expect(captionPanel(c.scene, alone)).toBe('chart');
+  });
+  it('keeps its strings, its inputs, and its clock parts in a parameter panel, where a part over the reference trajectory does not have a value', () => {
+    const parts: Readout['parts'] = ['e = ', { parameter: 'ecc', digits: 4 }, ', input ', { input: 'e' }, ', frame ', { clock: 'frame_index' }];
+    const ctx = { scene: c.scene, geometry: new GeometryCache(c.scene, c.data), state: alone, panel: 'chart', frameIndex: 2 };
+    expect(readoutPieces(ctx, parts)).toEqual(['e = ', '—', ', input ', '0.3125', ', frame ', '2']);
   });
 });

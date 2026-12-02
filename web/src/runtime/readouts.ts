@@ -101,15 +101,18 @@ export function positionProgress(x: number, frameCount: number): number {
   return q < 1 ? q : 0;
 }
 
-/** The first shown panel in layout order that does not show a parameter panel, through which the caption reads (section 2.9), or null. */
-export function captionPanel(scene: Scene, state: State): string | null {
-  const walk = (n: State['layout']): string | null => {
-    if (n.kind !== 'panel') return walk(n.a) ?? walk(n.b);
+/**
+ * The shown panel through which the caption reads (section 2.9), i.e. the first in layout order that does not show a parameter panel, and
+ * the first in layout order when every shown panel shows one.
+ */
+export function captionPanel(scene: Scene, state: State): string {
+  const walk = (n: State['layout'], any: boolean): string | null => {
+    if (n.kind !== 'panel') return walk(n.a, any) ?? walk(n.b, any);
     const shown = Object.hasOwn(state.panels, n.id) ? state.panels[n.id] : undefined;
     const declared = shown === undefined ? undefined : scene.panels[shown.panel];
-    return declared !== undefined && isParameterPanel(declared) ? null : n.id;
+    return !any && declared !== undefined && isParameterPanel(declared) ? null : n.id;
   };
-  return walk(state.layout);
+  return walk(state.layout, false) ?? walk(state.layout, true)!;
 }
 
 /** The panel, the state, and the frame index through which a readout reads. A caption without a panel does not read anything. */
@@ -138,16 +141,16 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
   if (panel === undefined || !Object.hasOwn(state.panels, ctx.panel)) return [];
   const scope: PanelScope = { scene, state, panel };
   const declared = scene.panels[panel.panel]!;
-  // a parameter panel does not have a reference trajectory, hence a readout does not read through it
-  if (isParameterPanel(declared)) return [];
   const frameCount = scene.clock.frame_count;
   const i = ((ctx.frameIndex % frameCount) + frameCount) % frameCount;
   const q = ctx.progress ?? i / frameCount;
   let reference: { setId: string; trajectory: number } | null | undefined;
   const getReference = () => {
     if (reference === undefined) {
-      const id = oneSet(scope, declared.reference.sets);
-      reference = id === null ? null : { setId: id, trajectory: referenceMember(scope, declared.reference.member, geometry.sets.get(id)) };
+      // a parameter panel does not have a reference trajectory
+      const from = isParameterPanel(declared) ? null : declared.reference;
+      const id = from === null ? null : oneSet(scope, from.sets);
+      reference = from === null || id === null ? null : { setId: id, trajectory: referenceMember(scope, from.member, geometry.sets.get(id)) };
     }
     return reference;
   };

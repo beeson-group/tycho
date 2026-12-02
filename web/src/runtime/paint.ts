@@ -612,7 +612,7 @@ export function paintPanelArea(
     if (o.kind === 'legend') drawLegend(g, o, w, h, theme, s);
     else if (o.kind === 'text') {
       const parts = typeof o.text === 'string' ? [o.text] : o.text;
-      drawText(g, first === null ? '' : runsOf(parts, text(first, parts)), o.at[0] * w, o.at[1] * h, styleOf(o, theme, s));
+      drawText(g, runsOf(parts, text(first, parts)), o.at[0] * w, o.at[1] * h, styleOf(o, theme, s));
     }
   }
 }

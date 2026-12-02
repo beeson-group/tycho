@@ -477,6 +477,49 @@ test('an asset answered before a denial of its project is not cached after the d
   assert.ok((await sw.get('/p/p1/slow.js')).response instanceof Error);
 });
 
+test('an asset answered before the cache of its project is cleared is not cached after the clear, and does not replace the asset saved after it', async () => {
+  const sw = serviceWorker({ '/p/p1/theme/editor.js': { body: 'old theme' } });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const hold = () => {
+    let release;
+    sw.routes['/p/p1/theme/editor.js'] = { body: 'old theme', gate: new Promise((r) => (release = r)) };
+    const pending = sw.get('/p/p1/theme/editor.js');
+    return async () => {
+      release();
+      assert.equal(await (await pending).response.text(), 'old theme');
+    };
+  };
+  const saveNew = async () => {
+    sw.routes['/p/p1/theme/editor.js'] = { body: 'new theme' };
+    assert.equal((await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js'] })).ok, true);
+  };
+  const cached = async () => (await sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2').match('/p/p1/theme/editor.js'))?.text();
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js'] });
+
+  let release = hold();
+  await tick();
+  assert.deepEqual(await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p1' }), { ok: true });
+  await release();
+  assert.equal(await cached(), undefined);
+
+  release = hold();
+  await tick();
+  await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p1' });
+  await saveNew();
+  await release();
+  assert.equal(await cached(), 'new theme');
+
+  await sw.message({ type: 'CLEAR_USER_CACHES' });
+  release = hold();
+  await tick();
+  await sw.message({ type: 'EVICT_PROJECT', projectId: 'p1' });
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  await saveNew();
+  await release();
+  assert.equal(await cached(), 'new theme');
+});
+
 test('a denial or a 404 of the metadata of a project, and a denial met by a prefetch, evict its saved files and its place in the saved list', async () => {
   const noStore = { 'Cache-Control': 'no-store' };
   const sw = serviceWorker({ '/p/p1/media/secret.png': { body: 'secret' } });

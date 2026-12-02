@@ -10,13 +10,14 @@ const userCacheName = (key) => `${USER_PREFIX}${key}-${VERSION}`;
 const noStore = (res) => /no-store/i.test(res.headers.get('Cache-Control') || '');
 const storable = (res) => res.ok && res.type === 'basic' && !noStore(res);
 const projectPrefix = (id) => `/p/${encodeURIComponent(id)}/`;
-const denials = new Map();
-const deniedCount = (id) => denials.get(id) || 0;
-const deny = (id) => denials.set(id, deniedCount(id) + 1);
+const generations = new Map();
+const generation = (id) => generations.get(id) || 0;
+const bump = (id) => generations.set(id, generation(id) + 1);
 
-async function putUnlessDenied(cache, req, res, id, mark) {
+async function putUnlessStale(cache, req, res, id, mark) {
+  if (generation(id) !== mark) return false;
   await cache.put(req, res);
-  if (deniedCount(id) === mark) return true;
+  if (generation(id) === mark) return true;
   await cache.delete(req);
   return false;
 }
@@ -67,6 +68,7 @@ async function writeSaved(cache, list) {
 }
 
 async function deleteProjectEntries(cache, id) {
+  bump(id);
   const prefix = projectPrefix(id);
   const meta = `/api/projects/${encodeURIComponent(id)}`;
   const requests = await cache.keys();
@@ -105,19 +107,18 @@ async function prefetch(id, urls) {
   }
   if (!wanted.length) return { ok: false, count: 0, error: 'Nothing of this project can be saved for offline use.' };
   await touchProject(cache, id);
-  const mark = deniedCount(id);
+  const mark = generation(id);
   let count = 0;
   let failed = 0;
   for (const path of wanted) {
     try {
       const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
       if (res.status === 401 || res.status === 403) {
-        deny(id);
         await forgetProject(cache, id);
         return { ok: false, count: 0, error: 'The server refused this project, so its offline copy was removed.' };
       }
       if (storable(res)) {
-        if (await putUnlessDenied(cache, path, res, id, mark)) count++;
+        if (await putUnlessStale(cache, path, res, id, mark)) count++;
         else failed++;
       } else if (!res.ok || !noStore(res)) failed++;
     } catch {
@@ -166,6 +167,7 @@ async function handleMessage(data) {
     return prefetch(data.projectId, data.urls);
   }
   if ((data.type === 'EVICT_PROJECT' || data.type === 'CLEAR_PROJECT') && typeof data.projectId === 'string') {
+    bump(data.projectId);
     const cache = await userCache();
     if (cache) {
       if (data.type === 'EVICT_PROJECT') await forgetProject(cache, data.projectId);
@@ -191,17 +193,17 @@ async function networkFirst(event, cacheFor) {
   const req = event.request;
   const path = new URL(req.url).pathname;
   const project = projectOf(path);
-  const mark = deniedCount(project);
+  const mark = generation(project);
   try {
     const res = await fetch(req);
     const denied = res.status === 401 || res.status === 403;
     const gone = project !== null && (denied || (res.status === 404 && path.startsWith('/api/')));
-    if (gone) deny(project);
+    if (gone) bump(project);
     const cache = await cacheFor();
     if (cache) {
       const copy = res.clone();
       const write = storable(copy)
-        ? putUnlessDenied(cache, req, copy, project, mark)
+        ? putUnlessStale(cache, req, copy, project, mark)
         : gone
           ? forgetProject(cache, project)
           : denied || res.status === 404 || noStore(copy)

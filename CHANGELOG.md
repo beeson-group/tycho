@@ -39,6 +39,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - When a page gives `loadArrays` a scene that differs from the scene shown only in the label of a panel, in `clock.seconds`, or in its title, the panels, the top bar, and the footer are kept, and the new text is written in place (#103). Every panel was removed and built again together with the controls. A pan under way was thus stopped, and the frame rate in the Playback group was reset.
 - A dashed trajectory under a free aspect is drawn from the same buffers when the shape of its panel changes (#81). The viewer made new buffers at every such change and kept the old ones.
 - A drag of a panel by its header ends without a drop when its release is missed, i.e. when the mouse moves without a button down, when the header loses the pointer capture, or when `loadArrays` builds the panels again (#105). The ghost chip and the drop marker could stay after a release outside the window and follow the cursor. A drag of a gutter or on a colorbar ends in the same cases, and a cancelled drag of a panel does not drop it any more.
+- The header of a panel with an empty label starts with its frame chip. A space of about 40 px was left before the chip. A label that a page later writes in place with `loadArrays` is shown.
 
 ## [0.3.1] - 2026-11-21
 

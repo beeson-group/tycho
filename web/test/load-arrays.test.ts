@@ -244,6 +244,21 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.playing).toBe(true);
   });
 
+  it('hides an empty panel label, and shows the label that is written later in its place', async () => {
+    const base = scene();
+    const labeled = (label: string) => scene({ panels: { main: base.panels.main!, side: { ...base.panels.main!, label } } });
+    const { v } = await shown(labeled(''));
+    v.store.update((s: any) => ({
+      ...s,
+      panels: { p1: { panel: 'main', inputs: {} }, p2: { panel: 'side', inputs: {} } },
+      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+    }));
+    const shownTitles = () => byClass(v.shadowRoot as FakeElement, 'pheader').map((h) => (byClass(h, 't')[0]!.hidden ? null : byClass(h, 't')[0]!.textContent));
+    expect(shownTitles()).toEqual(['main', null]);
+    await v.loadArrays(labeled('Side'), arrays(), { keepView: true });
+    expect(shownTitles()).toEqual(['main', 'Side']);
+  });
+
   it('builds the controls again for a scene that differs elsewhere, and repairs the kept state against it', async () => {
     const { v } = await shown();
     v.store.update((s: any) => ({

@@ -34,6 +34,8 @@ interface Header {
   select: Box;
   selectOnTop: boolean;
   label: string;
+  /** Whether the name of the camera is laid out at its whole width. */
+  labelWhole: boolean;
 }
 
 const TOUCH = 36;
@@ -76,6 +78,11 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     page('out.html', '', (scene) => (scene.panels.v!.camera_switch = false));
     page('slide.html', 'minimal', () => undefined);
     page('panels.html', 'minimal="panels"', () => undefined);
+    page('pencil.html', 'board="v"', () => undefined);
+    page('pencil-3d.html', 'board="v"', (scene) => (scene.panels.v!.camera = { kind: '3d' }));
+    // the narrowest panel that a drag of the gutter leaves is a tenth of the panel area
+    page('narrow.html', '', (scene) => ((scene.initial.layout as { ratio: number }).ratio = 0.12));
+    page('narrow-pencil.html', 'board="v"', (scene) => ((scene.initial.layout as { ratio: number }).ratio = 0.12));
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -149,6 +156,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         select: box(select),
         selectOnTop: topmost(select),
         label: panel.querySelector('.cam .lbl').textContent,
+        labelWhole: [...panel.querySelectorAll('.cam .lbl')].every((e) => e.scrollWidth <= e.clientWidth),
       };
     })()`);
   }
@@ -277,6 +285,52 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
             expect(part.topmost, `${part.name} of ${at}`).toBe(true);
           }
           expect(h.selectOnTop, at).toBe(true);
+          // a finger that aims at Reset view does not close the panel
+          const [reset, close] = ['Reset view', 'Close panel'].map((name) => h.parts.find((p) => p.name === name)!.box);
+          expect(close!.left - reset!.right, at).toBeGreaterThanOrEqual(8);
+        }
+      }
+    },
+    60000,
+  );
+
+  it.each([
+    ['narrow.html', ['cam', 'Reset view', 'Close panel']],
+    ['narrow-pencil.html', ['cam', 'Sketch', 'Reset view', 'Close panel']],
+  ])(
+    'wraps the parts of the header in the narrowest panel of a phone, where each part stays inside the panel (%s)',
+    async (name, names) => {
+      await open(name, { phone: true });
+      for (const camera of ['xy', '3d']) {
+        await choose('p1', camera);
+        for (const pid of ['p1', 'p2']) {
+          const h = await header(pid);
+          const at = `${pid} under ${camera}: ${JSON.stringify(h)}`;
+          if (pid === 'p1') expect(h.panel.right - h.panel.left, at).toBeLessThan(60);
+          expect(inside(h.header, h.panel), at).toBe(true);
+          expect(
+            h.parts.map((p) => p.name),
+            at,
+          ).toEqual(expect.arrayContaining(names));
+          for (const part of h.parts) {
+            expect(inside(part.box, h.header), `${part.name} of ${at}`).toBe(true);
+            expect(part.topmost, `${part.name} of ${at}`).toBe(true);
+          }
+          expect(h.labelWhole, at).toBe(true);
+          // no part covers another
+          for (const [i, a] of h.parts.entries())
+            for (const b of h.parts.slice(i + 1))
+              expect(
+                a.box.right <= b.box.left || b.box.right <= a.box.left || a.box.bottom <= b.box.top || b.box.bottom <= a.box.top,
+                `${a.name} and ${b.name} of ${at}`,
+              ).toBe(true);
+          // the reach of the select below the switch leaves the icon on the next row to the finger, from its top edge
+          const tops = await call<boolean[]>(`[...v.shadowRoot.querySelectorAll('.panel[data-id="${pid}"] .tools .icon')].map((b) => {
+            const r = b.getBoundingClientRect();
+            const hit = v.shadowRoot.elementFromPoint((r.left + r.right) / 2, r.top + 1);
+            return hit !== null && b.contains(hit);
+          })`);
+          expect(tops, at).toEqual(tops.map(() => true));
         }
       }
     },

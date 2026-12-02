@@ -274,24 +274,26 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
 .pheader .pc:empty { display: none; }
 .pheader .sp { flex: 1 0 0; }
-/* the camera switch and the icons stay together at the right end, also on the row that a narrow header wraps them to */
-.pheader .tools { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+/* the camera switch and the icons stay together at the right end, also on the row that a narrow header wraps them to. They wrap in turn
+   in a panel that is narrower than the group */
+.pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
 /* the camera switch shows the name of the camera and a chevron under a native select at opacity 0, as the caret of a handle does */
-.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 5px 0 7px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; }
+.pheader .cam { position: relative; display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 4px 0 6px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 11px; cursor: pointer; min-width: 0; }
 .pheader .cam:hover { background: var(--raised); }
+.pheader .cam .slot { overflow: hidden; }
 .pheader .cam .slot > :not(:first-child) { visibility: hidden; }
 .pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
 .pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-/* a finger reaches the select from the top of the header to 9 px below the switch, which keeps its size */
-@media (pointer: coarse) { .pheader .cam select { top: -4px; height: calc(100% + 14px); } }
+/* a finger reaches the select over the border of the switch, from the top of the header to 9 px below the switch, which keeps its size */
+@media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 /* a slot stacks parts in one place, as wide as the widest. in a frame handle, the labels after the first are hidden and set the width */
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
@@ -380,8 +382,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
   /* a finger presses the pencil within 6 px of its box, which stays the one of the other icons so that the header keeps its height.
-     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above */
-  .pheader .pencil { position: relative; }
+     above the pencil this reach is the gap between two rows of a header, so that it does not cover a control of the row above. Below
+     the pencil and below the camera switch, an icon on the next row of a narrow header is over their reach, and keeps its whole box */
+  .pheader .icon { position: relative; }
   .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }

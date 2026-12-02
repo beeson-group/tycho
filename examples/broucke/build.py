@@ -196,6 +196,8 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
             frame=frame,
             reference=ty.reference(members_of, e),
             camera={"kind": "2d", "plane": "xy"},
+            # the orbits are planar, and the planes xz and yz would show each of them as a line
+            camera_switch=False,
             layers=[
                 ty.trajectories(members_of, ty.evenly_spaced(40), color=by_frame, opacity=0.4),
                 ty.trajectories(

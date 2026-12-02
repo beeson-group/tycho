@@ -74,6 +74,8 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     # each frame is a declared panel with the colormap of the frame, hence Add panel offers the five frames
     assert sorted(doc["panels"]) == sorted(build.PANELS)
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
+    # the orbits are planar, hence the panels leave the camera switch out
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
     # the pulsation scale rho and the time channel come from the input, with one value per stored sample
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape

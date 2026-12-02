@@ -43,13 +43,24 @@ export function axisScale(log: boolean, lo: number, hi: number): Scale {
   return { to: (v) => (b > a ? (f(v) - a) / width : 0.5), from: (t) => inverse(a + (b > a ? t : t - 0.5) * width) };
 }
 
-/** About `count` ticks between `lo` and `hi`, with their text. On a logarithmic axis they are the powers of ten, where it shows two or more of them. */
+/**
+ * About `count` ticks between `lo` and `hi`, with their text. On a logarithmic axis they are powers of ten, where it shows two or more
+ * of them. Numbers below 0.0001, and powers of ten from 1,000,000, are written with an exponent.
+ */
 export function axisTicks(log: boolean, lo: number, hi: number, count: number): { values: number[]; text: (v: number) => string } {
-  const minus = (s: string) => s.replace('-', '−');
+  const minus = (s: string) => s.replace(/-/g, '−');
   if (log) {
-    const out: number[] = [];
-    for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) out.push(10 ** e);
-    if (out.length > 1) return { values: out, text: (v) => v.toLocaleString('en-US', { maximumFractionDigits: 12 }) };
+    const all: number[] = [];
+    for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) all.push(e);
+    if (all.length > 1) {
+      // the exponents are the multiples of one step, so that a tick stays while the axis is moved
+      const step = Math.ceil(all.length / Math.max(count, 2));
+      let kept = all.filter((e) => e % step === 0);
+      if (kept.length < 2) kept = all.filter((_, k) => k % step === 0);
+      const plain = kept[0]! >= -4 && kept[kept.length - 1]! < 6;
+      const text = (v: number) => (plain ? v.toLocaleString('en-US', { maximumFractionDigits: 4 }) : minus(`1e${Math.round(Math.log10(v))}`));
+      return { values: kept.map((e) => 10 ** e), text };
+    }
   }
   const raw = (hi - lo) / Math.max(count, 2);
   if (!(raw > 0)) return { values: [lo], text: (v) => formatNumber(v) };
@@ -62,6 +73,11 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
     values = [];
     for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++) values.push(k * step || 0);
     if (values.length > 1) break;
+  }
+  const largest = Math.max(...values.map(Math.abs));
+  if (largest < 1e-4) {
+    const digits = Math.floor(Math.log10(largest) + 1e-9) - Math.floor(Math.log10(step) + 1e-9);
+    return { values, text: (v) => (v === 0 ? '0' : minus(v.toExponential(digits))) };
   }
   const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
   return { values, text: (v) => minus(v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) };
@@ -93,14 +109,20 @@ export interface Box {
   top: number;
   right: number;
   bottom: number;
+  /** Whether the numbers of the ticks and the titles of the axes are left out. */
+  bare: boolean;
 }
 
 /**
  * The box of the plot in a panel of `width` by `height` CSS pixels under a header of `header` pixels. The left edge is fixed, so that
- * the plot keeps its place when the numbers of the ticks change their width.
+ * the plot keeps its place when the numbers of the ticks change their width. The title of the vertical axis is written above the box,
+ * where no member is drawn through it. A panel that is too small for the numbers and the titles is plotted without them, e.g. one of
+ * several panels on a phone.
  */
 export function plotBox(width: number, height: number, header: number): Box {
-  return { left: 64, top: header + 12, right: width - 16, bottom: height - 40 };
+  const box = { left: 64, top: header + 28, right: width - 16, bottom: height - 40, bare: false };
+  if (box.right - box.left >= 80 && box.bottom - box.top >= 40) return box;
+  return { left: 8, top: header + 8, right: width - 8, bottom: height - 8, bare: true };
 }
 
 /** The index of the member in the box that is nearest to (x, y), when one is within `reach` pixels, and -1 otherwise. */
@@ -498,7 +520,7 @@ export class ParameterPlot {
       g.moveTo(box.left, y);
       g.lineTo(box.right, y);
       g.stroke();
-      g.fillText(yTicks.text(v), box.left - 8, y, box.left - 12);
+      if (!box.bare) g.fillText(yTicks.text(v), box.left - 8, y, box.left - 12);
     }
     g.textBaseline = 'top';
     g.textAlign = 'center';
@@ -510,12 +532,12 @@ export class ParameterPlot {
       g.lineTo(x, box.bottom);
       g.stroke();
       // a number that would cross an edge of the canvas is left out
-      if (x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
+      if (!box.bare && x - wide[k]! / 2 >= 0 && x + wide[k]! / 2 <= w) g.fillText(xTicks.text(v), x, box.bottom + 6);
     });
     g.fillStyle = ink;
-    g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
+    if (!box.bare) g.fillText(data.x.title, (box.left + box.right) / 2, box.bottom + 22, box.right - box.left);
     g.textAlign = 'left';
-    g.fillText(data.y.title, box.left + 6, box.top + 2, box.right - box.left - 12);
+    if (!box.bare) g.fillText(data.y.title, box.left, box.top - 20, box.right - box.left);
 
     // a zoom moves members out of the plot, where nothing of them is drawn
     g.save();
@@ -565,31 +587,21 @@ export class ParameterPlot {
         g.fill();
       }
     }
-    // the current member of each layer with an input, under a crosshair
+    // the crosshair of the current member of each layer with an input
     g.strokeStyle = g.fillStyle = ink;
-    const current: string[] = [];
-    for (const hits of this.hits) {
-      const k = hits.set.current;
-      if (k === null || k >= hits.px.length) continue;
-      const [x, y] = [hits.px[k]!, hits.py[k]!];
-      g.globalAlpha = 0.45;
-      g.lineWidth = 1;
+    const current = this.hits.filter((hits) => hits.set.current !== null && hits.set.current < hits.px.length);
+    g.globalAlpha = 0.45;
+    g.lineWidth = 1;
+    for (const hits of current) {
+      const [x, y] = [hits.px[hits.set.current!]!, hits.py[hits.set.current!]!];
       g.beginPath();
       g.moveTo(Math.round(x) + 0.5, box.top);
       g.lineTo(Math.round(x) + 0.5, box.bottom);
       g.moveTo(box.left, Math.round(y) + 0.5);
       g.lineTo(box.right, Math.round(y) + 0.5);
       g.stroke();
-      g.globalAlpha = 1;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(x, y, 3, 0, 2 * Math.PI);
-      g.fill();
-      g.beginPath();
-      g.arc(x, y, 8, 0, 2 * Math.PI);
-      g.stroke();
-      current.push(this.named(data, hits, k).join(', '));
     }
+    g.globalAlpha = 1;
     const hover = this.hover === null ? undefined : this.hits[this.hover.at];
     if (hover !== undefined && this.hover!.k < hover.px.length) {
       g.lineWidth = 1.5;
@@ -598,28 +610,39 @@ export class ParameterPlot {
       g.stroke();
     }
     g.restore();
+    // the marker of a current member in the plot is drawn whole, hence its ring may cross the edge of the plot
+    g.lineWidth = 2;
+    for (const hits of current) {
+      const [x, y] = [hits.px[hits.set.current!]!, hits.py[hits.set.current!]!];
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
+      g.beginPath();
+      g.arc(x, y, 3, 0, 2 * Math.PI);
+      g.fill();
+      g.beginPath();
+      g.arc(x, y, 8, 0, 2 * Math.PI);
+      g.stroke();
+    }
     if (hover !== undefined && this.hover!.k < hover.px.length) {
       // the values of the member under the pointer, on the background so that they can be read over the members. They are written at
-      // the first corner of the member where they are inside the plot and off the title of the vertical axis
+      // the first corner of the member where they are inside the plot
       const lines = this.named(data, hover, this.hover!.k);
       const [x, y] = [hover.px[this.hover!.k]!, hover.py[this.hover!.k]!];
       const [width, height] = [Math.max(...lines.map((t) => g.measureText(t).width)) + 12, 16 * lines.length + 4];
-      const title = { right: box.left + 6 + g.measureText(data.y.title).width, bottom: box.top + 16 };
       const corners = [
         [x + 10, y - 10 - height],
         [x - 10 - width, y - 10 - height],
         [x + 10, y + 10],
         [x - 10 - width, y + 10],
       ] as const;
-      const free = ([left, top]: readonly [number, number]) =>
-        left >= box.left && left + width <= box.right && top >= box.top && top + height <= box.bottom && !(left < title.right && top < title.bottom);
-      const [left, top] = corners.find(free) ?? [Math.max(box.left, box.right - width), box.top + 18];
+      const free = ([left, top]: readonly [number, number]) => left >= box.left && left + width <= box.right && top >= box.top && top + height <= box.bottom;
+      const [left, top] = corners.find(free) ?? [Math.max(box.left, box.right - width), box.top];
       g.fillStyle = `${theme.background}cc`;
       g.fillRect(left, top, width, height);
       g.fillStyle = ink;
       lines.forEach((t, i) => g.fillText(t, left + 6, top + 4 + 16 * i));
     }
-    this.describe(`Parameter panel, ${data.y.title} against ${data.x.title}.${current.map((t) => ` Current member: ${t}.`).join('')}`);
+    const named = current.map((hits) => ` Current member: ${this.named(data, hits, hits.set.current!).join(', ')}.`);
+    this.describe(`Parameter panel, ${data.y.title} against ${data.x.title}.${named.join('')}`);
   }
 
   /** The value of each axis at a member, each with the label of its parameter before it and its unit after it. */

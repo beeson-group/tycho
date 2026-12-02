@@ -40,6 +40,25 @@ describe('axisTicks', () => {
     expect(t.values).toEqual([1, 10, 100, 1000]);
     expect(t.values.map(t.text)).toEqual(['1', '10', '100', '1,000']);
   });
+  it('writes the powers of ten below 0.0001 and from 1,000,000 with an exponent', () => {
+    const t = axisTicks(true, 2e-14, 4.5e-8, 8);
+    expect(t.values.map(t.text)).toEqual(['1e−13', '1e−12', '1e−11', '1e−10', '1e−9', '1e−8']);
+    const u = axisTicks(true, 5e4, 2e6, 8);
+    expect(u.values.map(u.text)).toEqual(['1e5', '1e6']);
+  });
+  it('writes fewer powers of ten on a logarithmic axis that is too short for all of them', () => {
+    const t = axisTicks(true, 2e-14, 4.5e-8, 3);
+    expect(t.values.map(t.text)).toEqual(['1e−12', '1e−10', '1e−8']);
+    const u = axisTicks(true, 0.5, 2000, 2);
+    expect(u.values).toEqual([1, 100]);
+    expect(axisTicks(true, 5e-4, 2, 2).values.length).toBe(2);
+  });
+  it('writes the numbers of a linear axis below 0.0001 with an exponent', () => {
+    const t = axisTicks(false, -2.1e-8, 4.5e-8, 4);
+    expect(t.values.map(t.text)).toEqual(['−2e−8', '0', '2e−8', '4e−8']);
+    const u = axisTicks(false, 0, 2.6e-9, 10);
+    expect(u.values.map(u.text)).toEqual(['0', '5.0e−10', '1.0e−9', '1.5e−9', '2.0e−9', '2.5e−9']);
+  });
   it('steps a logarithmic axis within one decade as a linear one', () => {
     expect(axisTicks(true, 2, 4, 4).values).toEqual([2, 3, 4]);
   });
@@ -69,8 +88,13 @@ describe('zoomWindow', () => {
 
 describe('nearestHit', () => {
   const box = plotBox(400, 300, 30);
-  it('leaves room for the header, the numbers of the ticks, and the titles of the axes', () => {
-    expect(box).toEqual({ left: 64, top: 42, right: 384, bottom: 260 });
+  it('leaves room for the header, the numbers of the ticks, and the titles of the axes, of which the vertical one is above the plot', () => {
+    expect(box).toEqual({ left: 64, top: 58, right: 384, bottom: 260, bare: false });
+  });
+  it('leaves the numbers of the ticks and the titles out in a panel that is too small for them', () => {
+    expect(plotBox(390, 119, 56)).toEqual({ left: 8, top: 64, right: 382, bottom: 111, bare: true });
+    expect(plotBox(112, 300, 30)).toEqual({ left: 8, top: 38, right: 104, bottom: 292, bare: true });
+    expect(plotBox(160, 138, 30).bare).toBe(false);
   });
   it('gives the member nearest to a place, when one is within reach', () => {
     const px = Float32Array.of(100, 200, 300);

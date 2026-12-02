@@ -92,7 +92,8 @@ const q = (selector) => viewer.shadowRoot.querySelector(selector);
 function member(k) {
   const c = plot().getBoundingClientRect();
   const header = q('.pheader').offsetHeight;
-  const box = { left: 64, top: header + 12, right: c.width - 16, bottom: c.height - 40 };
+  let box = { left: 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
+  if (box.right - box.left < 80 || box.bottom - box.top < 40) box = { left: 8, top: header + 8, right: c.width - 8, bottom: c.height - 8 };
   const tx = (RADII[k] - RADII[0]) / (RADII[N - 1] - RADII[0]);
   const ty = Math.log10(PERIODS[k] / PERIODS[0]) / Math.log10(PERIODS[N - 1] / PERIODS[0]);
   return { x: c.left + box.left + (0.04 + 0.92 * tx) * (box.right - box.left), y: c.top + box.bottom - (0.04 + 0.92 * ty) * (box.bottom - box.top) };
@@ -139,7 +140,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(s: (typeof SIZES)[number], members = 40, panels = 'both'): Promise<void> {
+  async function open(s: Omit<(typeof SIZES)[number], 'height'> & { height: number }, members = 40, panels = 'both'): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
     await chrome.send('Page.navigate', { url: 'about:blank' });
@@ -365,6 +366,29 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(yellow).toBeGreaterThan(8);
   }, 30000);
 
+  it('plots the members without the numbers and the titles in a panel that is too small for them, where a tap makes a member current', async () => {
+    await open({ ...SIZES[1], height: 400 });
+    expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
+    expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
+    // the plot reaches the left edge of the panel, where the numbers of the vertical axis are otherwise
+    const first = await member(0);
+    expect(first.x).toBeLessThan(40);
+    expect(await chrome.evaluate<number>(`pixel(${first.x}, ${first.y})[3]`)).toBe(255);
+    const at = await member(18);
+    const tap = async (p: { x: number; y: number }) => {
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 0 }] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await settle();
+    };
+    await tap(at);
+    expect(await radius()).toBeCloseTo(RADIUS(18), 12);
+    // the ring of the marker is whole at the top of the plot, where the last member is
+    const last = await member(39);
+    await tap(last);
+    expect(await radius()).toBeCloseTo(RADIUS(39), 12);
+    expect(await chrome.evaluate<number>(`pixel(${last.x}, ${last.y - 8})[3]`)).toBeGreaterThan(200);
+  });
+
   it('makes the member under a tap current, and zooms with two fingers', async () => {
     const s = SIZES[1];
     await open(s);
@@ -376,12 +400,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     await settle();
     expect(await radius()).toBeCloseTo(RADIUS(18), 12);
     const home = `q('.pheader [aria-label="Reset view"]')`;
-    const c = await chrome.evaluate<{ x: number; y: number }>(
-      `(() => { const r = plot().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
-    );
+    // the two fingers are at the bottom right of the plot, out of the reach of every member
+    const [first, last] = [await member(0), await member(39)];
+    const c = { x: last.x - 90, y: first.y - 4 };
     const pair = (d: number) => [
-      { x: c.x - d, y: c.y + 60 },
-      { x: c.x + d, y: c.y + 60 },
+      { x: c.x - d, y: c.y },
+      { x: c.x + d, y: c.y },
     ];
     await touch('touchStart', pair(20));
     for (const d of [30, 45, 60, 80]) await touch('touchMove', pair(d));

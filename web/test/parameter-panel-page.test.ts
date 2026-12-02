@@ -401,11 +401,16 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       it('stays fast with five thousand members on a slow machine', async () => {
         await open(s, 5000, 'plot', ',phase');
         const [from, to] = [await member(500), await member(4500)];
+        const wheel = (deltaY: number) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY });
         await chrome.evaluate(`measure()`);
         const lap = () => chrome.evaluate<number>(`(() => { const work = spent.work; spent.work = 0; return work; })()`);
         const at = (list: number[], part: number) => [...list].sort((a, b) => a - b)[Math.floor(part * list.length)]!;
         const drag: number[] = [];
         const zoom: number[] = [];
+        await wheel(-40);
+        await settle();
+        await chrome.evaluate(`${HOME}.click()`);
+        await settle();
         await chrome.send('Emulation.setCPUThrottlingRate', { rate: 4 });
         try {
           await mouse('mousePressed', from, 1);
@@ -422,8 +427,8 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           const calls = await chrome.evaluate<Record<string, number>>(`spent.calls`);
           expect(Math.min(calls.pick!, calls.syncPlot!, calls.draw!)).toBeGreaterThanOrEqual(30);
           await lap();
-          for (let k = 1; k <= 20; k++) {
-            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY: k <= 10 ? -40 : 40 });
+          for (let k = 0; k < 60; k++) {
+            await wheel(k % 20 < 10 ? -40 : 40);
             await chrome.evaluate(`frame()`);
             zoom.push(await lap());
           }

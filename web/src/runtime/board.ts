@@ -289,7 +289,7 @@ export class Board {
    * then finds the state that the change left, and the change does not go on with a board that the listener replaced. The events of what
    * a listener changes in turn are sent after the ones that wait.
    */
-  private batch<T>(change: () => T): T {
+  batch<T>(change: () => T): T {
     if (this.waiting !== null) return change();
     const waiting: (() => void)[] = (this.waiting = []);
     try {

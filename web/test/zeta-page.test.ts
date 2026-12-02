@@ -109,6 +109,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
       });
 
       it('draws the critical line of the image in cyan at the end of the morph, and not at its start', async () => {
+        // the horizontal extent in px of the cyan pixels of the screenshot at a fraction of the loop, and 0 where there are none
         const cyan = async (fraction: number): Promise<number> => {
           await run(`await seek(${fraction})`);
           const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
@@ -119,15 +120,23 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
             const context = canvas.getContext('2d');
             context.drawImage(bitmap, 0, 0);
             const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-            let n = 0;
-            for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - 0x38) < 24 && Math.abs(data[i + 1] - 0xd0) < 24 && Math.abs(data[i + 2] - 0xe8) < 24) n++;
-            return n;`);
+            let left = Infinity;
+            let right = -Infinity;
+            for (let i = 0; i < data.length; i += 4) {
+              if (Math.abs(data[i] - 0x38) < 24 && Math.abs(data[i + 1] - 0xd0) < 24 && Math.abs(data[i + 2] - 0xe8) < 24) {
+                const x = (i / 4) % bitmap.width;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+              }
+            }
+            return right < left ? 0 : right - left + 1;`);
         };
         const start = await cyan(0.2);
         const end = await cyan(0.98);
-        // the critical line is a thin vertical stripe of the plane at first, and a large spiral in the image
-        expect(end).toBeGreaterThan(300);
-        expect(end).toBeGreaterThan(2 * start);
+        // the critical line is a stripe of a few px of the plane at first, and a spiral of the image, which is much wider, at the end
+        expect(start).toBeGreaterThan(0);
+        expect(start).toBeLessThan(12);
+        expect(end).toBeGreaterThan(50);
         expect(await run<string[]>(`return __errors`)).toEqual([]);
       });
 
@@ -152,6 +161,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         expect((await tip()).hidden).toBe(true);
         expect(await run<string[]>(`return places()`)).toEqual(before);
+        // a left edge that an earlier place left near the right of the page does not squeeze the tooltip, which is measured when it opens
+        await run(`document.querySelector('#tip').style.left = innerWidth - 30 + 'px'`);
+        if (!phone) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: height - 5 });
+        await press(x, y, phone);
+        expect((await tip()).hidden).toBe(false);
+        const reopened = await run<number[]>(`const r = document.querySelector('#tip').getBoundingClientRect(); return [r.width, r.height];`);
+        expect(reopened).toEqual([box[1]! - box[0]!, reopened[1]!]);
+        expect(reopened[1]).toBe(await run<number>(`return document.querySelector('#tip').getBoundingClientRect().height`));
+        await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
         if (!phone) {
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: height - 5 });
           await run(`document.activeElement.blur()`);

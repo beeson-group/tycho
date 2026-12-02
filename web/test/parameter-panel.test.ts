@@ -25,6 +25,16 @@ describe('axisScale', () => {
     expect([s.from(0), s.from(1)]).toEqual([1.5, 4.5]);
     expect(axisScale(false, 0, 0).from(1)).toBe(0.5);
   });
+  it('maps a single value by two maps that are inverses, so that the ticks beside the value are at places of their own', () => {
+    const s = axisScale(false, 2 * Math.PI, 2 * Math.PI);
+    for (const t of [0, 0.25, 0.5, 1]) expect(s.to(s.from(t))).toBeCloseTo(t, 12);
+    const ticks = axisTicks(false, s.from(0), s.from(1), 5);
+    const places = ticks.values.map(s.to);
+    expect(places.length).toBeGreaterThan(2);
+    for (let k = 1; k < places.length; k++) expect(places[k]! - places[k - 1]!).toBeGreaterThan(0.05);
+    const log = axisScale(true, 1e-8, 1e-8);
+    for (const t of [0, 0.5, 1]) expect(log.to(log.from(t))).toBeCloseTo(t, 12);
+  });
 });
 
 describe('axisTicks', () => {
@@ -64,6 +74,16 @@ describe('axisTicks', () => {
   });
   it('steps a logarithmic axis within one decade as a linear one', () => {
     expect(axisTicks(true, 2, 4, 4).values).toEqual([2, 3, 4]);
+  });
+  it('ends on an axis of a few units in the last place, with ticks at values of their own', () => {
+    for (const log of [false, true]) {
+      const [lo, hi] = [2 * Math.PI, 2 * Math.PI + 2 ** -50];
+      const { values } = axisTicks(log, lo, hi, 5);
+      expect(values.length).toBeGreaterThan(0);
+      expect(values.length).toBeLessThan(60);
+      expect(new Set(values).size).toBe(values.length);
+      for (const v of values) expect(Math.abs(v - lo)).toBeLessThan(1e-12);
+    }
   });
 });
 

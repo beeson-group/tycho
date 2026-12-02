@@ -40,7 +40,8 @@ export function axisScale(log: boolean, lo: number, hi: number): Scale {
   const inverse = log ? (v: number) => 10 ** v : (v: number) => v;
   const [a, b] = [f(lo), f(hi)];
   const width = b > a ? b - a : Math.abs(a) || 1;
-  return { to: (v) => (b > a ? (f(v) - a) / width : 0.5), from: (t) => inverse(a + (b > a ? t : t - 0.5) * width) };
+  const start = b > a ? a : a - width / 2;
+  return { to: (v) => (f(v) - start) / width, from: (t) => inverse(start + t * width) };
 }
 
 /**
@@ -68,12 +69,19 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
   // a narrower step is taken while fewer than two ticks are on the axis
   let step = power;
   let values: number[] = [];
+  const most = 10 * Math.max(count, 2) + 2;
   for (const m of [10, 5, 2, 1].slice(raw / power >= 5 ? 0 : raw / power >= 2 ? 1 : 2)) {
     step = m * power;
     values = [];
-    for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++) values.push(k * step || 0);
+    // on an axis of a few units in the last place, the steps cannot be told apart. the count of steps is bounded there, and a tick is
+    // kept only when it is past the one before it
+    for (let k = Math.ceil(lo / step - 1e-9), n = 0; n < most && k * step <= hi + 1e-9 * step; k++, n++) {
+      const v = k * step || 0;
+      if (values.length === 0 || v > values[values.length - 1]!) values.push(v);
+    }
     if (values.length > 1) break;
   }
+  if (values.length === 0) return { values: [lo], text: (v) => formatNumber(v) };
   const largest = Math.max(...values.map(Math.abs));
   if (largest < 1e-4) {
     const digits = Math.floor(Math.log10(largest) + 1e-9) - Math.floor(Math.log10(step) + 1e-9);

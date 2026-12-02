@@ -28,6 +28,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The map of Mars that pytycho ships is 8192 by 4096 pixels instead of 2048 by 1024, so that the surface of Mars is sharp when Mars fills a panel, e.g. behind Phobos in the periodic orbit catalog. A page that shows Mars grows by 5.5 MB, and the map takes about 180 MB of GPU memory while Mars is shown.
 
+### Fixed
+
+- The slide of the periodic orbit catalog is built without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#180). The warning was a false alarm of Apple's Accelerate library, and the camera of the slide is unchanged.
+
 ## [0.4.0] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.

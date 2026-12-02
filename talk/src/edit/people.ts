@@ -18,6 +18,8 @@ const SAVE_GAP = 1000;
 const AGENT_AWAY = 60_000;
 const AGENT_GONE = 10 * 60_000;
 export const MAX_STATE = 8 * 1024;
+export const AGENTS_PER_OWNER = 4;
+export const AGENTS_PER_PROJECT = 16;
 
 type AgentMember = {
   client: string;
@@ -32,7 +34,7 @@ type AgentMember = {
 };
 
 export type AgentUpdate = {
-  agentId: string;
+  key: string;
   ownerUserId: string;
   ownerName: string;
   vendor: AgentVendor;
@@ -231,14 +233,19 @@ export class People {
     return [...humans, ...bots];
   }
 
-  updateAgent(input: AgentUpdate): Person | null {
-    const cleanId = input.agentId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) || 'default';
-    const client = `agent_${cleanId}`;
+  updateAgent(input: AgentUpdate): Person | null | 'full' {
+    const key = input.key;
     if (input.done) {
-      if (this.agents.delete(client)) this.changed();
+      if (this.agents.delete(key)) this.changed();
       return null;
     }
+    const client = `agent_${createHash('sha256').update(key).digest('base64url').slice(0, 24)}`;
     const ownerPerson = personIdOf(input.ownerUserId);
+    if (!this.agents.has(key)) {
+      const own = [...this.agents].filter(([, a]) => a.ownerPerson === ownerPerson).sort(([, a], [, b]) => a.lastSeen - b.lastSeen);
+      while (own.length >= AGENTS_PER_OWNER) this.agents.delete(own.shift()![0]);
+      if (this.agents.size >= AGENTS_PER_PROJECT) return 'full';
+    }
     const now = Date.now();
     this.lastTouch = now;
     let ownerRecord = this.records.get(ownerPerson);
@@ -272,7 +279,7 @@ export class People {
       lastSeen: now,
       wasAway: false,
     };
-    this.agents.set(client, entry);
+    this.agents.set(key, entry);
     this.changed();
     return { client, person: client, name, color: entry.color, host: false, agent };
   }

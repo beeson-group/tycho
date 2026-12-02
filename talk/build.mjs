@@ -109,7 +109,7 @@ const engine = await build({
 });
 writeApart(engine, 'theme/editor-session.js', { allowed: 'may share no module with theme/editor.js, whose values it takes from src/editor/session/host.ts' });
 
-const sessionToEditor = { shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/qr.ts'], under: 'src/session', allowed: 'may share with theme/editor.js only src/editor/merge.ts, src/editor/tokens.ts, src/qr.ts, and src/session/ as values' };
+const sessionToEditor = { shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/media-bust.ts', 'src/qr.ts'], under: 'src/session', allowed: 'may share with theme/editor.js only src/editor/merge.ts, src/editor/tokens.ts, src/media-bust.ts, src/qr.ts, and src/session/ as values' };
 
 const session = await build({
   ...common,

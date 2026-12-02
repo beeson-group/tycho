@@ -78,6 +78,7 @@ export class Client {
   full = false;
   blocked = false;
   reloadPending = false;
+  private pendingUnshown: string | null = null;
   warning: string | null = null;
   ended: Ended | null = null;
   left = false;
@@ -479,10 +480,17 @@ export class Client {
     });
   }
 
-  private freeze(unshown: string | null): void {
+  reloadNow(): void {
+    if (!this.reloadPending || this.blocked) return this.loadAgain();
+    this.reloadPending = false;
+    this.freeze(this.pendingUnshown, true);
+  }
+
+  private freeze(unshown: string | null, now = false): void {
     if (this.frozen || this.ended) return;
-    if (this.managed && unshown !== null) {
+    if (this.managed && unshown !== null && !now) {
       this.reloadPending = true;
+      this.pendingUnshown = unshown;
       this.emit('state');
       return;
     }

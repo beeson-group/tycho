@@ -1,4 +1,4 @@
-import { bustUrl, mediaPathOf } from './media-bust.ts';
+import { addMediaBust, mediaPathOf } from './media-bust.ts';
 
 type LivePayload = {
   v: string;
@@ -22,6 +22,7 @@ type RevealApi = {
 
 type BeesonApi = {
   mount?(root: Element): void;
+  unmount?(root: Element): void;
   refreshChrome?(): void;
 };
 
@@ -48,11 +49,13 @@ function initLiveShow(): void {
   style.textContent = LIVE_CSS;
   document.head.append(style);
 
-  let version = document.querySelector<HTMLScriptElement>('script[src$="theme/live-show.js"][data-v]')?.dataset.v ?? '';
+  const tag = document.querySelector<HTMLScriptElement>('script[data-slides-version]');
+  let version = tag?.dataset.slidesVersion ?? '';
+  const servedMediaRev = Number(tag?.dataset.slidesMediaRev ?? NaN);
   let paused = false;
   let timer = 0;
   let pendingCurrent: { index: number; html: string } | null = null;
-  let lastMedia = new Map<string, string>();
+  let lastMedia: Map<string, string> | null = null;
   let latestSections: string[] | null = null;
   const sectionsOf = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll<HTMLElement>('.reveal .slides > section')].map((s) => s.outerHTML);
 
@@ -99,6 +102,7 @@ function initLiveShow(): void {
     const imported = document.importNode(fresh, true) as HTMLElement;
     const reveal = win.Reveal;
     const state = preserveActive && reveal?.isReady() ? reveal.getState() : null;
+    win.Beeson?.unmount?.(oldSec);
     oldSec.replaceWith(imported);
     await mountSlide(imported);
     if (reveal?.isReady()) {
@@ -120,12 +124,14 @@ function initLiveShow(): void {
     if (target) await replaceSection(target, req.html, true);
   };
 
-  const refreshMedia = (hashes: Record<string, string>) => {
+  const refreshMedia = (hashes: Record<string, string>, rev: number) => {
+    const first = lastMedia === null;
+    const known = (lastMedia ??= new Map());
     const changed = new Map<string, string>();
     for (const [path, hash] of Object.entries(hashes)) {
-      const prev = lastMedia.get(path);
-      lastMedia.set(path, hash);
-      if (prev !== undefined && prev !== hash) changed.set(path, hash);
+      const prev = known.get(path);
+      known.set(path, hash);
+      if (prev === undefined ? first && rev !== servedMediaRev : prev !== hash) changed.set(path, hash);
     }
     if (!changed.size) return;
     for (const el of document.querySelectorAll('img, video, source')) {
@@ -134,7 +140,7 @@ function initLiveShow(): void {
         if (!val || val.startsWith('data:') || val.startsWith('blob:')) continue;
         const hash = changed.get(mediaPathOf(val));
         if (!hash) continue;
-        el.setAttribute(attr, bustUrl(val, hash));
+        el.setAttribute(attr, addMediaBust(val, hash));
         if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
         else if (el instanceof HTMLVideoElement) el.load();
       }
@@ -168,6 +174,7 @@ function initLiveShow(): void {
       const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
       const frag = document.createDocumentFragment();
       for (const sec of incoming) frag.append(document.importNode(sec, true));
+      win.Beeson?.unmount?.(container);
       container.replaceChildren(frag);
       pendingCurrent = null;
       renderPill();
@@ -181,18 +188,38 @@ function initLiveShow(): void {
     latestSections = nextRaw;
   };
 
-  const poll = async () => {
-    if (paused || document.visibilityState === 'hidden') return;
-    try {
-      const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${latestSections ? '' : '&base'}`, { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = (await res.json()) as LivePayload;
-      if (data.media) refreshMedia(data.media);
-      if (data.v && data.v !== version) {
-        version = data.v;
-        if (typeof data.text === 'string') await reconcileDeck(data.text, data.base);
-      }
-    } catch {}
+  let polling: Promise<void> | null = null;
+  let again = false;
+  const pollOnce = async () => {
+    const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${latestSections ? '' : '&base'}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = (await res.json()) as LivePayload;
+    if (data.media) refreshMedia(data.media, data.mediaRev);
+    if (!data.v || data.v === version) return;
+    if (typeof data.text === 'string') await reconcileDeck(data.text, data.base);
+    version = data.v;
+  };
+  const poll = (): Promise<void> => {
+    if (paused || document.visibilityState === 'hidden') return Promise.resolve();
+    if (polling) {
+      again = true;
+      return polling;
+    }
+    polling = (async () => {
+      do {
+        again = false;
+        try {
+          await pollOnce();
+        } catch {}
+      } while (again && !paused);
+      polling = null;
+    })();
+    return polling;
+  };
+  const startPolling = () => {
+    clearInterval(timer);
+    void poll();
+    timer = window.setInterval(() => void poll(), POLL_MS);
   };
 
   toggleBtn.addEventListener('click', () => {
@@ -231,11 +258,12 @@ function initLiveShow(): void {
     });
   };
 
+  let started = false;
   const waitReveal = () => {
     if (win.Reveal?.isReady()) {
       attachReveal();
-      void poll();
-      timer = window.setInterval(() => void poll(), POLL_MS);
+      started = true;
+      startPolling();
     } else {
       window.setTimeout(waitReveal, 150);
     }
@@ -245,6 +273,9 @@ function initLiveShow(): void {
     if (document.visibilityState === 'visible' && !paused) void poll();
   });
   window.addEventListener('pagehide', () => clearInterval(timer));
+  window.addEventListener('pageshow', (ev) => {
+    if (ev.persisted && started) startPolling();
+  });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initLiveShow, { once: true });

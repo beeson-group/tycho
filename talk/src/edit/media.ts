@@ -8,7 +8,7 @@ const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.
 export class MediaWatcher {
   private readonly root: string;
   private readonly onChange: () => void;
-  private readonly watchers: FSWatcher[] = [];
+  private readonly watchers = new Map<string, FSWatcher>();
   private readonly hashes = new Map<string, string>();
   private readonly stamps = new Map<string, string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -30,6 +30,7 @@ export class MediaWatcher {
 
   refresh(): void {
     if (this.stopped) return;
+    this.attach();
     this.scan(true);
   }
 
@@ -39,19 +40,27 @@ export class MediaWatcher {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    for (const w of this.watchers.splice(0)) w.close();
+    for (const w of this.watchers.values()) w.close();
+    this.watchers.clear();
   }
 
   private attach(): void {
-    for (const dirName of WATCHED_DIRS) {
-      const full = join(this.root, dirName);
-      if (!existsSync(full)) continue;
+    if (this.stopped) return;
+    const listen = (key: string, dir: string, recursive: boolean, react: (name: string | null) => void) => {
+      if (this.watchers.has(key) || !existsSync(dir)) return;
       try {
-        const w = watch(full, () => this.schedule());
-        w.on('error', () => w.close());
-        this.watchers.push(w);
+        const w = watch(dir, { recursive }, (_event, name) => react(name === null ? null : String(name)));
+        w.on('error', () => {
+          w.close();
+          this.watchers.delete(key);
+        });
+        this.watchers.set(key, w);
       } catch {}
-    }
+    };
+    listen('', this.root, false, (name) => {
+      if (name === null || WATCHED_DIRS.includes(name)) this.schedule();
+    });
+    for (const dirName of WATCHED_DIRS) listen(dirName, join(this.root, dirName), true, () => this.schedule());
   }
 
   private schedule(): void {
@@ -59,6 +68,7 @@ export class MediaWatcher {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.attach();
       this.scan(true);
     }, 60);
   }

@@ -131,7 +131,7 @@ export function install(client: Client): void {
     } else void client.flush().catch(() => {});
   });
   action.addEventListener('click', () => {
-    if (doing === 'reload') client.loadAgain();
+    if (doing === 'reload') client.reloadNow();
     else if (doing === 'upload') retryUpload(client);
     else client.tryNow();
   });

@@ -6,7 +6,7 @@ import { extname, join, resolve } from 'node:path';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
-import { canEdit, type AgentVendor } from '../../src/session/protocol.ts';
+import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
   buildGithubAuthUrl,
@@ -183,7 +183,20 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
   return true;
 }
 
-const fileVersion = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+const fileVersion = (bytes: Buffer): string => sha256(bytes).slice(0, 20);
+const deckBytes = (session: ProjectSession): Buffer => Buffer.from(`${session.disk.bom ? '\ufeff' : ''}${session.authority.text}`, 'utf8');
+const AGENT_HOOK_MAX = 32 * 1024;
+const AGENT_VENDORS: AgentVendor[] = ['anthropic', 'openai', 'google', 'other'];
+const AGENT_PHASES = ['reading', 'editing', 'working', 'done'];
+const AGENT_FIELDS = new Set(['agentId', 'vendor', 'model', 'harness', 'phase', 'line', 'snippet', 'turnDone', 'wrote', 'nudge']);
+const AGENT_SESSION = /^[A-Za-z0-9._-]{1,128}$/;
+const AGENT_LABEL = /^[\p{L}\p{N} ._()+-]{1,64}$/u;
+
+function agentOriginOf(session: string, vendor: string | null, model: string | null, harness: string | null): { session: string; origin: VersionOrigin } | null {
+  if (!AGENT_SESSION.test(session) || !AGENT_VENDORS.includes(vendor as AgentVendor) || !model || !AGENT_LABEL.test(model) || !harness || !AGENT_LABEL.test(harness)) return null;
+  return { session, origin: { kind: 'agent', vendor: vendor as AgentVendor, model, harness } };
+}
 
 export async function startAppServer(
   config: ServerConfig,
@@ -296,6 +309,7 @@ export async function startAppServer(
 
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
+  pool.onEvict((projectId) => verifier.evictProject(projectId));
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -311,19 +325,6 @@ export async function startAppServer(
 
     if (path === '/api/health' && method === 'GET') {
       writeJson(res, 200, { ok: true, loadedProjects: pool.loadedCount(), themeVersion: config.currentThemeVersion });
-      return;
-    }
-
-    const docMatch = /^\/api\/docs\/(AGENTS\.md|REFERENCE\.md)$/.exec(path);
-    if (docMatch && method === 'GET') {
-      const docPath = join(config.repoRoot, docMatch[1]);
-      if (!existsSync(docPath)) {
-        writeJson(res, 404, { error: 'doc not found' });
-        return;
-      }
-      const text = readFileSync(docPath, 'utf8');
-      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': String(Buffer.byteLength(text)) });
-      res.end(text);
       return;
     }
 
@@ -414,6 +415,19 @@ export async function startAppServer(
     const auth = await currentUser(req, store);
     if (!auth) {
       writeJson(res, 401, { error: 'sign in required' });
+      return;
+    }
+
+    const docMatch = /^\/api\/docs\/(AGENTS\.md|REFERENCE\.md)$/.exec(path);
+    if (docMatch && method === 'GET') {
+      const docPath = join(config.repoRoot, docMatch[1]);
+      if (!existsSync(docPath)) {
+        writeJson(res, 404, { error: 'doc not found' });
+        return;
+      }
+      const text = readFileSync(docPath, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': String(Buffer.byteLength(text)) });
+      res.end(text);
       return;
     }
 
@@ -675,6 +689,21 @@ export async function startAppServer(
           .split('/')
           .map((s) => decodeURIComponent(s))
           .join('/');
+        if (method === 'GET' && url.searchParams.get('raw') === '1' && normalizeRelPath(relPath) === 'index.html') {
+          await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
+            const bytes = deckBytes(session!);
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Length': String(bytes.length),
+              'Cache-Control': 'no-store',
+              'Content-Security-Policy': RAW_CSP,
+              'x-slides-version': String(session!.authority.version),
+              'x-slides-sha256': sha256(bytes),
+            });
+            res.end(bytes);
+          });
+          return;
+        }
         if (method === 'GET' && url.searchParams.get('raw') === '1') {
           const file = await statProjectFile(dir, relPath);
           if (!file) {
@@ -727,24 +756,41 @@ export async function startAppServer(
           }
           const bytes = await readBody(req, config.uploadMaxBytes);
           const isDeck = normalizeRelPath(relPath) === 'index.html';
-          const expected = typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : null;
+          const header = (name: string) => (typeof req.headers[name] === 'string' ? (req.headers[name] as string) : null);
+          const expected = header('if-match');
+          const expectedVersion = header('x-slides-expected-version');
+          const expectedSha = header('x-slides-expected-sha256');
+          const agentKey = header('x-slides-agent-session');
+          const agent = agentKey === null ? null : agentOriginOf(agentKey, header('x-slides-agent-vendor'), header('x-slides-agent-model'), header('x-slides-agent-harness'));
+          if (agentKey !== null && !agent) {
+            writeJson(res, 400, { error: 'the agent headers are not valid' });
+            return;
+          }
           await withFileLock(access.project.id, () =>
             withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
-              if (expected !== null) {
-                const found = isDeck ? null : await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null);
-                const actual = isDeck && session ? String(session.authority.version) : found ? fileVersion(found.bytes) : '';
-                if (actual !== expected) {
+              const current = async (): Promise<Buffer | null> => (isDeck && session ? deckBytes(session) : ((await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null))?.bytes ?? null));
+              if (expected !== null || expectedSha !== null || expectedVersion !== null) {
+                const found = await current();
+                const version = isDeck && session ? String(session.authority.version) : null;
+                const sha = found ? sha256(found) : 'absent';
+                if (expected !== null && (version ?? (found ? fileVersion(found) : '')) !== expected) {
                   writeJson(res, 412, { error: 'the file changed since it was opened, open it again' });
                   return;
                 }
+                if ((expectedVersion !== null && expectedVersion !== version) || (expectedSha !== null && expectedSha !== sha)) {
+                  writeJson(res, 409, { error: `${relPath} changed on the server since it was synced`, ...(version === null ? {} : { version }), sha256: sha });
+                  return;
+                }
               }
-              const result = await writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
+              const owner = personIdOf(auth.user.id);
+              const write = () => writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, owner);
+              const result = await (isDeck && session && agent ? session.history.agentWrite(`${owner}:${agent.session}`, agent.origin, write) : write());
               if (!result.ok) {
                 writeJson(res, result.status, { error: result.error });
                 return;
               }
               if (session && (relPath.startsWith('media/') || relPath.startsWith('figures/'))) session.mediaWatcher.refresh();
-              writeJson(res, 200, result);
+              writeJson(res, 200, isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result);
             }),
           );
           return;
@@ -1013,6 +1059,10 @@ export async function startAppServer(
       if (sub === 'check' && method === 'POST') {
         const body = await readJsonBody(req);
         const slides = Array.isArray(body.slides) ? body.slides.map(Number).filter((n) => Number.isInteger(n) && n >= 1) : undefined;
+        if (closing) {
+          writeJson(res, 503, { error: 'the server is stopping' });
+          return;
+        }
         const result = await verifier.check({
           projectId: project.id,
           projectSlug: project.slug,
@@ -1030,80 +1080,88 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        const body = await readJsonBody(req);
-        await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
-        if (!session) return;
-        const rawVendor = String(body.vendor ?? '').toLowerCase();
-        const vendor: AgentVendor =
-          rawVendor === 'anthropic' || rawVendor === 'openai' || rawVendor === 'google'
-            ? rawVendor
-            : /claude/i.test(String(body.model ?? '') + String(body.harness ?? ''))
-              ? 'anthropic'
-              : /gpt|codex|o1|o3|o4/i.test(String(body.model ?? '') + String(body.harness ?? ''))
-                ? 'openai'
-                : /gemini|antigravity/i.test(String(body.model ?? '') + String(body.harness ?? ''))
-                  ? 'google'
-                  : 'other';
-        const model = String(body.model ?? 'Agent').slice(0, 40);
-        const harness = String(body.harness ?? 'CLI').slice(0, 32);
-        const phase = String(body.phase ?? 'editing').slice(0, 32);
-        const agentId = String(body.agentId ?? `${auth.user.id}-${harness}`).slice(0, 48);
+        const raw = await readBody(req, AGENT_HOOK_MAX).catch(() => null);
+        if (!raw) {
+          writeJson(res, 413, { error: 'the agent hook is larger than 32 kB' });
+          return;
+        }
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw.toString('utf8') || '{}');
+        } catch {
+          body = [] as unknown as Record<string, unknown>;
+        }
+        const invalid = (why: string) => writeJson(res, 400, { error: `the agent hook is not valid: ${why}` });
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid('a JSON object is required');
+        const unknown = Object.keys(body).filter((key) => !AGENT_FIELDS.has(key));
+        if (unknown.length) return invalid(`unknown fields ${unknown.join(', ')}`);
+        const agent = agentOriginOf(String(body.agentId ?? ''), String(body.vendor ?? ''), typeof body.model === 'string' ? body.model : null, typeof body.harness === 'string' ? body.harness : null);
+        if (!agent) return invalid('agentId, vendor, model, or harness');
+        const phase = body.phase === undefined ? 'working' : body.phase;
+        if (typeof phase !== 'string' || !AGENT_PHASES.includes(phase)) return invalid('phase');
+        if (body.line !== undefined && !(Number.isInteger(body.line) && (body.line as number) > 0)) return invalid('line');
+        if (body.snippet !== undefined && (typeof body.snippet !== 'string' || body.snippet.length > 200)) return invalid('snippet');
+        for (const flag of ['turnDone', 'wrote', 'nudge']) if (body[flag] !== undefined && typeof body[flag] !== 'boolean') return invalid(flag);
         const turnDone = body.turnDone === true;
-
-        let slideOffset: number | null = null;
-        const selected: number[] = [];
-        const html = session.authority.text;
-        let offset = -1;
-        if (typeof body.snippet === 'string' && body.snippet.trim()) {
-          offset = html.indexOf(body.snippet.trim());
-        }
-        if (offset < 0 && typeof body.line === 'number' && Number.isInteger(body.line) && body.line > 0) {
-          let cur = 0;
-          for (let i = 1; i < body.line && cur < html.length; i++) {
-            const nl = html.indexOf('\n', cur);
-            if (nl < 0) break;
-            cur = nl + 1;
+        const owner = personIdOf(auth.user.id);
+        const key = `${owner}:${agent.session}`;
+        await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
+          if (!session) return;
+          let slideOffset: number | null = null;
+          const selected: number[] = [];
+          const html = session.authority.text;
+          let offset = -1;
+          const snippet = typeof body.snippet === 'string' ? body.snippet.trim() : '';
+          if (snippet) offset = html.indexOf(snippet);
+          if (offset < 0 && typeof body.line === 'number') {
+            let cur = 0;
+            for (let i = 1; i < body.line && cur < html.length; i++) {
+              const nl = html.indexOf('\n', cur);
+              if (nl < 0) break;
+              cur = nl + 1;
+            }
+            offset = cur;
           }
-          offset = cur;
-        }
-        if (offset >= 0) {
-          const secStart = html.lastIndexOf('<section', offset);
-          if (secStart >= 0) slideOffset = secStart;
-          const tagStart = html.lastIndexOf('<', offset);
-          if (tagStart >= 0 && tagStart > secStart) selected.push(tagStart);
-        }
-
-        const person = session.people.updateAgent({
-          agentId,
-          ownerUserId: auth.user.id,
-          ownerName: auth.user.name,
-          vendor,
-          model,
-          harness,
-          phase,
-          done: turnDone,
-          state: {
-            v: session.authority.version,
-            slide: slideOffset,
-            selected,
-            caret: null,
-            typing: false,
-            active: !turnDone,
-            following: null,
-            mode: 'edit',
-            away: false,
-            sheet: null,
-          },
-        });
-        let versionId: string | null = null;
-        if (turnDone) {
-          await session.disk.nudge();
-          const closed = session.history.closeAgentTurn(personIdOf(auth.user.id), { kind: 'agent', vendor, model, harness });
-          versionId = closed?.id ?? null;
-        } else if (body.nudge === true) {
-          await session.disk.nudge();
-        }
-        writeJson(res, 200, { ok: true, agent: person, versionId });
+          if (offset >= 0) {
+            const secStart = html.lastIndexOf('<section', offset);
+            if (secStart >= 0) slideOffset = secStart;
+            const tagStart = html.lastIndexOf('<', offset);
+            if (tagStart >= 0 && tagStart > secStart) selected.push(tagStart);
+          }
+          const person = session.people.updateAgent({
+            key,
+            ownerUserId: auth.user.id,
+            ownerName: auth.user.name,
+            vendor: agent.origin.vendor,
+            model: agent.origin.model,
+            harness: agent.origin.harness,
+            phase,
+            done: turnDone,
+            state: {
+              v: session.authority.version,
+              slide: slideOffset,
+              selected,
+              caret: null,
+              typing: false,
+              active: !turnDone,
+              following: null,
+              mode: 'edit',
+              away: false,
+              sheet: null,
+            },
+          });
+          if (person === 'full') {
+            writeJson(res, 429, { error: 'this project has too many active agents' });
+            return;
+          }
+          let versionId: string | null = null;
+          if (turnDone && body.wrote === true) {
+            await session.disk.nudge();
+            versionId = session.history.closeAgentTurn(key)?.id ?? null;
+          } else if (body.nudge === true) {
+            await session.disk.nudge();
+          }
+          writeJson(res, 200, { ok: true, agent: person, versionId });
         });
         return;
       }

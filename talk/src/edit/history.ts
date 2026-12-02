@@ -23,7 +23,7 @@ export type HistoryOptions = {
 
 type Version = VersionInfo & { patches: Patch[]; marks: Mark[] };
 
-type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[]; origin?: VersionOrigin };
+type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[]; origin?: VersionOrigin; turn?: string };
 
 type Range = { start: number; end: number };
 
@@ -274,6 +274,7 @@ export class History {
   private restored: { n: number; told: Restored } | null = null;
   private typed: Mark[] = [];
   private listeners = new Set<() => void>();
+  private writing: { turn: string; origin: VersionOrigin } | null = null;
 
   constructor(dir: string, authority: Authority, options: HistoryOptions = {}) {
     this.dir = dir;
@@ -465,24 +466,19 @@ export class History {
     if (this.open) this.close();
   }
 
-  closeAgentTurn(ownerPersonId: string, origin: VersionOrigin): Version | null {
-    if (this.stopped) return null;
-    if (!this.open && this.authority.text === this.lastText) return null;
-    if (this.open) {
-      this.open.authors.delete(AUTHOR);
-      this.open.authors.add(ownerPersonId);
-      this.open.author = ownerPersonId;
-      this.open.origin = origin;
-      return this.close(false);
+  agentWrite<T>(turn: string, origin: VersionOrigin, write: () => T): T {
+    if (this.open && this.open.turn !== turn) this.close(false, undefined, this.held);
+    this.writing = { turn, origin };
+    try {
+      return write();
+    } finally {
+      this.writing = null;
     }
-    const v = this.close(false);
-    if (v) {
-      v.authors = [ownerPersonId];
-      v.origin = origin;
-      this.writeAll();
-      this.changed();
-    }
-    return v;
+  }
+
+  closeAgentTurn(turn: string): Version | null {
+    if (this.stopped || this.open?.turn !== turn) return null;
+    return this.close(false);
   }
 
   stopSync(): void {
@@ -553,14 +549,15 @@ export class History {
     if (this.stopped) return;
     const t = this.clock();
     const w = this.now();
-    if (this.open && (this.due(this.open, t, w) || (op.author === AUTHOR) !== (this.open.author === AUTHOR))) this.close(false, undefined, this.held);
+    const writing = this.writing;
+    if (this.open && (this.due(this.open, t, w) || (op.author === AUTHOR) !== (this.open.author === AUTHOR) || this.open.turn !== writing?.turn)) this.close(false, undefined, this.held);
     if (op.author === AUTHOR) {
       const patches = op.patches.flatMap((p) => (touches(this.typed, p) ? byWords(this.held, p) : [p]));
       if (patches.some((p) => overwrites(this.typed, p))) this.overwritten = this.authority.n;
       this.typed = moveMarks(this.typed, patches, AUTHOR);
     }
     this.held = text;
-    const open = (this.open ??= { first: t, last: t, since: w, time: w, authors: new Set(), marks: [], author: op.author, ops: [] });
+    const open = (this.open ??= { first: t, last: t, since: w, time: w, authors: new Set(), marks: [], author: op.author, ops: [], ...(writing ? { turn: writing.turn, origin: writing.origin } : {}) });
     open.last = t;
     open.time = w;
     open.author = op.author;

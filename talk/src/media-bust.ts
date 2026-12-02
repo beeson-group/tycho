@@ -12,14 +12,14 @@ function parts(url: string): { path: string; query: string[]; fragment: string }
 
 const join = (path: string, query: string[], fragment: string): string => `${path}${query.length ? `?${query.join('&')}` : ''}${fragment}`;
 
-export function stripBust(url: string): string {
+export function stripMediaBust(url: string): string {
   const { path, query, fragment } = parts(url);
   return join(path, query, fragment);
 }
 
-export function bustUrl(url: string, hash: string): string {
+export function addMediaBust(url: string, hash: string): string {
   const { path, query, fragment } = parts(url);
   return join(path, [...query, `${PARAM}=${encodeURIComponent(hash)}`], fragment);
 }
 
-export const mediaPathOf = (url: string): string => parts(url).path.replace(/^\.\//, '');
+export const mediaPathOf = (url: string): string => parts(url).path.replace(/^(\.\/)+/, '');

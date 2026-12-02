@@ -1,399 +1,753 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
-const SYNC_ROOT_FILES = ['index.html', 'preamble.tex', 'references.bib'];
-const SYNC_DIRS = ['figures', 'media'];
-const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.ogv']);
+const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
+const SYNC_DIRS = new Set(['figures', 'media']);
+const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
-const GITIGNORE_ENTRIES = [
-  '.slides-sync/',
-  '.claude/settings.local.json',
-  '.codex/hooks.json',
-  '.cursor/hooks.json',
-  '.agents/hooks.json',
-  'check/',
-];
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+const LOCK_WAIT_MS = 10_000;
+const HOOK_TIMEOUT_MS = 1500;
+const TURNS_KEPT = 32;
+const HOOK_TAG = /slides(?:\.mjs)?['"]? hook /;
+const HARNESSES = ['claude', 'codex', 'cursor', 'antigravity'];
+const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
+const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
+const MODES = new Set(['dark', 'light']);
+const GITIGNORE_ENTRIES = ['.slides-sync/', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
+
+class HttpError extends Error {
+  constructor(status, message, data) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const delay = (ms) => new Promise((done) => setTimeout(done, ms));
+const encodePath = (rel) => rel.split('/').map(encodeURIComponent).join('/');
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
 export function configPath(env = process.env) {
   if (env.SLIDES_CLI_CONFIG) return resolve(env.SLIDES_CLI_CONFIG);
-  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'beeson-slides', 'config.json');
-  return join(homedir(), '.config', 'beeson-slides', 'config.json');
+  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'beeson-slides', 'credentials.json');
+  return join(homedir(), '.config', 'beeson-slides', 'credentials.json');
 }
 
-export function readAuthConfig(env = process.env) {
-  const file = configPath(env);
-  let saved = {};
-  if (existsSync(file)) {
-    try {
-      saved = JSON.parse(readFileSync(file, 'utf8'));
-    } catch {}
+export function normalizeOrigin(raw, allowInsecureHttp = false) {
+  let url;
+  try {
+    url = new URL(String(raw ?? ''));
+  } catch {
+    throw new Error(`not a server address: ${raw}`);
   }
-  const serverUrl = (env.SLIDES_SERVER || saved.serverUrl || '').replace(/\/+$/, '');
-  const token = env.SLIDES_TOKEN || saved.token || '';
-  return { serverUrl, token, file };
+  if (url.username || url.password) throw new Error('the server address must not hold a user name or a password');
+  if (url.protocol === 'https:' || (url.protocol === 'http:' && (LOOPBACK.has(url.hostname) || allowInsecureHttp))) return url.origin;
+  throw new Error(`the server address must use https, or http on localhost: ${raw}`);
 }
 
-export function writeAuthConfig(serverUrl, token, env = process.env) {
-  const file = configPath(env);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ serverUrl: serverUrl.replace(/\/+$/, ''), token }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  if (process.platform !== 'win32') {
-    try {
-      chmodSync(file, 0o600);
-    } catch {}
+function writeAtomic(file, bytes, mode = 0o644) {
+  const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${randomBytes(4).toString('hex')}`);
+  writeFileSync(tmp, bytes, { flag: 'wx', mode });
+  try {
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
   }
+}
+
+function readCredentials(env) {
+  const file = configPath(env);
+  if (!existsSync(file)) return { origins: {}, default: null };
+  let data;
+  try {
+    data = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`${file} is not valid JSON, fix it or delete it and sign in again`);
+  }
+  const origins = data && typeof data.origins === 'object' && data.origins && !Array.isArray(data.origins) ? data.origins : {};
+  return { origins, default: typeof data?.default === 'string' ? data.default : null };
+}
+
+function writeCredentials(store, env) {
+  const file = configPath(env);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeAtomic(file, `${JSON.stringify(store, null, 2)}\n`, 0o600);
+  if (process.platform !== 'win32') chmodSync(file, 0o600);
   return file;
 }
 
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
+export function credentialFor(origin, env = process.env) {
+  const saved = readCredentials(env).origins[origin];
+  if (!saved || typeof saved.token !== 'string' || !saved.token) throw new Error(`no sign-in is saved for ${origin}, run slides login --server ${origin}`);
+  return saved.token;
 }
 
-async function apiFetch(serverUrl, token, path, init = {}) {
-  const res = await fetch(`${serverUrl}${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(init.headers || {}),
-    },
-  });
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
+function serverOf(server, env, allowInsecureHttp) {
+  if (server) return normalizeOrigin(server, allowInsecureHttp);
+  const saved = readCredentials(env).default;
+  if (!saved) throw new Error('run slides login first');
+  return saved;
+}
+
+async function request(origin, token, path, init = {}) {
+  const res = await fetch(new URL(path, origin), { ...init, redirect: 'error', headers: { Authorization: `Bearer ${token}`, ...init.headers } });
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!res.ok) {
+    let data = {};
+    try {
+      data = JSON.parse(bytes.toString('utf8'));
+    } catch {}
+    throw new HttpError(res.status, typeof data.error === 'string' ? data.error : `HTTP ${res.status}`, data);
   }
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (!res.ok) throw new Error(buf.toString('utf8') || `HTTP ${res.status}`);
-  return buf;
+  return { headers: res.headers, bytes };
 }
 
-function ensureGitignore(dir) {
-  const file = join(dir, '.gitignore');
-  const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
+async function apiJson(origin, token, path, init = {}) {
+  const { bytes } = await request(origin, token, path, init);
+  return JSON.parse(bytes.toString('utf8'));
+}
+
+export async function apiRaw(origin, token, path, init = {}) {
+  return request(origin, token, path, init);
+}
+
+function plainSegments(rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || rel.includes('\\') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) throw new Error(`refusing the path ${JSON.stringify(rel)}`);
+  const parts = rel.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..')) throw new Error(`refusing the path ${JSON.stringify(rel)}`);
+  return parts;
+}
+
+export function safeRel(rel) {
+  const parts = plainSegments(rel);
+  if (parts.some((p) => p.startsWith('.'))) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
+  if (parts.length === 1 ? !ROOT_FILES.has(rel) : !SYNC_DIRS.has(parts[0])) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
+  return rel;
+}
+
+function contained(root, rel, create = false) {
+  const parts = plainSegments(rel);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    cur = join(cur, parts[i]);
+    let info;
+    try {
+      info = lstatSync(cur);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      if (i === parts.length - 1) return { abs: cur, exists: false };
+      if (!create) return { abs: join(root, ...parts), exists: false };
+      mkdirSync(cur);
+      continue;
+    }
+    if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${parts.slice(0, i + 1).join('/')}`);
+    if (i < parts.length - 1 && !info.isDirectory()) throw new Error(`${parts.slice(0, i + 1).join('/')} is not a folder`);
+    if (i === parts.length - 1 && !info.isFile()) throw new Error(`${rel} is not a file`);
+  }
+  return { abs: cur, exists: true };
+}
+
+function containedFolder(root, rel) {
+  let cur = root;
+  for (const part of plainSegments(rel)) {
+    cur = join(cur, part);
+    let info;
+    try {
+      info = lstatSync(cur);
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+    if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
+    if (!info.isDirectory()) throw new Error(`${rel} is not a folder`);
+  }
+  return cur;
+}
+
+function readContained(root, rel) {
+  const { abs, exists } = contained(root, rel);
+  if (!exists) return null;
+  const fd = openSync(abs, constants.O_RDONLY | NOFOLLOW);
+  try {
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function writeContained(root, rel, bytes, mode) {
+  const { abs } = contained(root, rel, true);
+  writeAtomic(abs, bytes, mode);
+  return abs;
+}
+
+function removeContained(root, rel) {
+  const { abs, exists } = contained(root, rel);
+  if (exists) rmSync(abs);
+}
+
+function stateFilePath(root) {
+  return join(root, '.slides-sync', 'state.json');
+}
+
+export function readSyncState(dir) {
+  const root = resolve(dir);
+  const bytes = readContained(root, '.slides-sync/state.json');
+  if (!bytes) throw new Error(`not a synced slides folder (missing ${stateFilePath(root)})`);
+  const state = JSON.parse(bytes.toString('utf8'));
+  if (!state || typeof state.serverUrl !== 'string' || typeof state.projectId !== 'string' || !state.projectId) throw new Error(`${stateFilePath(root)} is not valid`);
+  const files = state.files && typeof state.files === 'object' ? state.files : {};
+  if (state.hashes && typeof state.hashes === 'object') for (const [rel, sha] of Object.entries(state.hashes)) files[rel] ??= { sha };
+  delete state.hashes;
+  return { ...state, files, turns: state.turns && typeof state.turns === 'object' ? state.turns : {} };
+}
+
+function writeSyncState(root, state) {
+  writeContained(root, '.slides-sync/state.json', `${JSON.stringify(state, null, 2)}\n`);
+}
+
+function trusted(root, env) {
+  const state = readSyncState(root);
+  let url;
+  try {
+    url = new URL(state.serverUrl);
+  } catch {
+    throw new Error(`the server address in ${stateFilePath(root)} is not valid`);
+  }
+  if (url.origin !== state.serverUrl.replace(/\/+$/, '')) throw new Error(`the server address in ${stateFilePath(root)} is not an origin`);
+  return { state, origin: url.origin, token: credentialFor(url.origin, env) };
+}
+
+const chains = new Map();
+
+function serialized(root, work) {
+  const run = (chains.get(root) ?? Promise.resolve()).then(work, work);
+  const tail = run.then(
+    () => {},
+    () => {},
+  );
+  chains.set(root, tail);
+  void tail.then(() => {
+    if (chains.get(root) === tail) chains.delete(root);
+  });
+  return run;
+}
+
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+}
+
+function locked(root, work) {
+  return serialized(root, async () => {
+    contained(root, '.slides-sync/sync.lock', true);
+    const file = join(root, '.slides-sync', 'sync.lock');
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      try {
+        writeFileSync(file, String(process.pid), { flag: 'wx' });
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        let pid = 0;
+        try {
+          pid = Number(readFileSync(file, 'utf8'));
+        } catch {}
+        if (!alive(pid)) {
+          rmSync(file, { force: true });
+          continue;
+        }
+        if (Date.now() > deadline) throw new Error(`another sync of ${root} is running (process ${pid})`);
+        await delay(100);
+      }
+    }
+    try {
+      return await work();
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+}
+
+function collectLocal(root, files) {
+  const found = new Map();
+  const add = (rel, info) => {
+    const known = files[rel];
+    if (known?.local && known.local.size === info.size && known.local.mtimeMs === info.mtimeMs) {
+      found.set(rel, { sha: known.sha, size: info.size, mtimeMs: info.mtimeMs });
+      return;
+    }
+    const bytes = readContained(root, rel);
+    if (bytes) found.set(rel, { sha: sha256(bytes), size: info.size, mtimeMs: info.mtimeMs });
+  };
+  for (const rel of ROOT_FILES) {
+    const { abs, exists } = contained(root, rel);
+    if (exists) add(rel, lstatSync(abs));
+  }
+  const walk = (rel) => {
+    const folder = containedFolder(root, rel);
+    if (!folder) return;
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const next = `${rel}/${entry.name}`;
+      if (entry.isSymbolicLink()) throw new Error(`refusing the symlink ${next}`);
+      if (entry.isDirectory()) walk(next);
+      else if (entry.isFile()) add(next, lstatSync(join(folder, entry.name)));
+    }
+  };
+  for (const rel of SYNC_DIRS) walk(rel);
+  return found;
+}
+
+function agentHeaders(agent) {
+  if (!agent) return {};
+  return { 'x-slides-agent-session': agent.session, 'x-slides-agent-vendor': agent.vendor, 'x-slides-agent-model': agent.model, 'x-slides-agent-harness': agent.harness };
+}
+
+async function syncLocked(root, origin, token, agent) {
+  const state = readSyncState(root);
+  const files = { ...state.files };
+  const save = () => writeSyncState(root, { ...readSyncState(root), files });
+  const project = `/api/projects/${encodeURIComponent(state.projectId)}`;
+  const result = { offline: false, uploaded: [], downloaded: [], removed: [], conflicts: [], skipped: [] };
+  const listed = await apiJson(origin, token, `${project}/files`);
+  const remote = new Map();
+  for (const file of listed.files ?? []) {
+    try {
+      remote.set(safeRel(file.path), file);
+    } catch {}
+  }
+  const local = collectLocal(root, files);
+  const download = async (rel) => {
+    try {
+      const { bytes } = await apiRaw(origin, token, `${project}/files/${encodePath(rel)}?raw=1`);
+      return bytes;
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) return null;
+      throw e;
+    }
+  };
+  const keepConflict = (rel, bytes) => {
+    const kept = `.slides-sync/conflicts/${stamp()}/${rel}`;
+    writeContained(root, kept, bytes);
+    result.conflicts.push({ path: rel, kept });
+  };
+  const record = (rel, sha, there) => {
+    if (sha === null) {
+      delete files[rel];
+    } else {
+      const { abs, exists } = contained(root, rel);
+      const info = exists ? lstatSync(abs) : null;
+      files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
+    }
+    save();
+  };
+  const place = (rel, bytes, expected) => {
+    const now = readContained(root, rel);
+    if (now && sha256(now) !== expected) keepConflict(rel, now);
+    if (bytes === null) removeContained(root, rel);
+    else writeContained(root, rel, bytes);
+  };
+  for (const rel of [...new Set([...local.keys(), ...remote.keys(), ...Object.keys(files)])].sort()) {
+    const known = files[rel];
+    const base = known?.sha ?? null;
+    const here = local.get(rel) ?? null;
+    const there = remote.get(rel) ?? null;
+    const localSha = here?.sha ?? null;
+    let remoteBytes = null;
+    let remoteSha = null;
+    if (there) {
+      const unchanged = rel !== 'index.html' && known?.remote && known.remote.size === there.size && known.remote.mtimeMs === there.mtimeMs;
+      if (unchanged) {
+        remoteSha = base;
+      } else if (!here && VIDEO.test(rel) && there.size > LARGE_MEDIA_BYTES) {
+        result.skipped.push({ path: rel, size: there.size });
+        continue;
+      } else {
+        remoteBytes = await download(rel);
+        remoteSha = remoteBytes ? sha256(remoteBytes) : null;
+      }
+    }
+    const fetchRemote = async () => remoteBytes ?? (await download(rel));
+    const takeRemote = async () => {
+      const bytes = remoteSha === null ? null : await fetchRemote();
+      place(rel, bytes, localSha);
+      if (bytes === null) result.removed.push(rel);
+      else result.downloaded.push(rel);
+      record(rel, bytes === null ? null : sha256(bytes), there);
+    };
+    const upload = async () => {
+      const bytes = readContained(root, rel);
+      if (!bytes) return;
+      try {
+        await request(origin, token, `${project}/files/${encodePath(rel)}`, {
+          method: 'PUT',
+          body: bytes,
+          headers: { 'x-slides-expected-sha256': remoteSha ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
+        });
+        result.uploaded.push(rel);
+        record(rel, sha256(bytes), null);
+      } catch (e) {
+        if (!(e instanceof HttpError && e.status === 409)) throw e;
+        keepConflict(rel, bytes);
+        const fresh = await download(rel);
+        if (fresh) writeContained(root, rel, fresh);
+        else removeContained(root, rel);
+        record(rel, fresh ? sha256(fresh) : null, null);
+      }
+    };
+    const same = (a, b) => (!a && !b) || (!!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs);
+    if (localSha === remoteSha) {
+      if (localSha !== base || !same(known?.local, here) || !same(known?.remote, there)) record(rel, localSha, there);
+    } else if (remoteSha === base) {
+      if (localSha === null) await takeRemote();
+      else await upload();
+    } else if (localSha === base) {
+      await takeRemote();
+    } else if (remoteSha === null) {
+      await upload();
+    } else if (localSha === null) {
+      await takeRemote();
+    } else {
+      keepConflict(rel, readContained(root, rel));
+      const bytes = await fetchRemote();
+      if (bytes) {
+        writeContained(root, rel, bytes);
+        result.downloaded.push(rel);
+      }
+      record(rel, bytes ? sha256(bytes) : null, there);
+    }
+  }
+  return result;
+}
+
+export async function syncProjectCommand(dir = process.cwd(), env = process.env, options = {}) {
+  const root = resolve(dir);
+  const { origin, token } = trusted(root, env);
+  try {
+    return await locked(root, () => syncLocked(root, origin, token, options.agent ?? null));
+  } catch (e) {
+    if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], conflicts: [], skipped: [] };
+    throw e;
+  }
+}
+
+function shellQuote(text) {
+  if (process.platform === 'win32') return JSON.stringify(text);
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+function mergeJson(root, rel, merge) {
+  const bytes = readContained(root, rel);
+  let data = {};
+  if (bytes) {
+    try {
+      data = JSON.parse(bytes.toString('utf8'));
+    } catch {
+      throw new Error(`${rel} is not valid JSON, the slides hooks were not added to it`);
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the slides hooks were not added to it`);
+  writeContained(root, rel, `${JSON.stringify(merge(data), null, 2)}\n`);
+}
+
+const isOurs = (hook) => HOOK_TAG.test(String(hook?.command ?? ''));
+
+function withoutOurs(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((entry) => !isOurs(entry))
+    .map((entry) => (entry && Array.isArray(entry.hooks) ? { ...entry, hooks: entry.hooks.filter((h) => !isOurs(h)) } : entry))
+    .filter((entry) => !(entry && Array.isArray(entry.hooks) && entry.hooks.length === 0));
+}
+
+function eventHooks(data, events) {
+  const hooks = data.hooks && typeof data.hooks === 'object' && !Array.isArray(data.hooks) ? { ...data.hooks } : {};
+  for (const [event, entry] of Object.entries(events)) hooks[event] = [...withoutOurs(hooks[event]), entry];
+  return { ...data, hooks };
+}
+
+export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
+  const root = resolve(dir);
+  const command = (harness, event) => `${shellQuote(process.execPath)} ${shellQuote(cliPath)} hook ${harness} ${event}`;
+  const run = (harness, event) => ({ type: 'command', command: command(harness, event) });
+  const failed = [];
+  const attempt = (rel, merge) => {
+    try {
+      mergeJson(root, rel, merge);
+    } catch (e) {
+      failed.push({ path: rel, error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  attempt('.claude/settings.local.json', (data) =>
+    eventHooks(data, {
+      PreToolUse: { matcher: 'Read|Edit|Write|MultiEdit', hooks: [run('claude', 'PreToolUse')] },
+      PostToolUse: { matcher: 'Edit|Write|MultiEdit', hooks: [run('claude', 'PostToolUse')] },
+      Stop: { hooks: [run('claude', 'Stop')] },
+    }),
+  );
+  attempt('.codex/hooks.json', (data) =>
+    eventHooks(data, {
+      PreToolUse: { matcher: '.*', hooks: [run('codex', 'PreToolUse')] },
+      PostToolUse: { matcher: '.*', hooks: [run('codex', 'PostToolUse')] },
+      Stop: { matcher: '.*', hooks: [run('codex', 'Stop')] },
+    }),
+  );
+  attempt('.cursor/hooks.json', (data) => {
+    const merged = eventHooks(data, {
+      beforeReadFile: { command: command('cursor', 'beforeReadFile') },
+      afterFileEdit: { command: command('cursor', 'afterFileEdit') },
+      stop: { command: command('cursor', 'stop') },
+    });
+    return { ...merged, version: data.version ?? 1 };
+  });
+  attempt('.agents/hooks.json', (data) => ({
+    ...data,
+    'beeson-slides': {
+      enabled: true,
+      PreToolUse: [{ matcher: '*', hooks: [run('antigravity', 'PreToolUse')] }],
+      PostToolUse: [{ matcher: '*', hooks: [run('antigravity', 'PostToolUse')] }],
+      Stop: [run('antigravity', 'Stop')],
+    },
+  }));
+  return failed;
+}
+
+function ensureGitignore(root) {
+  const existing = readContained(root, '.gitignore')?.toString('utf8') ?? '';
   const lines = existing.split(/\r?\n/).map((l) => l.trim());
   const missing = GITIGNORE_ENTRIES.filter((entry) => !lines.includes(entry));
   if (!missing.length) return;
   const prefix = existing && !existing.endsWith('\n') ? `${existing}\n` : existing;
-  writeFileSync(file, `${prefix}${missing.join('\n')}\n`, 'utf8');
+  writeContained(root, '.gitignore', `${prefix}${missing.join('\n')}\n`);
 }
 
-export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
-  const cmd = (harness) => `${JSON.stringify(process.execPath)} ${JSON.stringify(cliPath)} hook ${harness}`;
-  const writeJsonFile = (rel, data) => {
-    const abs = join(dir, rel);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  };
-  writeJsonFile('.claude/settings.local.json', {
-    hooks: {
-      PreToolUse: [{ matcher: 'Read|Edit|Write|MultiEdit', hooks: [{ type: 'command', command: cmd('claude') }] }],
-      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: cmd('claude') }] }],
-      Stop: [{ hooks: [{ type: 'command', command: cmd('claude') }] }],
-    },
+async function readAll(stream) {
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function promptHidden(question) {
+  const stdin = process.stdin;
+  process.stderr.write(question);
+  stdin.setRawMode(true);
+  stdin.resume();
+  let value = '';
+  return new Promise((done, fail) => {
+    const finish = () => {
+      stdin.off('data', onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stderr.write('\n');
+    };
+    const onData = (chunk) => {
+      for (const ch of chunk.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') {
+          finish();
+          done(value);
+          return;
+        }
+        if (ch === '\u0003') {
+          finish();
+          fail(new Error('cancelled'));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    stdin.on('data', onData);
   });
-  writeJsonFile('.codex/hooks.json', {
-    hooks: {
-      pre_tool: [{ command: cmd('codex') }],
-      post_tool: [{ command: cmd('codex') }],
-      turn_complete: [{ command: cmd('codex') }],
-    },
-  });
-  writeJsonFile('.cursor/hooks.json', {
-    version: 1,
-    hooks: {
-      beforeFileEdit: [{ command: cmd('cursor') }],
-      afterFileEdit: [{ command: cmd('cursor') }],
-      stop: [{ command: cmd('cursor') }],
-    },
-  });
-  writeJsonFile('.agents/hooks.json', {
-    hooks: {
-      pre_tool_use: [{ command: cmd('antigravity') }],
-      post_tool_use: [{ command: cmd('antigravity') }],
-      turn_end: [{ command: cmd('antigravity') }],
-    },
-  });
 }
 
-function stateFilePath(dir) {
-  return join(dir, '.slides-sync', 'state.json');
-}
-
-export function readSyncState(dir) {
-  const file = stateFilePath(dir);
-  if (!existsSync(file)) throw new Error(`not a synced slides folder (missing ${file})`);
-  return JSON.parse(readFileSync(file, 'utf8'));
-}
-
-function writeSyncState(dir, state) {
-  const file = stateFilePath(dir);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-}
-
-function collectLocalFiles(dir) {
-  const found = new Map();
-  for (const name of SYNC_ROOT_FILES) {
-    const abs = join(dir, name);
-    if (existsSync(abs) && statSync(abs).isFile()) found.set(name, readFileSync(abs));
+async function tokenFrom(flags, env) {
+  if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
+  if (env.SLIDES_CLI_TOKEN) return env.SLIDES_CLI_TOKEN.trim();
+  if (typeof flags.token === 'string') {
+    process.stderr.write('warning: --token leaves the token in the shell history, use --token-stdin or SLIDES_CLI_TOKEN\n');
+    return flags.token;
   }
-  const walk = (absDir, relDir) => {
-    if (!existsSync(absDir)) return;
-    for (const entry of readdirSync(absDir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
-      const abs = join(absDir, entry.name);
-      const rel = `${relDir}/${entry.name}`;
-      if (entry.isDirectory()) walk(abs, rel);
-      else if (entry.isFile()) found.set(rel, readFileSync(abs));
-    }
-  };
-  for (const d of SYNC_DIRS) walk(join(dir, d), d);
-  return found;
+  if (process.stdin.isTTY) return (await promptHidden('Token: ')).trim();
+  throw new Error('give the token with --token-stdin, SLIDES_CLI_TOKEN, or at the prompt');
 }
 
-export async function loginCommand({ serverUrl, token }, env = process.env) {
-  if (!serverUrl || !token) throw new Error('both --server and --token are required');
-  const cleanUrl = serverUrl.replace(/\/+$/, '');
-  const me = await apiFetch(cleanUrl, token, '/api/auth/me');
-  if (!me.user) throw new Error('invalid token');
-  const saved = writeAuthConfig(cleanUrl, token, env);
-  return { user: me.user, configFile: saved };
+export async function loginCommand({ serverUrl, token, allowInsecureHttp = false }, env = process.env) {
+  if (!serverUrl || !token) throw new Error('a server and a token are required');
+  const origin = normalizeOrigin(serverUrl, allowInsecureHttp);
+  const me = await apiJson(origin, token, '/api/auth/me');
+  if (!me.user) throw new Error('the token is not valid');
+  const store = readCredentials(env);
+  store.origins[origin] = { token, login: me.user.login };
+  store.default = origin;
+  return { user: me.user, origin, configFile: writeCredentials(store, env) };
 }
 
-export async function listProjectsCommand(env = process.env) {
-  const { serverUrl, token } = readAuthConfig(env);
-  if (!serverUrl || !token) throw new Error('run slides login first');
-  const data = await apiFetch(serverUrl, token, '/api/projects');
+export async function listProjectsCommand(env = process.env, server = null, allowInsecureHttp = false) {
+  const origin = serverOf(server, env, allowInsecureHttp);
+  const data = await apiJson(origin, credentialFor(origin, env), '/api/projects');
   return data.projects || [];
 }
 
-export async function openProjectCommand(projectRef, targetDir, env = process.env) {
-  const { serverUrl, token } = readAuthConfig(env);
-  if (!serverUrl || !token) throw new Error('run slides login first');
-  const dash = await apiFetch(serverUrl, token, '/api/projects');
-  const projects = dash.projects || [];
-  const project = projects.find((p) => p.id === projectRef || p.slug === projectRef);
+export async function openProjectCommand(projectRef, targetDir, env = process.env, options = {}) {
+  const origin = serverOf(options.server, env, options.allowInsecureHttp);
+  const token = credentialFor(origin, env);
+  const dash = await apiJson(origin, token, '/api/projects');
+  const project = (dash.projects || []).find((p) => p.id === projectRef || p.slug === projectRef);
   if (!project) throw new Error(`project not found: ${projectRef}`);
-  const dir = resolve(targetDir || project.slug);
-  mkdirSync(join(dir, 'figures'), { recursive: true });
-  mkdirSync(join(dir, 'media'), { recursive: true });
-  const listed = await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(project.id)}/files`);
-  const hashes = {};
-  const skipped = [];
-  for (const file of listed.files || []) {
-    const ext = extname(file.path).toLowerCase();
-    if (VIDEO_EXTS.has(ext) && file.size > LARGE_MEDIA_BYTES) {
-      skipped.push({ path: file.path, size: file.size });
-      continue;
-    }
-    const encoded = file.path.split('/').map(encodeURIComponent).join('/');
-    const bytes = await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(project.id)}/files/${encoded}?raw=1`);
-    const abs = join(dir, file.path);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, bytes);
-    hashes[file.path] = sha256(bytes);
+  const root = resolve(targetDir || project.slug);
+  if (existsSync(root)) {
+    if (lstatSync(root).isSymbolicLink()) throw new Error(`refusing the symlink ${root}`);
+    if (readdirSync(root).length && !options.force) throw new Error(`${root} is not empty, pass --force to sync into it`);
   }
-  for (const docName of ['AGENTS.md', 'REFERENCE.md']) {
-    try {
-      const bytes = await apiFetch(serverUrl, token, `/api/docs/${docName}`);
-      const abs = join(dir, docName);
-      if (existsSync(abs)) {
-        try {
-          chmodSync(abs, 0o644);
-        } catch {}
-      }
-      writeFileSync(abs, bytes);
-      if (process.platform !== 'win32') {
-        try {
-          chmodSync(abs, 0o444);
-        } catch {}
-      }
-    } catch {}
+  mkdirSync(root, { recursive: true });
+  for (const folder of SYNC_DIRS) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
+  const previous = existsSync(stateFilePath(root)) ? readSyncState(root) : null;
+  const same = previous && previous.serverUrl === origin && previous.projectId === project.id;
+  writeSyncState(root, { serverUrl: origin, projectId: project.id, slug: project.slug, files: same ? previous.files : {}, turns: {} });
+  const synced = await locked(root, () => syncLocked(root, origin, token, null));
+  for (const name of ['AGENTS.md', 'REFERENCE.md']) {
+    const { bytes } = await apiRaw(origin, token, `/api/docs/${name}`);
+    const { abs, exists } = contained(root, name);
+    if (exists) chmodSync(abs, 0o644);
+    writeContained(root, name, bytes, 0o444);
   }
-  if (skipped.length) {
-    mkdirSync(join(dir, '.slides-sync'), { recursive: true });
-    writeFileSync(join(dir, '.slides-sync', 'skipped.json'), `${JSON.stringify(skipped, null, 2)}\n`, 'utf8');
-  }
-  ensureGitignore(dir);
-  writeHarnessHooks(dir);
-  writeSyncState(dir, { serverUrl, projectId: project.id, slug: project.slug, hashes });
-  return { dir, project, downloaded: Object.keys(hashes), skipped };
-}
-
-export async function syncProjectCommand(dir = process.cwd(), env = process.env) {
-  const root = resolve(dir);
-  const state = readSyncState(root);
-  const { serverUrl: cfgUrl, token } = readAuthConfig(env);
-  const serverUrl = state.serverUrl || cfgUrl;
-  if (!serverUrl || !token) throw new Error('run slides login first');
-  const local = collectLocalFiles(root);
-  const uploaded = [];
-  const downloaded = [];
-  const nextHashes = { ...(state.hashes || {}) };
-
-  try {
-    for (const [rel, bytes] of local.entries()) {
-      const h = sha256(bytes);
-      if (nextHashes[rel] === h) continue;
-      const encoded = rel.split('/').map(encodeURIComponent).join('/');
-      await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(state.projectId)}/files/${encoded}`, {
-        method: 'PUT',
-        body: bytes,
-      });
-      nextHashes[rel] = h;
-      uploaded.push(rel);
-    }
-
-    const remote = await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(state.projectId)}/files`);
-    for (const file of remote.files || []) {
-      if (uploaded.includes(file.path)) continue;
-      const ext = extname(file.path).toLowerCase();
-      if (VIDEO_EXTS.has(ext) && file.size > LARGE_MEDIA_BYTES && !local.has(file.path)) continue;
-      const encoded = file.path.split('/').map(encodeURIComponent).join('/');
-      const bytes = await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(state.projectId)}/files/${encoded}?raw=1`);
-      const rh = sha256(bytes);
-      if (nextHashes[file.path] !== rh) {
-        const abs = join(root, file.path);
-        mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, bytes);
-        nextHashes[file.path] = rh;
-        downloaded.push(file.path);
-      }
-    }
-    writeSyncState(root, { ...state, hashes: nextHashes });
-    return { offline: false, uploaded, downloaded };
-  } catch (e) {
-    return { offline: true, error: e instanceof Error ? e.message : String(e), uploaded, downloaded };
-  }
+  ensureGitignore(root);
+  const hooksFailed = writeHarnessHooks(root);
+  return { dir: root, project, downloaded: synced.downloaded, skipped: synced.skipped, conflicts: synced.conflicts, hooksFailed };
 }
 
 export async function checkProjectCommand(options = {}, dir = process.cwd(), env = process.env) {
   const root = resolve(dir);
-  const state = readSyncState(root);
-  const { serverUrl: cfgUrl, token } = readAuthConfig(env);
-  const serverUrl = state.serverUrl || cfgUrl;
-  if (!serverUrl || !token) throw new Error('run slides login first');
+  const { state, origin, token } = trusted(root, env);
   const synced = await syncProjectCommand(root, env);
   if (synced.offline) throw new Error(`offline: ${synced.error}`);
-  const payload = {
-    changedOnly: options.all ? false : !(options.slides && options.slides.length),
-    ...(options.slides && options.slides.length ? { slides: options.slides } : {}),
-    includeImages: true,
-  };
-  const result = await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(state.projectId)}/check`, {
+  const chosen = Array.isArray(options.slides) && options.slides.length ? options.slides : null;
+  const result = await apiJson(origin, token, `/api/projects/${encodeURIComponent(state.projectId)}/check`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ changedOnly: !options.all && !chosen, ...(chosen ? { slides: chosen } : {}), includeImages: true }),
   });
-  const outDir = join(root, 'check');
-  mkdirSync(outDir, { recursive: true });
   const savedImages = [];
   for (const img of result.images || []) {
-    const file = join(outDir, `slide-${String(img.slide).padStart(2, '0')}-${img.mode}.png`);
-    writeFileSync(file, Buffer.from(img.base64, 'base64'));
-    savedImages.push(file);
+    if (!Number.isInteger(img.slide) || img.slide < 1 || img.slide > 9999 || !MODES.has(img.mode) || typeof img.base64 !== 'string') throw new Error('the server sent a screenshot that is not valid');
+    savedImages.push(writeContained(root, `check/slide-${String(img.slide).padStart(2, '0')}-${img.mode}.png`, Buffer.from(img.base64, 'base64')));
   }
-  return { ...result, savedImages, uploaded: synced.uploaded };
+  return { ...result, savedImages, uploaded: synced.uploaded, conflicts: synced.conflicts };
 }
 
-export function parseHookPayload(harness, raw) {
+const label = (text, fallback) => String(text ?? '').replace(/[^A-Za-z0-9 ._()+-]/g, '').trim().slice(0, 64) || fallback;
+
+export function parseHookPayload(harness, event, raw) {
   let data = {};
   try {
     data = JSON.parse(raw || '{}');
   } catch {}
-  const event = String(data.hook_event_name || data.event || data.type || '').toLowerCase();
-  const toolName = String(data.tool_name || data.tool || '');
-  const input = data.tool_input && typeof data.tool_input === 'object' ? data.tool_input : data;
-  const file = String(input.file_path || input.path || input.file || '');
-  const snippet = String(input.new_string || input.old_string || input.replacement || input.target || '').slice(0, 120);
-  const line = Number(input.line || input.start_line || input.StartLine || 0) || undefined;
-  const model = String(data.model || process.env.ANTHROPIC_MODEL || process.env.OPENAI_MODEL || process.env.GEMINI_MODEL || (harness === 'claude' ? 'Claude' : harness === 'codex' ? 'Codex' : harness === 'antigravity' ? 'Gemini' : 'Agent'));
-  const vendor =
-    harness === 'claude' || /claude/i.test(model)
-      ? 'anthropic'
-      : harness === 'codex' || /gpt|codex|o[134]/i.test(model)
-        ? 'openai'
-        : harness === 'antigravity' || /gemini/i.test(model)
-          ? 'google'
-          : 'other';
-  const turnDone = event === 'stop' || event === 'turn_complete' || event === 'turn_end';
-  const isPost = event.includes('post') || event.includes('after') || turnDone;
-  const phase = turnDone ? 'done' : /read|grep|glob/i.test(toolName) ? 'reading' : /edit|write/i.test(toolName) || event.includes('edit') ? 'editing' : 'working';
-  const agentId = String(data.session_id || data.conversation_id || `${harness}-${process.ppid}`);
-  return { agentId, vendor, model, harness, phase, file, line, snippet, turnDone, isPost };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+  const name = String(event || data.hook_event_name || '').toLowerCase();
+  const call = data.toolCall && typeof data.toolCall === 'object' ? data.toolCall : null;
+  const tool = String(data.tool_name ?? call?.name ?? '');
+  const input = data.tool_input && typeof data.tool_input === 'object' ? data.tool_input : call?.args && typeof call.args === 'object' ? call.args : {};
+  const turnDone = name === 'stop';
+  const isPost = name === 'posttooluse' || name === 'afterfileedit';
+  const editing = name === 'afterfileedit' || /edit|write|replace|patch|create/i.test(tool);
+  const reading = name === 'beforereadfile' || /read|view|grep|glob|search|list|find/i.test(tool);
+  const edit = Array.isArray(data.edits) ? data.edits[0] : null;
+  const snippet = String(input.new_string ?? input.old_string ?? input.ReplacementContent ?? input.TargetContent ?? edit?.new_string ?? '')
+    .trim()
+    .slice(0, 120);
+  const line = Number(input.line ?? input.start_line ?? input.StartLine);
+  const model = label(typeof data.model === 'string' ? data.model : data.model?.display_name, MODEL[harness] ?? 'Agent');
+  const vendor = VENDOR[harness] ?? (/claude/i.test(model) ? 'anthropic' : /gpt|codex/i.test(model) ? 'openai' : /gemini/i.test(model) ? 'google' : 'other');
+  const session = String(data.session_id ?? data.conversation_id ?? data.conversationId ?? '')
+    .replace(/[^A-Za-z0-9._-]/g, '-')
+    .slice(0, 128);
+  return {
+    agentId: session || `${harness}-${process.ppid}`,
+    vendor,
+    model,
+    harness,
+    phase: turnDone ? 'done' : editing ? 'editing' : reading ? 'reading' : 'working',
+    ...(snippet ? { snippet } : {}),
+    ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+    turnDone,
+    isPost,
+  };
 }
 
-export async function hookCommand(harness, rawStdin, dir = process.cwd(), env = process.env) {
+export async function hookCommand(harness, event, rawStdin, dir = process.cwd(), env = process.env) {
   const root = resolve(dir);
-  if (!existsSync(stateFilePath(root))) return { ok: false, skipped: true };
-  const state = readSyncState(root);
-  const { serverUrl: cfgUrl, token } = readAuthConfig(env);
-  const serverUrl = state.serverUrl || cfgUrl;
-  if (!serverUrl || !token) return { ok: false, skipped: true };
-  const parsed = parseHookPayload(harness, rawStdin);
-  if (parsed.isPost) await syncProjectCommand(root, env).catch(() => {});
+  if (!HARNESSES.includes(harness) || !existsSync(stateFilePath(root))) return { ok: false, skipped: true };
+  let origin;
+  let token;
+  let state;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    try {
-      return await apiFetch(serverUrl, token, `/api/projects/${encodeURIComponent(state.projectId)}/agent-hook`, {
+    ({ origin, token, state } = trusted(root, env));
+  } catch (e) {
+    return { ok: false, skipped: true, error: e instanceof Error ? e.message : String(e) };
+  }
+  const parsed = parseHookPayload(harness, event, rawStdin);
+  const agent = { session: parsed.agentId, vendor: parsed.vendor, model: parsed.model, harness };
+  try {
+    return await locked(root, async () => {
+      let synced = null;
+      if (parsed.isPost || parsed.turnDone) synced = await syncLocked(root, origin, token, agent).catch((e) => ({ error: e, uploaded: [] }));
+      const current = readSyncState(root);
+      const turns = { ...current.turns };
+      const wrote = turns[parsed.agentId] === true || synced?.uploaded.includes('index.html') === true;
+      delete turns[parsed.agentId];
+      if (wrote && !parsed.turnDone) turns[parsed.agentId] = true;
+      writeSyncState(root, { ...current, turns: Object.fromEntries(Object.entries(turns).slice(-TURNS_KEPT)) });
+      const signal = AbortSignal.timeout(HOOK_TIMEOUT_MS);
+      return await apiJson(origin, token, `/api/projects/${encodeURIComponent(state.projectId)}/agent-hook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
           agentId: parsed.agentId,
           vendor: parsed.vendor,
           model: parsed.model,
-          harness: parsed.harness,
+          harness,
           phase: parsed.phase,
-          file: parsed.file,
           line: parsed.line,
           snippet: parsed.snippet,
           turnDone: parsed.turnDone,
+          ...(parsed.turnDone ? { wrote } : {}),
           nudge: parsed.isPost,
         }),
-        signal: controller.signal,
       });
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return { ok: false, offline: true };
+    });
+  } catch (e) {
+    return { ok: false, offline: e instanceof TypeError, error: e instanceof Error ? e.message : String(e) };
   }
-}
-
-async function readStdinQuick(timeoutMs = 200) {
-  if (process.stdin.isTTY) return '';
-  return new Promise((done) => {
-    const chunks = [];
-    const timer = setTimeout(() => done(Buffer.concat(chunks).toString('utf8')), timeoutMs);
-    process.stdin.on('data', (c) => chunks.push(c));
-    process.stdin.on('end', () => {
-      clearTimeout(timer);
-      done(Buffer.concat(chunks).toString('utf8'));
-    });
-    process.stdin.on('error', () => {
-      clearTimeout(timer);
-      done('');
-    });
-  });
 }
 
 function parseFlags(argv) {
   const flags = {};
   const pos = [];
+  const bare = new Set(['token-stdin', 'force', 'all', 'changed', 'allow-insecure-http', 'help']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
-      if (eq >= 0) flags[a.slice(2, eq)] = a.slice(eq + 1);
-      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) flags[a.slice(2)] = argv[++i];
-      else flags[a.slice(2)] = true;
+      const key = eq >= 0 ? a.slice(2, eq) : a.slice(2);
+      if (eq >= 0) flags[key] = a.slice(eq + 1);
+      else if (!bare.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith('--')) flags[key] = argv[++i];
+      else flags[key] = true;
     } else {
       pos.push(a);
     }
@@ -401,49 +755,75 @@ function parseFlags(argv) {
   return { flags, pos };
 }
 
+const USAGE = `Usage: slides <command>
+
+  login --server <url> [--token-stdin]   sign in with a personal token (or SLIDES_CLI_TOKEN, or the prompt)
+  list [--server <url>]                  list your projects
+  open <project> [dir] [--force]         download a project, its docs, and the agent hooks
+  sync [dir]                             upload and download the changed files once
+  watch [dir]                            sync on every change
+  check [dir] [--slides 2,3] [--all]     sync, then check the changed slides in Chrome on the server
+  hook <harness> <event> [dir]           run by the hooks of claude, codex, cursor, and antigravity
+
+  --allow-insecure-http                  accept an http server that is not on localhost`;
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { flags, pos } = parseFlags(rest);
-  if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log('Usage: slides <login|list|open|sync|watch|check|hook>');
+  const insecure = flags['allow-insecure-http'] === true;
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help' || flags.help) {
+    console.log(USAGE);
     return;
   }
   if (cmd === 'login') {
-    const res = await loginCommand({ serverUrl: String(flags.server || ''), token: String(flags.token || '') });
-    console.log(`Signed in as ${res.user.name} (@${res.user.login}). Saved to ${res.configFile}`);
+    if (typeof flags.server !== 'string') throw new Error('Usage: slides login --server <url> [--token-stdin]');
+    const res = await loginCommand({ serverUrl: flags.server, token: await tokenFrom(flags, process.env), allowInsecureHttp: insecure });
+    console.log(`Signed in to ${res.origin} as ${res.user.name} (@${res.user.login}). Saved to ${res.configFile}`);
     return;
   }
   if (cmd === 'list') {
-    const projects = await listProjectsCommand();
+    const projects = await listProjectsCommand(process.env, typeof flags.server === 'string' ? flags.server : null, insecure);
     for (const p of projects) console.log(`${p.slug}\t${p.id}\t${p.role}\t${p.title}`);
     return;
   }
   if (cmd === 'open') {
-    if (!pos[0]) throw new Error('Usage: slides open <project> [dir]');
-    const res = await openProjectCommand(pos[0], pos[1]);
+    if (!pos[0]) throw new Error('Usage: slides open <project> [dir] [--force]');
+    const res = await openProjectCommand(pos[0], pos[1], process.env, { force: flags.force === true, server: typeof flags.server === 'string' ? flags.server : null, allowInsecureHttp: insecure });
     console.log(`Opened ${res.project.title} in ${res.dir} (${res.downloaded.length} files, ${res.skipped.length} large videos skipped)`);
+    for (const c of res.conflicts) console.error(`conflict: your copy of ${c.path} was kept in ${c.kept}`);
+    for (const f of res.hooksFailed) console.error(`hooks not added: ${f.error}`);
     return;
   }
   if (cmd === 'sync') {
     const res = await syncProjectCommand(pos[0] || process.cwd());
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
-    else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded`);
+    else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
+    for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
+    if (res.conflicts.length) process.exitCode = 1;
     return;
   }
   if (cmd === 'watch') {
     const dir = resolve(pos[0] || process.cwd());
-    await syncProjectCommand(dir);
+    const once = () =>
+      syncProjectCommand(dir).then(
+        (res) => {
+          for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
+        },
+        (e) => console.error(e instanceof Error ? e.message : String(e)),
+      );
+    await once();
     let timer = null;
-    const kick = () => {
+    const watcher = watch(dir, { recursive: true }, (_kind, name) => {
+      const first = String(name ?? '').split(/[\\/]/)[0];
+      if (!ROOT_FILES.has(first) && !SYNC_DIRS.has(first)) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void syncProjectCommand(dir), 120);
-    };
-    const watchers = [dir, join(dir, 'figures'), join(dir, 'media')].filter(existsSync).map((d) => watch(d, kick));
-    const poll = setInterval(() => void syncProjectCommand(dir), 5000);
+      timer = setTimeout(() => void once(), 120);
+    });
+    const poll = setInterval(() => void once(), 5000);
     console.log(`Watching ${dir} for live sync...`);
     process.on('SIGINT', () => {
       clearInterval(poll);
-      for (const w of watchers) w.close();
+      watcher.close();
       process.exit(0);
     });
     return;
@@ -451,23 +831,30 @@ async function main() {
   if (cmd === 'check') {
     const slides = typeof flags.slides === 'string' ? flags.slides.split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 1) : undefined;
     const res = await checkProjectCommand({ slides, all: flags.all === true }, pos[0] || process.cwd());
-    console.log(`Checked slides [${res.slidesChecked.join(', ')}] of ${res.totalSlides} in ${res.durationMs} ms (${res.savedImages.length} PNGs saved to check/)`);
+    if (res.message) console.log(res.message);
+    console.log(`Checked slides [${(res.slidesChecked ?? []).join(', ')}] of ${res.totalSlides} in ${res.durationMs} ms (${res.savedImages.length} PNGs saved to check/)`);
     for (const p of res.problems) console.error(`slide ${p.slide} (${p.kind}): ${p.text}`);
     if (res.problems.length) process.exit(1);
     console.log('no problems');
     return;
   }
   if (cmd === 'hook') {
-    const harness = pos[0] || 'agent';
-    const stdin = await readStdinQuick();
-    await hookCommand(harness, stdin, pos[1] || process.cwd());
+    const stdin = process.stdin.isTTY ? '' : await readAll(process.stdin);
+    await hookCommand(pos[0], pos[1], stdin, pos[2] || process.cwd());
     return;
   }
   throw new Error(`unknown command: ${cmd}`);
 }
 
-const invoked = process.argv[1] && resolve(process.argv[1]) === resolve(CLI_PATH);
-if (invoked) {
+function invokedDirectly() {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(CLI_PATH);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   main().catch((err) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

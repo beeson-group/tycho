@@ -64,42 +64,59 @@ function headRegion(html: string): { start: number; end: number; content: string
   return { start: m.index, end: m.index + m[0].length, content: m[1] };
 }
 
-function safeHeadPatch(beforeHtml: string, afterHtml: string): boolean {
+const SAFE_SCRIPT = /^(figures\/|tex\.js(\?|$))/;
+
+function headPatch(beforeHtml: string, afterHtml: string): 'applied' | 'reload' {
   const a = headRegion(beforeHtml);
   const b = headRegion(afterHtml);
-  if (!a || !b || a.content === b.content) return false;
-  const docA = new DOMParser().parseFromString(`<!doctype html><html><head>${a.content}</head><body></body></html>`, 'text/html');
-  const docB = new DOMParser().parseFromString(`<!doctype html><html><head>${b.content}</head><body></body></html>`, 'text/html');
-  const scriptsOf = (doc: Document) =>
-    [...doc.head.querySelectorAll('script')].map((s) => ({
-      src: s.getAttribute('src') ?? '',
-      text: s.textContent ?? '',
-    }));
-  const sa = scriptsOf(docA);
-  const sb = scriptsOf(docB);
-  const isSafeScript = (s: { src: string; text: string }) => !s.text.trim() && /^(figures\/|tex\.js(\?|$))/.test(s.src);
-  const execA = sa.filter((s) => !isSafeScript(s));
-  const execB = sb.filter((s) => !isSafeScript(s));
-  if (JSON.stringify(execA) !== JSON.stringify(execB)) return false;
-  if (docB.title && docB.title !== document.title) document.title = docB.title;
-  const oldStyles = [...document.head.querySelectorAll('style:not([id^="beeson-"]):not([data-beeson])')];
-  const newStyles = [...docB.head.querySelectorAll('style')];
-  if (oldStyles.length === newStyles.length) {
-    newStyles.forEach((ns, i) => {
-      if (oldStyles[i].textContent !== ns.textContent) oldStyles[i].textContent = ns.textContent;
-    });
-  } else {
-    for (const s of oldStyles) s.remove();
-    for (const ns of newStyles) document.head.append(document.importNode(ns, true));
+  if (!a || !b) return 'reload';
+  const parse = (content: string) => new DOMParser().parseFromString(`<!doctype html><html><head>${content}</head><body></body></html>`, 'text/html');
+  const docA = parse(a.content);
+  const docB = parse(b.content);
+  if (docA.body.childNodes.length || docB.body.childNodes.length) return 'reload';
+  const attrsOf = (el: Element, skip = '') =>
+    [...el.attributes]
+      .filter((at) => at.name !== skip)
+      .map((at) => `${at.name}=${at.value}`)
+      .sort()
+      .join('\n');
+  const safeScript = (el: Element) => el.localName === 'script' && !(el.textContent ?? '').trim() && SAFE_SCRIPT.test(el.getAttribute('src') ?? '');
+  const signature = (el: Element) => {
+    if (el.localName === 'title' || el.localName === 'style') return `${el.localName}\n${attrsOf(el)}`;
+    if (safeScript(el)) return `script\n${attrsOf(el, 'src')}`;
+    return el.outerHTML;
+  };
+  const listA = [...docA.head.children];
+  const listB = [...docB.head.children];
+  const pairs: [Element | null, Element][] = [];
+  let i = 0;
+  for (const el of listB) {
+    if (i < listA.length && signature(listA[i]) === signature(el)) pairs.push([listA[i++], el]);
+    else if (safeScript(el)) pairs.push([null, el]);
+    else return 'reload';
   }
-  const prevSafe = new Set(sa.filter(isSafeScript).map((s) => s.src));
-  for (const s of sb.filter(isSafeScript)) {
-    if (prevSafe.has(s.src)) continue;
-    const tag = document.createElement('script');
-    tag.src = `${s.src}${s.src.includes('?') ? '&' : '?'}v=${Date.now()}`;
-    document.head.append(tag);
+  if (i !== listA.length) return 'reload';
+  const liveStyles = [...document.head.querySelectorAll('style')];
+  const restyled: [HTMLStyleElement, string][] = [];
+  for (const [was, now] of pairs) {
+    if (now.localName !== 'style' || !was || was.textContent === now.textContent) continue;
+    const live = liveStyles.find((el) => el.textContent === was.textContent && !restyled.some(([taken]) => taken === el));
+    if (!live) return 'reload';
+    restyled.push([live, now.textContent ?? '']);
   }
-  return true;
+  for (const [live, text] of restyled) live.textContent = text;
+  for (const [was, now] of pairs) {
+    if (now.localName === 'title') {
+      if (was && was.textContent !== now.textContent) document.title = now.textContent ?? '';
+    } else if (safeScript(now) && (!was || was.getAttribute('src') !== now.getAttribute('src'))) {
+      const src = now.getAttribute('src')!;
+      const tag = document.createElement('script');
+      for (const at of now.attributes) if (at.name !== 'src') tag.setAttribute(at.name, at.value);
+      tag.src = `${src}${src.includes('?') ? '&' : '?'}v=${Date.now()}`;
+      document.head.append(tag);
+    }
+  }
+  return 'applied';
 }
 
 function sectionHunks(source: Source, target: string): Edit[][] | null {
@@ -487,19 +504,26 @@ export function install(app: App, tracked: Tracked): Engine {
     const headBefore = headRegion(app.source!.text);
     const headAfter = headRegion(target);
     if (tracked.live() && headBefore && headAfter && headBefore.content !== headAfter.content) {
-      if (safeHeadPatch(app.source!.text, target)) {
-        const withHead = app.source!.text.slice(0, headBefore.start) + target.slice(headAfter.start, headAfter.end) + app.source!.text.slice(headBefore.end);
-        try {
-          const parsed = parseSource(withHead);
-          const repaired = pair(parsed, app.slides(), mathLookup());
-          app.source = parsed;
-          app.pairing = repaired;
-          app.typing.attach();
-          app.saved = withHead;
-          clean = true;
-        } catch {
-          return reload();
-        }
+      if (headPatch(app.source!.text, target) === 'reload') return reload();
+      const head = target.slice(headAfter.start, headAfter.end);
+      const withHead = app.source!.text.slice(0, headBefore.start) + head + app.source!.text.slice(headBefore.end);
+      const shift = head.length - (headBefore.end - headBefore.start);
+      try {
+        const parsed = parseSource(withHead);
+        const repaired = pair(parsed, app.slides(), mathLookup());
+        app.source = parsed;
+        app.pairing = repaired;
+        app.typing.attach();
+        app.saved = withHead;
+        clean = true;
+      } catch {
+        return reload();
+      }
+      if (reading && reading.start >= headBefore.end) reading = { start: reading.start + shift, end: reading.end + shift, text: reading.text };
+      else if (reading && reading.end > headBefore.start) reading = null;
+      if (rest !== null) {
+        const restHead = headRegion(rest);
+        if (restHead) rest = rest.slice(0, restHead.start) + head + rest.slice(restHead.end);
       }
     }
     const hunks = tracked.live() ? sectionHunks(app.source!, target) : null;

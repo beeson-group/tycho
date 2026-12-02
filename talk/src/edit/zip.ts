@@ -317,6 +317,8 @@ export async function zipOf(root: string, top: string, { html, bom, tex }: Deck,
       }
     }
   }
+  const liveOnly = found.findIndex((f) => loose(f.name) === loose('theme/live-show.js'));
+  if (liveOnly >= 0) found.splice(liveOnly, 1);
   const now = new Date();
   let texFile = found.find((f) => f.name === 'tex.js');
   if (!texFile) {

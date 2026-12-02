@@ -23,6 +23,7 @@ export class ProjectPool {
   private readonly pins = new Map<string, string>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
+  private readonly evicted = new Set<(projectId: string) => void>();
 
   constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`)) {
     this.config = config;
@@ -134,6 +135,7 @@ export class ProjectPool {
         history: { maxBytes: this.config.historyMaxBytes },
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
+        liveShow: join(this.config.repoRoot, 'theme', 'live-show.js'),
       });
       this.active.set(projectId, { projectId, themeVersion, session });
       return found(session);
@@ -144,6 +146,14 @@ export class ProjectPool {
     return this.isLoaded(projectId) ? this.get(projectId, name, themeVersion) : undefined;
   }
 
+  onEvict(fn: (projectId: string) => void): void {
+    this.evicted.add(fn);
+  }
+
+  private dropped(projectId: string): void {
+    for (const fn of this.evicted) fn(projectId);
+  }
+
   evict(projectId: string, drain = true): Promise<void> {
     return this.serial(projectId, async () => {
       const entry = this.active.get(projectId);
@@ -151,6 +161,7 @@ export class ProjectPool {
       if (drain) await this.drained(projectId);
       await entry.session.close();
       if (this.active.get(projectId) === entry) this.active.delete(projectId);
+      this.dropped(projectId);
     });
   }
 
@@ -162,6 +173,7 @@ export class ProjectPool {
         await this.drained(projectId);
         deleteProjectFolder(this.projectDir(projectId));
       });
+      this.dropped(projectId);
     } finally {
       this.deleting.delete(projectId);
       this.pins.delete(projectId);
@@ -192,6 +204,7 @@ export class ProjectPool {
         if (this.active.get(id) !== entry || !idle(entry)) return false;
         await entry.session.close();
         if (this.active.get(id) === entry) this.active.delete(id);
+        this.dropped(id);
         return true;
       });
       if (done) evicted.push(id);

@@ -74,6 +74,7 @@ export type ProjectOptions = {
   comments?: Omit<CommentsOptions, 'now' | 'log'>;
   log?: (message: string) => void;
   onShare?: (request: Request) => Promise<Response>;
+  liveShow?: string;
 };
 
 export type CloseOptions = {
@@ -724,6 +725,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
   async function api(route: string, request: Request, caller?: Caller): Promise<Response> {
     if (managed) {
       if (!caller) return error(401, 'sign in to open this project');
+      if (route === 'live-show.js') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'GET or HEAD');
+        return options.liveShow ? serveFile(options.liveShow, request, Infinity) : error(404, 'not found');
+      }
       if (route === 'live') {
         if (request.method !== 'GET') return error(405, 'GET');
         const query = new URLSearchParams(request.query);
@@ -732,7 +737,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         if (since && since === authority.version) {
           return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true });
         }
-        const at = since && query.has('base') ? authority.reach(since) : null;
+        const at = since && query.has('base') && caller.role !== 'show' ? authority.reach(since) : null;
         const base = at === null ? null : authority.textAt(at);
         return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text: authority.text, ...(base === null ? {} : { base }) });
       }
@@ -854,8 +859,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
         version = v;
       }
     }
-    if (managed && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
-      const tag = `<script defer src="theme/live-show.js" data-v="${version.replace(/[^A-Za-z0-9._-]/g, '')}"></script>`;
+    if (managed && options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
+      const tag = `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>`;
       const closeBody = html.lastIndexOf('</body>');
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }

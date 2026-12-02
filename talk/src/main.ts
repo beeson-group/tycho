@@ -299,10 +299,19 @@ function remountWidget(el: HTMLElement): void {
     mountWithin(el.parentElement ?? document.documentElement);
     return;
   }
-  if (el.matches('.tikz')) {
-    el.replaceChildren();
-    void mountFigures(el.parentElement ?? document, get());
+  if (el.matches('.tikz')) void mountFigures(el, get());
+}
+
+function unmountWithin(root: Element): void {
+  for (let i = backdrops.length - 1; i >= 0; i--) if (root.contains(backdrops[i].el)) backdrops.splice(i, 1)[0].destroy();
+  for (let i = surfaces.length - 1; i >= 0; i--) {
+    const el = surfaces[i].el;
+    if (!root.contains(el)) continue;
+    surfaces.splice(i, 1);
+    unmountSurface(el);
+    unmountBundle(el);
   }
+  for (let i = plots.length - 1; i >= 0; i--) if (root.contains(plots[i].el)) unmountPlot(plots.splice(i, 1)[0].el);
 }
 
 function preview(el: HTMLElement): Backdrop {
@@ -499,6 +508,7 @@ const Beeson = {
   mount: mountWithin,
   remount: remountBackdrop,
   remountWidget,
+  unmount: unmountWithin,
   preview,
   fitWindow,
   typesetLabel,

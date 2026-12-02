@@ -1,11 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from '../../scripts/slide-problems.mjs';
 import { deriveTex } from '../../src/edit/tex.ts';
 import type { ServerConfig } from './config.ts';
+import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ProjectPool } from './pool.ts';
+import { offline } from './exports.ts';
 import { resolveTheme } from './themes.ts';
 
 export type VerifyProblem = {
@@ -29,6 +32,7 @@ export type VerifyResult = {
   problems: VerifyProblem[];
   allowed: VerifyProblem[];
   images: VerifyImage[];
+  message?: string;
   cached?: boolean;
 };
 
@@ -53,60 +57,101 @@ const LIST_SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]
 })`;
 
 export function splitTopSections(html: string): string[] {
+  return sectionsOf(html, 1);
+}
+
+export function leafSlides(html: string): string[] {
+  return sectionsOf(html, 2);
+}
+
+function sectionsOf(html: string, levels: 1 | 2): string[] {
   const slidesStart = html.search(/<div\b[^>]*class=["'][^"']*\bslides\b[^"']*["'][^>]*>/i);
   if (slidesStart < 0) return [];
   const body = html.slice(slidesStart);
-  const out: string[] = [];
-  const tag = /<\/?section\b[^>]*>/gi;
-  let depth = 0;
-  let start = -1;
+  const tops: { start: number; end: number; children: { start: number; end: number }[] }[] = [];
+  const tag = /<!--[\s\S]*?-->|<(script|style|textarea)\b[\s\S]*?<\/\1\s*>|<\/?section\b[^>]*>/gi;
+  const open: number[] = [];
+  const children: { start: number; end: number }[] = [];
   let m: RegExpExecArray | null;
   while ((m = tag.exec(body)) !== null) {
-    const isClose = m[0].startsWith('</');
-    if (!isClose) {
-      if (depth === 0) start = m.index;
-      depth++;
-    } else if (depth > 0) {
-      depth--;
-      if (depth === 0 && start >= 0) {
-        out.push(body.slice(start, m.index + m[0].length));
-        start = -1;
-      }
+    if (!/^<\/?section/i.test(m[0])) continue;
+    if (!m[0].startsWith('</')) {
+      open.push(m.index);
+      continue;
     }
+    const start = open.pop();
+    if (start === undefined) continue;
+    const end = m.index + m[0].length;
+    if (open.length === 0) tops.push({ start, end, children: children.splice(0) });
+    else if (open.length === 1) children.push({ start, end });
   }
-  return out;
+  return tops.flatMap((top) => (levels === 2 && top.children.length ? top.children : [top]).map((r) => body.slice(r.start, r.end)));
 }
 
-export function diffChangedSlides(previousSections: string[] | undefined, nextSections: string[]): number[] {
-  if (!previousSections || !previousSections.length) return nextSections.map((_, i) => i + 1);
-  const changed: number[] = [];
-  for (let i = 0; i < nextSections.length; i++) {
-    if (previousSections[i] !== nextSections[i]) changed.push(i + 1);
-  }
-  return changed.length ? changed : [1];
+export function diffChangedSlides(checked: Set<string> | undefined, slides: string[]): number[] {
+  if (!checked) return slides.map((_, i) => i + 1);
+  return slides.flatMap((slide, i) => (checked.has(hashOf(slide)) ? [] : [i + 1]));
+}
+
+const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
+
+function inputsStamp(root: string, tex: string | null): string {
+  const hash = createHash('sha256').update(tex ?? '');
+  const walk = (dir: string, rel: string) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (entry.name.startsWith('.')) continue;
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) walk(abs, `${rel}/${entry.name}`);
+      else if (entry.isFile()) {
+        try {
+          const info = statSync(abs);
+          hash.update(`${rel}/${entry.name}\0${info.size}\0${info.mtimeMs}\n`);
+        } catch {}
+      }
+    }
+  };
+  for (const dir of ['figures', 'media', 'styles']) walk(join(root, dir), dir);
+  return hash.digest('base64url').slice(0, 22);
 }
 
 function stageProject(root: string, html: string, tex: string | null, overlays: Record<string, string>): { deck: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'slides-verify-'));
-  for (const entry of readdirSync(root)) {
-    if (entry.startsWith('.') || entry === 'index.html' || entry === 'tex.js' || entry === 'project.json') continue;
-    try {
-      symlinkSync(join(root, entry), join(dir, entry));
-    } catch {}
-  }
-  for (const [mount, target] of Object.entries(overlays)) {
-    if (!existsSync(join(dir, mount)) && existsSync(target)) {
-      symlinkSync(target, join(dir, mount));
+  try {
+    for (const entry of readdirSync(root)) {
+      if (entry.startsWith('.') || entry === 'index.html' || entry === 'tex.js' || entry === 'project.json') continue;
+      try {
+        symlinkSync(join(root, entry), join(dir, entry));
+      } catch {}
     }
+    for (const [mount, target] of Object.entries(overlays)) {
+      if (!existsSync(join(dir, mount)) && existsSync(target)) symlinkSync(target, join(dir, mount));
+    }
+    const deck = join(dir, 'index.html');
+    writeFileSync(deck, html, 'utf8');
+    if (tex !== null) writeFileSync(join(dir, 'tex.js'), tex, 'utf8');
+    else if (existsSync(join(root, 'tex.js'))) symlinkSync(join(root, 'tex.js'), join(dir, 'tex.js'));
+    return { deck, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
   }
-  const deck = join(dir, 'index.html');
-  writeFileSync(deck, html, 'utf8');
-  if (tex !== null) writeFileSync(join(dir, 'tex.js'), tex, 'utf8');
-  else if (existsSync(join(root, 'tex.js'))) symlinkSync(join(root, 'tex.js'), join(dir, 'tex.js'));
-  return { deck, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const CLOSE_WAIT_MS = 10_000;
+const CACHE_BYTES = 32 * 1024 * 1024;
+const STEP_GUARD = 500;
+const MODES = ['dark', 'light'] as const;
+
+type Facts = { allow: string | null; words: number; layout: string; heading: { left: number; top: number } | null };
+type Known = { stamp: string; checked: Set<string>; facts: Map<string, Record<'dark' | 'light', Facts>> };
+
+const sizeOf = (result: VerifyResult): number => result.images.reduce((sum, image) => sum + image.base64.length, 0) + 4096;
 
 export class WarmVerifier {
   private readonly config: ServerConfig;
@@ -116,13 +161,12 @@ export class WarmVerifier {
   private launching: Promise<BrowserHandle> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private active = 0;
-  private waiters: (() => void)[] = [];
+  private waiters: { admit: () => void; refuse: (e: Error) => void }[] = [];
   private drained: (() => void)[] = [];
   private closed = false;
-  private readonly lastSections = new Map<string, string[]>();
-  private readonly fullCache = new Map<string, VerifyResult>();
-  private readonly headingBaselines = new Map<string, { layout: string; heading: { left: number; top: number } | null; allow: string | null; name: string }[]>();
-
+  private readonly known = new Map<string, Known>();
+  private readonly cache = new Map<string, { projectId: string; result: VerifyResult; bytes: number }>();
+  private cacheBytes = 0;
   private readonly closeWaitMs: number;
 
   constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}, closeWaitMs = CLOSE_WAIT_MS) {
@@ -132,13 +176,49 @@ export class WarmVerifier {
     this.closeWaitMs = closeWaitMs;
   }
 
+  evictProject(projectId: string): void {
+    this.known.delete(projectId);
+    for (const [key, entry] of this.cache) {
+      if (entry.projectId !== projectId) continue;
+      this.cache.delete(key);
+      this.cacheBytes -= entry.bytes;
+    }
+  }
+
+  private remember(key: string, projectId: string, result: VerifyResult): void {
+    const bytes = sizeOf(result);
+    if (bytes > CACHE_BYTES) return;
+    const old = this.cache.get(key);
+    if (old) {
+      this.cache.delete(key);
+      this.cacheBytes -= old.bytes;
+    }
+    this.cache.set(key, { projectId, result, bytes });
+    this.cacheBytes += bytes;
+    for (const [oldest, entry] of this.cache) {
+      if (this.cacheBytes <= CACHE_BYTES) break;
+      this.cache.delete(oldest);
+      this.cacheBytes -= entry.bytes;
+    }
+  }
+
+  private recall(key: string): VerifyResult | null {
+    const entry = this.cache.get(key);
+    if (!entry) return null;
+    this.cache.delete(key);
+    this.cache.set(key, entry);
+    return entry.result;
+  }
+
   private async acquire(): Promise<void> {
+    if (this.closed) throw new Error('verifier closing');
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
     while (this.active >= this.config.warmChromeTabs) {
-      await new Promise<void>((done) => this.waiters.push(done));
+      await new Promise<void>((admit, refuse) => this.waiters.push({ admit, refuse }));
+      if (this.closed) throw new Error('verifier closing');
     }
     this.active++;
   }
@@ -147,7 +227,7 @@ export class WarmVerifier {
     this.active = Math.max(0, this.active - 1);
     const next = this.waiters.shift();
     if (next) {
-      next();
+      next.admit();
       return;
     }
     if (this.active === 0) for (const done of this.drained.splice(0)) done();
@@ -162,13 +242,18 @@ export class WarmVerifier {
   }
 
   private async getBrowser(): Promise<BrowserHandle> {
+    if (this.closed) throw new Error('verifier closing');
     if (this.browser) return this.browser;
     if (!this.launching) {
       this.launching = launch()
-        .then((b) => {
-          this.browser = b;
+        .then(async (b) => {
           this.launching = null;
-          return b;
+          if (this.closed) {
+            await b.close().catch(() => {});
+            throw new Error('verifier closing');
+          }
+          this.browser = offline(b);
+          return this.browser;
         })
         .catch((err) => {
           this.launching = null;
@@ -191,6 +276,7 @@ export class WarmVerifier {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const waiter of this.waiters.splice(0)) waiter.refuse(new Error('verifier closing'));
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -219,152 +305,150 @@ export class WarmVerifier {
     includeImages?: boolean;
   }): Promise<VerifyResult> {
     const t0 = performance.now();
-    const session = await this.pool.get(options.projectId, options.projectSlug, options.themeVersion);
+    if (this.closed) throw new Error('verifier closing');
+    return this.pool.lease(options.projectId, options.projectSlug, options.themeVersion, (session) => this.run(session!, options, t0));
+  }
+
+  private async run(
+    session: ProjectSession,
+    options: { projectId: string; themeVersion: string; slides?: number[]; changedOnly?: boolean; includeImages?: boolean },
+    t0: number,
+  ): Promise<VerifyResult> {
     const html = session.authority.text;
     const version = session.authority.version;
-    const sections = splitTopSections(html);
-    const totalSlides = Math.max(1, sections.length);
+    const slides = leafSlides(html);
+    const totalSlides = slides.length;
+    const hashes = slides.map(hashOf);
+    const derived = deriveTex(session.root, html);
+    const tex = derived.sources && !derived.unread.length ? derived.text : null;
+    const stamp = `${options.themeVersion}:${inputsStamp(session.root, tex)}`;
+    let known = this.known.get(options.projectId);
+    if (known && known.stamp !== stamp) known = undefined;
+    const includeImages = options.includeImages !== false;
+    const empty = (message: string): VerifyResult => ({ version, slidesChecked: [], totalSlides, durationMs: Math.round(performance.now() - t0), problems: [], allowed: [], images: [], message });
 
     let requested: number[];
     if (options.slides && options.slides.length) {
       requested = [...new Set(options.slides.filter((n) => Number.isInteger(n) && n >= 1 && n <= totalSlides))].sort((a, b) => a - b);
-      if (!requested.length) requested = [1];
+      if (!requested.length) return empty(`the deck has ${totalSlides} slides`);
     } else if (options.changedOnly) {
-      requested = diffChangedSlides(this.lastSections.get(options.projectId), sections);
+      requested = diffChangedSlides(known?.checked, slides);
+      if (!requested.length) return empty('no changed slides');
     } else {
-      requested = Array.from({ length: totalSlides }, (_, i) => i + 1);
+      requested = slides.map((_, i) => i + 1);
     }
 
-    const isFull = requested.length === totalSlides;
-    const cacheKey = `${options.projectId}:${version}:${options.includeImages !== false ? 'img' : 'noimg'}`;
-    if (isFull && this.fullCache.has(cacheKey)) {
-      return { ...this.fullCache.get(cacheKey)!, cached: true };
-    }
+    const cacheKey = [options.projectId, version, stamp, includeImages ? 'img' : 'noimg', requested.join(',')].join('|');
+    const hit = this.recall(cacheKey);
+    if (hit) return { ...hit, cached: true, durationMs: Math.round(performance.now() - t0) };
 
-    const derived = deriveTex(session.root, html);
-    const tex = derived.sources && !derived.unread.length ? derived.text : null;
     const resolved = resolveTheme(this.config, options.themeVersion);
-    const staged = stageProject(session.root, html, tex, resolved.overlays);
-
     await this.acquire();
+    let staged: { deck: string; cleanup: () => void } | null = null;
     let page: PageHandle | null = null;
     try {
+      staged = stageProject(session.root, html, tex, resolved.overlays);
       const browser = await this.getBrowser();
       page = await browser.newPage();
       await page.goto(deckUrl(staged.deck, 'theme=dark&still'));
       await page.waitFor(deckSettled);
-      const slideCoords = (await page.evaluate(LIST_SLIDES)) as [number, number][];
+      const coords = (await page.evaluate(LIST_SLIDES)) as [number, number][];
       const measured = (await page.evaluate(stepsMeasured)) && (await page.evaluate(stepWatch));
       const problems: VerifyProblem[] = [];
       const allowed: VerifyProblem[] = [];
       const images: VerifyImage[] = [];
-
+      const seen = new Set<string>();
       const report = (slideNo: number, allow: string | null, problem: { kind: string; text: string }) => {
+        const key = `${slideNo}\0${problem.kind}\0${problem.text}`;
+        if (seen.has(key)) return;
+        seen.add(key);
         const isAllowed = allowedOf(allow).names.includes(problem.kind);
         const entry: VerifyProblem = { slide: slideNo, kind: problem.kind, text: problem.text, ...(isAllowed ? { allowed: true } : {}) };
         if (isAllowed) allowed.push(entry);
         else problems.push(entry);
       };
-
-      const seenFacts: { slideNo: number; layout: string; heading: { left: number; top: number } | null; allow: string | null; name: string }[] = [];
-      const needAllBaselines = !this.headingBaselines.has(options.projectId) || isFull;
-      const toInspectForHeadings = needAllBaselines ? slideCoords.map((_, idx) => idx + 1) : requested;
-
-      if (needAllBaselines && !isFull) {
-        for (const slideNo of toInspectForHeadings) {
-          const coord = slideCoords[slideNo - 1];
-          if (!coord) continue;
-          await page.evaluate(`Reveal.slide(${coord[0]}, ${coord[1]}, -1)`);
-          await page.waitFor(deckSettled);
-          const facts = (await page.evaluate(slideFacts)) as { allow: string | null; words: number; layout: string; heading: { left: number; top: number } | null };
-          seenFacts.push({ slideNo, ...facts, name: `slide ${slideNo}` });
-        }
-        this.headingBaselines.set(options.projectId, seenFacts);
-      }
+      const facts = new Map(known?.facts ?? []);
+      const visit = async (slideNo: number, mode: 'dark' | 'light') => {
+        const [h, v] = coords[slideNo - 1];
+        await page!.evaluate(`(() => { Beeson.theme.set('${mode}'); Reveal.slide(${h}, ${v}, -1); })()`);
+        await page!.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+        await page!.waitFor(deckSettled);
+        return (await page!.evaluate(slideFacts)) as Facts;
+      };
+      const measure = async (slideNo: number) => {
+        const both = {} as Record<'dark' | 'light', Facts>;
+        for (const mode of MODES) both[mode] = await visit(slideNo, mode);
+        facts.set(hashes[slideNo - 1], both);
+      };
 
       for (const slideNo of requested) {
-        const coord = slideCoords[slideNo - 1];
-        if (!coord) continue;
-        await page.evaluate(`(() => { Beeson.theme.set('dark'); Reveal.slide(${coord[0]}, ${coord[1]}, -1); })()`);
-        await page.waitFor(deckSettled);
-        const facts = (await page.evaluate(slideFacts)) as { allow: string | null; words: number; layout: string; heading: { left: number; top: number } | null };
-        if (isFull) seenFacts.push({ slideNo, ...facts, name: `slide ${slideNo}` });
-        const { unknown } = allowedOf(facts.allow);
-        if (unknown.length) {
-          problems.push({ slide: slideNo, kind: 'allow', text: `data-allow names ${unknown.join(', ')}, valid names: ${allowable.join(', ')}` });
-        }
-        const notes = notesProblem(facts);
-        if (notes) report(slideNo, facts.allow, notes);
-
-        let lastFound: Record<string, any> | null = null;
-        if (measured) {
-          await page.waitFor(stepSettled, 15_000);
-          lastFound = (await page.evaluate('beesonStep()')) as Record<string, any>;
-          let guard = 0;
-          while (guard++ < 40 && (await page.evaluate('!!Reveal.availableFragments().next'))) {
-            await page.evaluate('Reveal.nextFragment()');
+        if (!coords[slideNo - 1]) continue;
+        const both = {} as Record<'dark' | 'light', Facts>;
+        for (const mode of MODES) {
+          const found = await visit(slideNo, mode);
+          both[mode] = found;
+          if (mode === 'dark') {
+            const { unknown } = allowedOf(found.allow);
+            if (unknown.length) problems.push({ slide: slideNo, kind: 'allow', text: `data-allow names ${unknown.join(', ')}, valid names: ${allowable.join(', ')}` });
+            const notes = notesProblem(found);
+            if (notes) report(slideNo, found.allow, notes);
+          }
+          if (measured) {
             await page.waitFor(stepSettled, 15_000);
-            lastFound = (await page.evaluate('beesonStep()')) as Record<string, any>;
-            for (const p of stepProblems(lastFound)) report(slideNo, facts.allow, p);
+            let last = (await page.evaluate('beesonStep()')) as Record<string, any>;
+            let guard = 0;
+            while (guard++ < STEP_GUARD && (await page.evaluate('!!Reveal.availableFragments().next'))) {
+              await page.evaluate('Reveal.nextFragment()');
+              await page.waitFor(stepSettled, 15_000);
+              last = (await page.evaluate('beesonStep()')) as Record<string, any>;
+              for (const p of stepProblems(last)) report(slideNo, found.allow, p);
+            }
+            for (const p of outsideProblems(last)) report(slideNo, found.allow, p);
+            for (const p of overlapProblems(last)) report(slideNo, found.allow, p);
           }
-          if (lastFound) {
-            for (const p of outsideProblems(lastFound)) report(slideNo, facts.allow, p);
-            for (const p of overlapProblems(lastFound)) report(slideNo, facts.allow, p);
-          }
+          for (const err of (await page.evaluate(DECK_PROBLEMS)) as string[]) report(slideNo, null, { kind: 'runtime', text: `${mode}: ${err}` });
+          if (includeImages) images.push({ slide: slideNo, mode, base64: (await page.screenshot()).toString('base64') });
         }
+        facts.set(hashes[slideNo - 1], both);
+      }
 
-        const darkErrors = (await page.evaluate(DECK_PROBLEMS)) as string[];
-        for (const err of darkErrors) problems.push({ slide: slideNo, kind: 'runtime', text: `dark: ${err}` });
-        if (options.includeImages !== false) {
-          const darkShot = await page.screenshot();
-          images.push({ slide: slideNo, mode: 'dark', base64: darkShot.toString('base64') });
-        }
-
-        await page.evaluate(`Beeson.theme.set('light')`);
-        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-        await page.waitFor(deckSettled);
-        const lightErrors = (await page.evaluate(DECK_PROBLEMS)) as string[];
-        for (const err of lightErrors) problems.push({ slide: slideNo, kind: 'runtime', text: `light: ${err}` });
-        if (options.includeImages !== false) {
-          const lightShot = await page.screenshot();
-          images.push({ slide: slideNo, mode: 'light', base64: lightShot.toString('base64') });
+      for (let i = 0; i < hashes.length; i++) if (!facts.has(hashes[i]) && coords[i]) await measure(i + 1);
+      for (const mode of MODES) {
+        const baseline = hashes.map((hash, i) => ({ ...facts.get(hash)![mode], name: `slide ${i + 1}`, slideNo: i + 1 }));
+        for (const hp of headingProblems(baseline)) {
+          const slideNo = (hp.slide as { slideNo: number }).slideNo;
+          if (requested.includes(slideNo)) report(slideNo, hp.slide.allow, hp);
         }
       }
 
-      if (isFull) this.headingBaselines.set(options.projectId, seenFacts);
-      const baseline = this.headingBaselines.get(options.projectId) ?? seenFacts;
-      for (const hp of headingProblems(baseline)) {
-        const matchSlide = /^slide (\d+)$/.exec(hp.slide.name);
-        const slideNo = matchSlide ? Number(matchSlide[1]) : 1;
-        if (requested.includes(slideNo)) report(slideNo, hp.slide.allow, hp);
-      }
+      for (const pageErr of page.errors) problems.push({ slide: requested[0], kind: 'page-error', text: pageErr });
 
-      for (const pageErr of page.errors) {
-        problems.push({ slide: requested[0] ?? 1, kind: 'page-error', text: pageErr });
-      }
+      const current = new Set(hashes);
+      const checked = new Set([...(known?.checked ?? [])].filter((hash) => current.has(hash)));
+      for (const slideNo of requested) checked.add(hashes[slideNo - 1]);
+      for (const hash of [...facts.keys()]) if (!current.has(hash)) facts.delete(hash);
+      this.known.set(options.projectId, { stamp, checked, facts });
 
-      this.lastSections.set(options.projectId, sections);
       const result: VerifyResult = {
         version,
         slidesChecked: requested,
-        totalSlides: slideCoords.length || totalSlides,
+        totalSlides: coords.length || totalSlides,
         durationMs: Math.round(performance.now() - t0),
         problems,
         allowed,
         images,
       };
-      if (isFull) {
-        this.fullCache.set(cacheKey, result);
-        if (this.fullCache.size > 32) {
-          const firstKey = this.fullCache.keys().next().value;
-          if (firstKey) this.fullCache.delete(firstKey);
-        }
-      }
+      this.remember(cacheKey, options.projectId, result);
       return result;
     } finally {
-      if (page) await page.close().catch(() => {});
-      staged.cleanup();
-      this.release();
+      try {
+        if (page) await page.close().catch(() => {});
+        staged?.cleanup();
+      } catch (e) {
+        this.log(`warm chrome cleanup error: ${(e as Error).message}`);
+      } finally {
+        this.release();
+      }
     }
   }
 }

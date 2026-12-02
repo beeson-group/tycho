@@ -1,185 +1,360 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkProjectCommand, hookCommand, listProjectsCommand, loginCommand, openProjectCommand, syncProjectCommand } from '../cli/slides.mjs';
-import { launch } from '../../scripts/chrome.mjs';
-import { bustUrl, mediaPathOf, stripBust } from '../../src/media-bust.ts';
+import {
+  checkProjectCommand,
+  hookCommand,
+  listProjectsCommand,
+  loginCommand,
+  normalizeOrigin,
+  openProjectCommand,
+  parseHookPayload,
+  safeRel,
+  syncProjectCommand,
+  writeHarnessHooks,
+} from '../cli/slides.mjs';
+import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
+import { E, applyOn, caretAtEnd, front, sessionPage } from '../../test/helpers/apply.mjs';
+import { typeKeys } from '../../test/helpers/editor.mjs';
+import { entries } from '../../test/helpers/zip.mjs';
+import { zipOf } from '../../src/edit/zip.ts';
+import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } from '../../src/media-bust.ts';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { WarmVerifier } from '../server/verify.ts';
+import { leafSlides, WarmVerifier } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CLI = join(REPO_ROOT, 'app', 'cli', 'slides.mjs');
+const TEST_DECK = join(REPO_ROOT, 'test-deck.html');
 const ONE_PX_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-async function login(base, loginName, name, isOrgMember = false) {
+const write = (base, cookie, path, body, method = 'POST') =>
+  fetch(`${base}${path}`, { method, headers: { Cookie: cookie, Origin: base, 'x-slides-app': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function login(base, loginName, name) {
   const res = await fetch(`${base}/api/auth/dev-login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login: loginName, name, isOrgMember }),
+    headers: { 'Content-Type': 'application/json', Origin: base, 'x-slides-app': '1' },
+    body: JSON.stringify({ login: loginName, name }),
   });
   assert.equal(res.status, 200);
-  const cookie = res.headers.get('set-cookie').split(';')[0];
-  const { user } = await res.json();
-  return { cookie, user };
+  return { cookie: res.headers.get('set-cookie').split(';')[0], user: (await res.json()).user };
 }
 
-test('CLI sync, harness hooks, agent presence, per-turn history, warm Chrome overlap check, and live-show injection', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-agent-test-'));
-  const dataDir = join(root, 'data');
-  const cliConfig = join(root, 'cli-config.json');
-  const localDir = join(root, 'local-talk');
-
-  const config = loadConfig(
-    {},
-    {
-      host: '127.0.0.1',
-      port: 0,
-      dataDir,
-      repoRoot: REPO_ROOT,
-      devAuth: true,
-      secureCookies: false,
-      adminLogins: ['alice'],
-      warmChromeTabs: 1,
-      warmChromeIdleMs: 60_000,
-    },
-  );
+async function startLab(root) {
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], warmChromeTabs: 1, warmChromeIdleMs: 60_000 });
   const srv = await startAppServer(config, { log: () => {} });
-  t.after(async () => {
-    await srv.close();
-    rmSync(root, { recursive: true, force: true });
-  });
-
   const alice = await login(srv.url, 'alice', 'Alice');
-  const tokRes = await fetch(`${srv.url}/api/auth/cli-tokens`, {
-    method: 'POST',
-    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Laptop' }),
-  });
+  const tokRes = await write(srv.url, alice.cookie, '/api/auth/cli-tokens', { name: 'Laptop' });
   assert.equal(tokRes.status, 201);
   const { token } = await tokRes.json();
-
-  const created = await fetch(`${srv.url}/api/projects`, {
-    method: 'POST',
-    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'Agent Sync Talk', template: 'blank' }),
-  });
+  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Agent Sync Talk', template: 'blank' });
   assert.equal(created.status, 201);
   const { project } = await created.json();
+  const linked = await write(srv.url, alice.cookie, `/api/projects/${project.id}/show-link`, { enabled: true });
+  assert.equal(linked.status, 200);
+  const { showLinkToken } = await linked.json();
+  const env = { ...process.env, SLIDES_CLI_CONFIG: join(root, 'credentials.json'), SLIDES_CLI_TOKEN: '' };
+  const session = await srv.pool.get(project.id, project.slug, project.themeVersion);
+  return { srv, alice, token, project, showLinkToken, env, session };
+}
 
-  const showLinkRes = await fetch(`${srv.url}/api/projects/${project.id}/show-link`, {
-    method: 'POST',
-    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled: true }),
-  });
-  assert.equal(showLinkRes.status, 200);
-  const { showLinkToken } = await showLinkRes.json();
+let root;
+let lab;
+let browser;
+before(async () => {
+  root = mkdtempSync(join(tmpdir(), 'slides-agent-test-'));
+  lab = await startLab(root);
+  browser = await launch({ offline: false });
+});
+after(async () => {
+  await browser?.close();
+  await lab?.srv.close();
+  if (root) rmSync(root, { recursive: true, force: true });
+});
 
+test('the live-show script is served from the session, only on shows, and a show link never reads a past version', async () => {
+  const { srv, alice, project, showLinkToken, session } = lab;
   const soloHtml = await (await fetch(`${srv.url}/p/${project.id}/index.html`, { headers: { Cookie: alice.cookie } })).text();
-  assert.match(soloHtml, /theme\/live-show\.js/);
+  assert.match(soloHtml, /<script defer src="\.session\/live-show\.js" data-slides-version="[^"]+" data-slides-media-rev="\d+"><\/script>/);
   const showHtml = await (await fetch(`${srv.url}/s/${showLinkToken}/index.html`)).text();
-  assert.match(showHtml, /theme\/live-show\.js/);
-  const editHtml = await (await fetch(`${srv.url}/p/${project.id}/index.html?edit&session`, { headers: { Cookie: alice.cookie }, redirect: 'follow' })).text();
-  assert.doesNotMatch(editHtml, /theme\/live-show\.js/);
+  assert.match(showHtml, /\.session\/live-show\.js/);
+  const editHtml = await (await fetch(`${srv.url}/p/${project.id}/index.html?edit&session`, { headers: { Cookie: alice.cookie } })).text();
+  assert.doesNotMatch(editHtml, /live-show\.js/);
+  const script = await fetch(`${srv.url}/s/${showLinkToken}/.session/live-show.js`);
+  assert.equal(script.status, 200);
+  assert.equal(Buffer.from(await script.arrayBuffer()).length, statSync(join(REPO_ROOT, 'theme', 'live-show.js')).size);
+  assert.doesNotMatch(readFileSync(join(srv.pool.projectDir(project.id), 'index.html'), 'utf8'), /live-show\.js/);
 
-  const liveRes = await fetch(`${srv.url}/s/${showLinkToken}/.session/live`);
-  assert.equal(liveRes.status, 200);
-  const liveData = await liveRes.json();
-  assert.ok(liveData.v);
-  assert.match(liveData.text, /Agent Sync Talk/);
+  const old = session.authority.version;
+  const at = session.authority.text.indexOf('</h1>');
+  session.authority.enter([{ start: at, end: at, text: ' again' }], 'test');
+  const shown = await (await fetch(`${srv.url}/s/${showLinkToken}/.session/live?since=${old}&base`)).json();
+  assert.equal(shown.v, session.authority.version);
+  assert.equal(shown.base, undefined);
+  const member = await (await fetch(`${srv.url}/p/${project.id}/.session/live?since=${old}&base`, { headers: { Cookie: alice.cookie } })).json();
+  assert.equal(typeof member.base, 'string');
+});
 
-  const diskHtml = readFileSync(join(srv.pool.projectDir(project.id), 'index.html'), 'utf8');
-  assert.doesNotMatch(diskHtml, /live-show\.js/);
+test('the docs need a sign-in, and the CLI sends its token to them', async () => {
+  const res = await fetch(`${lab.srv.url}/api/docs/AGENTS.md`);
+  assert.equal(res.status, 401);
+  const signed = await fetch(`${lab.srv.url}/api/docs/AGENTS.md`, { headers: { Authorization: `Bearer ${lab.token}` } });
+  assert.equal(signed.status, 200);
+});
 
-  const cliEnv = { ...process.env, SLIDES_CLI_CONFIG: cliConfig };
-  const logged = await loginCommand({ serverUrl: srv.url, token }, cliEnv);
+test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome checks in both modes', async () => {
+  const { srv, token, project, env, session } = lab;
+  const localDir = join(root, 'local-talk');
+  const logged = await loginCommand({ serverUrl: srv.url, token }, env);
   assert.equal(logged.user.login, 'alice');
+  assert.equal(statSync(env.SLIDES_CLI_CONFIG).mode & 0o777, 0o600);
+  assert.equal((await listProjectsCommand(env)).length, 1);
 
-  const projects = await listProjectsCommand(cliEnv);
-  assert.equal(projects.length, 1);
+  const busy = join(root, 'busy');
+  mkdirSync(busy);
+  writeFileSync(join(busy, 'notes.txt'), 'mine');
+  await assert.rejects(openProjectCommand(project.slug, busy, env), /not empty/);
 
-  const opened = await openProjectCommand(project.slug, localDir, cliEnv);
-  assert.ok(existsSync(join(localDir, 'index.html')));
-  assert.ok(existsSync(join(localDir, 'AGENTS.md')));
-  assert.ok(existsSync(join(localDir, 'REFERENCE.md')));
-  assert.ok(existsSync(join(localDir, '.claude', 'settings.local.json')));
-  assert.ok(existsSync(join(localDir, '.codex', 'hooks.json')));
-  assert.ok(existsSync(join(localDir, '.cursor', 'hooks.json')));
-  assert.ok(existsSync(join(localDir, '.agents', 'hooks.json')));
+  const opened = await openProjectCommand(project.slug, localDir, env);
+  for (const file of ['index.html', 'AGENTS.md', 'REFERENCE.md', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json']) assert.ok(existsSync(join(localDir, file)), file);
   assert.ok(opened.downloaded.includes('index.html'));
 
   const preHook = await hookCommand(
     'claude',
-    JSON.stringify({
-      hook_event_name: 'PreToolUse',
-      tool_name: 'Edit',
-      model: 'Claude Fable 5.2',
-      session_id: 'sess-42',
-      tool_input: { file_path: join(localDir, 'index.html'), old_string: 'Start editing here.' },
-    }),
+    'PreToolUse',
+    JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', model: 'Claude Fable 5.2', session_id: 'sess-42', tool_input: { file_path: join(localDir, 'index.html'), old_string: 'Start editing here.' } }),
     localDir,
-    cliEnv,
+    env,
   );
   assert.equal(preHook.ok, true);
-  assert.equal(preHook.agent.agent.vendor, 'anthropic');
-  assert.equal(preHook.agent.agent.model, 'Claude Fable 5.2');
-  assert.equal(preHook.agent.agent.harness, 'claude');
-
-  const session = srv.pool.get(project.id, project.slug, project.themeVersion);
+  assert.deepEqual([preHook.agent.agent.vendor, preHook.agent.agent.model, preHook.agent.agent.harness], ['anthropic', 'Claude Fable 5.2', 'claude']);
   assert.ok(session.people.list().some((p) => p.agent?.vendor === 'anthropic' && p.agent?.owner === 'Alice'));
 
   writeFileSync(join(localDir, 'media', 'chart.png'), ONE_PX_PNG);
-  const edited = readFileSync(join(localDir, 'index.html'), 'utf8').replace(
-    '<p>Start editing here.</p>',
-    '<p>Updated by coding agent.</p><img src="media/chart.png" alt="Chart" style="width: 320px; height: 200px">',
-  );
+  const edited = readFileSync(join(localDir, 'index.html'), 'utf8').replace('<p>Start editing here.</p>', '<p>Updated by coding agent.</p><img src="media/chart.png" alt="Chart" style="width: 320px; height: 200px">');
   writeFileSync(join(localDir, 'index.html'), edited, 'utf8');
+  const postHook = await hookCommand('claude', 'PostToolUse', JSON.stringify({ session_id: 'sess-42', model: 'Claude Fable 5.2', tool_name: 'Edit', tool_input: { new_string: 'Updated by coding agent.' } }), localDir, env);
+  assert.equal(postHook.ok, true);
+  assert.equal(JSON.parse(readFileSync(join(localDir, '.slides-sync', 'state.json'), 'utf8')).turns['sess-42'], true);
 
-  const stopHook = await hookCommand(
-    'claude',
-    JSON.stringify({
-      hook_event_name: 'Stop',
-      model: 'Claude Fable 5.2',
-      session_id: 'sess-42',
-      prompt: 'secret prompt text that must never be saved',
-    }),
-    localDir,
-    cliEnv,
-  );
+  const stopHook = await hookCommand('claude', 'Stop', JSON.stringify({ model: 'Claude Fable 5.2', session_id: 'sess-42', prompt: 'secret prompt text that must never be saved' }), localDir, env);
   assert.equal(stopHook.ok, true);
   assert.ok(stopHook.versionId);
-
-  const hist = session.history.list();
-  const agentVersion = hist.versions.find((v) => v.id === stopHook.versionId);
-  assert.ok(agentVersion);
-  assert.equal(agentVersion.origin?.kind, 'agent');
-  assert.equal(agentVersion.origin?.model, 'Claude Fable 5.2');
-  assert.equal(agentVersion.origin?.harness, 'claude');
+  const agentVersion = session.history.list().versions.find((v) => v.id === stopHook.versionId);
+  assert.deepEqual([agentVersion?.origin?.kind, agentVersion?.origin?.model, agentVersion?.origin?.harness], ['agent', 'Claude Fable 5.2', 'claude']);
   assert.equal(agentVersion.name, undefined);
+  const idle = await hookCommand('codex', 'Stop', JSON.stringify({ session_id: 'quiet', model: 'gpt-5.5' }), localDir, env);
+  assert.equal(idle.versionId, null);
+
+  const sessionDir = join(srv.pool.projectDir(project.id), '.session');
+  for (const name of readdirSync(sessionDir, { recursive: true })) {
+    const file = join(sessionDir, String(name));
+    if (statSync(file).isFile()) assert.doesNotMatch(readFileSync(file, 'utf8'), /secret prompt/, String(name));
+  }
 
   const firstHash = session.mediaWatcher.snapshot()['media/chart.png'];
   assert.ok(firstHash);
   writeFileSync(join(localDir, 'media', 'chart.png'), Buffer.concat([ONE_PX_PNG, Buffer.from('extra')]));
-  await syncProjectCommand(localDir, cliEnv);
-  const secondHash = session.mediaWatcher.snapshot()['media/chart.png'];
-  assert.ok(secondHash && secondHash !== firstHash);
+  await syncProjectCommand(localDir, env);
+  assert.notEqual(session.mediaWatcher.snapshot()['media/chart.png'], firstHash);
 
-  const cleanCheck = await checkProjectCommand({ slides: [2] }, localDir, cliEnv);
+  const cleanCheck = await checkProjectCommand({ slides: [2] }, localDir, env);
   assert.deepEqual(cleanCheck.problems, []);
-  assert.equal(cleanCheck.savedImages.length, 2);
-  assert.ok(existsSync(join(localDir, 'check', 'slide-02-dark.png')));
-  assert.ok(existsSync(join(localDir, 'check', 'slide-02-light.png')));
+  assert.deepEqual(cleanCheck.savedImages.map((f) => f.split('/').pop()).sort(), ['slide-02-dark.png', 'slide-02-light.png']);
+
+  const all = await checkProjectCommand({ all: true }, localDir, env);
+  assert.equal(all.slidesChecked.length, all.totalSlides);
+  const none = await checkProjectCommand({}, localDir, env);
+  assert.deepEqual([none.slidesChecked, none.message], [[], 'no changed slides']);
 
   const overlapping = edited.replace(
     '<p>Updated by coding agent.</p><img src="media/chart.png" alt="Chart" style="width: 320px; height: 200px">',
     '<p style="width: 500px">Overlapping text across the chart figure</p><img src="media/chart.png" alt="Chart" style="width: 500px; height: 300px; translate: 0px -120px">',
   );
   writeFileSync(join(localDir, 'index.html'), overlapping, 'utf8');
-  const overlapCheck = await checkProjectCommand({ changedOnly: true }, localDir, cliEnv);
-  assert.ok(overlapCheck.slidesChecked.includes(2));
-  assert.ok(overlapCheck.problems.some((p) => p.kind === 'overlap'), `expected overlap problem, got: ${JSON.stringify(overlapCheck.problems)}`);
+  const overlapCheck = await checkProjectCommand({}, localDir, env);
+  assert.deepEqual(overlapCheck.slidesChecked, [2]);
+  assert.ok(overlapCheck.problems.some((p) => p.kind === 'overlap'), JSON.stringify(overlapCheck.problems));
+});
+
+test('a deck changed in the browser and in the folder keeps the local copy as a conflict, and a stale upload gets 409', async () => {
+  const { srv, token, project, env, session } = lab;
+  await loginCommand({ serverUrl: srv.url, token }, env);
+  const dir = join(root, 'conflict-talk');
+  await openProjectCommand(project.slug, dir, env);
+  const local = readFileSync(join(dir, 'index.html'), 'utf8');
+  const at = session.authority.text.indexOf('</h1>');
+  session.authority.enter([{ start: at, end: at, text: ' from the browser' }], 'test');
+  const mine = local.replace('</h1>', ' from the folder</h1>');
+  writeFileSync(join(dir, 'index.html'), mine);
+  const res = await syncProjectCommand(dir, env);
+  assert.deepEqual(res.conflicts.map((c) => c.path), ['index.html']);
+  assert.equal(readFileSync(join(dir, res.conflicts[0].kept), 'utf8'), mine);
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), session.authority.text);
+  assert.match(session.authority.text, /from the browser/);
+  assert.doesNotMatch(session.authority.text, /from the folder/);
+
+  const stale = await fetch(`${srv.url}/api/projects/${project.id}/files/index.html`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'x-slides-expected-sha256': '0'.repeat(64) }, body: mine });
+  assert.equal(stale.status, 409);
+  assert.match((await stale.json()).sha256, /^[0-9a-f]{64}$/);
+});
+
+test('raw files keep their exact bytes, symlinks and unsafe paths are refused, and a copied folder never sends the token elsewhere', async (t) => {
+  const { srv, token, project, env } = lab;
+  await loginCommand({ serverUrl: srv.url, token }, env);
+  const dir = join(root, 'bytes-talk');
+  await openProjectCommand(project.slug, dir, env);
+  const odd = Buffer.from('\ufeff{"a": 1,\r\n "b":[ ]}  \u00e9', 'utf8');
+  writeFileSync(join(dir, 'figures', 'data.json'), odd);
+  assert.deepEqual((await syncProjectCommand(dir, env)).uploaded, ['figures/data.json']);
+  assert.deepEqual(readFileSync(join(srv.pool.projectDir(project.id), 'figures', 'data.json')), odd);
+  const other = join(root, 'bytes-copy');
+  await openProjectCommand(project.slug, other, env);
+  assert.deepEqual(readFileSync(join(other, 'figures', 'data.json')), odd);
+
+  const outside = join(root, 'outside.png');
+  writeFileSync(outside, ONE_PX_PNG);
+  symlinkSync(outside, join(dir, 'media', 'evil.png'));
+  await assert.rejects(syncProjectCommand(dir, env), /symlink/);
+  rmSync(join(dir, 'media', 'evil.png'));
+  for (const bad of ['../x', '/etc/passwd', 'C:/x', 'media/.hidden', 'media\\x', 'media/a\0b', 'theme/beeson.css', 'media//x']) assert.throws(() => safeRel(bad), bad);
+  assert.equal(safeRel('media/sub/a.png'), 'media/sub/a.png');
+
+  assert.equal(normalizeOrigin('https://slides.example.org/path'), 'https://slides.example.org');
+  assert.equal(normalizeOrigin('http://[::1]:8080'), 'http://[::1]:8080');
+  assert.throws(() => normalizeOrigin('http://slides.example.org'), /https/);
+  assert.equal(normalizeOrigin('http://slides.example.org', true), 'http://slides.example.org');
+
+  const seen = [];
+  const fake = createServer((req, res) => {
+    seen.push(req.headers.authorization ?? null);
+    res.end('{}');
+  });
+  await new Promise((done) => fake.listen(0, '127.0.0.1', done));
+  t.after(() => fake.close());
+  const copied = join(root, 'copied-talk');
+  mkdirSync(join(copied, '.slides-sync'), { recursive: true });
+  writeFileSync(join(copied, '.slides-sync', 'state.json'), JSON.stringify({ serverUrl: `http://127.0.0.1:${fake.address().port}`, projectId: project.id, files: {} }));
+  await assert.rejects(syncProjectCommand(copied, env), /no sign-in is saved/);
+  await assert.rejects(checkProjectCommand({}, copied, env), /no sign-in is saved/);
+  assert.equal((await hookCommand('claude', 'PostToolUse', '{}', copied, env)).skipped, true);
+  assert.deepEqual(seen, []);
+});
+
+test('the hooks are merged into the files of each harness, keep the settings of the person, and parse real payloads', () => {
+  const dir = mkdtempSync(join(root, 'hooks-'));
+  const mineClaude = { permissions: { allow: ['Bash(ls)'] }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }] } };
+  mkdirSync(join(dir, '.claude'));
+  writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify(mineClaude));
+  mkdirSync(join(dir, '.cursor'));
+  writeFileSync(join(dir, '.cursor', 'hooks.json'), '{ not json');
+  mkdirSync(join(dir, '.agents'));
+  writeFileSync(join(dir, '.agents', 'hooks.json'), JSON.stringify({ sound: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] } }));
+  const cli = '/opt/beeson/app/cli/slides.mjs';
+  writeHarnessHooks(dir, cli);
+  const failed = writeHarnessHooks(dir, cli);
+  assert.deepEqual(failed.map((f) => f.path), ['.cursor/hooks.json']);
+  assert.equal(readFileSync(join(dir, '.cursor', 'hooks.json'), 'utf8'), '{ not json');
+
+  const claude = JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
+  assert.deepEqual(claude.permissions, mineClaude.permissions);
+  assert.deepEqual(Object.keys(claude.hooks).sort(), ['PostToolUse', 'PreToolUse', 'Stop']);
+  assert.deepEqual(claude.hooks.PreToolUse[0], mineClaude.hooks.PreToolUse[0]);
+  assert.equal(claude.hooks.PreToolUse.length, 2);
+  assert.equal(claude.hooks.Stop.length, 1);
+  assert.equal(claude.hooks.Stop[0].hooks[0].type, 'command');
+  assert.match(claude.hooks.Stop[0].hooks[0].command, /slides\.mjs' hook claude Stop$/);
+  assert.match(claude.hooks.PostToolUse[0].matcher, /Edit/);
+
+  const codex = JSON.parse(readFileSync(join(dir, '.codex', 'hooks.json'), 'utf8'));
+  for (const event of ['PreToolUse', 'PostToolUse', 'Stop']) {
+    assert.equal(codex.hooks[event].length, 1);
+    assert.equal(codex.hooks[event][0].matcher, '.*');
+    assert.match(codex.hooks[event][0].hooks[0].command, new RegExp(`hook codex ${event}$`));
+  }
+  const agy = JSON.parse(readFileSync(join(dir, '.agents', 'hooks.json'), 'utf8'));
+  assert.deepEqual(agy.sound, { enabled: true, Stop: [{ type: 'command', command: 'say done' }] });
+  assert.equal(agy['beeson-slides'].PreToolUse[0].hooks[0].type, 'command');
+  assert.match(agy['beeson-slides'].Stop[0].command, /hook antigravity Stop$/);
+
+  rmSync(join(dir, '.cursor', 'hooks.json'));
+  assert.deepEqual(writeHarnessHooks(dir, cli), []);
+  const cursor = JSON.parse(readFileSync(join(dir, '.cursor', 'hooks.json'), 'utf8'));
+  assert.equal(cursor.version, 1);
+  assert.deepEqual(Object.keys(cursor.hooks).sort(), ['afterFileEdit', 'beforeReadFile', 'stop']);
+  assert.match(cursor.hooks.afterFileEdit[0].command, /hook cursor afterFileEdit$/);
+
+  const claudePre = parseHookPayload('claude', 'PreToolUse', JSON.stringify({ session_id: 'abc 123', transcript_path: '/x', cwd: '/y', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/y/index.html', old_string: 'a', new_string: 'b' } }));
+  assert.deepEqual(claudePre, { agentId: 'abc-123', vendor: 'anthropic', model: 'Claude', harness: 'claude', phase: 'editing', snippet: 'b', turnDone: false, isPost: false });
+  const codexPost = parseHookPayload('codex', 'PostToolUse', JSON.stringify({ session_id: 's1', hook_event_name: 'PostToolUse', tool_name: 'apply_patch', model: 'gpt-5.5-codex', tool_input: { command: 'x' } }));
+  assert.deepEqual([codexPost.vendor, codexPost.model, codexPost.phase, codexPost.isPost], ['openai', 'gpt-5.5-codex', 'editing', true]);
+  const cursorEdit = parseHookPayload('cursor', 'afterFileEdit', JSON.stringify({ conversation_id: 'c1', hook_event_name: 'afterFileEdit', file_path: '/y/index.html', edits: [{ old_string: 'a', new_string: 'Hello' }] }));
+  assert.deepEqual([cursorEdit.agentId, cursorEdit.vendor, cursorEdit.phase, cursorEdit.snippet, cursorEdit.isPost], ['c1', 'other', 'editing', 'Hello', true]);
+  const agyRead = parseHookPayload('antigravity', 'PreToolUse', JSON.stringify({ conversationId: 'g1', toolCall: { name: 'view_file', args: { AbsolutePath: '/y/index.html' } } }));
+  assert.deepEqual([agyRead.agentId, agyRead.vendor, agyRead.model, agyRead.phase], ['g1', 'google', 'Gemini', 'reading']);
+  const stop = parseHookPayload('codex', 'Stop', JSON.stringify({ session_id: 's1', prompt: 'secret' }));
+  assert.equal(stop.turnDone, true);
+  assert.equal(JSON.stringify(stop).includes('secret'), false);
+});
+
+test('the slides command runs through a symlinked bin', () => {
+  const bin = join(root, 'bin');
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(CLI, join(bin, 'slides'));
+  const run = spawnSync(process.execPath, [join(bin, 'slides'), '--help'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^Usage: slides/);
+});
+
+test('two owners with the same agent session do not collide, and the agents of one owner and of a project are capped', () => {
+  const people = lab.session.people;
+  const agent = (owner, session) => people.updateAgent({ key: `${owner}:${session}`, ownerUserId: owner, ownerName: owner, vendor: 'openai', model: 'Codex', harness: 'codex', phase: 'working' });
+  const a = agent('u_owner_a', 'same');
+  const b = agent('u_owner_b', 'same');
+  assert.notEqual(a.client, b.client);
+  for (let i = 0; i < 5; i++) agent('u_owner_a', `s${i}`);
+  assert.equal(people.list().filter((p) => p.agent?.owner === 'u_owner_a').length, 4);
+  let full = null;
+  for (let o = 0; o < 6 && full !== 'full'; o++) for (let i = 0; i < 4 && full !== 'full'; i++) full = agent(`u_owner_${o}x`, `s${i}`);
+  assert.equal(full, 'full');
+});
+
+test('the verifier numbers the slides of a vertical stack as Reveal does, and refuses queued checks on close', async () => {
+  const html = '<div class="slides"><section><h1>A</h1></section><section><section><h2>B</h2></section><!-- <section>x</section> --><section><h2>C</h2><script>"<section>"</script></section></section><section><h2>D</h2></section></div>';
+  assert.deepEqual(leafSlides(html).map((s) => /<h\d>(\w)/.exec(s)[1]), ['A', 'B', 'C', 'D']);
+
+  const verifier = new WarmVerifier({ warmChromeTabs: 1, warmChromeIdleMs: 0 }, {}, () => {}, 100);
+  await verifier.acquire();
+  const queued = verifier.acquire();
+  const closing = verifier.close();
+  await assert.rejects(queued, /closing/);
+  await closing;
+  await assert.rejects(verifier.acquire(), /closing/);
+
+  const ending = new WarmVerifier({ warmChromeTabs: 1, warmChromeIdleMs: 0 }, {}, () => {}, 60_000);
+  await ending.acquire();
+  setTimeout(() => ending.release(), 50);
+  const started = Date.now();
+  await ending.close();
+  assert.ok(Date.now() - started < 2000, 'close() goes on as soon as the last check ends');
+});
+
+test('a talk folder zip leaves out the live-show script', async () => {
+  const dir = mkdtempSync(join(root, 'zip-'));
+  mkdirSync(join(dir, 'theme'));
+  writeFileSync(join(dir, 'theme', 'live-show.js'), 'x');
+  writeFileSync(join(dir, 'theme', 'beeson.js'), 'y');
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><title>t</title>');
+  const zip = await zipOf(dir, 'talk', { html: '<!doctype html><title>t</title>', bom: false, tex: null }, 1e8, () => true);
+  const names = entries(await zip.piece(0, zip.size)).map((e) => e.name);
+  assert.ok(names.includes('talk/theme/beeson.js'), names.join(', '));
+  assert.ok(!names.some((n) => n.endsWith('live-show.js')), names.join(', '));
 });
 
 test('a busted media address is busted again with one clean query, and other parameters and the fragment are kept', () => {
@@ -189,54 +364,73 @@ test('a busted media address is busted again with one clean query, and other par
   assert.equal(bustUrl('media/a.mp4?t=1&slides-v=aaa111#t=2', 'bbb222'), 'media/a.mp4?t=1&slides-v=bbb222#t=2');
   assert.equal(stripBust('media/fig.png?slides-v=aaa111'), 'media/fig.png');
   assert.equal(stripBust('media/fig.png?slides-v=aaa111&w=2'), 'media/fig.png?w=2');
-  assert.equal(mediaPathOf('./media/fig.png?slides-v=aaa111'), 'media/fig.png');
+  assert.equal(mediaPathOf('././media/fig.png?slides-v=aaa111#x'), 'media/fig.png');
 });
 
-test('the warm verifier closes once its last check ends, and within its wait when a check is stuck', async () => {
-  const config = { warmChromeTabs: 1, warmChromeIdleMs: 0 };
-  const stuck = new WarmVerifier(config, {}, () => {}, 100);
-  await stuck.acquire();
-  let started = Date.now();
-  await stuck.close();
-  assert.ok(Date.now() - started < 2000, 'a stuck check holds close() only for its wait');
+test('a refreshed image in an edited paragraph is saved with its clean address', async (t) => {
+  const page = await sessionPage(browser, { deck: TEST_DECK });
+  t.after(() => page.close());
+  await page.evaluate(`${E}.session.managed(true)`);
+  const from = '<p>Design the complete slide first, then break it up into steps.';
+  const text = page.source.replace(from, '<p>Design <img src="demo/figure-dark.png" alt="" style="width: 40px; height: 20px"> the complete slide first, then break it up into steps.');
+  assert.notEqual(text, page.source);
+  assert.equal((await applyOn(page, text)).reload, false);
+  await page.evaluate(`document.querySelector('.reveal p img[alt=""]').setAttribute('src', 'demo/figure-dark.png?slides-v=abc123')`);
+  const host = `document.querySelector('.reveal p img[alt=""]').closest('p')`;
+  await page.evaluate(`Reveal.slide(...Object.values(Reveal.getIndices(${host}.closest('section'))))`);
+  await front(page);
+  await caretAtEnd(page, host);
+  await typeKeys(page, ' Now');
+  const saved = await page.evaluate(`${E}.render()`);
+  assert.match(saved, /<img src="demo\/figure-dark\.png" alt="" style="width: 40px; height: 20px"> the complete slide first, then break it up into steps\.[^<]* Now<\/p>/);
+  assert.doesNotMatch(saved, /slides-v/);
+});
 
-  const ending = new WarmVerifier(config, {}, () => {}, 60_000);
-  await ending.acquire();
-  setTimeout(() => ending.release(), 50);
-  started = Date.now();
-  await ending.close();
-  assert.ok(Date.now() - started < 2000, 'close() goes on as soon as the last check ends');
+test('a live head change of a title is applied, and of a stylesheet asks for a reload', async (t) => {
+  const page = await sessionPage(browser, { deck: TEST_DECK });
+  t.after(() => page.close());
+  await page.evaluate(`${E}.session.managed(true)`);
+  const title = /<title>[^<]*<\/title>/.exec(page.source)[0];
+  const renamed = page.source.replace(title, '<title>A new title</title>');
+  assert.equal((await applyOn(page, renamed)).reload, false);
+  assert.equal(await page.evaluate('document.title'), 'A new title');
+  const styled = renamed.replace('<title>A new title</title>', '<title>A new title</title>\n<link rel="stylesheet" href="extra.css">');
+  assert.equal((await applyOn(page, styled)).reload, true);
+});
+
+test('a TikZ figure keeps its parts when it is mounted again', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(deckUrl(join(REPO_ROOT, 'index.html'), ''));
+  await page.waitFor(deckSettled);
+  await page.waitFor(`!!document.querySelector('.tikz[data-figure="cr3bp"] > svg')`);
+  const parts = await page.evaluate(`(async () => {
+    const el = document.querySelector('.tikz[data-figure="cr3bp"]');
+    const span = document.createElement('span');
+    span.className = 'fragment';
+    span.dataset.part = 'moon';
+    el.append(span);
+    Beeson.remountWidget(el);
+    await new Promise((done) => setTimeout(done, 300));
+    return { parts: el.querySelectorAll(':scope > [data-part]').length, same: el.contains(span), svg: !!el.querySelector(':scope > svg') };
+  })()`);
+  assert.deepEqual(parts, { parts: 1, same: true, svg: true });
 });
 
 test('a live show applies the first edit made before its first poll', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-live-first-'));
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], warmChromeTabs: 1, warmChromeIdleMs: 60_000 });
-  const srv = await startAppServer(config, { log: () => {} });
-  const browser = await launch({ offline: false });
-  t.after(async () => {
-    await browser.close();
-    await srv.close();
-    rmSync(root, { recursive: true, force: true });
-  });
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const created = await fetch(`${srv.url}/api/projects`, { method: 'POST', headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'First Edit Talk', template: 'blank' }) });
-  const { project } = await created.json();
-  const linked = await fetch(`${srv.url}/api/projects/${project.id}/show-link`, { method: 'POST', headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
-  const { showLinkToken } = await linked.json();
-  const session = srv.pool.get(project.id, project.slug, project.themeVersion);
-
+  const { srv, showLinkToken, session } = lab;
   const page = await browser.newPage();
+  t.after(() => page.close());
   await page.send('Network.enable');
-  await page.send('Network.setBlockedURLs', { urls: ['*.session/live*'] });
+  await page.send('Network.setBlockedURLs', { urls: ['*.session/live?*'] });
   await page.goto(`${srv.url}/s/${showLinkToken}/index.html`);
   await page.waitFor(`!!document.querySelector('.beeson-live-pill') && !!window.Reveal?.isReady()`);
-  assert.equal(await page.evaluate(`document.querySelector('script[src$="theme/live-show.js"]').dataset.v`), session.authority.version);
+  assert.equal(await page.evaluate(`document.querySelector('script[data-slides-version]').dataset.slidesVersion`), session.authority.version);
 
-  const at = session.authority.text.indexOf('Start editing here.');
-  assert.ok(at > 0);
-  session.authority.enter([{ start: at, end: at + 'Start editing here.'.length, text: 'The first live edit.' }], 'test');
+  const words = /<h1>([^<]+)<\/h1>/.exec(session.authority.text)[1];
+  const at = session.authority.text.indexOf(words);
+  session.authority.enter([{ start: at, end: at + words.length, text: 'The first live edit' }], 'test');
   await page.send('Network.setBlockedURLs', { urls: [] });
-  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('The first live edit.')`);
+  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('The first live edit')`);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-live-pill').classList.contains('pending')`), false);
-  await page.close();
 });

@@ -1,6 +1,7 @@
 import type { MediaFile } from '../../editor/media/store.ts';
 import type { SrcEl } from '../../editor/source.ts';
 import type { Attr } from '../../editor/tokens.ts';
+import { addMediaBust, mediaPathOf } from '../../media-bust.ts';
 import { diff } from '../patch.ts';
 import type { Client } from './client.ts';
 import { Failure } from './transport.ts';
@@ -244,9 +245,9 @@ export function install(client: Client): void {
       for (const attr of ['src', 'poster']) {
         const val = el.getAttribute(attr);
         if (!val || val.startsWith('blob:') || val.startsWith('data:')) continue;
-        const hash = changed.get(strip(val));
+        const hash = changed.get(mediaPathOf(val));
         if (!hash) continue;
-        el.setAttribute(attr, withBust(val, hash));
+        el.setAttribute(attr, addMediaBust(val, hash));
         if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
         else if (el instanceof HTMLVideoElement) el.load();
       }

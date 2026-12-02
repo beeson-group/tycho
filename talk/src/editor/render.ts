@@ -4,7 +4,7 @@ import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
-import { stripBust } from '../media-bust.ts';
+import { stripMediaBust } from '../media-bust.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
 import { textStyle } from './model/templates.ts';
 
@@ -176,7 +176,7 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
           : a.name === 'class'
             ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
             : a.name === 'src' || a.name === 'poster'
-              ? stripBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
+              ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
               : a.value,
     }))
     .filter((a) => a.name !== 'class' || a.value)
@@ -287,7 +287,8 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
   }
   const attrs: Record<string, string | null> = {};
   for (const name of LIVE_ATTRS) {
-    const now = el.getAttribute(name);
+    const raw = el.getAttribute(name);
+    const now = raw !== null && (name === 'src' || name === 'poster') ? stripMediaBust(raw.startsWith('blob:') ? (media.pathOf(raw) ?? raw) : raw) : raw;
     if (now !== (file.attrs[name] ?? null)) attrs[name] = now;
   }
   if (Object.keys(attrs).length) edit.attrs = attrs;

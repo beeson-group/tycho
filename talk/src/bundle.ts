@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { LINE_FRAGMENT, LINE_VERTEX, clamp, dragToTurn, ease, lerp, mix3, num, renderer, rgb } from './surface.ts';
+import { LINE_FRAGMENT, LINE_VERTEX, clamp, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 
 type Vec = [number, number, number];
@@ -732,6 +732,7 @@ export function unmount(el: HTMLElement): void {
   known.stop();
   CACHE.delete(el);
   REPORTED.delete(el);
+  releaseDrag(el);
   el.replaceChildren();
 }
 

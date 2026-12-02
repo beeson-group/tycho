@@ -78,11 +78,10 @@ export const stepWatch = String.raw`(() => {
       return out > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [{ text: textOf(el), out }] : [];
     });
     const figureSel = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, table, pre';
-    const partOf = (el) => [...slide.children].find((c) => c.contains(el));
     const meets = (a, b) => a.bottom > b.top + 2 && a.top < b.bottom - 2 && a.right > b.left + 2 && a.left < b.right - 2;
     const figs = [...slide.querySelectorAll(figureSel)]
       .filter((f) => !f.closest('.plate, .backdrop, .surface, aside.notes') && !f.parentElement?.closest('.plot') && f.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-      .map((f) => ({ el: f, part: partOf(f), r: f.getBoundingClientRect(), kind: f.matches('table') ? 'table' : f.matches('pre') ? 'code' : f.matches('.plot') ? 'plot' : f.matches('.tikz') ? 'TikZ figure' : f.matches('.qr') ? 'QR code' : f.matches('video') ? 'video' : f.matches('tycho-viewer') ? 'scene' : 'figure' }))
+      .map((f) => ({ el: f, r: f.getBoundingClientRect(), kind: f.matches('table') ? 'table' : f.matches('pre') ? 'code' : f.matches('.plot') ? 'plot' : f.matches('.tikz') ? 'TikZ figure' : f.matches('.qr') ? 'QR code' : f.matches('video') ? 'video' : f.matches('tycho-viewer') ? 'scene' : 'figure' }))
       .filter((f) => f.r.width > 2 && f.r.height > 2);
     const textRects = (el) => {
       const out = [];
@@ -105,8 +104,7 @@ export const stepWatch = String.raw`(() => {
       if (el.parentElement.closest(inside) || el.closest('table, pre, aside.notes, .backdrop, .plate') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const hostRect = el.getBoundingClientRect();
       if (hostRect.width <= 1 || hostRect.height <= 1) continue;
-      const part = partOf(el);
-      const candidates = figs.filter((f) => f.part !== part && !f.el.contains(el) && !el.contains(f.el) && meets(hostRect, f.r));
+      const candidates = figs.filter((f) => !f.el.contains(el) && !el.contains(f.el) && meets(hostRect, f.r));
       if (!candidates.length) continue;
       const lines = textRects(el);
       for (const f of candidates) {

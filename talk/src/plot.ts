@@ -1116,6 +1116,10 @@ export class PlotView {
     this.setPlaying(true);
   }
 
+  dispose(): void {
+    this.resized.disconnect();
+  }
+
   pause(): void {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
@@ -1145,6 +1149,7 @@ export function unmountPlot(el: HTMLElement): void {
   const known = CACHE.get(el);
   if (!known) return;
   known.pause();
+  known.dispose();
   CACHE.delete(el);
   for (const child of [...el.children]) {
     if (child.localName !== 'script') child.remove();

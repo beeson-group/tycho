@@ -890,6 +890,31 @@ test('a backup tick reads the list of schedules once and then only the schedule 
   assert.equal(await one.call(srv.store, 'missing'), null);
 });
 
+test('an idle scheduled project is checked once per interval, not at every tick', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-idle-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, 'remote.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const ids = [];
+  for (const branch of ['idle', 'without-git']) {
+    const project = await newProject(srv, alice, branch);
+    const base = `/api/projects/${project.id}`;
+    assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch, autoBackupMinutes: 5 })).status, 200);
+    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+    ids.push(project.id);
+  }
+  rmSync(join(srv.pool.projectDir(ids[1]), '.git'), { recursive: true, force: true });
+  const one = srv.store.scheduledBackup;
+  const checked = [];
+  srv.store.scheduledBackup = (id) => (checked.push(id), one.call(srv.store, id));
+  const now = Date.now();
+  assert.deepEqual(await srv.gitAutoBackup.tick(now), []);
+  assert.deepEqual(await srv.gitAutoBackup.tick(now + 60_000), []);
+  assert.deepEqual(checked.sort(), [...ids].sort());
+});
+
 test('the first pull into a new project imports the remote talk and its theme pin, and an edited project keeps branch-on-conflict', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-import-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

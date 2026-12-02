@@ -891,12 +891,12 @@ export class GitAutoBackup {
   }
 
   private async backup(projectId: string, schedule: ScheduledBackup, session: ProjectSession | undefined, now: number): Promise<boolean> {
+    this.lastRun.set(projectId, now);
     const dir = this.pool.projectDir(projectId);
     if (!existsSync(join(dir, '.git'))) return false;
     await flushSession(session);
     const status = await gitStatus(dir, schedule.branch);
     if (!status.remote || (!status.dirty && status.ahead === 0)) return false;
-    this.lastRun.set(projectId, now);
     if (!status.dirty) {
       const pull = await gitPullSafe(dir, this.config, {
         repo: schedule.repo,

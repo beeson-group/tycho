@@ -37,6 +37,7 @@ def _example(name: str):
         "broucke/build.py",
         "manifolds/build.py",
         "s-to-z/build.py",
+        "zeta/build.py",
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
         "periodic-orbit-catalog/fetch.py",
@@ -212,3 +213,33 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
         assert "roc" not in surfs[0]
     slide_html = slide_html_path.read_text(encoding="utf-8")
     assert '<tycho-viewer minimal="slide">' in slide_html
+
+
+def test_zeta_example_builds_a_valid_scene(tmp_path):
+    build = _example("zeta")
+    runtime = None if (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file() else ""
+    html_path = build.build(tmp_path, write_page=True, runtime=runtime)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    assert doc["version"] == "0.6"
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.validate(doc, SCHEMA)
+    layer = doc["panels"]["zeta"]["layers"][1]
+    assert (layer["map"], layer["terms"]) == ("zeta", build.TERMS)
+    data = Container.read(tmp_path / "zeta.tyd")
+    frames = doc["clock"]["frame_count"]
+    # no sample of the grid is at the pole, which the evaluator would reject
+    plane = evaluate(doc, data, doc["initial"], 0)["panels"]["zeta"]["layers"][1]["items"]
+    image = evaluate(doc, data, doc["initial"], frames - 1)["panels"]["zeta"]["layers"][1]["items"]
+    assert len(plane) == len(image) == len(layer["items"])
+    # the critical line is the item of the thickest line. At the start it is the plane, and at the end it passes the first zero
+    thickest = max((i for i, item in enumerate(layer["items"]) if item["kind"] == "line"), key=lambda i: layer["items"][i]["width"])
+    omega = np.linspace(-build.LIMIT, build.LIMIT, len(plane[thickest]["points"]))
+    assert np.allclose(np.array(plane[thickest]["points"])[:, :2], np.column_stack([np.full_like(omega, 0.5), omega]))
+    near_zero = np.abs(omega - 14.134725141734693) < 0.02
+    assert np.abs(np.array(image[thickest]["points"])[near_zero, :2]).max() < 0.05
+    html = html_path.read_text(encoding="utf-8")
+    assert 'data-tycho="scene"' in html
+    assert "<script src=" not in html
+    assert not any(placeholder in html for placeholder in ("{{TERMS}}", "{{VIEWER}}", "{{RUNTIME}}"))
+    assert f"<output>{build.TERMS}</output>" in html
+    assert '<tycho-viewer theme="dark">' in html

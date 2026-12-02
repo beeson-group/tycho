@@ -26,6 +26,10 @@ def rx(a):
 
 def write_cases(path, cases):
     recorded = {c["name"]: c["expected"] for c in json.loads((CORPUS / path.parent.name / "cases.json").read_text())}
+    if missing := [c["name"] for c in cases if c["expected"] == RECORDED and c["name"] not in recorded]:
+        raise SystemExit(
+            f"{path.parent.name}/cases.json does not hold a recorded answer for {missing}, write it into the committed file first"
+        )
     cases = [{**c, "expected": recorded[c["name"]]} if c["expected"] == RECORDED else c for c in cases]
     path.write_text(json.dumps(cases, indent=1) + "\n")
 

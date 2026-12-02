@@ -72,11 +72,12 @@ SOFTWARE.
 pytycho ships eleven maps in `pytycho/_maps/`, and a scene embeds a map only
 for the bodies that are declared with it. We made each map from a work of
 NASA, the Jet Propulsion Laboratory (JPL), the U.S. Geological Survey (USGS),
-or the Planetary Data System (PDS), resized it to 2048 by 1024 pixels, and
-saved it as WebP. We tinted the gray maps of Phobos, Europa, and Titan, filled
-the gaps of the maps of Jupiter, Europa, and Saturn, and turned the maps of
-Europa, Saturn, Enceladus, and Titan by 180 degrees of longitude, so that
-longitude 0 is at the center of every map.
+or the Planetary Data System (PDS), resized it to 2048 by 1024 pixels, or the
+map of Mars to 8192 by 4096 pixels, and saved it as WebP. We tinted the gray
+maps of Phobos, Europa, and Titan, filled the gaps of the maps of Jupiter,
+Europa, and Saturn, and turned the maps of Europa, Saturn, Enceladus, and
+Titan by 180 degrees of longitude, so that longitude 0 is at the center of
+every map.
 
 | Map | Source | Credit |
 |---|---|---|

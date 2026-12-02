@@ -19,6 +19,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The parameter panel below the five frames of the Broucke example is taken off its page, and the five frames fill the viewer again (#171). A scene can still declare a parameter panel with `scene.parameter_panel`.
 
+### Changed
+
+- The map of Mars that pytycho ships is 8192 by 4096 pixels instead of 2048 by 1024, so that the surface of Mars is sharp when Mars fills a panel, e.g. behind Phobos in the periodic orbit catalog. A page that shows Mars grows by 5.5 MB, and the map takes about 180 MB of GPU memory while Mars is shown.
+
 ## [0.4.0] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version. The runtime still reads a scene of format 0.5, and the runtime of 0.3.1 rejects a scene of format 0.6.

@@ -35,12 +35,12 @@ const PARAMETER = {
 /** The explanations. One is kept only for what cannot be read from its label. */
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
-  source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
+  source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
   members: 'The initial conditions of the selected members, or of every member in the table when none is selected.',
   states: 'The states along one period of the orbit of the current member, the member on the slider.',
   kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
-  added: "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
+  added: "The members computed with pydylan past the ends of JPL's family, before the thinning.",
   pieces: 'A piece is a stretch of the family between two gaps.',
 };
 const CHART =
@@ -51,6 +51,8 @@ const CHART =
 // that a zoom shows
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
+// the repository of pydylan, with which the members past the ends of JPL's families were computed
+const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 // the zoom of a drag with the right button, as the logarithm of its factor per pixel. as in a panel of the viewer, 100 px zoom by two
 const ZOOM_DRAG = Math.LN2 / 100;
 
@@ -1519,18 +1521,16 @@ function buildAbout() {
       'section',
       { class: 'credits', 'aria-label': 'Credits' },
       el('h2', { text: 'Credits' }),
+      el('p', {}, 'The data are taken from the ', el('a', { href: meta.address, rel: 'noopener', text: meta.title }), ' of NASA/JPL Solar System Dynamics.'),
       el(
         'p',
         {},
-        'The data are taken from the ',
-        el('a', { href: meta.address, rel: 'noopener', text: meta.title }),
-        ` of NASA/JPL Solar System Dynamics (${meta.address}). They were retrieved on ${meta.retrieved}.`,
+        `The data of JPL are changed in this page. ${thinning}`,
+        added
+          ? [' Some families were continued beyond the limits of the JPL database using ', el('a', { href: PYDYLAN, rel: 'noopener', text: 'pydylan' }), '.']
+          : [],
       ),
-      el('p', {
-        text: `The data of JPL are changed in this page. ${thinning} Each branch that is the mirror of another branch is computed from this other branch.${added ? ' The members with the source DyLAN are computed with PyDyLAN, and they are added past the ends of the families of JPL.' : ''}`,
-      }),
-      el('p', { text: 'The unit of length that JPL calls LU is written DU in this page.' }),
-      el('p', { text: 'The orbits are propagated in this page from the initial conditions. NASA, Caltech, and JPL do not endorse this page.' }),
+      el('p', { text: 'NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
   return el('footer', { id: 'about' }, el('header', {}, el('h2', {}, disclosure('about', 'Detailed information', details))), details);
@@ -1600,7 +1600,13 @@ function makeViewer() {
   viewer = made;
   loaded = false;
   if (ui.play) syncPlay();
+  placeView();
   return made;
+}
+
+/** Moves the View group of the viewer to the right end of its row, since the button that plays the clock is at the left end. */
+function placeView() {
+  viewer.shadowRoot?.querySelector('footer')?.style.setProperty('justify-content', 'flex-end');
 }
 
 ui.status = el('p', { id: 'status', role: 'status', hidden: true });
@@ -1617,6 +1623,7 @@ document.body.append(
   ui.status,
   ui.tip,
 );
+placeView();
 syncChoice();
 syncTable(true);
 syncAbout();

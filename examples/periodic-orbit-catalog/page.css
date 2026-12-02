@@ -7,6 +7,7 @@
   --line: #dcd8ce;
   --dim: #6b6963;
   --accent: #1560bd;
+  --touch: var(--accent);
   --control: 30px;
   --row: 28px;
 }
@@ -273,10 +274,11 @@ input[type='checkbox'] {
   min-height: 0;
 }
 
-/* the button that plays the clock is in the corner of the viewer, beside the row of its View group */
+/* the button that plays the clock is in a lower corner of the viewer: on the left of the row of its View group, which the page moves
+   to the right, and on the right on a phone, where the viewer has no View group and its readout of the time is on the left */
 button[name='play'] {
   position: absolute;
-  right: 12px;
+  left: 14px;
   bottom: 12px;
 }
 
@@ -284,7 +286,12 @@ button[name='play'] {
   grid-area: look;
 }
 
+/* what the pointer or the keyboard touches in the viewer, such as a panel chip that is dragged and the place where it is dropped, is in
+   the accent of the page. the viewer sets its colors in its style attribute, hence the declarations are important */
 tycho-viewer {
+  --accent-2: var(--touch) !important;
+  --accent-2-text: var(--touch) !important;
+  --accent-2-tint: color-mix(in srgb, var(--touch) 16%, transparent) !important;
   display: block;
   flex: 1;
   width: 100%;
@@ -931,6 +938,11 @@ tbody td button {
 }
 
 @media (max-width: 760px) {
+  button[name='play'] {
+    right: 12px;
+    left: auto;
+  }
+
   body {
     font-size: 14px;
   }

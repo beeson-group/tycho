@@ -1258,6 +1258,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           turns: string[][];
           sizes: boolean[];
           credits: string[];
+          links: (string | null)[][];
         }>(`
           const toggles = [...document.querySelectorAll('.disclosure')];
           const about = document.querySelector('button[name=about]');
@@ -1273,6 +1274,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.turns.push(toggles.map(turn));
           out.sizes = toggles.map((t, k) => box(t) === before[k]);
           out.credits = [...details.querySelectorAll('.credits p')].map((p) => p.textContent);
+          out.links = [...details.querySelectorAll('.credits a')].map((a) => [a.textContent, a.getAttribute('href')]);
           for (const t of toggles) t.click();
           await settle();
           out.shown.push(details.getClientRects().length > 0);
@@ -1285,11 +1287,20 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         // a quarter turn clockwise turns the chevron that points right into one that points down
         expect(seen.turns).toEqual([Array(3).fill('none'), Array(3).fill('matrix(0, 1, -1, 0, 0, 0)')]);
         expect(seen.sizes).toEqual([true, true, true]);
-        expect(seen.credits).toHaveLength(4);
-        // a sentence of the credits has one claim, and it is not a label with a fragment after a colon
-        for (const p of seen.credits) expect(p).not.toMatch(/^[A-Z][^.]*: /);
-        expect(seen.credits[0]).toContain('NASA/JPL Solar System Dynamics');
-        expect(seen.credits[3]).toContain('do not endorse');
+        // the credits are three short paragraphs of whole sentences
+        expect(seen.credits).toHaveLength(3);
+        expect(seen.credits[0]).toBe('The data are taken from the Three-Body Periodic Orbit Catalog of NASA/JPL Solar System Dynamics.');
+        // the sentence on pydylan, with its link, is written only for a catalog that has members of pydylan
+        const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
+        const added = seen.credits[1]!.endsWith(continued);
+        expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
+          /^The data of JPL are changed in this page\. Each branch of a family is thinned to at most \d+ members\.$/,
+        );
+        expect(seen.credits[2]).toBe('NASA, Caltech, and JPL do not endorse this page.');
+        expect(seen.links).toEqual([
+          ['Three-Body Periodic Orbit Catalog', 'https://ssd.jpl.nasa.gov/tools/periodic_orbits.html'],
+          ...(added ? [['pydylan', 'https://github.com/beeson-group/pydylan']] : []),
+        ]);
       });
 
       it('writes C, T, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
@@ -1342,7 +1353,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.dataset.tip };`);
           expect(info.coarse).toBe(true);
-          expect(info.tip).toContain('PyDyLAN');
+          expect(info.tip).toContain('pydylan');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tip');
@@ -1577,7 +1588,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           icons: number[];
           time: number;
         }
-        const seen = await run<{ capsules: number; states: Clock[]; moved: string[]; inside: boolean; over: number }>(`
+        const seen = await run<{
+          capsules: number;
+          states: Clock[];
+          moved: string[];
+          inside: boolean;
+          over: number;
+          ends: number[][];
+          touch: (boolean | string)[];
+        }>(`
           const v = document.querySelector('tycho-viewer');
           const button = document.querySelector('#stage button[name=play]');
           const read = () => ({
@@ -1606,6 +1625,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const hit = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
           const texts = [...v.shadowRoot.querySelectorAll('.stats *')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '');
           out.over = [...texts, ...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
+          // the distances of the button, and of the View group of the viewer, from the left and from the right end of the viewer
+          const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
+          const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter((e) => e.getClientRects().length > 0);
+          out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
+          // what the pointer touches in the viewer is in the accent of the page
+          const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
+          out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.capsules).toBe(0);
@@ -1619,6 +1645,19 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.moved).toEqual([]);
         expect(seen.inside).toBe(true);
         expect(seen.over).toBe(0);
+        const [button, group] = seen.ends as [number[], number[] | undefined];
+        if (phone) {
+          // a phone has no View group, and the button is at the right end, since the readout of the time is at the left end
+          expect(group).toBeUndefined();
+          expect(button[1]).toBeLessThan(20);
+        } else {
+          // the button is at the left end of the row, and the View group at its right end
+          expect(button[0]).toBeLessThan(20);
+          expect(group![1]).toBeLessThan(20);
+          expect(group![0]).toBeGreaterThan(button[0]! + 100);
+        }
+        expect(seen.touch[0]).toBe(true);
+        expect(seen.touch[1]).toMatch(/0\.16\)$/);
       });
     });
   }

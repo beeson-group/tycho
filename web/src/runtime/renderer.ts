@@ -3412,7 +3412,10 @@ export class PanelAreaRenderer implements ContextHolder {
       cam.zoom = 1;
       cam.position.copy(center).addScaledVector(normal, dist);
     } else {
-      const dist = (radius / Math.sin((cam.fov * Math.PI) / 360)) * 1.08;
+      // the narrower half angle of view, which is the horizontal one in a panel taller than wide
+      const vertical = (cam.fov * Math.PI) / 360;
+      const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
+      const dist = (radius / Math.sin(half)) * 1.08;
       cam.near = dist / 1000;
       cam.far = dist * 1000 + center.length();
       cam.position.copy(center).addScaledVector(normal, dist);

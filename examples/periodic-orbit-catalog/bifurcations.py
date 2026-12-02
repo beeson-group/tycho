@@ -12,13 +12,17 @@ Stability indices: the eigenvalues of the monodromy matrix are 1 twice and two p
 one stability index, half the sum of its two values. Both indices are computed from the traces of the matrix and of its square, as in
 the stability diagram of `Broucke 1969 <https://doi.org/10.2514/3.5267>`_, without eigenvalues.
 
-Crossings: a bifurcation is found between two neighbors of a branch where one of the two indices crosses one of the critical values of
-``CRITICAL``. An index crosses a critical value where the product of the differences of the two indices from it changes sign. This
-product is real also for a complex pair of indices. The place of the crossing is a fractional index along the branch, interpolated
-linearly in the index nearest to the critical value. A tangent bifurcation where the Jacobi constant turns along the family is a fold.
-Crossings over a gap between two pieces of a branch are left out. Of a run of crossings of one type, each within ``MERGE`` members of
-the one before, only the first is kept. A member whose largest index differs from the index in the catalog by more than ``AGREEMENT`` is
-left out, since its monodromy matrix is not accurate.
+Crossings: a bifurcation is found where one of the two indices crosses one of the critical values of ``CRITICAL`` along a branch. The
+product of the differences of both indices from the critical value changes its sign there, and it is followed in place of the two
+indices. Along a near-Keplerian family, an index stays on 1 within the error of the integration, and the sign of the product is
+noise. A member is therefore on a side of the critical value only when its product is farther from zero than ``NOISE`` times the
+scatter of the product along the branch (see ``scatter``). A crossing is found between two members on opposite sides with no member
+on a side between them, so a crossing that is shallower than the noise is not found. The place of the crossing is a fractional index
+along the branch, interpolated linearly in the product between the two neighboring members where its sign changes. A tangent
+bifurcation where the Jacobi constant turns along the family is a fold. Crossings over a gap between two pieces of a branch are left
+out. Of a run of crossings of one type, each within ``MERGE`` members of the one before, only the first is kept. The catalog gives
+one stability index for every member (see ``catalog_index``). A member for which the same index, computed from its monodromy
+matrix, differs from the catalog by more than ``AGREEMENT`` is left out, since its monodromy matrix is not accurate.
 
 Families: the families born at a bifurcation of period multiple n are the other branches of the same system with a member that lies on
 the bifurcating orbit within ``MATCH``, and whose period is n times its period within the relative ``PERIOD``. The bifurcating orbit
@@ -29,6 +33,8 @@ mirrored states. A fold where a family is born is a tangent bifurcation.
 
 from __future__ import annotations
 
+import itertools
+import math
 from collections.abc import Callable
 
 import numpy as np
@@ -39,6 +45,11 @@ CRITICAL = {"tangent": (1.0, 1), "doubling": (-1.0, 2), "tripling": (-0.5, 3), "
 MULTIPLE = {"fold": 1, **{kind: n for kind, (_, n) in CRITICAL.items()}}
 PERIOD = 0.02
 AGREEMENT = 0.01
+# a member is on one side of a critical value when it is NOISE times the scatter away from it. the scatter is estimated from the
+# differences of order ORDER, over WINDOW members on each side
+NOISE = 8.0
+ORDER = 6
+WINDOW = 32
 MERGE = 2
 MATCH = 0.05
 MAX_STEPS = 100_000
@@ -150,35 +161,69 @@ def _indices(m: np.ndarray) -> np.ndarray:
     return np.stack([large, small], axis=-1) / 2
 
 
+def catalog_index(nu: np.ndarray) -> np.ndarray:
+    """The stability index that the catalog gives for every member, from its two indices of ``stability_indices``.
+
+    It is half the sum of the size of the largest eigenvalue of the monodromy matrix and of its reciprocal, which is 1 for a stable
+    orbit.
+    """
+    with np.errstate(all="ignore"):
+        size = np.abs(nu + np.sqrt(nu * nu - 1))
+        size = np.maximum(size, 1 / size).max(1)
+        return (size + 1 / size) / 2
+
+
+def scatter(value: np.ndarray) -> np.ndarray:
+    """The scatter of each value of a sequence about a smooth curve, as a standard deviation.
+
+    The scatter is estimated from the differences of order ``ORDER`` of the sequence, which are small for a smooth curve and large
+    for the errors of an integration. Of the absolute differences within ``WINDOW`` members, the median is taken, which a jump of the
+    sequence does not change. For independent normal errors, this median is 0.6745 standard deviations of the differences, and their
+    variance is the central binomial coefficient of ``ORDER`` times the variance of the errors.
+    """
+    if len(value) <= ORDER:
+        return np.zeros(len(value))
+    rough = np.abs(np.diff(np.where(np.isfinite(value), value, 0.0), ORDER))
+    before = WINDOW + ORDER // 2
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(rough, (before, 2 * WINDOW + ORDER - before), mode="reflect"), 2 * WINDOW + 1)
+    return np.median(windows, axis=1) / (0.6745 * math.sqrt(math.comb(2 * ORDER, ORDER)))
+
+
 def crossings(nu: np.ndarray, jacobi: np.ndarray, pieces, stability: np.ndarray | None = None) -> list[tuple[float, str]]:
     """The bifurcations along an ordered branch, as the fractional index and the type of each, in their order along the branch.
 
     ``nu`` holds the indices of ``stability_indices``, and ``pieces`` the members that start a new piece of the branch. With
-    ``stability``, the index of each member in the catalog, a member whose largest index differs from it by more than the relative
+    ``stability``, the index of each member in the catalog, a member whose ``catalog_index`` differs from it by more than the relative
     ``AGREEMENT`` is left out, together with the crossings on both sides of it.
     """
     breaks = {int(i) for i in pieces}
     turn = np.diff(jacobi)
     trusted = np.isfinite(nu).all(1)
     if stability is not None:
-        trusted &= np.abs(np.abs(nu).max(1) - stability) <= AGREEMENT * np.abs(stability)
+        trusted &= np.abs(catalog_index(nu) - stability) <= AGREEMENT * np.abs(stability)
+    blocked = np.cumsum(~trusted)
     found = []
     for kind, (critical, _) in CRITICAL.items():
-        product = np.where(trusted, ((critical - nu[:, 0]) * (critical - nu[:, 1])).real, np.nan)
-        nearest = np.real(nu)[np.arange(len(nu)), np.argmin(np.abs(nu - critical), axis=1)]
+        # the product is real also for a complex pair of indices, and its sign changes where one index crosses the critical value
+        value = ((nu[:, 0] - critical) * (nu[:, 1] - critical)).real
+        above = value >= 0
+        # a member with the product within NOISE times its scatter of zero is on neither side
+        sided = np.flatnonzero(trusted & (np.abs(value) > NOISE * scatter(value)))
         last = -np.inf
-        for i in np.flatnonzero(product[:-1] * product[1:] < 0):
-            if i + 1 in breaks:
+        for i, j in itertools.pairwise(sided):
+            if above[i] == above[j] or blocked[i] != blocked[j] or any(k in breaks for k in range(i + 1, j + 1)):
                 continue
+            # between the two members the sign changes an odd number of times, and the place is taken from the middle change
+            changes = i + np.flatnonzero(above[i:j] != above[i + 1 : j + 1])
+            k = changes[len(changes) // 2]
+            at = round(float(k + value[k] / (value[k] - value[k + 1])), 3)
             # a run of crossings, each within MERGE members of the one before, is kept as its first crossing
-            last, previous = i, last
-            if i - previous < MERGE:
+            last, previous = int(at), last
+            if int(at) - previous < MERGE:
                 continue
-            a, b = nearest[i] - critical, nearest[i + 1] - critical
-            fraction = float(np.clip(a / (a - b), 0, 1)) if a != b else 0.5
-            near = turn[max(i - 1, 0) : i + 2]
+            near = turn[max(i - 1, 0) : j + 1]
             fold = kind == "tangent" and (near > 0).any() and (near < 0).any()
-            found.append((round(int(i) + fraction, 3), "fold" if fold else kind))
+            found.append((at, "fold" if fold else kind))
     return sorted(found)
 
 

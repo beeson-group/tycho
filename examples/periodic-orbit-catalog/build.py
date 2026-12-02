@@ -58,7 +58,7 @@ HERE = Path(__file__).resolve().parent
 INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 # the SHA-256 of the released periodic-orbit-catalog-input.tyd, set in each release as described in
 # .agents/skills/release/SKILL.md. read_input() checks the file against it if set
-INPUT_SHA256: str | None = "850de19ea26de750699300b0f610181e2af20870e0c207abd138af30a977894a"
+INPUT_SHA256: str | None = "56ce6ff090967ba9c9cff27e5ec32d16db0acc84a0f5469d2136e1b8ab70bdb6"
 NAME = "periodic-orbit-catalog"
 TITLE = "Periodic orbit catalog"
 MEMBERS = 1000

@@ -588,7 +588,14 @@ def test_the_largest_stability_index_of_the_sample_lyapunov_members_is_jpls():
     rows = pack.rows_of(json.loads((SAMPLE / "earth-moon_lyapunov_L1.json").read_text())["data"])[::8]
     mu = float(json.loads((SAMPLE / "earth-moon_lyapunov_L1.json").read_text())["system"]["mass_ratio"])
     nu = bifurcations.stability_indices(bifurcations.monodromy(rows[:, :6], rows[:, 7], mu))
-    assert np.allclose(np.abs(nu).max(axis=1), rows[:, 8], rtol=1e-3)
+    assert np.allclose(bifurcations.catalog_index(nu), rows[:, 8], rtol=1e-3)
+
+
+def test_the_catalog_index_is_one_for_a_stable_orbit_and_follows_the_largest_eigenvalue_otherwise():
+    eigenvalue = 1.5 * np.exp(0.7j)
+    pair = (eigenvalue + 1 / eigenvalue) / 2
+    nu = np.array([[0.5, -0.3], [3.0, 0.2], [0.5, -4.0], [pair, pair.conjugate()]], dtype=complex)
+    assert np.allclose(bifurcations.catalog_index(nu), [1.0, 3.0, 4.0, (1.5 + 1 / 1.5) / 2])
 
 
 def test_crossings_are_placed_by_linear_interpolation_and_named_in_order_along_the_branch():
@@ -596,8 +603,11 @@ def test_crossings_are_placed_by_linear_interpolation_and_named_in_order_along_t
     nu = np.column_stack([0.55 + s, -1.25 + s]).astype(complex)
     found = bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[])
     assert [kind for _, kind in found] == ["doubling", "tangent", "tripling"]
-    assert np.allclose([at for at, _ in found], [2.5, 4.5, 7.5], atol=1e-9)
+    # the product of both indices is interpolated, which is not linear between two members
+    assert np.allclose([at for at, _ in found], [2.5, 4.5, 7.5], atol=0.02)
     assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[5]) == [found[0], found[2]]
+    only = np.column_stack([0.55 + s, np.full(11, 0.3)]).astype(complex)
+    assert bifurcations.crossings(only, jacobi=3.0 + s, pieces=[]) == [(4.5, "tangent")]
 
 
 def test_a_tangent_crossing_at_a_turning_point_of_the_jacobi_constant_is_a_fold():
@@ -607,25 +617,65 @@ def test_a_tangent_crossing_at_a_turning_point_of_the_jacobi_constant_is_a_fold(
 
 
 def test_crossings_of_one_type_within_two_members_are_one_bifurcation():
-    nu = np.zeros((12, 2), dtype=complex)
-    nu[:, 0] = [0.9, 1.1, 0.9, 1.1, 1.2, 1.3, 1.4, 1.1, 0.9, 0.8, 0.7, 0.6]
-    assert bifurcations.crossings(nu, jacobi=np.arange(12.0), pieces=[]) == [(0.5, "tangent"), (7.5, "tangent")]
+    nu = np.zeros((40, 2), dtype=complex)
+    # one member lies below 1, with a crossing on each side of it
+    nu[:, 0] = 0.99 + 0.02 * np.abs(np.arange(40) - 20.4)
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == [(19.9, "tangent")]
+    # five members lie below 1
+    nu[:, 0] -= 0.04
+    assert bifurcations.crossings(nu, jacobi=np.arange(40.0), pieces=[]) == [(17.9, "tangent"), (22.9, "tangent")]
 
 
 def test_a_member_whose_index_disagrees_with_the_catalog_is_left_out():
     s = np.linspace(0.0, 1.0, 11)
     nu = np.column_stack([0.55 + s, np.full(11, 0.3)]).astype(complex)
-    stability = np.abs(nu).max(1)
+    stability = bifurcations.catalog_index(nu)
     stability[5] *= 1.1
     assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[], stability=stability) == []
     stability[5] /= 1.1
     assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[], stability=stability) == [(4.5, "tangent")]
 
 
+def test_an_index_that_stays_on_a_critical_value_within_the_noise_does_not_cross():
+    noise = 1e-10 * np.random.default_rng(2).standard_normal(200)
+    nu = np.column_stack([1.0 + noise, np.linspace(0.2, 0.4, 200)]).astype(complex)
+    assert (np.diff(np.sign(noise)) != 0).sum() > 50
+    assert bifurcations.crossings(nu, jacobi=np.linspace(3.0, 3.1, 200), pieces=[]) == []
+
+
+def test_a_slow_crossing_is_found_once_in_the_noise():
+    slow = 1.0 + 3e-10 * (np.arange(200) - 120.4) + 1e-9 * np.random.default_rng(5).standard_normal(200)
+    nu = np.column_stack([slow, np.linspace(0.2, 0.4, 200)]).astype(complex)
+    assert (np.diff(np.sign(slow - 1.0)) != 0).sum() > 1
+    found = bifurcations.crossings(nu, jacobi=np.linspace(3.0, 3.1, 200), pieces=[])
+    assert [kind for _, kind in found] == ["tangent"]
+    assert abs(found[0][0] - 120.4) < 5
+
+
+def test_the_scatter_of_a_sequence_is_its_noise_and_not_its_curvature_or_a_kink():
+    x = np.linspace(0.0, 1.0, 400)
+    smooth = np.exp(3 * x) + np.where(x > 0.5, 40 * (x - 0.5), 0.0)
+    noise = 1e-6 * np.random.default_rng(4).standard_normal(400)
+    assert bifurcations.scatter(smooth).max() < 1e-9
+    scatter = bifurcations.scatter(smooth + noise)
+    assert abs(np.median(scatter) - 1e-6) < 2e-7
+    assert scatter.min() > 5e-7
+    assert scatter.max() < 2e-6
+    assert bifurcations.scatter(np.arange(6.0)).tolist() == [0] * 6
+
+
 def test_a_complex_pair_of_indices_does_not_cross():
     s = np.linspace(0.0, 1.0, 11)
     nu = np.column_stack([s - 0.5 + 0.2j, s - 0.5 - 0.2j])
     assert bifurcations.crossings(nu, jacobi=3.0 + s, pieces=[]) == []
+
+
+def test_a_crossing_is_found_between_a_real_pair_around_the_critical_value_and_a_complex_pair():
+    # the two indices can meet, and become a complex pair, only on one side of the critical value
+    nu = np.array([[0.7, 1.3], [0.8, 1.2], [1.05 + 0.1j, 1.05 - 0.1j], [1.1 + 0.2j, 1.1 - 0.2j]])
+    found = bifurcations.crossings(nu, jacobi=np.arange(4.0), pieces=[])
+    assert [kind for _, kind in found] == ["tangent"]
+    assert 1 < found[0][0] < 2
 
 
 def test_a_bifurcation_is_placed_among_the_kept_members_of_its_piece():

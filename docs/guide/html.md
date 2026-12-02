@@ -77,13 +77,23 @@ A click or a drag on the colorbar sets the input to the value under the pointer,
 The marker on such a colorbar shows the value of the input.
 With the colorbar focused, the arrow keys move the input by one stop, PageUp and PageDown by ten, and Home and End to the ends.
 
+A parameter panel plots one parameter of the members of trajectory sets against another, with one point for each member.
+The marker, a dot in a ring on a crosshair, shows the current member, i.e. the member that a shared parameter input shows.
+A click or a drag near a member makes it the current member, as a slider over this input does.
+With a mouse, the values of the member under the pointer are written beside it.
+A drag that starts away from the members, or a drag with the middle button, moves the view, and the wheel, a pinch, or a drag with the right button zooms it.
+Over the numbers of an axis, the wheel zooms this axis alone.
+With the plot focused, the arrow keys go to the next and to the previous member, `+` and `-` zoom, and `0` resets the view.
+The menus `x` and `y` in the header of the panel pick the parameter of an axis, when the scene gives the axis by a choice.
+A panel that is too small for the numbers of the ticks and the titles of the axes plots the members without them.
+
 The keys below act while the viewer element has the keyboard focus, also on one of its tabs or buttons, unless the control takes the key itself, as a button takes Space.
 In a text field or a select, every key is left to the field.
 
 - Space or `k` plays and pauses.
 - The right and left arrows move by one frame index and pause, or by ten with Shift.
 - Home or `0` goes to frame index 0, and `1` to `9` go to as many tenths of the loop.
-- `f` resets the view of every panel: a panel whose camera has keyframes follows them again, and any other panel is fitted to what it draws.
+- `f` resets the view of every panel: a panel whose camera has keyframes follows them again, a parameter panel shows every member, and any other panel is fitted to what it draws.
 - The up and down arrows move the first slider over a shared input by one stop, or ten with Shift.
 - In a panel with a 3d camera, `x`, `y`, and `z` show the view from the positive side of that axis, and from the negative side with Shift.
 - In a panel with a 3d camera, `.` and `,` turn the view about the camera's up axis by 15 degrees, or by 90 with Shift.

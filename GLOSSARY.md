@@ -68,7 +68,7 @@ A rule of TyCHO that is followed by default and may be argued with, as opposed t
 
 ## Current member
 
-The member of a slot whose orbit is drawn, and whose values are shown in the readouts. On the catalog page, it is the member at which the slider stands. It is told apart from a selected member.
+The member of a slot whose orbit is drawn, and whose values are shown in the readouts. On the catalog page, it is the member at which the slider stands. It is told apart from a selected member. In a layer of a parameter panel, it is the member that the input of the layer shows.
 
 ## Data container
 
@@ -193,6 +193,12 @@ Avoid "chip".
 One number per trajectory, such as the Jacobi constant of each member of a family. An input of kind parameter holds a value of a parameter, and the member whose value is nearest is shown. The built-in parameter `@index` is the number of the member in its set.
 
 Avoid "selector".
+
+## Parameter panel
+
+A declared panel in which one parameter is plotted against another, with one point for each member of its trajectory sets. A click or a drag on it makes the nearest member the current member, i.e. it sets an input of kind parameter. A parameter panel does not have a display frame, a camera, or a reference trajectory.
+
+Avoid "chart", "scatter plot", and "family plot".
 
 ## Part
 

@@ -456,11 +456,13 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         }
         // a drag of the current member stays under a frame of 60 Hz, and a step of a zoom, which paints every member again, under two
         const frame = 1000 / 60;
-        expect(Math.min(...drag, ...zoom)).toBeGreaterThan(0);
-        expect(at(drag, 0.5)).toBeLessThan(frame);
-        expect(at(drag, 0.9)).toBeLessThan(frame);
-        expect(at(zoom, 0.5)).toBeLessThan(2 * frame);
-        expect(at(zoom, 0.9)).toBeLessThan(2 * frame);
+        // a step of a drag can take less than the resolution of the clock of the page, and a step of a zoom cannot
+        expect(Math.min(...zoom)).toBeGreaterThan(0);
+        const times = `the steps of the drag took ${drag.map((t) => t.toFixed(1)).join(', ')} ms, and those of the zoom ${zoom.map((t) => t.toFixed(1)).join(', ')} ms`;
+        expect(at(drag, 0.5), times).toBeLessThan(frame);
+        expect(at(drag, 0.9), times).toBeLessThan(frame);
+        expect(at(zoom, 0.5), times).toBeLessThan(2 * frame);
+        expect(at(zoom, 0.9), times).toBeLessThan(2 * frame);
       });
     });
   }

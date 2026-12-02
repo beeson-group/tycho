@@ -205,6 +205,14 @@ describe('plotData', () => {
     expect(d.layers[1]!.sets[0]!.order).toBeNull();
     expect(Array.from(byShade(Uint8Array.of(63, 0, 63, 7, 0, 7, 63)))).toEqual([1, 4, 3, 5, 0, 2, 6]);
   });
+  it('reuses the shades, the order, and the colors of a set while its values and its colormap stay, so that a pick costs little', () => {
+    const [a, b] = [data('chart'), data('chart', { ...scene.initial, inputs: { e: 0.5 } })];
+    const [u, v] = [a.layers[0]!.sets[0]!, b.layers[0]!.sets[0]!];
+    expect([v.shade, v.order, b.layers[0]!.colors]).toEqual([u.shade, u.order, a.layers[0]!.colors]);
+    expect(v.shade).toBe(u.shade);
+    expect(v.order).toBe(u.order);
+    expect(b.layers[0]!.colors).toBe(a.layers[0]!.colors);
+  });
   it('has the same picture for another current member, and another one for other members or other colors', () => {
     const d = data('chart');
     expect(samePicture(d, data('chart'))).toBe(true);

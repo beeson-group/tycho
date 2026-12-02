@@ -10,7 +10,7 @@ import { inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { SetCache } from '../evaluate/sets.js';
 import type { ParameterPanel, Scene } from '../scene.js';
 import { colormapCss } from './colormaps.js';
-import { chosenColormap, colorScale, colormapPosition, mixHex, themed, type Theme } from './colors.js';
+import { chosenColormap, colormapPosition, mixHex, themed, type Theme } from './colors.js';
 import { colorbarLabel } from './overlay.js';
 import { FONT } from './paint.js';
 import { formatNumber } from './readouts.js';
@@ -62,7 +62,7 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
       let kept = all.filter((e) => e % step === 0);
       if (kept.length < 2) kept = all.filter((_, k) => k % step === 0);
       const plain = kept[0]! >= -4 && kept[kept.length - 1]! < 6;
-      const text = (v: number) => (plain ? v.toLocaleString('en-US', { maximumFractionDigits: 4 }) : minus(`1e${Math.round(Math.log10(v))}`));
+      const text = (v: number) => (plain ? decimalFormat(0, 4).format(v) : minus(`1e${Math.round(Math.log10(v))}`));
       return { values: kept.map((e) => 10 ** e), text };
     }
   }
@@ -91,8 +91,18 @@ export function axisTicks(log: boolean, lo: number, hi: number, count: number): 
     return { values, text: (v) => (v === 0 ? '0' : minus(v.toExponential(digits))) };
   }
   const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
-  return { values, text: (v) => minus(v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) };
+  const format = decimalFormat(decimals, decimals);
+  return { values, text: (v) => minus(format.format(v)) };
 }
+
+/** A format of numbers in English with grouped thousands, kept by its counts of decimals, since a format is slow to make. */
+function decimalFormat(least: number, most: number): Intl.NumberFormat {
+  const key = `${least} ${most}`;
+  let f = formats.get(key);
+  if (f === undefined) formats.set(key, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: least, maximumFractionDigits: most })));
+  return f;
+}
+const formats = new Map<string, Intl.NumberFormat>();
 
 /** The part of each axis that a plot shows, as fractions of the whole axis. */
 export interface PlotWindow {
@@ -227,6 +237,38 @@ export function byShade(shade: Uint8Array): Uint32Array {
 }
 
 /** What the parameter panel `panel` plots in a shown panel: its axes, and the members, the colors, and the current member of each layer. */
+/** The least and the greatest of some values, kept while the array of the values is. */
+function extentOf(values: ArrayLike<number>): readonly [number, number] {
+  let e = extents.get(values);
+  if (e === undefined) {
+    let [lo, hi] = [Infinity, -Infinity];
+    for (let i = 0; i < values.length; i++) {
+      if (values[i]! < lo) lo = values[i]!;
+      if (values[i]! > hi) hi = values[i]!;
+    }
+    extents.set(values, (e = [lo, hi]));
+  }
+  return e;
+}
+const extents = new WeakMap<ArrayLike<number>, readonly [number, number]>();
+
+/**
+ * The shade of each member over the range of a colormap, the extent of the values by default, and the members in the order of their
+ * shades. They are kept while the array of the values and the range are, since a pick asks for them again at every move.
+ */
+function shadesOf(values: ArrayLike<number>, given: readonly [number, number] | undefined): { shade: Uint8Array; order: Uint32Array } {
+  const range = given ?? extentOf(values);
+  const kept = shadings.get(values);
+  if (kept !== undefined && kept.range[0] === range[0] && kept.range[1] === range[1]) return kept;
+  const shade = Uint8Array.from(values, (v) => Math.round(colormapPosition(v, range) * (SHADES - 1)));
+  const made = { range, shade, order: byShade(shade) };
+  shadings.set(values, made);
+  return made;
+}
+const shadings = new WeakMap<ArrayLike<number>, { range: readonly [number, number]; shade: Uint8Array; order: Uint32Array }>();
+/** The colors of the shades of a colormap, by its name and its truncation. */
+const shadeColors = new Map<string, string[]>();
+
 export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCache, theme: Theme): PlotData {
   const p = plotted(scope, panel, sets);
   const first = p.layers.find((l) => l.sets.length > 0)?.sets[0]!.set.id;
@@ -235,11 +277,8 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     let [lo, hi] = [Infinity, -Infinity];
     for (const l of p.layers) {
       for (const s of l.sets) {
-        const v = s[key];
-        for (let i = 0; i < v.length; i++) {
-          if (v[i]! < lo) lo = v[i]!;
-          if (v[i]! > hi) hi = v[i]!;
-        }
+        const [a, b] = extentOf(s[key]);
+        [lo, hi] = [Math.min(lo, a), Math.max(hi, b)];
       }
     }
     if (!(lo <= hi)) [lo, hi] = a.log ? [1, 10] : [0, 1];
@@ -259,7 +298,9 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
     if (mapped !== null) {
       const id = chosenColormap(mapped.colormap, choice);
       const [from, to] = mapped.truncate ?? [0, 1];
-      colors = Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
+      const key = `${id} ${from} ${to}`;
+      colors = shadeColors.get(key) ?? Array.from({ length: SHADES }, (_, k) => colormapCss(id, from + (k / (SHADES - 1)) * (to - from)));
+      shadeColors.set(key, colors);
     }
     const value = input === null ? null : inputValue(scope, input);
     return {
@@ -268,13 +309,9 @@ export function plotData(scope: PanelScope, panel: ParameterPanel, sets: SetCach
       line: l.layer.line ?? true,
       colors,
       sets: l.sets.map((s): PlotSet => {
-        let shade: Uint8Array | null = null;
-        if (mapped !== null) {
-          const scale = colorScale(mapped, s.set, choice);
-          shade = Uint8Array.from(scale.values, (v) => Math.round(colormapPosition(v, scale.range) * (SHADES - 1)));
-        }
+        const shaded = mapped === null ? null : shadesOf(s.set.parameter(mapped.parameter, 'panel'), mapped.range);
         const values = parameter === null ? null : s.set.parameter(parameter);
-        return { id: s.set.id, x: s.x, y: s.y, current: s.current, shade, order: shade === null ? null : byShade(shade), values };
+        return { id: s.set.id, x: s.x, y: s.y, current: s.current, shade: shaded?.shade ?? null, order: shaded?.order ?? null, values };
       }),
     };
   });
@@ -296,7 +333,10 @@ export function samePicture(a: PlotData | null, b: PlotData | null): boolean {
   const axis = (u: PlotAxis, v: PlotAxis) => u.parameter === v.parameter && u.title === v.title && u.log === v.log && u.lo === v.lo && u.hi === v.hi;
   const set = (u: PlotSet, v: PlotSet) => array(u.x, v.x) && array(u.y, v.y) && array(u.shade, v.shade);
   const layer = (u: PlotLayer, v: PlotLayer) =>
-    u.line === v.line && u.colors.join() === v.colors.join() && u.sets.length === v.sets.length && u.sets.every((s, k) => set(s, v.sets[k]!));
+    u.line === v.line &&
+    (u.colors === v.colors || u.colors.join() === v.colors.join()) &&
+    u.sets.length === v.sets.length &&
+    u.sets.every((s, k) => set(s, v.sets[k]!));
   return axis(a.x, b.x) && axis(a.y, b.y) && a.layers.length === b.layers.length && a.layers.every((l, k) => layer(l, b.layers[k]!));
 }
 
@@ -672,7 +712,15 @@ export class ParameterPlot {
     const [ax, ay] = [axis(data.x, this.window.x), axis(data.y, this.window.y)];
     const px = (v: number) => box.left + ax.place(v) * (box.right - box.left);
     const py = (v: number) => box.bottom - ay.place(v) * (box.bottom - box.top);
-    this.places = data.layers.flatMap((layer) => layer.sets.map((set) => ({ px: Float32Array.from(set.x, px), py: Float32Array.from(set.y, py) })));
+    // a place is affine in the value, or in its logarithm on a logarithmic axis, hence it is found from the places of two values
+    const placed = (values: ArrayLike<number>, log: boolean, place: (v: number) => number) => {
+      const [v0, v1] = log ? [1, 10] : [0, 1];
+      const [at, by] = [place(v0), place(v1) - place(v0)];
+      const out = new Float32Array(values.length);
+      for (let i = 0; i < values.length; i++) out[i] = at + by * (log ? Math.log10(values[i]!) : values[i]!);
+      return out;
+    };
+    this.places = data.layers.flatMap((layer) => layer.sets.map((set) => ({ px: placed(set.x, data.x.log, px), py: placed(set.y, data.y.log, py) })));
     const g = c.getContext('2d');
     if (g === null) return;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);

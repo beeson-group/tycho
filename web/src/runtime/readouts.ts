@@ -59,16 +59,26 @@ function formatPart(x: number, p: NumberFormat): string {
 export function sliderStops(scope: PanelScope, sets: SetCache, control: Extract<Control, { kind: 'slider' }>): number[] {
   const sel = inputDef(scope.scene, control.input);
   if (sel?.kind !== 'parameter' || sel.parameter === undefined || control.domain === undefined) return [];
-  const values: number[] = [];
+  const arrays: ArrayLike<number>[] = [];
   for (const id of querySets(scope, control.domain)) {
     const set = sets.get(id);
-    if (!set.hasParameter(sel.parameter)) continue;
-    const p = set.parameter(sel.parameter, 'control');
-    for (let t = 0; t < p.length; t++) values.push(p[t]!);
+    if (set.hasParameter(sel.parameter)) arrays.push(set.parameter(sel.parameter, 'control'));
   }
+  // the stops are kept while the arrays are, since a move of the slider asks for them again
+  let kept = stopsKept.get(sets);
+  if (kept === undefined) stopsKept.set(sets, (kept = new Map()));
+  const last = kept.get(sel.parameter);
+  if (last !== undefined && last.arrays.length === arrays.length && last.arrays.every((a, i) => a === arrays[i])) return last.stops;
+  const values: number[] = [];
+  for (const p of arrays) for (let t = 0; t < p.length; t++) values.push(p[t]!);
   values.sort((a, b) => a - b);
-  return values.filter((v, i) => i === 0 || v !== values[i - 1]);
+  const stops = values.filter((v, i) => i === 0 || v !== values[i - 1]);
+  kept.set(sel.parameter, { arrays, stops });
+  return stops;
 }
+
+/** The last stops of each parameter, with the arrays of values that they were found from, by cache of trajectory sets. */
+const stopsKept = new WeakMap<SetCache, Map<string, { arrays: ArrayLike<number>[]; stops: number[] }>>();
 
 /** The index of the stop nearest a value, the lowest index winning a tie, or -1 when `stops` is empty. */
 export function nearestStop(stops: readonly number[], value: number): number {

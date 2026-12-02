@@ -381,15 +381,15 @@ describe('a slot', () => {
     expect(() => slot.choose({ system: 'pluto-charon' })).toThrow(/does not have a system/);
   });
 
-  it('selects the member in the middle of a new branch, and the nearest member that a filter leaves', () => {
+  it('makes the member in the middle of a new branch current, and the nearest member that a filter leaves', () => {
     const slot = new Slot(catalog(), { system: 'earth-moon', family: 'halo' });
     expect([slot.member, slot.position, Array.from(slot.members)]).toEqual([1, 1, [0, 1, 2]]);
     const stability = slot.branch.stability;
     slot.filter({ stability: [stability[1]! + 1, null] as unknown as number[] });
     expect(Array.from(slot.members)).toEqual([0, 2]);
     expect([slot.member, slot.position]).toEqual([0, 0]);
-    expect(slot.select(2)).toBe(2);
-    expect(slot.select(1)).toBe(0);
+    expect(slot.pick(2)).toBe(2);
+    expect(slot.pick(1)).toBe(0);
     slot.filter({ stability: [1e9, 2e9] });
     expect([Array.from(slot.members), slot.member]).toEqual([[], 0]);
     slot.filter({});

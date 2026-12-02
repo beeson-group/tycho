@@ -14,8 +14,8 @@ const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef3
 
 /**
  * The parameters of a member that the page shows. Each has its short label for a menu, a readout, or a column, its long label for
- * an axis, a filter, or a range, and its unit. The title of its axis is given where it differs from the long label, and the title
- * of the colorbar for its logarithm where it is colored by one.
+ * an axis or a filter, and its unit. The title of its axis is given where it differs from the long label. The title of its colorbar
+ * is given where it differs from the short label, and for its logarithm where it is colored by one.
  */
 const PARAMETER = {
   jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
@@ -26,6 +26,7 @@ const PARAMETER = {
     log: true,
     unit: () => '',
     axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+    bar: 'Stability index',
     logarithm: 'log₁₀ stability index',
   },
   x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
@@ -35,14 +36,15 @@ const PARAMETER = {
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with PyDyLAN past an end of JPL's family.",
-  members: 'The selected members as CSV, or every member in the table when none is selected.',
+  members: 'The initial conditions of the selected members, or of every member in the table when none is selected.',
+  states: 'The states along one period of the orbit of the current member, the member on the slider.',
   kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
   added: "The members computed with PyDyLAN past the ends of JPL's family, before the thinning.",
   pieces: 'A piece is a stretch of the family between two gaps.',
 };
 const CHART =
-  'One parameter of the members against another. A click selects the nearest member, and the arrow keys step through the members. ' +
+  'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
   'The wheel, a pinch, and the keys + and - zoom. A drag away from the members moves the view, and a double click or the key 0 resets it.';
 // the margin around the values on each axis of the parameter panel, as a fraction of the axis, and the smallest part of an axis
 // that a zoom shows
@@ -156,7 +158,7 @@ const view = {
   theme: darkScheme.matches ? 'dark' : 'light',
 };
 
-/** The family that is shown, with its filters and its selected member. */
+/** The family that is shown, with its filters and its current member. */
 const slot = new Slot(catalog, {
   system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
   family: 'halo',
@@ -164,8 +166,8 @@ const slot = new Slot(catalog, {
   branch: 'N',
 });
 
-/** What is drawn of the family: the checked members, the propagated orbits, and the places of the previewed members. */
-const drawn = { checked: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
+/** What is drawn of the family: the selected members, the propagated orbits, and the places of the previewed members. */
+const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -191,7 +193,7 @@ function coloring() {
   return {
     value: (i) => f(slot.branch.value(parameter, i)),
     range: [f(lo), hi > lo ? f(hi) : f(lo) + 1],
-    label: log ? PARAMETER[parameter].logarithm : titled(parameter, u, 'long'),
+    label: log ? PARAMETER[parameter].logarithm : titled(parameter, u, 'bar' in PARAMETER[parameter] ? 'bar' : 'name'),
   };
 }
 
@@ -234,7 +236,7 @@ function packSet(name, orbits, length) {
   return { [`${name}/offsets`]: offsets, [`${name}/positions`]: { data: positions, shape: [total, 3] }, [`${name}/time`]: time };
 }
 
-/** The distance of every previewed member from the selected one, counted in filtered members, by which the neighbors of the selection are lit. */
+/** The distance of every previewed member from the current one, counted in filtered members, by which the neighbors of the current member are lit. */
 function offsetArrays() {
   const at = slot.position;
   return { 'family/offset': Float64Array.from(drawn.positions, (p) => p - at) };
@@ -245,7 +247,7 @@ function familyArrays(length) {
   drawn.positions = members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
   const indices = members.length > 0 ? Array.from(drawn.positions, (p) => members[p]) : [slot.member];
   const arrays = { ...packSet('family', indices.map(faintOrbit), length), 'family/value': Float64Array.from(indices, coloring().value), ...offsetArrays() };
-  if (drawn.checked.size > 0) Object.assign(arrays, packSet('checked', [...drawn.checked].map(faintOrbit), length));
+  if (drawn.selected.size > 0) Object.assign(arrays, packSet('selected', [...drawn.selected].map(faintOrbit), length));
   return arrays;
 }
 
@@ -294,7 +296,7 @@ function camerasAbove(arrays, length) {
   const { mass_ratio: mu, L } = system();
   const xy = [(1 - mu) * length, 0];
   if (slot.record.libr !== null) xy.push(L[slot.record.libr - 1][0] * length, L[slot.record.libr - 1][1] * length);
-  for (const name of ['family', 'checked', 'orbit']) {
+  for (const name of ['family', 'selected', 'orbit']) {
     const p = arrays[`${name}/positions`]?.data ?? [];
     for (let k = 0; k < p.length; k += 3) xy.push(p[k], p[k + 1]);
   }
@@ -344,7 +346,7 @@ function sceneOf(arrays) {
   const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
-    ...(drawn.checked.size > 0 ? { checked: set('checked', drawn.checked.size) } : {}),
+    ...(drawn.selected.size > 0 ? { selected: set('selected', drawn.selected.size) } : {}),
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
     surfaces: { frame: 'rotating', trajectories: 6, offsets: 'surfaces/offsets', positions: 'surfaces/positions' },
   };
@@ -358,7 +360,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(drawn.checked.size > 0 ? [{ kind: 'trajectories', sets: { set: 'checked' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
+    ...(drawn.selected.size > 0 ? [{ kind: 'trajectories', sets: { set: 'selected' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
     {
       kind: 'trajectories',
       sets: { set: 'orbit' },
@@ -398,7 +400,7 @@ function sceneOf(arrays) {
       ),
     },
     trajectory_sets: sets,
-    // near lights the selected member and its neighbors along the family, and member makes the colorbar a slider over the coloring value
+    // near lights the current member and its neighbors along the family, and member makes the colorbar a slider over the coloring value
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
@@ -409,7 +411,6 @@ function sceneOf(arrays) {
       'inertial-primary': panel(`inertial, ${primary}`, 'inertial-primary', true),
       'inertial-secondary': panel(`inertial, ${secondary}`, 'inertial-secondary', true),
     },
-    controls: [{ kind: 'playback' }],
     readouts: [{ place: 'caption', parts: ['t = ', { channel: 'time', factor: u.time, digits: 4 }, ` ${u.timeUnit}`] }],
     initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
   };
@@ -450,6 +451,7 @@ async function flush() {
     say(error.message);
   }
   drawChart();
+  syncPlay();
   stale.busy = false;
   if (stale.level > 0) mark(0);
   else rest();
@@ -669,38 +671,90 @@ function buildSettings() {
   return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
 }
 
+// the steps of the slider of a filter along its scale, and the bars of its histogram
+const STEPS = 1000;
+const BINS = 40;
+
+/**
+ * A filter of each parameter: a field for its lowest value, a slider with two thumbs under a histogram of the members, and a field
+ * for its highest value. A thumb at an end of its slider leaves its bound open.
+ */
 function buildFilters() {
   ui.filters = {};
   const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
-    const bound = (word, side) =>
+    const named = (word) => ({ name: `${parameter}-${word}`, 'aria-label': `${PARAMETER[parameter].long}, ${word}` });
+    const field = (word, side) =>
       el('input', {
-        type: 'number',
-        step: 'any',
-        inputmode: 'decimal',
-        name: `${parameter}-${word}`,
-        'aria-label': `${PARAMETER[parameter].long}, ${word}`,
-        oninput: (event) => bounded(parameter, side, event.target.value),
+        type: 'text',
+        autocomplete: 'off',
+        ...named(word),
+        onchange: (event) => bounded(parameter, side, event.target.value),
+        onkeydown: (event) => {
+          const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+          if (by === undefined) return;
+          event.preventDefault();
+          stepped(parameter, side, by);
+        },
       });
-    const made = { label: el('span', { class: 'name' }), low: bound('lowest', 0), high: bound('highest', 1) };
+    const thumb = (word, side) =>
+      el('input', {
+        type: 'range',
+        min: '0',
+        max: String(STEPS),
+        step: '1',
+        ...named(`${word}-slider`),
+        oninput: (event) => slid(parameter, side, Number(event.target.value)),
+      });
+    const made = {
+      label: el('span', { class: 'name' }),
+      low: field('lowest', 0),
+      high: field('highest', 1),
+      thumbs: [thumb('lowest', 0), thumb('highest', 1)],
+      fill: el('span', { class: 'fill' }),
+      bars: Array.from({ length: BINS }, () => el('i')),
+    };
     ui.filters[parameter] = made;
-    return el('div', { class: 'range' }, made.label, made.low, made.high);
+    const slider = el('div', { class: 'dual' }, el('span', { class: 'rail' }), made.fill, made.thumbs);
+    return el(
+      'div',
+      { class: 'range' },
+      made.label,
+      made.low,
+      el('div', { class: 'between' }, el('div', { class: 'bins', 'aria-hidden': 'true' }, made.bars), slider),
+      made.high,
+    );
   });
   ui.count = el('span', { class: 'count' });
-  const clear = el('button', {
-    type: 'button',
-    name: 'clear',
-    text: 'Clear',
-    onclick: () => {
-      for (const f of Object.values(ui.filters)) f.low.value = f.high.value = '';
-      filtered({});
-    },
-  });
+  const clear = el('button', { type: 'button', name: 'clear', text: 'Clear', onclick: () => filtered({}) });
   // the filters are closed at first. their count and their button keep their places while the filters are closed
   const ranges = el('div', { id: 'ranges' }, rows);
   const shown = (open) => (ui.count.style.visibility = clear.style.visibility = open ? '' : 'hidden');
   const head = el('header', {}, el('h2', {}, disclosure('filters', 'Filters', ranges, shown)), ui.count, clear);
   shown(false);
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
+}
+
+/** The button that plays and pauses the clock of the viewer, which is without its Playback capsule. */
+function buildPlay() {
+  ui.play = el('button', {
+    type: 'button',
+    name: 'play',
+    onclick: () => {
+      if (viewer.playing) viewer.pause();
+      else viewer.play();
+      syncPlay();
+    },
+  });
+  syncPlay();
+  return ui.play;
+}
+
+function syncPlay() {
+  const word = viewer?.playing ? 'Pause' : 'Play';
+  if (ui.play.title === word) return;
+  ui.play.title = word;
+  ui.play.setAttribute('aria-label', word);
+  ui.play.replaceChildren(tycho.icon(viewer?.playing ? 'pause' : 'play'));
 }
 
 function buildMember() {
@@ -744,7 +798,7 @@ function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    drawn.checked.clear();
+    drawn.selected.clear();
     drawn.faint.clear();
     drawn.bold = null;
     drawn.extents = {};
@@ -756,26 +810,60 @@ function moved(wish) {
   mark(FIT);
 }
 
+/** The scale of a filter, along which its slider and its histogram run, and the factor of the units shown. */
+function filterScale(parameter) {
+  const [lo, hi] = extentOf(parameter);
+  return { ...scaleOf(parameter, lo, hi), factor: PARAMETER[parameter].factor?.(unit()) ?? 1 };
+}
+
+/** A bound of a filter becomes `value`, or open without one. The other bound is opened when it would lie on the wrong side of `value`. */
+function setBound(parameter, side, value) {
+  const range = [...(slot.ranges[parameter] ?? [undefined, undefined])];
+  range[side] = value;
+  if (range[0] > range[1]) range[1 - side] = undefined;
+  filtered({ ...slot.ranges, [parameter]: range });
+}
+
 /**
- * A bound of a filter was edited. Only this bound changes. The other bounds stay as they are in `slot.ranges`, since they are shown
+ * A field of a filter was edited. Only this bound changes. The other bounds stay as they are in `slot.ranges`, since they are shown
  * rounded in their fields, and in the units shown.
  */
 function bounded(parameter, side, text) {
-  const factor = PARAMETER[parameter].factor?.(unit()) ?? 1;
-  const range = [...(slot.ranges[parameter] ?? [undefined, undefined])];
-  range[side] = text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text) / factor;
-  filtered({ ...slot.ranges, [parameter]: range });
+  const value = Number(text);
+  setBound(parameter, side, text.trim() === '' || !Number.isFinite(value) ? undefined : value / filterScale(parameter).factor);
+}
+
+/** A thumb of a filter was moved to `at` of the STEPS of its slider. The bound is a round number in the units shown. */
+function slid(parameter, side, at) {
+  const { lo, hi, log, from, to, factor } = filterScale(parameter);
+  const other = slot.ranges[parameter]?.[1 - side];
+  const limit = other === undefined ? (side ? 0 : STEPS) : Math.round(to(Math.min(Math.max(other, lo), hi)) * STEPS);
+  const step = side ? Math.max(at, limit) : Math.min(at, limit);
+  const digits = log ? 3 : Math.max(1, 4 + Math.floor(Math.log10(Math.max(Math.abs(lo), Math.abs(hi)) / (hi - lo || 1))));
+  const round = Number((from(step / STEPS) * factor).toPrecision(digits)) / factor;
+  // a thumb that is pushed against the other one stops at its bound
+  const value = other === undefined ? round : side ? Math.max(round, other) : Math.min(round, other);
+  setBound(parameter, side, step === (side ? STEPS : 0) ? undefined : value);
+}
+
+/** The arrow keys of a field move its bound by ten steps of its slider. */
+function stepped(parameter, side, by) {
+  const { lo, hi, to } = filterScale(parameter);
+  const value = slot.ranges[parameter]?.[side] ?? (side ? hi : lo);
+  const at = Math.round(to(Math.min(Math.max(value, lo), hi)) * STEPS) + 10 * by;
+  slid(parameter, side, Math.min(Math.max(at, 0), STEPS));
 }
 
 function filtered(ranges) {
   slot.filter(ranges);
-  for (const i of [...drawn.checked]) if (!slot.members.includes(i)) drawn.checked.delete(i);
-  syncSelection();
+  syncFilters();
+  for (const i of [...drawn.selected]) if (!slot.members.includes(i)) drawn.selected.delete(i);
+  syncMember();
   syncTable(true);
   mark(SCENE);
 }
 
-/** Selects the filtered member whose coloring value is nearest to the value given on the colorbar, and keeps the selection on a tie. */
+/** Makes the filtered member whose coloring value is nearest to the value given on the colorbar current, and keeps the current member on a tie. */
 function pickedOnBar(event) {
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
@@ -785,11 +873,11 @@ function pickedOnBar(event) {
   picked(best);
 }
 
-/** A member was selected, by the slider, in the table, in the parameter panel, or on the colorbar. */
+/** A member was made current, by the slider, in the table, in the parameter panel, or on the colorbar. */
 function picked(i) {
   if (i === undefined) return;
-  slot.select(i);
-  syncSelection();
+  slot.pick(i);
+  syncMember();
   syncTable(false);
   mark(ORBIT);
 }
@@ -820,19 +908,43 @@ function syncChoice() {
   );
   const u = unit();
   for (const [parameter, f] of Object.entries(ui.filters)) {
-    const factor = PARAMETER[parameter].factor?.(u) ?? 1;
-    const [lo, hi] = extentOf(parameter);
+    const { lo, hi, to, factor } = filterScale(parameter);
     f.label.textContent = titled(parameter, u, 'long');
     f.low.placeholder = show(lo * factor, 5);
     f.high.placeholder = show(hi * factor, 5);
-    const range = slot.ranges[parameter] ?? [];
-    f.low.value = typeof range[0] === 'number' ? show(range[0] * factor, 8) : '';
-    f.high.value = typeof range[1] === 'number' ? show(range[1] * factor, 8) : '';
+    // the decimal keypad of a phone is without a minus sign
+    for (const field of [f.low, f.high]) field.setAttribute('inputmode', lo < 0 ? 'text' : 'decimal');
+    // the bars count the members of the branch along the scale of the slider, and their heights follow the square root of the count
+    const counts = new Array(BINS).fill(0);
+    for (let i = 0; i < slot.branch.count; i++) counts[Math.min(BINS - 1, Math.floor(to(slot.branch.value(parameter, i)) * BINS))]++;
+    const most = Math.max(...counts);
+    f.bars.forEach((bar, k) => (bar.style.height = counts[k] === 0 ? '0' : `${Math.max(8, 100 * Math.sqrt(counts[k] / most))}%`));
+    for (const thumb of f.thumbs) thumb.disabled = !(hi > lo);
   }
-  syncSelection();
+  syncFilters();
+  syncMember();
 }
 
-function syncSelection() {
+/** Writes the bounds of the filters into their fields, their thumbs, and their histograms. */
+function syncFilters() {
+  for (const [parameter, f] of Object.entries(ui.filters)) {
+    const { lo, hi, to, factor } = filterScale(parameter);
+    const range = slot.ranges[parameter] ?? [];
+    const at = range.map((v) => (typeof v === 'number' ? to(Math.min(Math.max(v, lo), hi)) : undefined));
+    const [from, until] = [at[0] ?? 0, at[1] ?? 1];
+    f.low.value = typeof range[0] === 'number' ? show(range[0] * factor, 8) : '';
+    f.high.value = typeof range[1] === 'number' ? show(range[1] * factor, 8) : '';
+    f.thumbs[0].value = String(Math.round(from * STEPS));
+    f.thumbs[1].value = String(Math.round(until * STEPS));
+    // the thumb of the lowest value is over the other one where both are at the upper end, so that it can be moved back
+    f.thumbs[0].style.zIndex = from > 0.5 ? '2' : '';
+    f.fill.style.left = `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${from})`;
+    f.fill.style.width = `calc((100% - var(--thumb)) * ${Math.max(until - from, 0)})`;
+    f.bars.forEach((bar, k) => bar.classList.toggle('in', (k + 1) / BINS > from && k / BINS < until));
+  }
+}
+
+function syncMember() {
   const u = unit();
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
@@ -887,7 +999,7 @@ function buildChart() {
   };
   /** A place on the canvas as fractions of the plot, from its left and from its bottom. */
   const fractions = ([x, y]) => [(x - ui.plot.left) / (ui.plot.right - ui.plot.left), (ui.plot.bottom - y) / (ui.plot.bottom - ui.plot.top)];
-  /** Selects the member in the plot that is nearest to the pointer, when one is near, and returns whether one was. */
+  /** Makes the member in the plot that is nearest to the pointer current, when one is near, and returns whether one was. */
   const pick = (event) => {
     const [x, y] = place(event);
     const { members, px, py } = ui.hits ?? { members: [] };
@@ -901,7 +1013,7 @@ function buildChart() {
     picked(best.i);
     return true;
   };
-  // a pointer that goes down near a member selects members while it is held. a pointer that goes down elsewhere moves the view,
+  // a pointer that goes down near a member moves the current member while it is held. a pointer that goes down elsewhere moves the view,
   // and two pointers zoom and move the view
   const held = new Map();
   let selecting = false;
@@ -1117,7 +1229,7 @@ function drawChart() {
   });
   g.strokeStyle = ink;
   g.lineWidth = 1.5;
-  for (const i of drawn.checked) {
+  for (const i of drawn.selected) {
     const [x, y] = at(i);
     g.strokeRect(x - 4.5, y - 4.5, 9, 9);
   }
@@ -1226,13 +1338,9 @@ function buildTable() {
     URL.revokeObjectURL(link.href);
   };
   const stem = () => slot.record.key.replaceAll('/', '-');
+  // each file has its info icon, so that an icon between two buttons is read with the button before it
   const button = (name, text, onclick, tip) =>
-    el(
-      'span',
-      { class: 'action' },
-      el('button', { type: 'button', name, onclick }, tycho.icon('download'), el('span', { text })),
-      tip ? info(tip, text) : null,
-    );
+    el('span', { class: 'action' }, el('button', { type: 'button', name, onclick }, tycho.icon('download'), el('span', { text })), info(tip, text));
   // the table is closed at first, so that a scroll of the page is not caught by the scroll of its rows
   const title = el(
     'h2',
@@ -1251,14 +1359,17 @@ function buildTable() {
         'download-members',
         'Initial conditions (CSV)',
         () => {
-          const indices = drawn.checked.size > 0 ? [...drawn.checked].sort((a, b) => a - b) : slot.members;
+          const indices = drawn.selected.size > 0 ? [...drawn.selected].sort((a, b) => a - b) : slot.members;
           download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
         },
         TIP.members,
       ),
-      button('download-states', 'Selected orbit (CSV)', () => {
-        download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit()));
-      }),
+      button(
+        'download-states',
+        'Current orbit (CSV)',
+        () => download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit())),
+        TIP.states,
+      ),
     ),
     ui.scroller,
   );
@@ -1294,8 +1405,8 @@ function syncTable(reorder) {
       }),
     );
   }
-  ui.tableCount.textContent = `${drawn.checked.size}/${ui.order.length} selected`;
-  // the rows are written first, since the table cannot be scrolled to the selected member before it has its height
+  ui.tableCount.textContent = `${drawn.selected.size}/${ui.order.length} selected`;
+  // the rows are written first, since the table cannot be scrolled to the current member before it has its height
   renderRows();
   const at = ui.order.indexOf(slot.member);
   const height = rowHeight();
@@ -1322,11 +1433,11 @@ function renderRows() {
     const m = branch.member(i);
     const check = el('input', {
       type: 'checkbox',
-      checked: drawn.checked.has(i),
+      checked: drawn.selected.has(i),
       'aria-label': `Show member ${i + 1} in the viewer`,
       onchange: () => {
-        if (check.checked) drawn.checked.add(i);
-        else drawn.checked.delete(i);
+        if (check.checked) drawn.selected.add(i);
+        else drawn.selected.delete(i);
         syncTable(false);
         mark(SCENE);
       },
@@ -1335,8 +1446,8 @@ function renderRows() {
       el(
         'tr',
         {
-          class: i === slot.member ? 'selected' : '',
-          'aria-selected': String(i === slot.member),
+          class: i === slot.member ? 'current' : '',
+          'aria-current': String(i === slot.member),
           'data-member': String(i),
           onclick: (event) => event.target !== check && picked(i),
         },
@@ -1476,6 +1587,7 @@ function makeViewer() {
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;
+  if (ui.play) syncPlay();
   return made;
 }
 
@@ -1485,7 +1597,7 @@ document.body.append(
     'main',
     { id: 'first' },
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
-    el('div', { id: 'stage' }, makeViewer()),
+    el('div', { id: 'stage' }, makeViewer(), buildPlay()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
   ),
   buildTable(),

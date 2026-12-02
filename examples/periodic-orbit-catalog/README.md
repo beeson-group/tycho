@@ -17,7 +17,7 @@ The catalog is read from a TyCHO data container. `build.py` writes this containe
   const catalog = new Catalog(await tycho.Container.parse(bytes));
   const slot = new Slot(catalog, { system: 'earth-moon', family: 'halo', libr: 1, branch: 'N' });
   slot.filter({ period: [2, 3] });
-  slot.select(slot.members[0]);
+  slot.pick(slot.members[0]);
   const { time, states } = slot.branch.orbit(slot.member, { maxSamples: 512 });
 </script>
 ```
@@ -32,7 +32,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | --- | --- |
 | `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. A branch that is the mirror image of another branch is computed from it at its first use. |
 | `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
-| `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, selected with `select(i)`, and previewed with `spread(count)`. |
+| `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
 | `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
@@ -64,7 +64,7 @@ The number of samples of `propagate` is the number of accepted steps plus one, r
 
 With another number $n$ of samples, sample $j$ lies at the step position $j s / (n - 1)$, where $s$ is the number of steps. The whole part of the position is a step, and its fraction is the place inside this step. Such a sample is computed with the dense output of the pair, which is of order 4. The last sample is always the state at the end of the last step.
 
-In the page, the selected orbit is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
+In the page, the orbit of the current member is drawn with 256 to 2048 samples at the default tolerance. Every orbit of the family preview is drawn with 96 to 160 samples at a tolerance of $10^{-9}$.
 
 A page that shows two orbits over the same time repeats the shorter one with `tile`, in at most 8192 samples. Each repeated revolution keeps the same samples of the period, at least 128 of them. At most 63 revolutions are therefore repeated. An orbit whose period is less than a 63rd of the time is repeated 63 times, and it then stays at its initial state in the rotating frame. The page of this example shows one orbit over its own period, without `tile`.
 

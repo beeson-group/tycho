@@ -73,7 +73,7 @@ h2 {
 
 select,
 button,
-input[type='number'] {
+input[type='text'] {
   font: inherit;
   color: inherit;
   background: var(--surface);
@@ -267,9 +267,17 @@ input[type='checkbox'] {
 
 #stage {
   grid-area: stage;
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
+}
+
+/* the button that plays the clock is in the corner of the viewer, beside the row of its View group */
+button[name='play'] {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
 }
 
 #look {
@@ -312,7 +320,8 @@ button[aria-expanded='true'] .i-chevronDown {
 }
 
 button[name='settings'],
-button[name='home'] {
+button[name='home'],
+button[name='play'] {
   display: grid;
   place-items: center;
   width: var(--control);
@@ -320,7 +329,8 @@ button[name='home'] {
 }
 
 button[name='settings'] .i,
-button[name='home'] .i {
+button[name='home'] .i,
+button[name='play'] .i {
   width: 16px;
   height: 16px;
 }
@@ -367,16 +377,149 @@ button[name='home'] .i {
   white-space: nowrap;
 }
 
-.range {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 84px;
-  align-items: center;
-  gap: 6px;
+/* A filter: its label, and below it a field, a slider with two thumbs under a histogram of the members, and a field */
+
+#filters {
+  --thumb: 16px;
 }
 
-.range input {
+@media (pointer: coarse) {
+  #filters {
+    --thumb: 24px;
+  }
+}
+
+#ranges {
+  gap: 10px;
+}
+
+.range {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  align-items: end;
+  gap: 2px 8px;
+}
+
+.range .name {
+  grid-column: 1 / -1;
+}
+
+.range input[type='text'] {
   width: 100%;
   padding: 0 6px;
+}
+
+/* the bars stand on the rail of the slider */
+.bins {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 24px;
+  margin-bottom: calc(3px - var(--control) / 2);
+  padding: 0 calc(var(--thumb) / 2);
+}
+
+.bins i {
+  flex: 1;
+  background: var(--line);
+}
+
+.bins i.in {
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.dual {
+  position: relative;
+  height: var(--control);
+}
+
+.dual .rail,
+.dual .fill {
+  position: absolute;
+  top: calc(50% - 2px);
+  height: 4px;
+  border-radius: 2px;
+}
+
+.dual .rail {
+  right: calc(var(--thumb) / 2);
+  left: calc(var(--thumb) / 2);
+  background: var(--line);
+}
+
+.dual .fill {
+  background: var(--accent);
+}
+
+/* the two sliders lie on each other, and only their thumbs take the pointer, so that a press on the rail does not move a thumb */
+.dual input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dual input:focus-visible {
+  outline: none;
+}
+
+.dual input::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+
+.dual input::-moz-range-track {
+  background: none;
+}
+
+.dual input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((var(--control) - var(--thumb)) / 2);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+  cursor: ew-resize;
+  pointer-events: auto;
+  -webkit-appearance: none;
+}
+
+.dual input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.dual input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+
+.dual input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+
+.dual input:disabled::-webkit-slider-thumb {
+  border-color: var(--dim);
+  cursor: default;
+}
+
+.dual input:disabled::-moz-range-thumb {
+  border-color: var(--dim);
+  cursor: default;
 }
 
 #member {
@@ -539,10 +682,15 @@ button[name='home'] {
   margin: 0 auto 0 4px;
 }
 
+/* a file and its info icon are closer to each other than to the next file */
 .action {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.action:not(:last-child) {
+  margin-right: 10px;
 }
 
 .scroller {
@@ -614,7 +762,7 @@ tbody tr:not(.spacer):hover {
   background: var(--surface);
 }
 
-tbody tr.selected {
+tbody tr.current {
   background: var(--surface);
   box-shadow: inset 3px 0 var(--accent);
   font-weight: 600;
@@ -765,7 +913,7 @@ tbody td button {
   }
 
   .range {
-    grid-template-columns: minmax(0, 1fr) 104px 104px;
+    grid-template-columns: 88px minmax(0, 1fr) 88px;
   }
 
   #table header {

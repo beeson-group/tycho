@@ -720,7 +720,7 @@ export class Slot {
     this.ranges = {};
     /** The indices of the members that the ranges leave, in the order of the family. */
     this.members = new Int32Array(0);
-    /** The index of the selected member in the branch. */
+    /** The index of the current member in the branch. */
     this.member = 0;
     this.choose({ system: catalog.systems[0].id, ...wish });
   }
@@ -748,7 +748,7 @@ export class Slot {
 
   /**
    * Moves the slot to the branch that fits `wish` best. A key that `wish` leaves out keeps its value where a branch with this value
-   * exists. When the branch changes, the ranges are cleared and the member in the middle of the family is selected.
+   * exists. When the branch changes, the ranges are cleared and the member in the middle of the family becomes the current member.
    *
    * @param {{system?: string, family?: string, libr?: number | null, branch?: string | null}} wish
    */
@@ -769,17 +769,17 @@ export class Slot {
   }
 
   /**
-   * Filters the members by ranges, as `Branch.filter` describes, and moves the selection to the nearest member that is left. The
-   * selection stays where it is when the ranges do not leave any member.
+   * Filters the members by ranges, as `Branch.filter` describes, and makes the nearest member that is left the current member. The
+   * current member stays when the ranges do not leave any member.
    */
   filter(ranges) {
     this.ranges = ranges;
     this.members = this.branch.filter(ranges);
-    this.select(this.member);
+    this.pick(this.member);
   }
 
-  /** Selects the member that is nearest to index `i` among the filtered members, and returns its index. */
-  select(i) {
+  /** Makes the member that is nearest to index `i` among the filtered members the current member, and returns its index. */
+  pick(i) {
     const members = this.members;
     if (members.length === 0) return this.member;
     let lo = 0;
@@ -794,7 +794,7 @@ export class Slot {
     return this.member;
   }
 
-  /** The position of the selected member among the filtered members, which a slider shows. */
+  /** The position of the current member among the filtered members, which a slider shows. */
   get position() {
     return Math.max(0, this.members.indexOf(this.member));
   }

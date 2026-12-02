@@ -59,7 +59,10 @@ const READY = `(async () => {
   };
   window.set = async (control, value) => {
     control.value = String(value);
-    control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    // a slider is read while it moves, and a field once its text is entered
+    for (const type of control.tagName === 'SELECT' ? ['change'] : control.type === 'range' ? ['input'] : ['input', 'change']) {
+      control.dispatchEvent(new Event(type, { bubbles: true }));
+    }
     await settle();
   };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
@@ -68,11 +71,11 @@ const READY = `(async () => {
     if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
     await settle();
   };
-  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts and
-  // without the settings, which are opened over the page
+  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts,
+  // without the settings, which are opened over the page, and without what is drawn of a filter: the bars and the part between the thumbs
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
-      .filter((e) => !e.closest('dd, option, .count, #settings, .marks') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -165,9 +168,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           capsules: [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('aria-label')),
         };`);
     };
-    const wide = { panels: ['rotating'], minimal: false, colored: true, colorbars: 1, capsules: ['Playback', 'View'] };
+    const wide = { panels: ['rotating'], minimal: false, colored: true, colorbars: 1, capsules: ['View'] };
     expect(await resize(1440, 900)).toEqual(wide);
-    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: ['Playback'] });
+    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: [] });
     expect(await resize(844, 390)).toEqual(wide);
     expect(await errors()).toEqual([]);
   });
@@ -230,7 +233,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const length = unit === 'km' ? lunit : 1;
             const points = [[(1 - mu) * length, 0]];
             if (slot.record.libr !== null) points.push(L[slot.record.libr - 1].map((c) => c * length));
-            for (const set of ['family', 'checked', 'orbit'])
+            for (const set of ['family', 'selected', 'orbit'])
               if (arrays[set + '/positions']) {
                 const p = arrays[set + '/positions'].data;
                 for (let k = 0; k < p.length; k += 3) points.push([p[k], p[k + 1]]);
@@ -281,7 +284,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings], [name=home])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings], [name=home], [name=play])').length,
             first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -332,7 +335,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.moved).toEqual([]);
       });
 
-      it('moves the marker of the colorbar to the member that the slider selects, and to its value in a new color', async () => {
+      it('moves the marker of the colorbar to the member that the slider makes current, and to its value in a new color', async () => {
         const bar = await run<{
           role: string | null;
           now: number;
@@ -375,7 +378,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(bar.colored[0]).toBeCloseTo(bar.colored[1]!, 12);
       });
 
-      it('selects the member nearest to a click on the colorbar, by updateArrays and without an event loop', async () => {
+      it('makes the member nearest to a click on the colorbar current, by updateArrays and without an event loop', async () => {
         const at = await run<{ x: number; y: number; member: number }>(`
           scrollTo(0, 0);
           await set(control('family'), 'halo');
@@ -408,7 +411,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(picked.shown).toBe(picked.member);
       });
 
-      it('selects more members by a drag along the colorbar than the viewer draws', async () => {
+      it('reaches more members by a drag along the colorbar than the viewer draws', async () => {
         const at = await run<{ x: number; top: number; bottom: number; members: number; drawn: number; before: number }>(`
           scrollTo(0, 0);
           await set(control('family'), 'halo');
@@ -471,7 +474,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(moved.next).toBe(4);
       });
 
-      it('selects the member under a click on the parameter panel', async () => {
+      it('makes the member under a click on the parameter panel current', async () => {
         // a member whose point has no other point within 6 pixels
         const point = await run<{ x: number; y: number; member: number } | null>(`
           const { ui, slot } = catalogPage;
@@ -491,7 +494,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { slot } = catalogPage;
           const calls = __calls.map((c) => c.name);
           await openTable();
-          const out = { member: slot.member, calls, shown: slot.members[Number(control('member').value)], row: document.querySelector('#table tr.selected')?.dataset.member };
+          const out = { member: slot.member, calls, shown: slot.members[Number(control('member').value)], row: document.querySelector('#table tr.current')?.dataset.member };
           scrollTo(0, 0);
           return out;`);
         expect(await errors()).toEqual([]);
@@ -653,7 +656,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           marks: number[];
           outside: number;
         }
-        // LOOK reads the place of the selected member on the canvas, the size of the family there, and the markers that are shown
+        // LOOK reads the place of the current member on the canvas, the size of the family there, and the markers that are shown
         await run(`
           const { ui, slot } = catalogPage;
           window.look = () => {
@@ -970,7 +973,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       it('names the source of a member that was added, and shows a member that is selected by its checkbox in the table', async () => {
-        const made = await run<{ source: string; row: string; csv: string; sets: string[]; checked: number; keys: string[]; count: string; after: string[] }>(`
+        const made = await run<{ source: string; row: string; csv: string; sets: string[]; selected: number; keys: string[]; count: string; after: string[] }>(`
           const { slot, ui } = catalogPage;
           // the sample has members of JPL only, hence one member gets the source DyLAN here
           slot.branch.source[5] = 1;
@@ -988,7 +991,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             row: row().textContent,
             csv,
             sets: Object.keys(v.scene.trajectory_sets),
-            checked: v.scene.trajectory_sets.checked?.trajectories,
+            selected: v.scene.trajectory_sets.selected?.trajectories,
             keys: Object.keys(__calls.at(-1).arrays),
             count: ui.tableCount.textContent,
           };
@@ -999,11 +1002,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(made.source).toBe('DyLAN');
         expect(made.row).toMatch(/DyLAN$/);
         expect(made.csv).toMatch(/^6,.*,DyLAN$/);
-        expect(made.sets).toContain('checked');
-        expect(made.checked).toBe(1);
-        expect(made.keys).toContain('checked/positions');
+        expect(made.sets).toContain('selected');
+        expect(made.selected).toBe(1);
+        expect(made.keys).toContain('selected/positions');
         expect(made.count).toMatch(/^1\/\d+ selected$/);
-        expect(made.after).not.toContain('checked');
+        expect(made.after).not.toContain('selected');
       });
 
       it('colors the family and the chosen orbit by the chosen parameter, with one colorbar that is titled as the parameter', async () => {
@@ -1047,7 +1050,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(c.bars).toBe(1);
           expect(c.moved).toEqual([]);
         }
-        expect(colors.map((c) => c.label.replace('log₁₀ s', 'S'))).toEqual(['Period, T [TU]', 'Stability index', 'Jacobi constant, C']);
+        expect(colors.map((c) => c.label.replace('log₁₀ s', 'S'))).toEqual(['T [TU]', 'Stability index', 'C']);
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
@@ -1133,7 +1136,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
           return out;`);
         expect(await errors()).toEqual([]);
-        expect(seen.shown).toEqual([0, 6]);
+        // a filter has two fields and the two thumbs of its slider
+        expect(seen.shown).toEqual([0, 12]);
         expect(seen.clear).toEqual(['hidden', 'visible']);
         expect(seen.counted).toEqual(['hidden', 'visible']);
         expect(seen.moved).toEqual([]);
@@ -1144,9 +1148,19 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
       });
 
-      it('closes the table at first, and opens it at the selected member, with a download icon on each file', async () => {
+      it('closes the table at first, and opens it at the current member, with a download icon and an info icon on each file', async () => {
         await open(width, height, phone);
-        const seen = await run<{ rows: number; open: number; selected: string | undefined; member: number; icons: number[]; closed: number; about: number[] }>(`
+        const seen = await run<{
+          rows: number;
+          open: number;
+          selected: string | undefined;
+          member: number;
+          icons: number[];
+          files: (string | null)[][];
+          gaps: number[][];
+          closed: number;
+          about: number[];
+        }>(`
           const { slot } = catalogPage;
           await set(control('member'), Math.floor(slot.members.length * 0.7));
           const toggle = document.querySelector('#table button[name=table]');
@@ -1156,9 +1170,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           toggle.click();
           await settle();
           out.open = rows();
-          out.selected = document.querySelector('#table tr.selected')?.dataset.member;
+          out.selected = document.querySelector('#table tr.current')?.dataset.member;
           out.about.push(about());
           out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
+          const actions = [...document.querySelectorAll('#table .action')];
+          out.files = actions.map((a) => [a.children[0].textContent, a.children[1].getAttribute('aria-label'), a.children[1].dataset.tip ? 'told' : null]);
+          // the space from a file to its info icon, and from this icon to what comes after it in the same row
+          out.gaps = actions.map((a) => {
+            const [file, icon] = [...a.children].map((e) => e.getBoundingClientRect());
+            const next = a.nextElementSibling?.getBoundingClientRect();
+            return [icon.left - file.right, next && next.top < icon.bottom ? next.left - icon.right : 1e9];
+          });
           toggle.click();
           await settle();
           out.closed = rows();
@@ -1169,6 +1191,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.open).toBeGreaterThan(0);
         expect(seen.selected).toBe(String(seen.member));
         expect(seen.icons).toEqual([1, 1]);
+        expect(seen.files).toEqual([
+          ['Initial conditions (CSV)', 'About Initial conditions (CSV)', 'told'],
+          ['Current orbit (CSV)', 'About Current orbit (CSV)', 'told'],
+        ]);
+        for (const [own, next] of seen.gaps) {
+          expect(own).toBeGreaterThanOrEqual(0);
+          expect(next! / own!).toBeGreaterThan(2);
+        }
         expect(seen.closed).toBe(0);
         expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
         expect(seen.about[2]).toBe(seen.about[0]);
@@ -1323,6 +1353,183 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             top['#title']! < top['#menus']! && top['#menus']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
           ).toBe(true);
         });
+
+      it('sets a bound of a filter from a thumb, from its field, and from the arrow keys of the field, under a histogram of the members', async () => {
+        await open(width, height, phone);
+        interface Filter {
+          low: string;
+          high: string;
+          thumbs: number[];
+          lit: number;
+          range: (number | null)[];
+          left: number;
+          inside: boolean;
+        }
+        const seen = await run<{
+          all: number;
+          bars: number[];
+          tall: number;
+          keypad: (string | null)[];
+          slid: Filter;
+          up: Filter;
+          pushed: Filter;
+          crossed: Filter;
+          cleared: Filter;
+          moved: string[];
+        }>(`
+          const { slot, ui } = catalogPage;
+          control('filters').click();
+          await settle();
+          const f = ui.filters.jacobi;
+          const read = () => {
+            const [lo, hi] = slot.ranges.jacobi ?? [];
+            return {
+              low: f.low.value,
+              high: f.high.value,
+              thumbs: f.thumbs.map((t) => Number(t.value)),
+              lit: f.bars.filter((b) => b.classList.contains('in')).length,
+              range: [lo ?? null, hi ?? null],
+              left: slot.members.length,
+              inside: Array.from(slot.members).every((i) => slot.branch.value('jacobi', i) >= (lo ?? -1e99) && slot.branch.value('jacobi', i) <= (hi ?? 1e99)),
+            };
+          };
+          const out = { all: slot.branch.count, bars: Object.values(ui.filters).map((g) => g.bars.length), tall: Math.max(...f.bars.map((b) => b.getBoundingClientRect().height)) };
+          // a phone shows its decimal keypad for a parameter without negative values, and its whole keyboard for the others
+          out.keypad = [f.low.getAttribute('inputmode')];
+          await set(control('family'), 'vertical');
+          out.keypad.push(slot.branch.extent('jacobi')[0] < 0 ? f.low.getAttribute('inputmode') : 'no negative value');
+          await set(control('family'), 'halo');
+          await set(control('branch'), 'N');
+          const before = places();
+          await set(control('jacobi-lowest-slider'), 600);
+          out.slid = read();
+          out.moved = moved(before);
+          f.low.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+          await settle();
+          out.up = read();
+          // a thumb that is pushed past the other one stops at it
+          await set(control('jacobi-highest-slider'), 100);
+          out.pushed = read();
+          // a number in a field that lies past the other bound opens the other bound
+          await set(control('jacobi-highest'), out.up.range[0] - 0.25);
+          out.crossed = read();
+          control('clear').click();
+          await settle();
+          out.cleared = read();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.bars).toEqual([40, 40, 40]);
+        expect(seen.keypad).toEqual(['decimal', 'text']);
+        expect(seen.tall).toBeGreaterThan(12);
+        expect(seen.moved).toEqual([]);
+        const { slid, up, pushed, crossed, cleared } = seen;
+        expect(slid.range[1]).toBeNull();
+        expect(slid.low).toBe(String(slid.range[0]));
+        // the thumb gives a round number, of four digits here
+        expect(slid.low.replace('.', '').length).toBeLessThanOrEqual(4);
+        expect(slid.high).toBe('');
+        expect(Math.abs(slid.thumbs[0]! - 600)).toBeLessThanOrEqual(1);
+        expect(slid.thumbs[1]).toBe(1000);
+        expect(slid.left).toBeGreaterThan(0);
+        expect(slid.left).toBeLessThan(seen.all);
+        expect(slid.lit).toBeGreaterThan(0);
+        expect(slid.lit).toBeLessThan(40);
+        expect(up.range[0]).toBeGreaterThan(slid.range[0]!);
+        expect(Math.abs(up.thumbs[0]! - 610)).toBeLessThanOrEqual(1);
+        expect(up.low).toBe(String(up.range[0]));
+        expect(pushed.range[0]).toBe(up.range[0]);
+        expect(pushed.range[1]).toBeGreaterThanOrEqual(pushed.range[0]!);
+        expect(Math.abs(pushed.thumbs[1]! - pushed.thumbs[0]!)).toBeLessThanOrEqual(1);
+        expect(crossed.range).toEqual([null, up.range[0]! - 0.25]);
+        expect(crossed.low).toBe('');
+        for (const state of [slid, up, pushed, crossed]) expect(state.inside).toBe(true);
+        expect(cleared).toEqual({ low: '', high: '', thumbs: [0, 1000], lit: 40, range: [null, null], left: seen.all, inside: true });
+
+        // under the pointer, only the thumbs of a slider move a bound. a press on the rail between them does not
+        const at = await run<{ thumb: number[]; rail: number[] }>(`
+          const f = catalogPage.ui.filters.jacobi;
+          f.thumbs[0].scrollIntoView({ block: 'center' });
+          await settle();
+          const r = f.thumbs[0].getBoundingClientRect();
+          const size = parseFloat(getComputedStyle(f.thumbs[0]).getPropertyValue('--thumb'));
+          return { thumb: [r.left + size / 2, r.top + r.height / 2], rail: [r.left + r.width / 2, r.top + r.height / 2] };`);
+        await press(at.rail[0]!, at.rail[1]!, phone);
+        const pressed = await run<number>(`return Object.keys(catalogPage.slot.ranges).length;`);
+        const [x, y] = at.thumb as [number, number];
+        if (phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 80, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 40, y, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 80, y, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 80, y, button: 'left', clickCount: 1 });
+        }
+        const dragged = await run<{ low: number | null; high: number | null; thumb: number }>(`
+          await settle();
+          const [low, high] = catalogPage.slot.ranges.jacobi ?? [];
+          return { low: low ?? null, high: high ?? null, thumb: Number(catalogPage.ui.filters.jacobi.thumbs[0].value) };`);
+        expect(await errors()).toEqual([]);
+        expect(pressed).toBe(0);
+        expect(dragged.low).not.toBeNull();
+        expect(dragged.high).toBeNull();
+        expect(dragged.thumb).toBeGreaterThan(100);
+      });
+
+      it('plays and pauses the clock from one button of the page, and shows the viewer without its Playback capsule', async () => {
+        await open(width, height, phone);
+        interface Clock {
+          playing: boolean;
+          label: string | null;
+          title: string;
+          icons: number[];
+          time: number;
+        }
+        const seen = await run<{ capsules: number; states: Clock[]; moved: string[]; inside: boolean; over: number }>(`
+          const v = document.querySelector('tycho-viewer');
+          const button = document.querySelector('#stage button[name=play]');
+          const read = () => ({
+            playing: v.playing,
+            label: button.getAttribute('aria-label'),
+            title: button.title,
+            icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
+            time: v.time,
+          });
+          const before = places();
+          const out = { capsules: v.shadowRoot.querySelectorAll('.cap.playback').length, states: [read()] };
+          button.click();
+          await new Promise((r) => setTimeout(r, 400));
+          out.states.push(read());
+          // the clock runs on when another member and another branch are shown
+          await set(control('member'), 3);
+          await set(control('branch'), 'S');
+          out.states.push(read());
+          button.click();
+          await settle();
+          out.states.push(read());
+          out.moved = moved(before);
+          const [b, s] = [button, document.querySelector('#stage')].map((e) => e.getBoundingClientRect());
+          out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
+          // the button is not over a readout or a capsule of the viewer
+          const hit = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+          const texts = [...v.shadowRoot.querySelectorAll('.stats *')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '');
+          out.over = [...texts, ...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.capsules).toBe(0);
+        const [first, played, changed, paused] = seen.states as [Clock, Clock, Clock, Clock];
+        expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: first.time });
+        expect(played).toEqual({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1], time: played.time });
+        expect(played.time).not.toBe(first.time);
+        expect(changed.playing).toBe(true);
+        expect(changed.label).toBe('Pause');
+        expect(paused).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: paused.time });
+        expect(seen.moved).toEqual([]);
+        expect(seen.inside).toBe(true);
+        expect(seen.over).toBe(0);
+      });
     });
   }
 });

@@ -26,6 +26,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - In the top bar, a tabs control with eight or more choices is shown as a compact select, so that the controls stay usable on phones and in narrow layouts (#69).
 - Of two body labels that overlap in a panel, only one is shown, on the page and in an exported video (#94). The label of the larger disc is kept, and of two discs of the same size the label of the body layer that comes first in the panel. The labels of two bodies that are close together, e.g. a secondary and its libration points L1 and L2, were written over each other. A hidden label is shown again once it is 2 px clear of the shown ones, e.g. after a zoom.
 - The unit of a parameter is written in square brackets after the label of a colorbar over the parameter, e.g. `Period, T [TU]`, as in the title of an axis (#118). It was written after a comma, e.g. `Period, T, TU`. On the manifolds page, the label of the departure slider is `departure [TU]`.
+- The grid of a 3d camera is a plane without an edge, with the cells it had before (#126). The plane runs to the horizon and fades out with the distance from the camera, and it covers the view of an orthographic camera. The grid ended 2.5 times the size of the data from the center of the data, and this edge was in view at a low elevation or after a zoom out. Under a 2d camera, a grid without numbers fills the visible rectangle after a pan or a zoom, with square cells unless the aspect is free.
 
 ### Fixed
 

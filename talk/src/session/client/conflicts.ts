@@ -215,13 +215,6 @@ function bothRegion(base: string, ours: Patch[], theirs: Patch[], start: number,
       if (/<\/?section\b|\bid\s*=/i.test(mineText) || /<\/?section\b|\bid\s*=/i.test(theirsText)) return null;
       return { start, end, mineText, theirsText };
     }
-    const lineStart = base.lastIndexOf('\n', start - 1) + 1;
-    const lineEnd = base.indexOf('\n', end) < 0 ? base.length : base.indexOf('\n', end);
-    if (lineStart < start || lineEnd > end) {
-      start = lineStart;
-      end = lineEnd;
-      continue;
-    }
     const outer = enclosing(base, start, end);
     if (!outer) return null;
     [start, end] = outer;

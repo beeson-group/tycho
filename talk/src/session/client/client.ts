@@ -682,7 +682,7 @@ export class Client {
     if (answer.overwritten) this.emit('overwritten');
     if (answer.ops === null) {
       this.sync!.lose();
-      this.pump();
+      void this.rejoin();
       return;
     }
     if (answer.ops.length) this.receive(answer.ops);

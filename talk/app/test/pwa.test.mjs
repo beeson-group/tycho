@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,6 +11,7 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { balanced } from '../../src/editor/merge.ts';
 import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snapshots, wholeTags } from '../../src/session/client/conflicts.ts';
+import { Client } from '../../src/session/client/client.ts';
 import { Sync } from '../../src/session/client/sync.ts';
 import { checksum } from '../../src/session/patch.ts';
 
@@ -132,7 +136,7 @@ test('keep both widens to the enclosing element instead of producing unbalanced 
   assert.ok(groups[0].both);
   const out = resolvePerConflict(base, mine, theirs, groups, ['both']);
   assert.ok(balanced(out), out);
-  assert.ok(out.includes('<p><strong>Alpha</strong> <em>Beta</em></p>\n<p>Alpha <em>Beta</em></p>'), out);
+  assert.ok(out.includes('<p><strong>Alpha</strong> <em>Beta</em>\nAlpha <em>Beta</em></p>'), out);
   assert.ok(out.startsWith('<div class="slides">\n<section>\n') && out.endsWith('\n</section>\n</div>'));
 });
 
@@ -278,6 +282,7 @@ function serviceWorker(routes) {
     const route = routes[url.pathname + url.search] ?? routes[url.pathname];
     if (!route) throw new TypeError('network down');
     if (route instanceof Error) throw route;
+    if (route.gate) await route.gate;
     return new BasicResponse(route.body ?? 'ok', { status: route.status ?? 200, headers: route.headers ?? {} });
   };
   const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
@@ -389,16 +394,52 @@ test('offline prefetch takes only paths of its project, skips no-store answers, 
   assert.equal(await cache.match('/p/p5/figures/cr3bp.js'), undefined);
 });
 
-test('sibling slides or elements with an id on one line disable keep both', () => {
+test('an asset answered before a denial of its project is not cached after the denial', async () => {
+  let release;
+  const routes = { '/p/p1/theme/beeson.css': { body: 'css' }, '/p/p1/slow.js': { body: 'js', gate: new Promise((r) => (release = r)) } };
+  const sw = serviceWorker(routes);
+  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
+  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
+  await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/beeson.css'] });
+
+  const pending = sw.get('/p/p1/slow.js');
+  await new Promise((r) => setTimeout(r, 0));
+  sw.routes['/p/p1/theme/beeson.css'] = { status: 403, body: '{}' };
+  await sw.get('/p/p1/theme/beeson.css');
+  release();
+  assert.equal(await (await pending).response.text(), 'js');
+  assert.equal(await cache.match('/p/p1/slow.js'), undefined);
+
+  delete sw.routes['/p/p1/slow.js'];
+  assert.ok((await sw.get('/p/p1/slow.js')).response instanceof Error);
+});
+
+test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {
   const siblings = '<section><h2>original</h2></section><section><h2>two</h2></section>';
-  const sGroups = conflictGroups(fakeClient, siblings, '<section><h2>origami</h2></section><section><h2>two</h2></section>', '<section><h2>origins</h2></section><section><h2>two</h2></section>');
+  const mine = siblings.replace('original', 'origami');
+  const theirs = siblings.replace('original', 'origins');
+  const sGroups = conflictGroups(fakeClient, siblings, mine, theirs);
   assert.equal(sGroups.length, 1);
-  assert.equal(sGroups[0].both, null);
+  assert.equal(siblings.slice(sGroups[0].both.start, sGroups[0].both.end), '<h2>original</h2>');
+  assert.equal(resolvePerConflict(siblings, mine, theirs, sGroups, ['both']), '<section><h2>origins</h2>\n<h2>origami</h2></section><section><h2>two</h2></section>');
 
   const ids = '<li id="item-1">original</li>';
   const iGroups = conflictGroups(fakeClient, ids, '<li id="item-1">origami</li>', '<li id="item-1">origins</li>');
   assert.equal(iGroups.length, 1);
   assert.equal(iGroups[0].both, null);
+});
+
+test('keep both of a word in one of two paragraphs on a line duplicates only the edited paragraph', () => {
+  const base = '<section>\n<p>original</p><p>Untouched</p>\n</section>';
+  const mine = base.replace('original', 'origami');
+  const theirs = base.replace('original', 'origins');
+  const groups = conflictGroups(fakeClient, base, mine, theirs);
+  assert.equal(groups.length, 1);
+  const out = resolvePerConflict(base, mine, theirs, groups, ['both']);
+  assert.equal(out.split('Untouched').length, 2, out);
+  assert.ok(out.startsWith('<section>\n') && out.endsWith('<p>Untouched</p>\n</section>'), out);
+  assert.ok(out.includes('origins') && out.includes('origami'), out);
+  assert.ok(balanced(out), out);
 });
 
 test('install hook reads a replaced inbox, keeps rebased picks, and returns null when setAside fails', async (t) => {
@@ -532,4 +573,73 @@ test('concurrent raw file writes with the same If-Match serialize so only one wi
     call(base, `/api/projects/${id}/files/preamble.tex`, { method: 'PUT', cookie, body: '\\newcommand{\\x}{2}\n', headers: { 'if-match': read.data.version } }),
   ]);
   assert.deepEqual([a.status, b.status].sort(), [200, 412]);
+});
+
+test('a conditional write paused before its write is not undone by a rename of its file', async (t) => {
+  const running = await boot(t);
+  const base = running.url;
+  const cookie = await signIn(base, 'claudio');
+  const created = await call(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Rename race', kind: 'talk' } });
+  const id = created.data.project.id;
+  assert.equal((await call(base, `/api/projects/${id}/files/media/a.txt`, { method: 'PUT', cookie, body: 'original\n' })).status, 200);
+  const read = await call(base, `/api/projects/${id}/files/media/a.txt`, { cookie });
+
+  const realMkdir = fsp.mkdir;
+  let release;
+  let reached;
+  const atWrite = new Promise((r) => (reached = r));
+  let hold = new Promise((r) => (release = r));
+  fsp.mkdir = async (...args) => {
+    if (hold && String(args[0]).endsWith('media')) {
+      const waiting = hold;
+      hold = null;
+      reached();
+      await waiting;
+    }
+    return realMkdir(...args);
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fsp.mkdir = realMkdir;
+    syncBuiltinESMExports();
+  });
+
+  const put = call(base, `/api/projects/${id}/files/media/a.txt`, { method: 'PUT', cookie, body: 'edited\n', headers: { 'if-match': read.data.version } });
+  await atWrite;
+  const moving = call(base, `/api/projects/${id}/files-rename`, { method: 'POST', cookie, body: { from: 'media/a.txt', to: 'media/b.txt' } });
+  await Promise.race([moving, new Promise((r) => setTimeout(r, 300))]);
+  release();
+  const [wrote, moved] = await Promise.all([put, moving]);
+  assert.equal(moved.status, 200);
+  const paths = (await call(base, `/api/projects/${id}/files`, { cookie })).data.files.map((f) => f.path);
+  assert.ok(!paths.includes('media/a.txt'), `PUT ${wrote.status} recreated media/a.txt`);
+  const after = await call(base, `/api/projects/${id}/files/media/b.txt`, { cookie });
+  assert.equal(after.data.text, wrote.status === 200 ? 'edited\n' : 'original\n');
+});
+
+test('a lost event stream rejoins while a canceled decision holds a full deck', async (t) => {
+  const saved = { location: globalThis.location, window: globalThis.window, document: globalThis.document };
+  t.after(() => Object.assign(globalThis, saved));
+  globalThis.location = { href: 'https://slides.test/p/x/index.html?edit&session' };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout };
+  globalThis.document ??= fakeDocument();
+  const client = new Client({ app: { slides: () => ({}) }, port: { onChange() {}, onSave() {}, onReload() {} } });
+  const hellos = [];
+  client.transport.hello = async (request) => {
+    hellos.push(request);
+    return { client: 'c1', token: 't', person: 'p', name: 'Alice', color: 0, host: false, people: [], known: [], tex: 0, applied: 0, ops: [], text: '<h2>Newest</h2>', v: 'e.9' };
+  };
+  client.hooks.side = () => Promise.resolve(null);
+  client.token = 't';
+  client['sync'] = new Sync('c1', '<h2>Original</h2>', 'e.1');
+  client['sync'].edit('<h2>Draft</h2>');
+  client['since'] = 'e.1';
+  client['fresh'] = { text: '<h2>Other</h2>', v: 'e.5' };
+  await client['take']({ ops: null, v: 'e.5', people: [], presence: [], tex: 0 });
+  await client['joining'];
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hellos.length, 1);
+  assert.equal(hellos[0].v, undefined);
+  assert.equal(client.version, 'e.9');
+  assert.equal(client['sync'].mine, '<h2>Draft</h2>');
 });

@@ -10,6 +10,15 @@ const userCacheName = (key) => `${USER_PREFIX}${key}-${VERSION}`;
 const noStore = (res) => /no-store/i.test(res.headers.get('Cache-Control') || '');
 const storable = (res) => res.ok && res.type === 'basic' && !noStore(res);
 const projectPrefix = (id) => `/p/${encodeURIComponent(id)}/`;
+const denials = new Map();
+const deniedCount = (id) => denials.get(id) || 0;
+
+async function putUnlessDenied(cache, req, res, id, mark) {
+  await cache.put(req, res);
+  if (deniedCount(id) === mark) return true;
+  await cache.delete(req);
+  return false;
+}
 
 function projectOf(pathname) {
   const m = /^\/p\/([^/]+)\//.exec(pathname);
@@ -95,14 +104,15 @@ async function prefetch(id, urls) {
   }
   if (!wanted.length) return { ok: false, count: 0, error: 'Nothing of this project can be saved for offline use.' };
   await touchProject(cache, id);
+  const mark = deniedCount(id);
   let count = 0;
   let failed = 0;
   for (const path of wanted) {
     try {
       const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
       if (storable(res)) {
-        await cache.put(path, res);
-        count++;
+        if (await putUnlessDenied(cache, path, res, id, mark)) count++;
+        else failed++;
       } else if (!noStore(res)) failed++;
     } catch {
       failed++;
@@ -173,17 +183,20 @@ self.addEventListener('message', (event) => {
 
 async function networkFirst(event, cacheFor) {
   const req = event.request;
+  const project = projectOf(new URL(req.url).pathname);
+  const mark = deniedCount(project);
   try {
     const res = await fetch(req);
+    const denied = res.status === 401 || res.status === 403;
+    if (denied && project !== null) denials.set(project, deniedCount(project) + 1);
     const cache = await cacheFor();
     if (cache) {
       const copy = res.clone();
-      const deniedProject = res.status === 401 || res.status === 403 ? projectOf(new URL(req.url).pathname) : null;
       const write = storable(copy)
-        ? cache.put(req, copy)
-        : deniedProject !== null
-          ? deleteProjectEntries(cache, deniedProject)
-          : res.status === 401 || res.status === 403 || res.status === 404 || noStore(copy)
+        ? putUnlessDenied(cache, req, copy, project, mark)
+        : denied && project !== null
+          ? deleteProjectEntries(cache, project)
+          : denied || res.status === 404 || noStore(copy)
             ? cache.delete(req)
             : Promise.resolve();
       event.waitUntil(write.catch(() => {}));

@@ -632,11 +632,13 @@ export async function startAppServer(
           return;
         }
         const body = await readJsonBody(req);
-        await withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
-          const result = await renameProjectFile(dir, String(body.from ?? ''), String(body.to ?? ''), session);
-          if (!result.ok) writeJson(res, result.status, { error: result.error });
-          else writeJson(res, 200, result);
-        });
+        await withFileLock(access.project.id, () =>
+          withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
+            const result = await renameProjectFile(dir, String(body.from ?? ''), String(body.to ?? ''), session);
+            if (!result.ok) writeJson(res, result.status, { error: result.error });
+            else writeJson(res, 200, result);
+          }),
+        );
         return;
       }
 

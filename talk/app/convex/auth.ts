@@ -37,8 +37,8 @@ export const authenticateOAuth = mutation({
       await ctx.db.patch(user._id, {
         login,
         name: args.name.trim() || user.name,
-        email: args.email ?? user.email,
-        avatarUrl: args.avatarUrl ?? user.avatarUrl,
+        email: args.email || user.email,
+        avatarUrl: args.avatarUrl || user.avatarUrl,
         role: admin ? 'admin' : user.role,
         lastLoginAt: now,
       });

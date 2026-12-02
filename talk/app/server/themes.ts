@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
@@ -53,6 +53,8 @@ const PROPERTIES: [RegExp, string, string][] = [
   [/(?<![\w-])--strand-/g, '--trajectory-', 'custom property --strand- to --trajectory-'],
   [/(?<![\w-])--late(?![\w-])/g, '--delay', 'custom property --late to --delay'],
 ];
+
+const DECLARED = /[\w-]*\s*:/y;
 
 const PLOT_KEYS = new Map([
   ['draw', 'wipe'],
@@ -139,7 +141,10 @@ function renameProperties(css: string, offset: number, edits: Edit[]): void {
     const code = css.slice(from, to);
     for (const [pattern, replacement, rule] of PROPERTIES) {
       for (const m of code.matchAll(pattern)) {
-        const start = offset + from + m.index!;
+        const at = from + m.index!;
+        DECLARED.lastIndex = at + m[0].length;
+        if (!DECLARED.test(css) && !/var\(\s*$/.test(css.slice(Math.max(0, at - 16), at))) continue;
+        const start = offset + at;
         edits.push({ start, end: start + m[0].length, text: m[0].replace(new RegExp(pattern.source), replacement), rule });
       }
     }
@@ -229,49 +234,62 @@ export function writeProjectMeta(root: string, meta: ProjectMeta): void {
   writeSafeProjectFileSync(root, 'project.json', JSON.stringify(meta, null, 2) + '\n', { allowMeta: true });
 }
 
+const upgrading = new WeakSet<ProjectSession>();
+
 export async function upgradeProjectTheme(
   project: ProjectSession,
   targetVersion: string,
   personId: string,
-  commit: () => Promise<unknown> = async () => {},
+  commit: (version: string) => Promise<unknown> = async () => {},
 ): Promise<{ previousVersion: string; themeVersion: string; hits: MigrationHit[]; texUpdated: boolean }> {
-  const currentMeta = project.meta() ?? { kind: 'talk' as const, themeVersion: targetVersion };
-  const previousVersion = currentMeta.themeVersion;
-  const before = project.authority.text;
-  const { nextHtml, hits } = previewThemeMigration(before);
-
-  const beforeVersion = project.history.list().versions[0];
-  if (beforeVersion && !beforeVersion.name) {
-    project.history.name(beforeVersion.id, `Before theme upgrade to ${targetVersion}`);
-  }
-
-  const texBefore = readTex(project.root);
-  if (nextHtml !== before) {
-    const { answer } = project.authority.enter(diff(before, nextHtml), personId);
-    if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
-  }
-  const migrated = project.authority.text;
-
-  let texUpdated = false;
+  if (upgrading.has(project)) throw new Error('a theme upgrade of this project is already running');
+  upgrading.add(project);
   try {
-    const derived = deriveTex(project.root, project.authority.text, true);
-    if (derived.sources && !derived.unread.length && derived.text) {
-      writeSafeProjectFileSync(project.root, 'tex.js', derived.text);
-      project.tex.sourceWritten();
-      texUpdated = true;
+    const currentMeta = project.meta() ?? { kind: 'talk' as const, themeVersion: targetVersion };
+    const previousVersion = currentMeta.themeVersion;
+    await commit(targetVersion);
+    const before = project.authority.text;
+    const { nextHtml, hits } = previewThemeMigration(before);
+    const beforeVersion = project.history.list().versions[0];
+    const named = beforeVersion && !beforeVersion.name ? beforeVersion.id : null;
+    const texBefore = readTex(project.root);
+    let texUpdated = false;
+    try {
+      if (named) project.history.name(named, `Before theme upgrade to ${targetVersion}`);
+      if (nextHtml !== before) {
+        const { answer } = project.authority.enter(diff(before, nextHtml), personId);
+        if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
+      }
+      const derived = deriveTex(project.root, project.authority.text, true);
+      if (derived.sources && !derived.unread.length && derived.text) {
+        texUpdated = true;
+        writeSafeProjectFileSync(project.root, 'tex.js', derived.text);
+        project.tex.sourceWritten();
+      }
+      writeProjectMeta(project.root, { ...currentMeta, themeVersion: targetVersion });
+    } catch (e) {
+      try {
+        if (project.authority.text !== before) project.authority.enter(diff(project.authority.text, before), personId);
+        if (named) project.history.name(named, '');
+        if (texUpdated) {
+          if (texBefore === null) {
+            await project.tex.idle();
+            rmSync(assertSafeProjectPath(project.root, 'tex.js').full, { force: true });
+          } else {
+            writeSafeProjectFileSync(project.root, 'tex.js', texBefore);
+            project.tex.sourceWritten();
+          }
+        }
+        writeProjectMeta(project.root, currentMeta);
+      } finally {
+        await commit(previousVersion);
+      }
+      throw e;
     }
-    writeProjectMeta(project.root, { ...currentMeta, themeVersion: targetVersion });
-    await commit();
-  } catch (e) {
-    writeProjectMeta(project.root, currentMeta);
-    if (texUpdated && texBefore !== null) {
-      writeSafeProjectFileSync(project.root, 'tex.js', texBefore);
-      project.tex.sourceWritten();
-    }
-    if (project.authority.text === migrated && migrated !== before) project.authority.enter(diff(migrated, before), personId);
-    throw e;
+    return { previousVersion, themeVersion: targetVersion, hits, texUpdated };
+  } finally {
+    upgrading.delete(project);
   }
-  return { previousVersion, themeVersion: targetVersion, hits, texUpdated };
 }
 
 function readTex(root: string): string | null {

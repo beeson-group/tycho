@@ -439,6 +439,7 @@ export class FileStore implements AppStore {
       if (role !== 'admin' && role !== 'owner') throw new Error('owner permission required');
     }
     if (patch.autoBackupMinutes !== undefined && !(Number.isFinite(patch.autoBackupMinutes) && patch.autoBackupMinutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
+    const before = { ...project };
     if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.githubRepo !== undefined) project.githubRepo = patch.githubRepo || undefined;
@@ -446,7 +447,12 @@ export class FileStore implements AppStore {
     if (patch.autoBackupMinutes !== undefined) project.autoBackupMinutes = patch.autoBackupMinutes;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();
-    this.save();
+    try {
+      this.save();
+    } catch (e) {
+      Object.assign(project, before);
+      throw e;
+    }
     return { ...project };
   }
 

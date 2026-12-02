@@ -133,10 +133,11 @@ export const createInvite = mutation({
 });
 
 export const revokeInvite = mutation({
-  args: { tokenHash: v.string(), id: v.id('invites') },
+  args: { tokenHash: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     await requireAdmin(ctx.db, args.tokenHash);
-    await ctx.db.patch(args.id, { revoked: true });
+    const id = ctx.db.normalizeId('invites', args.id);
+    if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { revoked: true });
     return { ok: true };
   },
 });

@@ -10,7 +10,9 @@ import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs
 import { loadConfig } from '../server/config.ts';
 import { projectFolder, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
-import { ConvexStore } from '../server/store.ts';
+import { ConvexStore, FileStore } from '../server/store.ts';
+import { revokeInvite } from '../convex/admin.ts';
+import { authenticateOAuth } from '../convex/auth.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -785,6 +787,62 @@ test('the migration leaves strings, other scripts, and inherited keys alone, and
   assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie })).status, 400);
 });
 
+test('the migration renames custom properties only where declared or referenced, and a failed upgrade restores the store, tex.js, and the history', async (t) => {
+  const style = '<style>.c { background: url(img/--late.png); --late : 2s; transition-delay: var( --late); } .e { mask: url(--paper.svg); }</style>';
+  assert.equal(
+    previewThemeMigration(style).nextHtml,
+    '<style>.c { background: url(img/--late.png); --delay : 2s; transition-delay: var( --delay); } .e { mask: url(--paper.svg); }</style>',
+  );
+
+  const { running, config } = await bootServer(t);
+  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Upgraded' } })).data.project;
+  const dir = running.pool.projectDir(project.id);
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace('data-backdrop="tubes"', 'data-scene="tubes"');
+  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
+  await put(base, `/api/projects/${project.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
+  rmSync(join(dir, 'tex.js'));
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  const names = () => session.history.list().versions.map((v) => v.name ?? null);
+  const named = names();
+  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
+  const written = session.tex.sourceWritten.bind(session.tex);
+  let thrown = false;
+  session.tex.sourceWritten = () => {
+    if (!thrown) {
+      thrown = true;
+      throw new Error('disk full');
+    }
+    written();
+  };
+  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(failed.status, 400);
+  assert.equal(existsSync(join(dir, 'tex.js')), false);
+  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
+  assert.deepEqual(names(), named);
+  assert.match(session.authority.text, /data-scene="tubes"/);
+  const stored = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id);
+  assert.equal(stored.themeVersion, project.themeVersion);
+});
+
+test('the file store keeps the theme of a project it could not save', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-store-'));
+  t.after(() => {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const store = new FileStore(join(dir, 'store.json'));
+  await store.authenticateOAuth({ provider: 'local', externalId: 'c', login: 'claudio', name: 'Claudio', isOrgMember: true, isBootstrapAdmin: true, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 });
+  const project = await store.createProject('h', { slug: 's', title: 'T', kind: 'talk', themeVersion: 'v1' });
+  chmodSync(dir, 0o500);
+  await assert.rejects(store.updateProject('h', project.id, { themeVersion: 'v2', title: 'U' }));
+  chmodSync(dir, 0o700);
+  const { project: kept } = await store.getAccess('h', project.id);
+  assert.deepEqual([kept.themeVersion, kept.title], ['v1', 'T']);
+});
+
 test('configured admin logins only bootstrap the first admin, ambiguous logins are not shared with, and only bearer calls touch CLI tokens', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;
@@ -836,6 +894,60 @@ test('the Convex store returns records without database fields, like the file st
   assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
 });
 
+function fakeDb(tables) {
+  const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
+  const chain = (rows) => ({
+    withIndex: (_, by) => {
+      const conds = [];
+      const q = { eq: (k, v) => (conds.push([k, v]), q) };
+      by(q);
+      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)));
+    },
+    filter: (by) => {
+      let cond;
+      by({ field: (k) => k, eq: (k, v) => (cond = [k, v]) });
+      return chain(rows.filter((r) => r[cond[0]] === cond[1]));
+    },
+    first: async () => rows[0] ?? null,
+    collect: async () => rows,
+  });
+  return {
+    query: (table) => chain((tables[table] ??= [])),
+    get: async (id) => find(id),
+    normalizeId: (table, id) => (id.startsWith(table) ? id : null),
+    patch: async (id, fields) => {
+      const row = find(id);
+      if (!row) throw new Error(`no document ${id}`);
+      Object.assign(row, fields);
+    },
+    insert: async (table, doc) => {
+      const _id = `${table}${(tables[table] ??= []).length + 1}`;
+      tables[table].push({ ...doc, _id });
+      return _id;
+    },
+  };
+}
+
+test('both stores revoke a missing invite as a no-op, and keep the email and avatar of an account that signs in without them', async () => {
+  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  const db = fakeDb({
+    users: [{ _id: 'users1', provider: 'github', externalId: '7', login: 'ryne', name: 'Ryne', email: 'r@lab', avatarUrl: 'https://a/r', role: 'admin', status: 'active' }],
+    sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+  });
+  const ctx = { db };
+  assert.deepEqual(await revokeInvite._handler(ctx, { tokenHash: 'hash', id: 'invites9' }), { ok: true });
+  assert.deepEqual(await revokeInvite._handler(ctx, { tokenHash: 'hash', id: 'nonsense' }), { ok: true });
+  const login = { secret: 'secret', provider: 'github', externalId: '7', login: 'ryne', name: '', email: '', avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: 'h2', sessionExpiresAt: Date.now() + 60_000 };
+  const { user } = await authenticateOAuth._handler(ctx, login);
+  assert.deepEqual([user.email, user.avatarUrl, user.name], ['r@lab', 'https://a/r', 'Ryne']);
+
+  const files = new FileStore();
+  await files.authenticateOAuth({ ...login, name: 'Ryne', email: 'r@lab', avatarUrl: 'https://a/r', isBootstrapAdmin: true, sessionTokenHash: 'f1' });
+  await files.revokeInvite('f1', 'inv_missing');
+  const again = (await files.authenticateOAuth({ ...login, sessionTokenHash: 'f2' })).user;
+  assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
+});
+
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {
   const { running } = await bootServer(t, { idleEvictMs: 20 });
   const base = running.url;
@@ -863,6 +975,114 @@ test('a lease keeps a project from idle eviction, and a removed project is forgo
   await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
   assert.equal(pool.isDeleting(project.id), false);
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+});
+
+test('the pool closes a session or deletes a folder only once its writers are done, keeps a known pin, and does not wait for readers', async (t) => {
+  const { running, config } = await bootServer(t);
+  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Drained' } })).data.project;
+  const { pool } = running;
+  const pending = (promise) => Promise.race([promise.then(() => false), new Promise((r) => setTimeout(() => r(true), 60))]);
+  const held = (open = true, light = false) => {
+    let release;
+    let entered;
+    const inside = new Promise((done) => (entered = done));
+    const gate = new Promise((done) => (release = done));
+    const done = pool.lease(project.id, project.slug, project.themeVersion, async (session) => (entered(session), await gate, session), open, light);
+    return { inside, release, done };
+  };
+
+  const writer = held();
+  const session = await writer.inside;
+  const evicted = pool.evict(project.id);
+  assert.equal(await pending(evicted), true);
+  assert.equal(pool.isLoaded(project.id), true);
+  writer.release();
+  await evicted;
+  assert.equal(pool.isLoaded(project.id), false);
+
+  const holder = held();
+  const opened = await holder.inside;
+  assert.notEqual(opened, session);
+  pool.repin(project.id, project.themeVersion);
+  assert.equal(await pool.get(project.id, project.slug, 'test-1'), opened);
+  pool.repin(project.id, 'test-1');
+  const replaced = pool.lease(project.id, project.slug, project.themeVersion, async (s) => s);
+  assert.equal(await pending(replaced), true);
+  holder.release();
+  const fresh = await replaced;
+  assert.notEqual(fresh, opened);
+  assert.equal(fresh, await pool.get(project.id, project.slug, project.themeVersion));
+
+  const reader = held(true, true);
+  await reader.inside;
+  await pool.evict(project.id);
+  reader.release();
+  await reader.done;
+
+  const folder = held(false);
+  assert.equal(await folder.inside, undefined);
+  const removed = pool.remove(project.id);
+  assert.equal(await pending(removed), true);
+  assert.equal(existsSync(pool.projectDir(project.id)), true);
+  folder.release();
+  await removed;
+  assert.equal(existsSync(pool.projectDir(project.id)), false);
+});
+
+test('a revocation returns once the writes admitted before it are done, and a show request rechecks its link after it waits for the session', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const editor = await signIn(base, 'jannik');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  await shareAccepted(base, owner.cookie, src.id, 'jannik', editor.cookie, 'viewer');
+  await shareAccepted(base, owner.cookie, dst.id, 'jannik', editor.cookie, 'editor');
+  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
+
+  const getAccess = running.store.getAccess.bind(running.store);
+  let release;
+  const gate = new Promise((done) => (release = done));
+  let entered;
+  const looking = new Promise((done) => (entered = done));
+  running.store.getAccess = async (tokenHash, id) => {
+    if (id === src.id) {
+      entered();
+      await gate;
+    }
+    return getAccess(tokenHash, id);
+  };
+  const order = [];
+  const moved = jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: editor.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/orbit.png"></section>' } }).then((r) => (order.push('transfer'), r));
+  await looking;
+  const revoked = jsonReq(base, `/api/projects/${dst.id}/shares/${editor.id}`, { method: 'DELETE', cookie: owner.cookie }).then((r) => (order.push('revoke'), r));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(order, []);
+  release();
+  assert.equal((await revoked).status, 200);
+  assert.equal((await moved).status, 200);
+  assert.deepEqual(order, ['transfer', 'revoke']);
+  running.store.getAccess = getAccess;
+
+  const link = (await jsonReq(base, `/api/projects/${src.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data;
+  assert.equal((await fetch(link.url)).status, 200);
+  const { pool } = running;
+  let free;
+  const busy = new Promise((done) => (free = done));
+  let inside;
+  const holding = new Promise((done) => (inside = done));
+  const writer = pool.lease(src.id, src.slug, src.themeVersion, async () => (inside(), await busy));
+  await holding;
+  const evicted = pool.evict(src.id);
+  const shown = fetch(link.url);
+  await new Promise((r) => setTimeout(r, 60));
+  await jsonReq(base, `/api/projects/${src.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: false } });
+  free();
+  await Promise.all([writer, evicted]);
+  assert.equal((await shown).status, 404);
 });
 
 test('a transfer refuses a figure it cannot parse before it copies anything, rehashes a figure whose table it renames, and removes what it copied when it fails', async (t) => {
@@ -911,6 +1131,49 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   assert.equal(readFileSync(join(outside, 'refs.bib'), 'utf8'), '');
 });
 
+test('a transfer carries every recorded input of a figure, refuses a figure only the target has, and removes a bibliography it created when it fails', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  const srcDir = running.pool.projectDir(src.id);
+  const dstDir = running.pool.projectDir(dst.id);
+  const transfer = (slideHtml) => jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml } });
+
+  const tex = '\\begin{tikzpicture}\\input{figures/style.tex}\\end{tikzpicture}\n';
+  await put(base, `/api/projects/${src.id}/files/figures/inc.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${src.id}/files/figures/style.tex`, owner.cookie, '\\tikzset{a/.style={}}\n');
+  await put(base, `/api/projects/${src.id}/files/figures/inc.js`, owner.cookie, figureScript('inc', { hash: 'h', inputs: ['figures/style.tex'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${dst.id}/files/figures/style.tex`, owner.cookie, 'other\n');
+  const clash = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
+  assert.equal(clash.status, 400);
+  assert.match(clash.data.error, /figures\/style\.tex/);
+  assert.equal(existsSync(join(dstDir, 'figures', 'inc.tex')), false);
+  rmSync(join(dstDir, 'figures', 'style.tex'));
+  const carried = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
+  assert.equal(carried.status, 200);
+  assert.equal(readFileSync(join(dstDir, 'figures', 'style.tex'), 'utf8'), '\\tikzset{a/.style={}}\n');
+
+  await put(base, `/api/projects/${dst.id}/files/figures/ghost.tex`, owner.cookie, tex);
+  const ghost = await transfer('<section><div class="tikz" data-figure="ghost"></div></section>');
+  assert.equal(ghost.status, 400);
+  assert.match(ghost.data.error, /ghost/);
+
+  await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
+  await put(base, `/api/projects/${src.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'preamble.tex'), '');
+  rmSync(join(dstDir, 'references.bib'));
+  rmSync(join(dstDir, 'preamble.tex'));
+  symlinkSync(join(outside, 'preamble.tex'), join(dstDir, 'preamble.tex'));
+  const failed = await transfer('<section><p>\\(\\dv\\)</p><cite data-key="koon2000"></cite></section>');
+  assert.equal(failed.status, 403);
+  assert.equal(existsSync(join(dstDir, 'references.bib')), false);
+  assert.equal(readFileSync(join(outside, 'preamble.tex'), 'utf8'), '');
+});
+
 test('a duplicate needs the deck of its source, and a failed creation is rolled back without the credentials of its caller', async (t) => {
   const { running, dataDir } = await bootServer(t);
   const base = running.url;
@@ -934,6 +1197,24 @@ test('a duplicate needs the deck of its source, and a failed creation is rolled 
   }
   assert.equal(refused.status, 500);
   assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 1);
+});
+
+test('a creation or a duplicate whose size cannot be recorded is still made once', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const update = running.store.updateProject;
+  running.store.updateProject = async () => {
+    throw new Error('store unavailable');
+  };
+  const made = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Sized' } });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.project.role, 'owner');
+  const dup = await jsonReq(base, `/api/projects/${made.data.project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
+  assert.equal(dup.status, 201);
+  running.store.updateProject = update;
+  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
+  assert.deepEqual(listed.map((p) => p.title).sort(), ['Sized', 'Sized (Copy)']);
 });
 
 test('rapid consecutive saves of index.html over HTTP all land in order', async (t) => {

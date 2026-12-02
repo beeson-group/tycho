@@ -18,6 +18,9 @@ export class ProjectPool {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
   private readonly leases = new Map<string, number>();
+  private readonly holders = new Map<string, number>();
+  private readonly drains = new Map<string, (() => void)[]>();
+  private readonly pins = new Map<string, string>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
 
@@ -41,12 +44,38 @@ export class ProjectPool {
     return this.leases.get(projectId) ?? 0;
   }
 
-  async lease<T>(projectId: string, name: string, themeVersion: string, work: (session: ProjectSession | undefined) => Promise<T>, open = true): Promise<T> {
+  repin(projectId: string, themeVersion: string): void {
+    this.pins.set(projectId, themeVersion);
+  }
+
+  private hold(projectId: string): void {
+    this.holders.set(projectId, (this.holders.get(projectId) ?? 0) + 1);
+  }
+
+  private release(projectId: string): void {
+    const left = (this.holders.get(projectId) ?? 0) - 1;
+    if (left > 0) return void this.holders.set(projectId, left);
+    this.holders.delete(projectId);
+    for (const done of this.drains.get(projectId) ?? []) done();
+    this.drains.delete(projectId);
+  }
+
+  private drained(projectId: string): Promise<void> {
+    if (!this.holders.get(projectId)) return Promise.resolve();
+    return new Promise((done) => this.drains.set(projectId, [...(this.drains.get(projectId) ?? []), done]));
+  }
+
+  async lease<T>(projectId: string, name: string, themeVersion: string, work: (session: ProjectSession | undefined) => Promise<T>, open = true, light = false): Promise<T> {
     this.leases.set(projectId, this.leased(projectId) + 1);
+    let held = false;
     try {
-      const session = open || this.isLoaded(projectId) ? await this.get(projectId, name, themeVersion) : undefined;
+      let session: ProjectSession | undefined;
+      if (open || this.isLoaded(projectId)) session = await this.acquire(projectId, name, themeVersion, !light);
+      else if (!light) this.hold(projectId);
+      held = !light;
       return await work(session);
     } finally {
+      if (held) this.release(projectId);
       const left = this.leased(projectId) - 1;
       if (left > 0) this.leases.set(projectId, left);
       else this.leases.delete(projectId);
@@ -74,18 +103,25 @@ export class ProjectPool {
     return run;
   }
 
-  async get(projectId: string, name: string, themeVersion: string): Promise<ProjectSession> {
+  get(projectId: string, name: string, themeVersion: string): Promise<ProjectSession> {
+    return this.acquire(projectId, name, themeVersion, false);
+  }
+
+  private async acquire(projectId: string, name: string, requested: string, hold: boolean): Promise<ProjectSession> {
+    const found = (session: ProjectSession) => (hold && this.hold(projectId), session);
     const existing = this.active.get(projectId);
-    if (existing && existing.themeVersion === themeVersion && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return existing.session;
+    if (existing && existing.themeVersion === (this.pins.get(projectId) ?? requested) && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return found(existing.session);
     return this.serial(projectId, async () => {
       if (this.closed) throw new Error('the server is shutting down');
       if (this.deleting.has(projectId)) throw new Error('project not found');
-      const current = this.active.get(projectId);
-      if (current && current.themeVersion === themeVersion) return current.session;
+      const themeVersion = this.pins.get(projectId) ?? requested;
+      let current = this.active.get(projectId);
+      if (current && current.themeVersion === themeVersion) return found(current.session);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
       const resolved = resolveTheme(this.config, themeVersion);
       if (current) {
+        await this.drained(projectId);
         await current.session.close();
         this.active.delete(projectId);
       }
@@ -100,7 +136,7 @@ export class ProjectPool {
         log: (m) => this.log(`[${projectId}] ${m}`),
       });
       this.active.set(projectId, { projectId, themeVersion, session });
-      return session;
+      return found(session);
     });
   }
 
@@ -108,10 +144,11 @@ export class ProjectPool {
     return this.isLoaded(projectId) ? this.get(projectId, name, themeVersion) : undefined;
   }
 
-  evict(projectId: string): Promise<void> {
+  evict(projectId: string, drain = true): Promise<void> {
     return this.serial(projectId, async () => {
       const entry = this.active.get(projectId);
       if (!entry) return;
+      if (drain) await this.drained(projectId);
       await entry.session.close();
       if (this.active.get(projectId) === entry) this.active.delete(projectId);
     });
@@ -121,9 +158,13 @@ export class ProjectPool {
     this.deleting.add(projectId);
     try {
       await this.evict(projectId);
-      await this.serial(projectId, () => deleteProjectFolder(this.projectDir(projectId)));
+      await this.serial(projectId, async () => {
+        await this.drained(projectId);
+        deleteProjectFolder(this.projectDir(projectId));
+      });
     } finally {
       this.deleting.delete(projectId);
+      this.pins.delete(projectId);
     }
   }
 
@@ -162,6 +203,6 @@ export class ProjectPool {
     this.closed = true;
     if (this.sweeper) clearInterval(this.sweeper);
     const ids = new Set([...this.active.keys(), ...this.inFlight.keys()]);
-    await Promise.all([...ids].map((id) => this.evict(id)));
+    await Promise.all([...ids].map((id) => this.evict(id, false)));
   }
 }

@@ -45,33 +45,48 @@ async function readInside(root: string, rel: string): Promise<Buffer | null> {
   }
 }
 
-type Undo = { created: string[]; replaced: [string, Buffer][] };
+type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string> };
+
+const undoLog = (): Undo => ({ created: [], replaced: [], wrote: new Map() });
 
 async function writeInside(root: string, rel: string, bytes: Buffer | string, exclusive: boolean, undo: Undo): Promise<void> {
   const first = assertSafeProjectPath(root, rel, { allowCreate: true });
   await mkdir(dirname(first.full), { recursive: true });
   const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
-  if (!exclusive) {
-    const before = await readInside(root, rel);
-    if (before) undo.replaced.push([rel, before]);
-  }
+  const before = exclusive ? null : await readInside(root, rel);
+  if (before) undo.replaced.push([rel, before]);
   const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NOFOLLOW, 0o644);
-  if (exclusive) undo.created.push(rel);
+  if (!before) undo.created.push(rel);
   try {
     await handle.writeFile(bytes);
   } finally {
     await handle.close();
   }
+  undo.wrote.set(rel, sha256(bytes));
+}
+
+async function copyExact(bytes: Buffer, root: string, rel: string, undo: Undo): Promise<boolean> {
+  const existing = await readInside(root, rel);
+  if (existing) return sha256(existing) === sha256(bytes);
+  if (assertSafeProjectPath(root, rel, { allowCreate: true }).exists) return false;
+  await writeInside(root, rel, bytes, true, undo);
+  return true;
 }
 
 async function revert(root: string, undo: Undo): Promise<void> {
+  const ours = async (rel: string) => {
+    const now = await readInside(root, rel).catch(() => null);
+    return !!now && (!undo.wrote.has(rel) || sha256(now) === undo.wrote.get(rel));
+  };
   for (const rel of undo.created.reverse()) {
     try {
+      if (!(await ours(rel))) continue;
       await unlink(assertSafeProjectPath(root, rel).full);
     } catch {}
   }
   for (const [rel, bytes] of undo.replaced.reverse()) {
     try {
+      if (!(await ours(rel))) continue;
       const { full } = assertSafeProjectPath(root, rel);
       const handle = await open(full, constants.O_WRONLY | constants.O_TRUNC | NOFOLLOW);
       try {
@@ -156,7 +171,7 @@ export async function transferSlideAssets(
   slideHtml: string,
   targetSession?: ProjectSession,
 ): Promise<TransferResult> {
-  const undo: Undo = { created: [], replaced: [] };
+  const undo = undoLog();
   try {
     return await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
   } catch (e) {
@@ -198,7 +213,12 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
   for (const figName of figureNames) {
     const texBytes = await readInside(sourceRoot, `figures/${figName}.tex`);
     const jsBytes = await readInside(sourceRoot, `figures/${figName}.js`);
-    if (!texBytes && !jsBytes) continue;
+    if (!texBytes && !jsBytes) {
+      if ([`figures/${figName}.tex`, `figures/${figName}.js`].some((rel) => assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists)) {
+        throw new Error(`the source project has no figure ${figName}, while the target project has another one under that name`);
+      }
+      continue;
+    }
     const figure = jsBytes ? (parseFigure(jsBytes.toString('utf8'), figName) as Figure | null) : null;
     if (jsBytes && !figure) throw new Error(`figures/${figName}.js of the source project is not a figure written by npm run tex, compile it again before the transfer`);
     sources.set(figName, { tex: texBytes?.toString('utf8') ?? null, figure });
@@ -222,12 +242,14 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     let tex = source.tex;
     let figure = source.figure;
     const inputRenames = new Map<string, string>();
+    const tabled = new Set<string>();
     if (tex !== null) {
       const csvRenames = new Map<string, string>();
       for (const m of tex.matchAll(TABLE)) {
         const csvRel = m[2].trim();
         const csvSegs = segmentsOf(csvRel);
         if (!csvSegs || csvRenames.has(csvRel)) continue;
+        tabled.add(csvSegs.join('/'));
         const csvBytes = await readInside(sourceRoot, csvSegs.join('/'));
         if (!csvBytes) continue;
         const copiedCsv = await copyUnique(csvBytes, targetRoot, csvSegs.join('/'), undo);
@@ -236,6 +258,13 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
         if (copiedCsv !== csvSegs.join('/')) inputRenames.set(csvSegs.join('/'), copiedCsv);
       }
       if (csvRenames.size) tex = tex.replace(TABLE, (all, open: string, path: string, close: string) => (csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}${close}` : all));
+    }
+    for (const input of Array.isArray(figure?.inputs) ? (figure.inputs as string[]) : []) {
+      if (segmentsOf(input)?.join('/') !== input || tabled.has(input)) continue;
+      const bytes = await readInside(sourceRoot, input);
+      if (!bytes) continue;
+      if (!(await copyExact(bytes, targetRoot, input, undo))) throw new Error(`figures/${figName}.tex reads ${input}, which the target project has with other contents, rename one of them before the transfer`);
+      copiedMedia.push({ from: input, to: input });
     }
     if (figure && source.tex !== null && tex !== source.tex) {
       const box = boxes.get(figName) ?? { width: null, height: null };
@@ -262,7 +291,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
         if (existing ? text === null || sha256(existing) !== sha256(text) : assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists) free = false;
       }
       if (!free) continue;
-      const mine: Undo = { created: [], replaced: [] };
+      const mine = undoLog();
       try {
         for (const [rel, text] of wanted) {
           if (text === null || (await readInside(targetRoot, rel))) continue;
@@ -275,6 +304,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
         continue;
       }
       undo.created.push(...mine.created);
+      for (const [rel, hash] of mine.wrote) undo.wrote.set(rel, hash);
       for (const rel of mine.created) copiedFigures.push({ from: `figures/${figName}${extname(rel)}`, to: rel });
       targetName = candidate;
     }

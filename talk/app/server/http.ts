@@ -40,7 +40,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { ProjectPool } from './pool.ts';
-import { createStore, type AppStore, type ProjectAccess } from './store.ts';
+import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 
@@ -188,6 +188,26 @@ export async function startAppServer(
 
   const anyRole = () => true;
 
+  const admitted = new Map<string, Set<Promise<unknown>>>();
+
+  async function admit<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    const running = admitted.get(projectId) ?? new Set();
+    admitted.set(projectId, running);
+    const run = work();
+    const tracked = run.catch(() => {});
+    running.add(tracked);
+    try {
+      return await run;
+    } finally {
+      running.delete(tracked);
+      if (!running.size) admitted.delete(projectId);
+    }
+  }
+
+  const admittedDone = async (projectId?: string) => {
+    await Promise.all(projectId ? [...(admitted.get(projectId) ?? [])] : [...admitted.values()].flatMap((running) => [...running]));
+  };
+
   async function withProject(
     res: ServerResponse,
     tokenHash: string,
@@ -198,17 +218,19 @@ export async function startAppServer(
     denied: [number, string] = [403, 'editor permission required'],
   ): Promise<void> {
     const { project } = access;
-    await pool.lease(
-      project.id,
-      project.slug,
-      project.themeVersion,
-      async (session) => {
-        const again = await recheck(tokenHash, project.id, allowed);
-        if (!again) return writeJson(res, denied[0], { error: denied[1] });
-        if (again.project.themeVersion !== project.themeVersion) return writeJson(res, 409, { error: 'the theme of this project changed meanwhile, try again' });
-        await work(again, session);
-      },
-      open,
+    await admit(project.id, () =>
+      pool.lease(
+        project.id,
+        project.slug,
+        project.themeVersion,
+        async (session) => {
+          const again = await recheck(tokenHash, project.id, allowed);
+          if (!again) return writeJson(res, denied[0], { error: denied[1] });
+          if (again.project.themeVersion !== project.themeVersion) return writeJson(res, 409, { error: 'the theme of this project changed meanwhile, try again' });
+          await work(again, session);
+        },
+        open,
+      ),
     );
   }
 
@@ -222,6 +244,15 @@ export async function startAppServer(
       await store.rollbackProjectCreation(projectId);
     } catch (e) {
       log(`could not remove the record of ${projectId}: ${(e as Error).message}`);
+    }
+  }
+
+  async function sized(tokenHash: string, project: ProjectRecord, dir: string): Promise<ProjectRecord> {
+    try {
+      return await store.updateProject(tokenHash, project.id, { sizeBytes: await projectSizeBytes(dir) });
+    } catch (e) {
+      log(`could not record the size of ${project.id}: ${(e as Error).message}`);
+      return project;
     }
   }
 
@@ -383,9 +414,7 @@ export async function startAppServer(
           writeJson(res, 500, { error: 'the project folder could not be created' });
           return;
         }
-        const sizeBytes = await projectSizeBytes(dir);
-        const updated = await store.updateProject(auth.tokenHash, project.id, { sizeBytes });
-        writeJson(res, 201, { project: { ...updated, role: 'owner' } });
+        writeJson(res, 201, { project: { ...(await sized(auth.tokenHash, project, dir)), role: 'owner' } });
         return;
       }
     }
@@ -474,9 +503,7 @@ export async function startAppServer(
               writeJson(res, 500, { error: 'the project could not be duplicated' });
               return;
             }
-            const sizeBytes = await projectSizeBytes(copyDir);
-            const updated = await store.updateProject(auth.tokenHash, copy.id, { sizeBytes });
-            writeJson(res, 201, { project: { ...updated, role: 'owner' } });
+            writeJson(res, 201, { project: { ...(await sized(auth.tokenHash, copy, copyDir)), role: 'owner' } });
           },
           [404, 'project not found'],
         );
@@ -502,6 +529,7 @@ export async function startAppServer(
         const targetUserId = decodeURIComponent(revokeMatch[1]);
         const result = await store.revokeMember(auth.tokenHash, project.id, targetUserId);
         await pool.disconnectUser(project.id, targetUserId, result.revokedBy);
+        await admittedDone(project.id);
         writeJson(res, 200, { ok: true });
         return;
       }
@@ -546,11 +574,17 @@ export async function startAppServer(
             writeJson(res, 400, { error: 'this theme version is not installed on the server' });
             return;
           }
+          let upgraded: Awaited<ReturnType<typeof upgradeProjectTheme>> | undefined;
           await withProject(res, auth.tokenHash, access, canEdit, true, async (_again, session) => {
-            const result = await upgradeProjectTheme(session!, targetVersion, personIdOf(auth.user.id), () => store.updateProject(auth.tokenHash, project.id, { themeVersion: targetVersion }));
-            await pool.evict(project.id);
-            writeJson(res, 200, result);
+            upgraded = await upgradeProjectTheme(session!, targetVersion, personIdOf(auth.user.id), async (themeVersion) => {
+              await store.updateProject(auth.tokenHash, project.id, { themeVersion });
+              pool.repin(project.id, themeVersion);
+            });
           });
+          if (upgraded) {
+            await pool.evict(project.id);
+            writeJson(res, 200, upgraded);
+          }
           return;
         }
       }
@@ -686,7 +720,10 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         const status = body.status === 'disabled' ? 'disabled' : 'active';
         const resStatus = await store.setUserStatus(auth.tokenHash, targetUserId, status);
-        if (status === 'disabled') await pool.disconnectUserEverywhere(targetUserId, resStatus.by);
+        if (status === 'disabled') {
+          await pool.disconnectUserEverywhere(targetUserId, resStatus.by);
+          await admittedDone();
+        }
         writeJson(res, 200, { ok: true, status });
         return;
       }
@@ -842,9 +879,10 @@ export async function startAppServer(
       return;
     }
     const role = first.access.role;
+    const reading = req.method === 'GET' || req.method === 'HEAD';
     let pin = first.access.project.themeVersion;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const outcome = await pool.lease(projectId, first.access.project.slug, pin, async (session): Promise<{ done: true } | { denied: Calling } | { pin: string }> => {
+      const lease = () => pool.lease(projectId, first.access!.project.slug, pin, async (session): Promise<{ done: true } | { denied: Calling } | { pin: string }> => {
         const again = await projectCaller(req, projectId, deck);
         if (!again.access || again.access.role !== role) return { denied: again };
         if (again.access.project.themeVersion !== pin) return { pin: again.access.project.themeVersion };
@@ -853,7 +891,8 @@ export async function startAppServer(
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
         await sendResponse(req, res, { ...response, headers: { ...protect(response.headers), 'x-edit-command': '1' } });
         return { done: true };
-      });
+      }, true, reading);
+      const outcome = reading ? await lease() : await admit(projectId, lease);
       if ('done' in outcome) return;
       if ('denied' in outcome) return deny(outcome.denied);
       pin = outcome.pin;
@@ -884,11 +923,14 @@ export async function startAppServer(
       return;
     }
     await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
+      const again = await store.getByShowToken(showToken);
+      if (again?.id !== project.id) return sendResponse(req, res, error(404, 'show link not found'));
+      if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
       const response = await session!.handle(toProjectRequest(req, url.pathname, query, Buffer.alloc(0)), match[2].slice(1), caller);
       await sendResponse(req, res, { ...response, headers: protect(response.headers) });
-    });
+    }, true, true);
   }
 
   async function onRequest(req: IncomingMessage, res: ServerResponse, deck: boolean): Promise<void> {

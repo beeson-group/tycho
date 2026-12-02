@@ -170,6 +170,12 @@ A layer that deforms declared curves and regions continuously along a closed-for
 
 Avoid "tween".
 
+## Network diagram
+
+A drawing of a feed-forward neural network, in which the neurons of each layer of the network stand in a column, and a connection, a straight line, joins each neuron to every neuron of the next column. It is built by `Scene.network_diagram` from `trajectories` and `points` layers, and it is not a kind of layer.
+
+Avoid "sketch", which is a curve drawn on a board. Avoid "layer" for a column, "node" for a neuron, and "edge" for a connection, since a layer is a part of a panel and an edge is the outline of a marker.
+
 ## Page
 
 The one HTML file that a user shares, in which a scene and the runtime are embedded, and which works offline.
@@ -237,6 +243,10 @@ Avoid "picker_state".
 A vector that the person at the page draws on a board by a drag, from an origin to the pointer, as the band of a slingshot is pulled. The viewer sends the pull to the page while it is drawn, and keeps nothing of it.
 
 Avoid "drag" and "arrow", which is a kind of layer.
+
+## Pulse
+
+One lighting of a network diagram, which starts at a time of the timeline and runs from the first column to the last.
 
 ## Readout
 

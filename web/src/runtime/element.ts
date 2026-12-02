@@ -211,7 +211,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .handle.source { opacity: 0.4; }
 .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform: translate(12px, 12px);
   border-color: var(--accent-2); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
-.ghost .grip { visibility: visible !important; }
 
 .menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
@@ -240,8 +239,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
-.pheader .handle .grip { visibility: hidden; }
-.pheader .handle:is(:hover, :focus-within) .grip { visibility: visible; }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }

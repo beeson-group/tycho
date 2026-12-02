@@ -189,6 +189,25 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
   const settle = () => chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
 
+  it('show the grip of a frame handle without a hover and without the focus, and keep the label of the frame in place at a hover', async () => {
+    await open();
+    const read = () =>
+      chrome.evaluate<{ hover: boolean; focus: boolean; grip: string; label: number }>(`(() => {
+        const h = v.shadowRoot.querySelector('.pheader .handle');
+        const grip = h.querySelector('.grip');
+        return { hover: h.matches(':hover'), focus: h.matches(':focus-within'), grip: getComputedStyle(grip).visibility, label: h.querySelector('.lbl').getBoundingClientRect().left };
+      })()`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 590, buttons: 0 });
+    const rest = await read();
+    expect(rest).toMatchObject({ hover: false, focus: false, grip: 'visible' });
+    const [x, y] = await chrome.evaluate<[number, number]>(`(() => {
+      const r = v.shadowRoot.querySelector('.pheader .handle .body').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
+    expect(await read()).toEqual({ ...rest, hover: true });
+  }, 30000);
+
   it('turn the chevron of the Export video menu from right to down when it is opened', async () => {
     await open();
     expect(await turn('.disclose .chev')).toBe(0);

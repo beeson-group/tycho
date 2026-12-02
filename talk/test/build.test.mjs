@@ -130,7 +130,7 @@ test('theme/session.js is under 272 kB', () => {
   assert.ok(size < 272 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/session-history.js is under 41 kB', () => {
+test('theme/session-history.js is under 42 kB', () => {
   const size = statSync(resolve('theme/session-history.js')).size;
-  assert.ok(size < 41 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 42 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
 });

@@ -119,6 +119,11 @@ describe('nearestHit', () => {
     expect(plotBox(112, 300, 30)).toEqual({ left: 8, top: 38, right: 104, bottom: 292, bare: true });
     expect(plotBox(160, 138, 30).bare).toBe(false);
   });
+  it('plots behind the header in a panel whose room below the header is under 24 pixels, as the drawing of a camera is', () => {
+    expect(plotBox(375, 76, 30)).toEqual({ left: 8, top: 38, right: 367, bottom: 68, bare: true });
+    expect(plotBox(375, 76, 53)).toEqual({ left: 8, top: 8, right: 367, bottom: 68, bare: true });
+    expect(plotBox(667, 36, 30)).toEqual({ left: 8, top: 8, right: 659, bottom: 28, bare: true });
+  });
   it('gives the member nearest to a place, when one is within reach', () => {
     const px = Float32Array.of(100, 200, 300);
     const py = Float32Array.of(100, 100, 100);

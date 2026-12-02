@@ -234,7 +234,7 @@ def build(input_path: Path, out_dir: Path, members_per_family: int | None, write
     scene.layout(
         ty.split(
             "col",
-            0.76,
+            0.67,
             ty.split(
                 "row",
                 0.6,

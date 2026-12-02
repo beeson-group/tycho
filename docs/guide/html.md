@@ -93,6 +93,7 @@ Over the numbers of an axis, the wheel zooms this axis alone.
 With the plot focused, the arrow keys go to the next and to the previous member with another value, `+` and `-` zoom, and `0` resets the view.
 The menus `x` and `y` in the header of the panel pick the parameter of an axis, when the scene gives the axis by a choice.
 A panel that is too small for the numbers of the ticks and the titles of the axes plots the members without them.
+Where the header leaves less than 24 pixels of the panel, the members are plotted behind the header, as the drawing of a panel with a camera is.
 
 The keys below act while the viewer element has the keyboard focus, also on one of its tabs or buttons, unless the control takes the key itself, as a button takes Space.
 In a text field or a select, every key is left to the field.

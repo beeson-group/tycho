@@ -2893,6 +2893,8 @@ export class TychoViewerElement extends Base {
       select.addEventListener('change', () => this.byControl(() => this.store!.update((s) => withInput(scene, s, choice.id, select.value, pid))));
     }
     const meta = el('span', 'm');
+    // the handle names a parameter panel, whose header does not have a title or a frame beside it
+    title.hidden = meta.hidden = plotted !== null;
     const pc = el('span', 'pc mini');
     const widgets: Widget[] = [];
     // the menus of the axes of a parameter panel whose parameter a choice gives

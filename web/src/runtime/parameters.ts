@@ -128,12 +128,13 @@ export interface Box {
  * The box of the plot in a panel of `width` by `height` CSS pixels under a header of `header` pixels. The left edge is fixed, so that
  * the plot keeps its place when the numbers of the ticks change their width. The title of the vertical axis is written above the box,
  * where no member is drawn through it. A panel that is too small for the numbers and the titles is plotted without them, e.g. one of
- * several panels on a phone.
+ * several panels on a phone. Where the header leaves less than 24 pixels below it, the box takes the whole height, and the plot is
+ * drawn behind the header, as the drawing of a panel with a camera is.
  */
 export function plotBox(width: number, height: number, header: number): Box {
   const box = { left: 64, top: header + 28, right: width - 16, bottom: height - 40, bare: false };
   if (box.right - box.left >= 80 && box.bottom - box.top >= 40) return box;
-  return { left: 8, top: header + 8, right: width - 8, bottom: height - 8, bare: true };
+  return { left: 8, top: height - header - 16 >= 24 ? header + 8 : 8, right: width - 8, bottom: height - 8, bare: true };
 }
 
 /** The index of the member in the box that is nearest to (x, y), when one is within `reach` pixels, and -1 otherwise. */
@@ -516,7 +517,7 @@ export class ParameterPlot {
     const whole = [...this.window.x, ...this.window.y].join() === '0,1,0,1';
     if (this.home.disabled !== whole) this.home.disabled = whole;
     const box = (this.box = plotBox(w, h, header));
-    if (data === null || theme === null || box.right - box.left < 24 || box.bottom - box.top < 24) return this.describe('Parameter panel');
+    if (data === null || theme === null || box.right - box.left < 8 || box.bottom - box.top < 8) return this.describe('Parameter panel');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const ink = theme.foreground;
     g.font = `12px ${theme.font ?? FONT}`;

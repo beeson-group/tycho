@@ -418,6 +418,21 @@ test('a symbolic link of the talk fails the migration, which commits nothing', (
   assert.notEqual(git(dst, 'status', '--porcelain'), '');
 });
 
+test('a symbolic link in a talk folder without git fails the migration, which leaves the folder without git', (t) => {
+  const root = scratch(t, 'migrate-plain-link');
+  const src = join(root, 'talk');
+  const dst = join(root, 'migrated');
+  legacyTalk(src);
+  symlinkSync('../../shared/orbit.png', join(src, 'figures', 'orbit.png'));
+
+  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stderr);
+  const parsed = JSON.parse(run.stdout);
+  assert.deepEqual(parsed.refused, ['figures/orbit.png (a link)']);
+  assert.equal(parsed.commitSha, null);
+  assert.equal(existsSync(join(dst, '.git')), false);
+});
+
 test('a submodule of the talk fails the migration with the rule of the pull, and nothing is committed', (t) => {
   const root = scratch(t, 'migrate-submodule');
   const shared = join(root, 'shared');

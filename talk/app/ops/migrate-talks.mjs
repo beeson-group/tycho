@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unsafeEntries } from '../server/git.ts';
@@ -135,6 +136,18 @@ function isGitWorkTree(dir, env) {
   }
 }
 
+async function unsafeEntriesWithoutGit(dir, env) {
+  const scratch = mkdtempSync(join(tmpdir(), 'slides-migrate-'));
+  try {
+    gitOf(scratch, env)('init', '--quiet');
+    const git = (...args) => gitOf(dir, env)('--git-dir', join(scratch, '.git'), '--work-tree', dir, ...args);
+    git('add', '-A');
+    return await unsafeEntries(scratch, git('write-tree'));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
   const src = realOrResolved(sourceDir);
   const dst = realOrResolved(destDir);
@@ -202,7 +215,7 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
   ensureIgnore(dst);
 
   let commitSha = null;
-  let refused = [];
+  let refused;
   if (fromGit) {
     const git = gitOf(dst, gitEnv);
     git('add', '-A');
@@ -213,6 +226,8 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
     } else {
       git('reset', '--quiet');
     }
+  } else {
+    refused = await unsafeEntriesWithoutGit(dst, gitEnv);
   }
   return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, refused, commitSha };
 }

@@ -731,6 +731,51 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(diamond.size).toBe(phone ? 42 : 18);
       });
 
+      it('marks the Krein collisions and the collisions of two hyperbolic pairs with a cross, whichever the switch', async () => {
+        const seen = await run<{ off: string[][]; on: string[][]; diamond: number; cross: { size: number; border: string; turned: boolean; image: string } }>(`
+          const { slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-y'), 'stability');
+          await set(control('chart-x'), 'jacobi');
+          // the sample has no collision in this family, hence one of each type is put between two members here
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [...stored, { at: 3.5, type: 'krein', into: [] }, { at: 6.5, type: 'hyperbolic', into: [] }];
+          await set(control('chart-x'), 'jacobi');
+          const read = () =>
+            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
+          const out = { off: read() };
+          const tripling = control('tripling');
+          tripling.click();
+          await settle();
+          out.on = read();
+          tripling.click();
+          await settle();
+          const marks = [...document.querySelectorAll('#chart .mark')];
+          const cross = marks.find((m) => m.classList.contains('collision'));
+          const shape = getComputedStyle(cross, '::before');
+          out.cross = { size: cross.getBoundingClientRect().width, border: shape.borderLeftWidth, turned: shape.transform !== 'none', image: shape.backgroundImage };
+          out.diamond = marks.find((m) => !m.classList.contains('collision')).getBoundingClientRect().width;
+          slot.record.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        const hyperbolic = 'Collision of two hyperbolic pairs: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.';
+        expect(seen.off).toEqual([
+          [krein, krein],
+          [hyperbolic, hyperbolic],
+        ]);
+        expect(seen.on).toEqual(seen.off);
+        // a cross is two bars of the color of the text, turned by 45 degrees, without the border and the fill of the diamond
+        expect(seen.cross).toMatchObject({ border: '0px', turned: true, size: seen.diamond });
+        expect(seen.cross.image.match(/linear-gradient/g)).toHaveLength(2);
+      });
+
       it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
         const seen = await run<{ ghosts: string[]; dashed: number; texts: string[]; bare: string[] }>(`
           const { ui, slot } = catalogPage;

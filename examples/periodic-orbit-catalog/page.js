@@ -67,15 +67,25 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const ZOOM_DRAG = Math.LN2 / 100;
 
 /**
- * The name of each type of bifurcation that the page marks, and what starts at a period-multiplying one. A `hollow` type is marked by a
- * hollow circle, and only while its switch in the settings is on.
+ * The name of each type of bifurcation and collision that the page marks, and what happens there. A `hollow` type is marked by a hollow
+ * circle, and only while its switch in the settings is on. A `collision` is marked by a cross, and every other type by a diamond.
  */
 const BIFURCATION = {
   tangent: { name: 'Tangent bifurcation' },
   fold: { name: 'Simple fold bifurcation' },
-  doubling: { name: 'Period-doubling bifurcation', born: 'a family with twice this period starts here' },
-  tripling: { name: 'Period-tripling bifurcation', born: 'a family with three times this period starts here', hollow: true },
-  quadrupling: { name: 'Period-quadrupling bifurcation', born: 'a family with four times this period starts here', hollow: true },
+  doubling: { name: 'Period-doubling bifurcation', detail: 'a family with twice this period starts here' },
+  tripling: { name: 'Period-tripling bifurcation', detail: 'a family with three times this period starts here', hollow: true },
+  quadrupling: { name: 'Period-quadrupling bifurcation', detail: 'a family with four times this period starts here', hollow: true },
+  krein: {
+    name: 'Krein collision',
+    detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
+    collision: true,
+  },
+  hyperbolic: {
+    name: 'Collision of two hyperbolic pairs',
+    detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
+    collision: true,
+  },
 };
 
 const PALETTE = {
@@ -156,12 +166,12 @@ function nameOf(record, joint = ', ') {
     .join(joint);
 }
 
-/** The tooltip of a bifurcation: its type, the families born there, and what starts there. */
+/** The tooltip of a bifurcation or a collision: its type, the families born there, and what happens there. */
 function bifurcationTip(bifurcation) {
-  const { name, born } = BIFURCATION[bifurcation.type];
+  const { name, detail } = BIFURCATION[bifurcation.type];
   const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
   const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
-  return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${born ? `: ${born}` : ''}.`;
+  return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -1075,7 +1085,7 @@ function buildChart() {
     return made.field;
   };
   ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${CHART}` });
-  // the markers of the bifurcations are buttons over the canvas, which carry their tooltips
+  // the markers of the bifurcations and collisions are buttons over the canvas, which carry their tooltips
   ui.marks = el('div', { class: 'marks' });
   ui.chartBox = el('div', { class: 'chart-box' }, ui.chart, ui.marks);
   ui.home = el(
@@ -1399,13 +1409,14 @@ function drawChart() {
       const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
       const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
       const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-      return { x, y, tip: bifurcationTip(b), hollow: BIFURCATION[b.type].hollow === true, shown };
+      const { hollow = false, collision = false } = BIFURCATION[b.type];
+      return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
     }),
   );
 }
 
 /**
- * Puts one marker on the parameter panel for each bifurcation, and hides the markers outside the plot. On a touch screen a tap opens
+ * Puts one marker on the parameter panel for each bifurcation and collision, and hides the markers outside the plot. On a touch screen a tap opens
  * the tooltip of a marker, and closes it.
  */
 function placeMarks(marks) {
@@ -1421,9 +1432,10 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip, hollow, shown }, k) => {
+  marks.forEach(({ x, y, tip, hollow, collision, shown }, k) => {
     nodes[k].hidden = !shown;
     nodes[k].classList.toggle('hollow', hollow);
+    nodes[k].classList.toggle('collision', collision);
     nodes[k].style.left = `${x}px`;
     nodes[k].style.top = `${y}px`;
     nodes[k].dataset.tip = tip;

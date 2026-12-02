@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,17 @@ export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'style
 export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md', 'REFERENCE.md', 'GLOSSARY.md'];
 const TEMPLATE_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const IGNORE_ENTRIES = ['.session/', '.slides-sync/', '.DS_Store'];
+
+function gitBlobSha1(bytes) {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
+function fileBlobSha1(abs) {
+  const stat = lstatSync(abs);
+  if (stat.isSymbolicLink()) return gitBlobSha1(Buffer.from(readlinkSync(abs), 'utf8'));
+  if (stat.isFile()) return gitBlobSha1(readFileSync(abs));
+  return null;
+}
 
 function walkFiles(root, rel, out) {
   const abs = join(root, rel);
@@ -23,14 +35,57 @@ function walkFiles(root, rel, out) {
   }
 }
 
-export function templateManifest(templateRoot = TEMPLATE_ROOT) {
-  const paths = new Set(TEMPLATE_ROOT_FILES);
-  for (const dir of TEMPLATE_DIRS) walkFiles(templateRoot, dir, paths);
+export function templateBlobHashes(templateRoot = TEMPLATE_ROOT) {
+  const hashes = new Map();
+  const add = (rel, sha) => {
+    if (!sha || /^0+$/.test(sha)) return;
+    let set = hashes.get(rel);
+    if (!set) {
+      set = new Set();
+      hashes.set(rel, set);
+    }
+    set.add(sha);
+  };
+  const walkHash = (rel) => {
+    const abs = join(templateRoot, rel);
+    if (!existsSync(abs)) return;
+    const stat = lstatSync(abs);
+    if (!stat.isDirectory()) {
+      const sha = fileBlobSha1(abs);
+      if (sha) add(rel.split(sep).join('/'), sha);
+      return;
+    }
+    for (const name of readdirSync(abs)) {
+      if (name === 'node_modules') continue;
+      walkHash(join(rel, name));
+    }
+  };
+  for (const file of TEMPLATE_ROOT_FILES) walkHash(file);
+  for (const dir of TEMPLATE_DIRS) walkHash(dir);
   try {
-    const log = execFileSync('git', ['-C', templateRoot, 'log', 'HEAD', '--name-only', '--format=', '--', ...TEMPLATE_DIRS], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-    for (const line of log.split('\n')) if (line.trim()) paths.add(line.trim());
+    const log = execFileSync(
+      'git',
+      ['-C', templateRoot, 'log', '--all', '--raw', '--no-abbrev', '--format=', '--', ...TEMPLATE_ROOT_FILES, ...TEMPLATE_DIRS],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 },
+    );
+    for (const line of log.split('\n')) {
+      if (!line.startsWith(':')) continue;
+      const tab = line.indexOf('\t');
+      if (tab < 0) continue;
+      const parts = line.slice(1, tab).split(' ');
+      const paths = line.slice(tab + 1).split('\t');
+      const oldSha = parts[2];
+      const newSha = parts[3];
+      if (paths.length === 1) {
+        add(paths[0], oldSha);
+        add(paths[0], newSha);
+      } else if (paths.length >= 2) {
+        add(paths[0], oldSha);
+        add(paths[1], newSha);
+      }
+    }
   } catch {}
-  return paths;
+  return hashes;
 }
 
 function ensureIgnore(dir) {
@@ -106,21 +161,29 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
     cpSync(src, dst, { recursive: true, verbatimSymlinks: true, filter: (from) => basename(from) !== 'node_modules' });
   }
 
-  const manifest = templateManifest(templateRoot);
+  const hashes = templateBlobHashes(templateRoot);
   const removed = [];
   const kept = [];
   rmSync(join(dst, 'node_modules'), { recursive: true, force: true });
   for (const file of TEMPLATE_ROOT_FILES) {
-    if (!existsSync(join(dst, file))) continue;
-    rmSync(join(dst, file), { force: true });
-    removed.push(file);
+    const abs = join(dst, file);
+    if (!existsSync(abs)) continue;
+    const sha = fileBlobSha1(abs);
+    if (sha && hashes.get(file)?.has(sha)) {
+      rmSync(abs, { force: true });
+      removed.push(file);
+    } else {
+      kept.push(file);
+    }
   }
   for (const dir of TEMPLATE_DIRS) {
     const files = new Set();
     walkFiles(dst, dir, files);
     for (const rel of [...files].sort()) {
-      if (manifest.has(rel)) {
-        rmSync(join(dst, rel), { force: true });
+      const abs = join(dst, rel);
+      const sha = fileBlobSha1(abs);
+      if (sha && hashes.get(rel)?.has(sha)) {
+        rmSync(abs, { force: true });
         removed.push(rel);
       } else {
         kept.push(rel);
@@ -128,6 +191,7 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
     }
     pruneEmpty(dst, dir);
   }
+  const shadowed = kept.filter((rel) => rel.startsWith('theme/') || rel.startsWith('brand/'));
 
   mkdirSync(join(dst, 'media'), { recursive: true });
   mkdirSync(join(dst, 'figures'), { recursive: true });
@@ -145,7 +209,7 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
       commitSha = git('rev-parse', 'HEAD');
     }
   }
-  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, commitSha };
+  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, commitSha };
 }
 
 function parseFlags(argv) {
@@ -184,6 +248,9 @@ if (invokedDirectly()) {
       commit: flags.commit === true,
     });
     for (const rel of result.kept) console.error(`kept custom file ${rel}`);
+    for (const rel of result.shadowed) {
+      console.error(`warning: ${rel} is shadowed by the pinned theme overlay of the server; move it to styles/, figures/, or media/ and update index.html`);
+    }
     console.log(JSON.stringify(result, null, 2));
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));

@@ -12,7 +12,7 @@ npm --prefix app run build
 SLIDES_DEV_AUTH=1 SLIDES_ADMIN_LOGINS=you npm --prefix app run dev:server
 ```
 
-Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for all variables, including caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings.
+Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for a deployment example with caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings, and read `app/server/config.ts` for all optional variables.
 
 ## Deployment on macOS
 
@@ -26,12 +26,12 @@ bash app/ops/install-tinytex.sh
 3. Install `convex-local-backend` (e.g. with Homebrew or the Convex release binary under `/opt/homebrew/bin/convex-local-backend`) and start it against `--local-storage /path/to/slides-data/convex/storage /path/to/slides-data/convex/db.sqlite3` on port `3210`, or let the LaunchAgent start it in step 6.
 4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `SLIDES_DATA_DIR`, `SLIDES_PUBLIC_URL`, `SLIDES_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`SLIDES_RESTIC_REPOSITORY`, `SLIDES_BACKUP_SSH_TARGET`, `SLIDES_BACKUP_GITHUB_REPO`).
 5. Isolate served decks on a second origin by setting `SLIDES_DECK_PORT` and `SLIDES_DECK_ORIGIN` (e.g. Tailscale Funnel forwarding `:8443` to `127.0.0.1:8787` and `:10000` to `127.0.0.1:8788`). When only a single hostname and port can be exposed, set `SLIDES_ALLOW_SHARED_DECK_ORIGIN=1` explicitly, though opened decks then share an origin with the dashboard and with each other.
-6. Generate the LaunchAgents for the local Convex backend, the Node server, and the nightly backup job, load them with `launchctl`, deploy the Convex functions and `SLIDES_INTERNAL_SECRET`, and check `/api/health`.
+6. Generate the LaunchAgents for the local Convex backend, the Node server, and the nightly backup job, load them with `launchctl`, set `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` to deploy the Convex functions and `SLIDES_INTERNAL_SECRET`, and check `/api/health`.
 
 ```sh
 node app/ops/install-launchagents.mjs --data-dir /path/to/slides-data --env-file /path/to/server.env --write
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-convex.plist
-(cd app && npx convex deploy --url http://127.0.0.1:3210 --yes && npx convex env set --url http://127.0.0.1:3210 SLIDES_INTERNAL_SECRET YOUR_INTERNAL_SECRET)
+(cd app && export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210 CONVEX_SELF_HOSTED_ADMIN_KEY=YOUR_CONVEX_ADMIN_KEY && npx convex deploy --yes && npx convex env set SLIDES_INTERNAL_SECRET YOUR_INTERNAL_SECRET)
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-server.plist
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-backup.plist
 curl -fsS http://127.0.0.1:8787/api/health
@@ -39,13 +39,13 @@ curl -fsS http://127.0.0.1:8787/api/health
 
 ## Migrating existing talks
 
-Prepare a content-only project folder from an existing talk repository while preserving its git history and keeping custom files outside the template such as project backdrops. The source repository is not modified, and you can also pass `--commit` once satisfied.
+Prepare a content-only project folder outside `SLIDES_DATA_DIR/projects` from an existing talk repository while preserving its git history and keeping customized files outside the template. Unmodified template files matching blob hashes of the template are stripped, while customized files under `theme/` or `brand/` trigger a shadowed-file warning so you can move them into `styles/`, `figures/`, or `media/` and update `index.html`. The source repository is not modified, and you can pass `--commit` once satisfied.
 
 ```sh
-node app/ops/migrate-talks.mjs --source /path/to/talk --dest /path/to/slides-data/projects/PROJECT_ID --theme-version 0.9.0-beta.2 --commit
+node app/ops/migrate-talks.mjs --source /path/to/talk --dest /path/to/migrated-talk --theme-version 0.9.0-beta.2 --commit
 ```
 
-Verify the resulting commit before pushing it to GitHub.
+Push the migrated branch to GitHub, create a project in the web app, link the repository in the Git drawer, and pull.
 
 ## Laptop CLI for coding agents
 

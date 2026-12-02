@@ -82,7 +82,7 @@ export function renderLaunchAgents({
       workingDirectory: absRepo,
       logPath: join(logDir, 'slides-backup.log'),
       errPath: join(logDir, 'slides-backup.log'),
-      envVars,
+      envVars: { ...envVars, PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' },
       keepAlive: false,
       startCalendarInterval: { hour: 3, minute: 15 },
     }),

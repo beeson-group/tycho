@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { mirrorArgs, runBackup, stageMetadataSnapshot } from '../ops/backup.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
 import { migrateTalkFolder } from '../ops/migrate-talks.mjs';
 
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKUP_CLI = fileURLToPath(new URL('../ops/backup.mjs', import.meta.url));
+const MIGRATE_CLI = fileURLToPath(new URL('../ops/migrate-talks.mjs', import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'Test Author',
   GIT_AUTHOR_EMAIL: 'author@example.com',
@@ -77,6 +79,7 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
     assert.match(xml, /<key>EnvironmentVariables<\/key>\s*<dict>\s*<key>SLIDES_DATA_DIR<\/key>\s*<string>\/srv\/slides-data<\/string>/);
     assert.doesNotMatch(xml, /lab-host\.example\.ts\.net/);
   }
+  assert.match(plists['org.beeson.slides-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
 });
 
 test('the data folder of the LaunchAgents wins over the one in the env file', (t) => {
@@ -152,6 +155,35 @@ test('a sqlite3 failure records an error and never commits a copy of the live da
   assert.match(tracked, /store\.json/);
 });
 
+test('runBackup creates backup-snapshot.sqlite3 and preserves the previous git db snapshot when sqlite3 later fails', (t) => {
+  try {
+    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
+  } catch {
+    t.skip('sqlite3 is not installed');
+    return;
+  }
+  const root = scratch(t, 'sqlite-preserve');
+  const dataDir = dataFolder(root);
+  mkdirSync(join(dataDir, 'convex'), { recursive: true });
+  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('good');"]);
+  const bare = bareRemote(root);
+
+  const ok = runBackup({ dataDir, gitRemote: bare, env: process.env });
+  assert.equal(ok.sqliteFailed, false);
+  assert.equal(ok.metadataGit, 'pushed');
+  assert.equal(existsSync(join(dataDir, 'convex', 'backup-snapshot.sqlite3')), true);
+  assert.match(trackedIn(bare), /convex\/db\.sqlite3/);
+
+  writeFileSync(join(dataDir, 'store.json'), '{"users":[{"id":"u1"}]}\n');
+  const bin = join(root, 'bin');
+  fakeBin(bin, 'sqlite3', 'echo "locked" >&2\nexit 1');
+  const failed = runBackup({ dataDir, gitRemote: bare, env: withFakes(bin) });
+  assert.equal(failed.sqliteFailed, true);
+  assert.equal(failed.metadataGit, 'pushed');
+  assert.match(trackedIn(bare), /convex\/db\.sqlite3/);
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'show', 'main:store.json'], { encoding: 'utf8' }), '{"users":[{"id":"u1"}]}\n');
+});
+
 test('failed restic and rsync runs are recorded, git still runs, and the command exits with 1', (t) => {
   const root = scratch(t, 'mirrorfail');
   const dataDir = dataFolder(root);
@@ -198,9 +230,13 @@ test('the mirrors leave out videos, exports, and large files, refuse unsafe targ
   assert.equal(rsync.includes('--protect-args'), false);
   assert.ok(rsync.includes('--max-size=1234'));
   assert.deepEqual(rsync.slice(-3), ['--', `${dataDir}/`, target]);
-  for (const pattern of ['/exports/', '*.mp4', '*.MOV', '*.webm', '*.mkv']) assert.equal(rsync[rsync.indexOf(pattern) - 1], '--exclude', pattern);
+  for (const pattern of ['/exports/', '/convex/db.sqlite3*', '*.[mM][pP]4', '*.[mM][oO][vV]', '*.[wW][eE][bB][mM]', '*.[mM][kK][vV]']) {
+    assert.equal(rsync[rsync.indexOf(pattern) - 1], '--exclude', pattern);
+  }
   const restic = readFileSync(`${log}.restic`, 'utf8').trim().split('\n');
   assert.equal(restic[restic.indexOf(join(dataDir, 'exports')) - 1], '--exclude');
+  assert.equal(restic[restic.indexOf(join(dataDir, 'convex', 'db.sqlite3*')) - 1], '--exclude');
+  assert.equal(restic[restic.indexOf('--exclude-larger-than') + 1], '1234');
   for (const pattern of ['*.mp4', '*.mov', '*.m4v', '*.ogv', '*.avi']) assert.equal(restic[restic.indexOf(pattern) - 1], '--iexclude', pattern);
   assert.deepEqual(mirrorArgs(dataDir).rsync.find((a) => a.startsWith('--max-size=')), `--max-size=${64 * 1024 * 1024}`);
 });
@@ -230,11 +266,10 @@ function legacyTalk(src) {
   mkdirSync(join(src, 'figures'), { recursive: true });
   mkdirSync(join(src, 'media'), { recursive: true });
   writeFileSync(join(src, 'index.html'), '<!doctype html><html><head><title>Normal Forms Talk</title></head><body></body></html>\n');
-  writeFileSync(join(src, 'theme', 'beeson.js'), 'legacy');
-  writeFileSync(join(src, 'theme', 'backdrops', 'tori.js'), 'legacy');
+  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs', 'Edit.command']) {
+    writeFileSync(join(src, rel), readFileSync(join(REPO_ROOT, rel)));
+  }
   writeFileSync(join(src, 'theme', 'backdrops', 'custom.js'), 'authored for this talk');
-  writeFileSync(join(src, 'scripts', 'check.mjs'), 'legacy');
-  writeFileSync(join(src, 'Edit.command'), 'legacy');
   writeFileSync(join(src, 'figures', 'diagram.tex'), '\\begin{tikzpicture}\\end{tikzpicture}\n');
   writeFileSync(join(src, 'media', 'plot.png'), 'pngbytes');
 }
@@ -312,4 +347,23 @@ test('migrating a linked worktree makes an independent repository and leaves the
   assert.deepEqual(readFileSync(join(main, '.git', 'worktrees', 'linked', 'index')), before.index);
   assert.equal(git(linked, 'status', '--porcelain'), '');
   assert.equal(git(main, 'rev-parse', 'talk-v2'), before.linked);
+});
+
+test('migrateTalkFolder keeps customized template files by hash and warns about shadowed theme or brand paths', (t) => {
+  const root = scratch(t, 'migrate-custom');
+  const src = join(root, 'custom-talk');
+  const dst = join(root, 'migrated');
+  legacyTalk(src);
+  writeFileSync(join(src, 'theme', 'beeson.css'), 'body { color: navy; }\n');
+  writeFileSync(join(src, 'package.json'), '{"name":"custom-talk"}\n');
+
+  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const parsed = JSON.parse(run.stdout);
+  assert.deepEqual(parsed.kept.sort(), ['package.json', 'theme/backdrops/custom.js', 'theme/beeson.css']);
+  assert.deepEqual(parsed.shadowed.sort(), ['theme/backdrops/custom.js', 'theme/beeson.css']);
+  assert.equal(readFileSync(join(dst, 'theme', 'beeson.css'), 'utf8'), 'body { color: navy; }\n');
+  assert.equal(readFileSync(join(dst, 'package.json'), 'utf8'), '{"name":"custom-talk"}\n');
+  assert.match(run.stderr, /warning: theme\/beeson\.css is shadowed/);
+  assert.match(run.stderr, /warning: theme\/backdrops\/custom\.js is shadowed/);
 });

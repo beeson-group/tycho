@@ -325,11 +325,11 @@ export function readoutTiles(parts: readonly Part[]): ReadoutTile[] | null {
 
 // playback
 
-/** How a second of playback went: draws presented, late ones, and the display's refresh interval. */
+/** How the last second of draws went: draws presented, late ones, and the display's refresh interval. It is the detail of the event `tycho-fps`. */
 export interface FrameReport {
   /** Draws presented in the last second. */
   drawn: number;
-  /** Draws that came more than half a refresh interval after the one they should have followed. */
+  /** Draws during playback that came more than half a refresh interval after the one they should have followed, and 0 outside playback. */
   late: number;
   /** The estimated refresh interval of the display in milliseconds. */
   refresh: number;
@@ -356,29 +356,33 @@ export class FrameMeter {
     if (drop > 0) this.times.splice(0, drop);
   }
 
-  /** The report of the last second, or null until a full second of draws has been seen since the last reset or after a stall. */
-  report(now: number): FrameReport | null {
+  /**
+   * The report of the last second, or null until a full second of draws has been seen since the last reset or after a stall. Late
+   * draws are counted only when the draws are `paced` by playback, since outside playback the viewer draws on demand, e.g. at each
+   * move of a drag, and a pause of the pointer is not a late draw.
+   */
+  report(now: number, paced = true): FrameReport | null {
     const t = this.times;
     if (t.length < 2 || now - t[0]! < 900 || now - t[t.length - 1]! > 1000) return null;
     const intervals = [];
     for (let i = 1; i < t.length; i++) intervals.push(t[i]! - t[i - 1]!);
     const sorted = [...intervals].sort((a, b) => a - b);
     const refresh = sorted[Math.floor(sorted.length / 10)]!;
-    const late = intervals.filter((d) => d > 1.5 * refresh).length;
+    const late = paced ? intervals.filter((d) => d > 1.5 * refresh).length : 0;
     return { drawn: t.length, late, refresh };
   }
 }
 
-/** The Playback group's frame rate, which shows the draws in the last second, or dashes while paused or before a second has passed. */
+/** The Playback group's frame rate, which shows the draws in the last second, or dashes before a second has passed and once a second passed without a draw. */
 export function fpsText(report: FrameReport | null): string {
   return report === null ? '–– fps' : `${report.drawn} fps`;
 }
 
 /** The tooltip behind the frame rate. */
 export function fpsTitle(report: FrameReport | null): string {
-  if (report === null) return 'Frames drawn per second during playback';
+  if (report === null) return 'Frames drawn per second, counting every draw, e.g. during playback or a drag';
   const hz = Math.round(1000 / report.refresh);
-  return `${report.drawn} frames drawn in the last second, ${report.late} late, on a display refreshing about ${hz} times a second`;
+  return `${report.drawn} frames drawn in the last second, ${report.late} of them late during playback, on a display refreshing about ${hz} times a second`;
 }
 
 export type KeyAction =

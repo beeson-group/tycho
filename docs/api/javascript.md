@@ -127,6 +127,25 @@ viewer.addEventListener('tycho-step', (ev) => console.log(`reached ${ev.detail.i
 document.querySelector('#next').addEventListener('click', () => viewer.next());
 ```
 
+Every draw of the viewer is counted in the frame rate of the Playback group, during playback and outside it, e.g. during a drag of a camera, of a slider, or on a colorbar.
+The viewer fires the event `tycho-fps` when the text of the rate changes, with `detail: {drawn, late, refresh}`, and with `detail: null` once a second has passed without a draw.
+The rate is shown after about a second of draws.
+The event bubbles out of a shadow root, as `tycho-step` does, and it is fired under `minimal` and `kiosk` as well, under which the rate is hidden.
+A page that hides the Playback group can thus show the rate in a strip beside the viewer.
+
+| Key | Value |
+|---|---|
+| `drawn` | the draws presented in the last second |
+| `late` | the draws during playback that came more than half a refresh interval after the draw before, and 0 outside playback, where draws are made on demand, e.g. at each move of a drag |
+| `refresh` | the refresh interval of the display in milliseconds, estimated from the draws of the last second |
+
+The TypeScript type of the detail is exported as `FrameReport`.
+
+```js
+const rate = document.querySelector('#rate');
+viewer.addEventListener('tycho-fps', (ev) => (rate.textContent = ev.detail === null ? '–– fps' : `${ev.detail.drawn} fps`));
+```
+
 A scene can also be fetched over the network rather than embedded in the page, and then passed to `load`, as below.
 
 ```js
@@ -599,9 +618,9 @@ The maps `blues` and `reds` are the lighter part of matplotlib's `Blues` and `Re
 ## Icons
 
 The function `icon(name)` returns one of the viewer's icons as a new `<svg>` element, with which a page around the viewer shows the same icons as the viewer.
-The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
-The icons `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
-They are meant for a page, e.g. for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
+The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'undo'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
+The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
+They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
 Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
 
 The `<svg>` does not have a size.

@@ -118,6 +118,7 @@ import { tile, type Rect } from './tiles.js';
 
 export const GUTTER = 6;
 const HEAD_SIZE = 9;
+const SMALLEST_ZOOMED_OUT_HEAD = 3;
 const DEFAULT_ARROWHEAD_SIZE = 10;
 const ARROWHEAD_WIDTH_PER_LENGTH = 0.8;
 const BODY_SIZE = 8;
@@ -1237,6 +1238,9 @@ export class MarkerSprites {
   private texSize = 0;
   private texEdge = -1;
   private edgeWidth: number | undefined;
+  private atScaleOne = 0;
+  private scale = 1;
+  shape = 0;
 
   constructor(marker: Marker, size: number, tinted: boolean) {
     this.marker = marker;
@@ -1260,7 +1264,9 @@ export class MarkerSprites {
   setSize(size: number, edgeWidth = this.edgeWidth): void {
     this.edgeWidth = edgeWidth;
     const marker: Marker = { ...this.marker, edge_width: edgeWidth };
-    this.material.size = size + markerStroke(marker, size);
+    this.shape = size;
+    this.atScaleOne = size + markerStroke(marker, size);
+    this.material.size = this.atScaleOne * this.scale;
     const want = Math.max(1, size);
     const edge = edgeWidth ?? 0;
     if (Math.abs(want / Math.max(this.texSize, 1e-9) - 1) > 0.05 || Math.abs(edge - this.texEdge) > 0.05 * Math.max(edge, 0.5)) {
@@ -1276,6 +1282,11 @@ export class MarkerSprites {
 
   setOpacity(opacity: number): void {
     this.material.opacity = opacity;
+  }
+
+  setScale(scale: number): void {
+    this.scale = scale;
+    this.material.size = this.atScaleOne * scale;
   }
 
   grow(n: number): void {
@@ -1597,6 +1608,13 @@ export class TrajectoryDraw implements Draw {
 
   get isStatic(): boolean {
     return this.clocks === null && !this.referenceContext && !this.keyframed;
+  }
+
+  zoomOut(zoom: number): void {
+    if (this.heads === null) return;
+    const scale = Math.max(Math.min(1, zoom), Math.min(1, SMALLEST_ZOOMED_OUT_HEAD / this.heads.shape));
+    this.heads.setScale(scale);
+    this.glow?.setScale(scale);
   }
 
   place(env: LayerEnv, reference: Reference): void {
@@ -2449,6 +2467,7 @@ class PanelRender {
   box: THREE.Box3 | null = null;
   readonly target = new THREE.Vector3();
   turned = 0;
+  homeDistance = 1;
   view: PlaneView | null = null;
   board = false;
   readonly keptViews = new Map<string, KeptView>();
@@ -2464,6 +2483,12 @@ class PanelRender {
 }
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
+
+function zoomPastHome(p: PanelRender): number {
+  const cam = p.camera;
+  if (cam instanceof THREE.OrthographicCamera) return cam.zoom;
+  return p.homeDistance / Math.max(1e-12, cam.position.distanceTo(p.controls?.target ?? p.target));
+}
 
 function keepOtherPointerKindFromControls(c: OrbitControls): void {
   const own = c as unknown as Record<'_onPointerDown' | '_onPointerMove' | '_onPointerUp', (e: PointerEvent) => void> & { _pointers: number[] };
@@ -2498,6 +2523,7 @@ interface KeptView {
   halfHeight: number;
   turned: number;
   atWindow: boolean;
+  homeDistance: number;
 }
 
 interface TransitionView {
@@ -2834,6 +2860,7 @@ export class PanelAreaRenderer implements ContextHolder {
           halfHeight: p.halfHeight,
           turned: p.turned,
           atWindow: p.atWindow,
+          homeDistance: p.homeDistance,
         });
       else p.keptViews.delete(key);
       if (this.transitions && !p.needsFit)
@@ -2852,7 +2879,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.userMoved = kept !== undefined;
     if (kept !== undefined) {
       p.target.copy(kept.target);
-      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow } = kept);
+      ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance } = kept);
       this.aspect(p);
     }
     this.makeControls(p);
@@ -3156,6 +3183,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const vertical = (cam.fov * Math.PI) / 360;
       const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
       const dist = (radius / Math.sin(half)) * 1.08;
+      p.homeDistance = dist;
       cam.near = dist / 1000;
       cam.far = dist * 1000 + center.length();
       cam.position.copy(center).addScaledVector(normal, dist);
@@ -3259,6 +3287,8 @@ export class PanelAreaRenderer implements ContextHolder {
         if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
       }
       for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
+      const zoom = zoomPastHome(p);
+      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
     }
     for (const [pid] of drawn) {
       const p = this.panel(pid);
@@ -3502,6 +3532,7 @@ export class PanelAreaRenderer implements ContextHolder {
       cam.position.copy(center).addScaledVector(toward, radius);
     } else if (cam instanceof THREE.PerspectiveCamera) {
       const dist = hw / (Math.tan((cam.fov * Math.PI) / 360) * aspect);
+      p.homeDistance = dist;
       cam.aspect = aspect;
       cam.near = dist / 1000;
       cam.far = dist + 10 * radius;

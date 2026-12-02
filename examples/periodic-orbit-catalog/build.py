@@ -304,9 +304,9 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
     }
     layers = [
         ty.trajectories(family, color=color, opacity=0.35, width=1),
-        ty.trajectories(orbit, color=color, width=2.5, head={"size": 11, "edge": palette["ink"], "edge_width": 1.5}),
+        ty.trajectories(orbit, color=color, width=2.5, head={"size": 7, "edge": palette["ink"], "edge_width": 1}),
         ty.trajectories(orbit, trail={"fraction": 0.06}, color=palette["ink"], width=2),
-        ty.trajectories(surfaces, read_from="reference", fit=False, color=palette["ink"], opacity=0.7, width=1),
+        ty.trajectories(surfaces, read_from="reference", fit=False, color=palette["ink"], opacity=0.3, width=1),
         ty.body("primary", size=8),
         ty.body("secondary", size=6),
         *(ty.body(f"L{k + 1}", size=4) for k in range(len(system["L"]))),

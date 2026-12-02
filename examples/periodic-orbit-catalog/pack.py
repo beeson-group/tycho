@@ -32,6 +32,9 @@ with the larger ``vz`` is kept.
 Mirror images: the southern halo, butterfly, and dragonfly branches are reflected in the xy plane.
 The families of L5 are reflected in the xz plane with time reversed.
 A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances.
+Every orbit of the families reflected in the xy plane is its own mirror image in the xz plane, with time reversed.
+A southern branch is also computed from its partner when its JPL members match the partner reflected in the xz plane within ``MIRROR``.
+Its JPL members are then the northern orbits, as in JPL's answer for the southern L1 halo family of Saturn-Titan.
 The added members and end reasons of a mirrored branch are those of its partner.
 
 Bifurcations: the bifurcations of every branch, and the families born at each, are computed from all its members with
@@ -481,7 +484,10 @@ def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
             continue
         states, stability = mirror_difference(branch, partner, plane)
         print(f"{branch['key']:32} mirror of {partner['key']}: {states:.2e} in the state, {stability:.2e} in the stability", flush=True)
-        if states <= MIRROR and stability <= MIRROR_STABILITY:
+        copy = plane == "z" and mirror_difference(branch, partner, "y")[0] <= MIRROR
+        if copy:
+            print(f"{branch['key']:32} holds the orbits of {partner['key']}, and it is computed as their mirror image", flush=True)
+        if copy or (states <= MIRROR and stability <= MIRROR_STABILITY):
             branch.update(mirror_of=partner["key"], mirror=plane, mirror_difference=[states, stability])
 
     for branch in branches.values():

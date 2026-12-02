@@ -141,6 +141,25 @@ def test_a_mirrored_branch_is_not_stored_and_a_perturbed_one_is(tmp_path):
 
 
 @pytest.mark.usefixtures("without_bifurcations")
+def test_a_southern_branch_whose_answer_holds_the_northern_orbits_is_the_mirror_image_of_the_northern_branch(tmp_path):
+    # JPL answers the southern L1 halo family of Saturn-Titan with the northern orbits, reflected in the xz plane with time reversed.
+    # every halo orbit is its own mirror image in this plane, and its initial state has a small vz
+    folder = _sample_copy(tmp_path, "earth-moon_halo_L1_N", "earth-moon_halo_L1_S")
+    north = json.loads((folder / "earth-moon_halo_L1_N.json").read_text())
+    for row in north["data"]:
+        row[5] = str(float(row[5]) + 2e-7)
+    (folder / "earth-moon_halo_L1_N.json").write_text(json.dumps(north))
+    path = folder / "earth-moon_halo_L1_S.json"
+    answer = json.loads(path.read_text())
+    answer["data"] = [[str(-float(value)) if column in (1, 3, 5) else value for column, value in enumerate(row)] for row in north["data"]]
+    path.write_text(json.dumps(answer))
+    meta = pack.pack(folder, None, tmp_path / "copied.tyd")
+    south = next(b for b in meta["branches"] if b["key"] == "earth-moon/halo/L1/S")
+    assert (south["mirror_of"], south["mirror"]) == ("earth-moon/halo/L1/N", "z")
+    assert "earth-moon/halo/L1/S/state" not in Container.read(tmp_path / "copied.tyd").names
+
+
+@pytest.mark.usefixtures("without_bifurcations")
 def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_path):
     folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
     alone = pack.pack(folder, None, tmp_path / "alone.tyd")["branches"][0]

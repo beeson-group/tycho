@@ -106,7 +106,7 @@ When `scene.tys` is read, a reader warns about a key that it does not know and i
 
 The rules of this section apply to the scene document only, and not to the data container, which is read by `web/src/container.ts` and `src/pytycho/container.py`.
 The validator is the code that checks `scene.tys` against the schema and the rules below, before any part of the scene is evaluated or drawn, i.e. `web/src/validate.ts` in the runtime.
-`pytycho` does not load a `scene.tys`, and of the rules of this section its evaluator `src/pytycho/_evaluate.py` checks only `finite-number`, the reserved name `@index` of rule `identifier`, and the layer kinds of rule `version`.
+`pytycho` does not load a `scene.tys`, and of the rules of this section its evaluator `src/pytycho/_evaluate.py` checks only `finite-number`, the reserved name `@index` of rule `identifier`, and the layer kinds and the panel kinds of rule `version`.
 The renderer is the code that draws the page, i.e. the `<tycho-viewer>` element and `web/src/runtime/`.
 
 The rules for the scene document as a whole follow.
@@ -118,7 +118,7 @@ The rules for the scene document as a whole follow.
   The validator rejects a scene of another major version or of a newer minor version.
   The validator also rejects a scene whose `requires` lists a feature that it does not implement.
   When a scene has both faults, both are reported in one message.
-  A layer kind, a control kind, or a feature of section 4 that is not implemented causes rejection, whether or not `requires` lists the feature.
+  A layer kind, a panel kind, a control kind, or a feature of section 4 that is not implemented causes rejection, whether or not `requires` lists the feature.
 - `plain-text`. Every string in a scene (i.e. a title, a label, or a part of a readout) is plain Unicode text.
   A string is written into the page only as DOM text nodes or canvas text, never as HTML, hence a string cannot inject markup or script into the page.
   The format does not have any markup, i.e. HTML, Markdown, or LaTeX in a string is not interpreted.
@@ -255,8 +255,8 @@ The rules for inputs and references follow.
   A missing value is the input's default.
   A panel's value for a shared input is never read, and a writer rejects such a value in `initial` (section 2.8).
 - `set-query`. A set query is either `{"set": id}`, which refers to a declared set directly, or `{"tags": {name: value, ...}}`, which matches every trajectory set whose tags contain all the given pairs (e.g. `{"family": "7"}`).
-  Where one set is needed (the `sets` of a layer or of a reference trajectory), a query that does not match any set makes the layer empty, and more than one match is an error there, which a writer must rule out for every value the inputs can take.
-  Where several sets are allowed (the domain of a slider, section 2.9), all matches are used.
+  Where one set is needed (the `sets` of a layer of a panel with a camera or of a reference trajectory), a query that does not match any set makes the layer empty, and more than one match is an error there, which a writer must rule out for every value the inputs can take.
+  Where several sets are allowed (the domain of a slider, section 2.9, and the `sets` of a layer of a parameter panel, rule `parameter-panel`), all matches are used.
 - `members`. A member reference is `"all"`, `{"index": k}`, `{"evenly_spaced": n}`, or `{"input": id}`, which refers to an input of kind `parameter`.
   A literal index `k` at or past the number of trajectories of the set it is resolved in is an error, and it is not clamped.
   The parameter of an input of kind `parameter` must be carried by the same set, under the same condition, unless it is `@index`.

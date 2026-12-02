@@ -117,6 +117,9 @@ export function initTheme(): void {
       if (isTheme(saved)) theme = saved;
     } catch {
     }
+    addEventListener('storage', (ev) => {
+      if (ev.key === KEY && isTheme(ev.newValue) && ev.newValue !== latest()) cut(ev.newValue);
+    });
   }
   root.dataset.theme = theme;
 }

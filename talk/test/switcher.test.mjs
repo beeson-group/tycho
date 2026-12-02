@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
+import { serve } from '../scripts/webdriver.mjs';
+import { byteExact, press } from './helpers/editor.mjs';
 
 const clipAtEnd = `(async () => {
   const root = document.documentElement;
@@ -279,5 +282,34 @@ test('two presses of d before the update of the first flip flip the mode twice, 
   await page.evaluate(`(() => { ${flips.key}; document.activeViewTransition.skipTransition(); return true; })()`);
   await page.waitFor(`Beeson.theme.get() === 'dark' && !document.documentElement.matches('.to-dark, .to-light')`, 60000);
   assert.deepEqual(await page.evaluate(layersLeft), { theme: 'dark', named: [] }, 'a skipped flip leaves a layer behind');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a flip with the key d in the show of Presenter View is followed by the editor and by the previews of Presenter View', { timeout: 120000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await serve('.');
+  t.after(() => server.close());
+  const page = await browser.newPage({ width: 1600, height: 1000 });
+  await page.goto(`${server.origin}/test-deck.html?edit&still`);
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  page.source = readFileSync('test-deck.html', 'utf8');
+  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`)).problems, []);
+  await page.evaluate(`(() => { const real = window.open; window.open = function (...a) { return (window.__show = real.apply(window, a)); }; return true; })()`);
+  await press(page, 'Alt+Enter');
+  await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]') && !!window.__show?.Reveal?.isReady()`, 20000);
+  const modes = `(() => ({
+    show: window.__show.Beeson.theme.get(),
+    editor: Beeson.theme.get(),
+    previews: [...document.querySelectorAll('dialog.beeson-edit-presenter .pic')].map((pic) => pic.shadowRoot?.querySelector('.beeson-thumb')?.dataset.theme),
+  }))()`;
+  assert.deepEqual(await page.evaluate(modes), { show: 'dark', editor: 'dark', previews: ['dark', 'dark'] });
+  await page.evaluate(`window.__show.document.dispatchEvent(new window.__show.KeyboardEvent('keydown', { key: 'd', keyCode: 68, which: 68, bubbles: true })), true`);
+  await page.waitFor(`window.__show.Beeson.theme.get() === 'light'`, 10000);
+  await page.waitFor(`Beeson.theme.get() === 'light'`, 10000).catch(() => {});
+  assert.deepEqual(await page.evaluate(modes), { show: 'light', editor: 'light', previews: ['light', 'light'] });
+  assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, false);
+  await byteExact(page);
   assert.deepEqual(page.errors, []);
 });

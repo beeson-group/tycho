@@ -14,6 +14,7 @@ Hard invariants are never traded away for other goals. When a change would break
 4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a page is viewed.
 5. Dependencies are not added to the runtime beyond three.js and mp4-muxer.
 6. Every feature is supported in all browsers. Pages can be viewed and presented, and every control can be used, in current Chrome, Firefox, and Safari, on desktops and phones. Extras such as the video export may be missing in one browser. The user is then told so in a message.
+7. Parts of the viewer and of a page stay in place. When a control is used, when the clock is played or paused, or when the data or the units are changed, the other parts are not moved. Parts may be moved only when something is shown or hidden on purpose, e.g. when a menu or a section that is closed at first is opened. Each control whose text, width, or presence can change is covered by a test in which the places of the other parts are compared before and after the change.
 
 ## Where things are
 
@@ -101,7 +102,7 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 - Open the settings of the display, such as the units and the coloring, from a button that shows only a cog icon.
 - Take both icons from the runtime, as `tycho.icon('info')` and `tycho.icon('settings')`.
 - Show a magnification factor as its number with the lens icon, `tycho.icon('magnifier')`, beside it, as in "🔍 ×8".
-- Never let a change of a control, of the data, or of the units move another part of the page. Keep a control that does not apply in its place, and disable it. A section that is closed at first may move the parts below it when it is opened from its title.
+- Keep a control that does not apply in its place, and disable it, so that the other parts stay in place (hard invariant 7).
 - Never let two labels overlap.
 
 ## Documentation and writing

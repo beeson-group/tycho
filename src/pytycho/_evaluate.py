@@ -650,6 +650,11 @@ class _Evaluator:
                     raise EvaluationError(f"points-2d: input {iid!r} has invalid max_points {max_p!r}")
                 if not _fits_input(spec, spec["default"]):
                     raise EvaluationError(f"points-2d: input {iid!r} default does not fit point bounds")
+        # every declared panel is checked, also one that the state does not show
+        for pid, panel in document["panels"].items() if isinstance(document["panels"], Mapping) else ():
+            switch = panel.get("camera_switch", True) if isinstance(panel, Mapping) else True
+            if not isinstance(switch, bool):
+                raise EvaluationError(f"camera-switch: the camera_switch of panel {pid!r} is {switch!r}, not true or false")
         self._sets: dict[str, SetData] = {}
 
     def set_data(self, sid: str) -> SetData:
@@ -706,8 +711,6 @@ class _Evaluator:
             held(shown.get("inputs"), f"shown panel {sid!r}")
             declared = self.doc["panels"].get(shown["panel"]) if isinstance(shown["panel"], str) else None
             switch = declared.get("camera_switch", True) if isinstance(declared, Mapping) else True
-            if not isinstance(switch, bool):
-                raise EvaluationError(f"camera-switch: the camera_switch of panel {shown['panel']!r} is {switch!r}, not true or false")
             if "camera" not in shown:
                 continue
             if shown["camera"] not in CAMERA_NAMES:

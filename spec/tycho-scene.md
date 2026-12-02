@@ -339,7 +339,7 @@ The rules for declared panels and layers follow.
   A shown panel shows its declared camera when its `camera` is absent or is the name of the declared camera.
   With any other `camera`, the shown panel shows a camera of the chosen name that does not have keyframes, hence rule `camera-keyframes` does not give it a window.
   A declared panel with `"camera_switch": false` leaves the switch out, e.g. for data that have only two dimensions, and each of its shown panels shows the declared camera.
-  A reader rejects a `camera_switch` that is not a boolean.
+  A reader rejects a `camera_switch` that is not a boolean, also on a declared panel that the state does not show.
 - `polyline`. A polyline is a sequence of points joined by straight segments.
   The polyline between the fractions along `u_a <= u_b` on one trajectory, in one revolution, consists of the point at `u_a` (interpolated by rule `segment`), every stored sample `i` with `u_a < u_i < u_b`, and the point at `u_b`.
   When `u_a = u_b`, the polyline is the point at `u_a` alone.

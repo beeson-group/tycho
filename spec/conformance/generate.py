@@ -2498,6 +2498,12 @@ def timeline():
             "rule": "camera-switch",
             "scene": {"panels": {"main": {"camera_switch": "off"}}},
         },
+        {
+            "name": "camera-switch: a camera_switch that is not a boolean, on a declared panel that is not shown",
+            "rule": "camera-switch",
+            "scene": {"panels": {"plot": {"camera_switch": "off"}}},
+            "state": {**state, "panels": {"p1": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p1"}},
+        },
     ]
     out = HERE / "timeline"
     out.mkdir(exist_ok=True)

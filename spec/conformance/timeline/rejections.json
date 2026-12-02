@@ -1030,5 +1030,31 @@
     }
    }
   }
+ },
+ {
+  "name": "camera-switch: a camera_switch that is not a boolean, on a declared panel that is not shown",
+  "rule": "camera-switch",
+  "scene": {
+   "panels": {
+    "plot": {
+     "camera_switch": "off"
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  }
  }
 ]

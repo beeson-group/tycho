@@ -253,6 +253,13 @@ describe('a colorbar as a slider', () => {
     panelScoped.inputs!.e = { ...panelScoped.inputs!.e!, scope: 'per_panel' } as never;
     expect(colorbarLink(panelScoped, view, 'eccentricity')).toBeNull();
   });
+  it('is linked to its input through a label with the unit of the parameter in brackets', () => {
+    const { scene } = dressedBroucke();
+    for (const set of Object.values(scene.trajectory_sets)) set!.parameters!.eccentricity = { ...set!.parameters!.eccentricity!, unit: 'rad' };
+    const view = scene.panels.main!;
+    expect(colorbarLink(scene, view, 'eccentricity [rad]')?.input).toBe('e');
+    expect(colorbarLink(scene, view, 'eccentricity, rad')).toBeNull();
+  });
   it('shows one bar for layers that share a scale, with the first marker and the first kernel band any of them has', () => {
     const bar = { label: 'eccentricity', gradient: 'g', stops: [], lo: 0, hi: 0.5, marker: null, band: null };
     const merged = mergeColorbars([bar, { ...bar, marker: 0.2 }, { ...bar, marker: 0.4, band: [0.3, 0.5] }, { ...bar, gradient: 'h' }]);

@@ -89,6 +89,7 @@ PR-Agent reviews PRs in the workflow `pr-agent`. A person needs effective write 
 - Start scene-format changes in `spec/`, with a conformance case that both evaluators pass.
 - Where the two evaluators disagree, the corpus answer is taken as right. Reword the rule to match it. Add a case when the disagreement is not covered by the corpus. Then fix both implementations.
 - Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. `python3 .github/check_versions.py` fails while the four disagree.
+- Write a unit in square brackets after its label, as in `Period, T [TU]`. Write a value before its unit without brackets.
 
 ## Pages
 

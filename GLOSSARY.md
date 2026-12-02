@@ -66,6 +66,10 @@ Avoid "handle", "node", and "vertex".
 
 A rule of TyCHO that is followed by default and may be argued with, as opposed to a hard invariant.
 
+## Current member
+
+The member of a slot whose orbit is drawn, and whose values are shown in the readouts. On the catalog page, it is the member at which the slider stands. It is told apart from a selected member.
+
 ## Data container
 
 The binary file `data.tyd`, in which the named, typed arrays of a scene are stored.
@@ -236,6 +240,10 @@ What is shown on a page, as described by the scene document `scene.tys` and the 
 
 The JSON file `scene.tys`, in which what is drawn from the arrays of the data container, and how, is described.
 
+## Selected member
+
+A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+
 ## Sketch
 
 A curve that the person at the page draws on a board, kept as a cubic B-spline that the viewer fits to the stroke, i.e. to the path of the pointer from its press to its release.
@@ -248,7 +256,7 @@ The control that sets an input of kind parameter or number, stopping at paramete
 
 ## Slot
 
-The choice of one family branch of a catalog and of one of its members, with the filters of the members. The catalog page has one slot, and a page that compares two orbits has two.
+The choice of one family branch of a catalog and of one of its members, the current member, with the filters of the members. The catalog page has one slot, and a page that compares two orbits has two.
 
 ## Source
 

@@ -32,8 +32,8 @@ The page has the following controls.
 Each frame has a separate colormap (a color scale) over the eccentricity, as in Broucke's figures, and its axes carry tick numbers and titles in DU, the distance unit.
 In the rotating-pulsating frame DU is the current distance between the primary and the secondary, and in the other four frames it is the semi-major axis of their relative orbit.
 About 40 members spread over the family stand out from the faint rest.
-A kernel in eccentricity raises the opacity of the neighbors of the selected member, i.e. a member is drawn more opaque the closer its eccentricity lies to the eccentricity of the selected member.
-The trail of the selected member is a glow in the color of this member, under a white line with a yellow head.
+A kernel in eccentricity raises the opacity of the neighbors of the member shown, i.e. a member is drawn more opaque the closer its eccentricity lies to the eccentricity of the member shown.
+The trail of the member shown is a glow in the color of this member, under a white line with a yellow head.
 Every member is thinned to at most 480 samples by keeping a subset of its stored samples, and the page carries a time channel for every sample.
 
 ```{only} broucke_page and broucke_poster

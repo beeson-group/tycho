@@ -94,14 +94,13 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
   it('closes its Chrome and removes its profile when it is ended by a signal', async () => {
     const blank = join(dir, 'blank.html');
     writeFileSync(blank, '<!doctype html><title>blank</title>');
-    const profiles = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith('tycho-poster-'));
-    const before = profiles();
-    // the page has no viewer, hence the script is still waiting for one when execFile ends it with SIGTERM
+    // the page has no viewer, hence the script is still waiting for one when execFile ends it with SIGTERM. Its profile is made in `dir`,
+    // where the runs of this test in other checkouts do not add or remove folders
     const run = promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), blank, join(dir, 'blank.png')], {
-      env: { ...process.env, CHROME: chromePath! },
+      env: { ...process.env, CHROME: chromePath!, TMPDIR: dir },
       timeout: 5000,
     });
     await expect(run).rejects.toMatchObject({ killed: true });
-    expect(profiles().sort()).toEqual(before.sort());
+    expect(readdirSync(dir).filter((name) => name.startsWith('tycho-poster-'))).toEqual([]);
   }, 30000);
 });

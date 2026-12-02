@@ -163,11 +163,15 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('keeps the panel area in place while the controls beside it are scrolled', async () => {
     await open(667, 375, true);
     const before = await chrome.evaluate<Box>(box('.panel-area'));
-    await chrome.evaluate(`(async () => {
+    const scrolled = await chrome.evaluate<number>(`(async () => {
       v.shadowRoot.querySelector('footer').scrollIntoView({ block: 'end' });
       for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+      return v.shadowRoot.querySelector('.root').scrollTop;
     })()`);
-    expect(await chrome.evaluate<Box>(box('.panel-area'))).toEqual(before);
+    expect(scrolled).toBeGreaterThan(0);
+    // a sticky box at a fractional scroll offset may be placed a fraction of a device pixel away, which the layout shift test allows as well
+    const after = await chrome.evaluate<Box>(box('.panel-area'));
+    for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(Math.abs(after[side] - before[side])).toBeLessThanOrEqual(0.5);
   }, 60000);
 
   it('keeps the header above the panel area on a phone in portrait and on a desktop of the same height', async () => {

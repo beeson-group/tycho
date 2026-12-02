@@ -254,13 +254,22 @@ test('raw files keep their exact bytes, symlinks and unsafe paths are refused, a
 
 test('the hooks are merged into the files of each harness, keep the settings of the person, and parse real payloads', () => {
   const dir = mkdtempSync(join(root, 'hooks-'));
-  const mineClaude = { permissions: { allow: ['Bash(ls)'] }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }] } };
+  const mineStop = ['~/bin/my-slides hook notify', 'npx team-slides hook lint', 'echo "rebuild slides hook done"'];
+  const mineClaude = {
+    permissions: { allow: ['Bash(ls)'] },
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }], Stop: mineStop.map((command) => ({ hooks: [{ type: 'command', command }] })) },
+  };
   mkdirSync(join(dir, '.claude'));
   writeFileSync(join(dir, '.claude', 'settings.local.json'), JSON.stringify(mineClaude));
+  mkdirSync(join(dir, '.codex'));
+  writeFileSync(join(dir, '.codex', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: '.*', hooks: [{ type: 'command', command: "'/usr/bin/node' '/old/path/app/cli/slides.mjs' hook codex Stop" }] }] } }));
   mkdirSync(join(dir, '.cursor'));
   writeFileSync(join(dir, '.cursor', 'hooks.json'), '{ not json');
   mkdirSync(join(dir, '.agents'));
-  writeFileSync(join(dir, '.agents', 'hooks.json'), JSON.stringify({ sound: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] } }));
+  writeFileSync(
+    join(dir, '.agents', 'hooks.json'),
+    JSON.stringify({ sound: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] }, 'beeson-slides': { enabled: false, timeoutMs: 5000, Stop: [{ type: 'command', command: 'say mine' }] } }),
+  );
   const cli = '/opt/beeson/app/cli/slides.mjs';
   writeHarnessHooks(dir, cli);
   const failed = writeHarnessHooks(dir, cli);
@@ -272,9 +281,10 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   assert.deepEqual(Object.keys(claude.hooks).sort(), ['PostToolUse', 'PreToolUse', 'Stop']);
   assert.deepEqual(claude.hooks.PreToolUse[0], mineClaude.hooks.PreToolUse[0]);
   assert.equal(claude.hooks.PreToolUse.length, 2);
-  assert.equal(claude.hooks.Stop.length, 1);
-  assert.equal(claude.hooks.Stop[0].hooks[0].type, 'command');
-  assert.match(claude.hooks.Stop[0].hooks[0].command, /slides\.mjs' hook claude Stop$/);
+  const claudeStop = claude.hooks.Stop.flatMap((entry) => entry.hooks.map((h) => h.command));
+  for (const command of mineStop) assert.ok(claudeStop.includes(command), command);
+  assert.equal(claudeStop.filter((c) => /slides\.mjs' hook claude Stop$/.test(c)).length, 1);
+  assert.equal(claudeStop.length, mineStop.length + 1);
   assert.match(claude.hooks.PostToolUse[0].matcher, /Edit/);
 
   const codex = JSON.parse(readFileSync(join(dir, '.codex', 'hooks.json'), 'utf8'));
@@ -285,8 +295,13 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   }
   const agy = JSON.parse(readFileSync(join(dir, '.agents', 'hooks.json'), 'utf8'));
   assert.deepEqual(agy.sound, { enabled: true, Stop: [{ type: 'command', command: 'say done' }] });
-  assert.equal(agy['beeson-slides'].PreToolUse[0].hooks[0].type, 'command');
-  assert.match(agy['beeson-slides'].Stop[0].command, /hook antigravity Stop$/);
+  const group = agy['beeson-slides'];
+  assert.equal(group.enabled, false);
+  assert.equal(group.timeoutMs, 5000);
+  assert.equal(group.PreToolUse.length, 1);
+  assert.match(group.PreToolUse[0].hooks[0].command, /hook antigravity PreToolUse$/);
+  assert.deepEqual(group.Stop.map((h) => h.command).filter((c) => !/hook antigravity Stop$/.test(c)), ['say mine']);
+  assert.equal(group.Stop.length, 2);
 
   rmSync(join(dir, '.cursor', 'hooks.json'));
   assert.deepEqual(writeHarnessHooks(dir, cli), []);

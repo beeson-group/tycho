@@ -16,7 +16,7 @@ const LOCK_WAIT_MS = 10_000;
 const STALE_CLAIM_KEEP_MS = 60_000;
 const HOOK_TIMEOUT_MS = 1500;
 const TURNS_KEPT = 32;
-const HOOK_TAG = /slides(?:\.mjs)?['"]? hook /;
+const HOOK_TAG = /[\\/]slides\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
 const HARNESSES = ['claude', 'codex', 'cursor', 'antigravity'];
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
 const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
@@ -560,15 +560,14 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
     });
     return { ...merged, version: data.version ?? 1 };
   });
-  attempt('.agents/hooks.json', (data) => ({
-    ...data,
-    'beeson-slides': {
-      enabled: true,
-      PreToolUse: [{ matcher: '*', hooks: [run('antigravity', 'PreToolUse')] }],
-      PostToolUse: [{ matcher: '*', hooks: [run('antigravity', 'PostToolUse')] }],
-      Stop: [run('antigravity', 'Stop')],
-    },
-  }));
+  attempt('.agents/hooks.json', (data) => {
+    const { hooks } = eventHooks({ hooks: data['beeson-slides'] }, {
+      PreToolUse: { matcher: '*', hooks: [run('antigravity', 'PreToolUse')] },
+      PostToolUse: { matcher: '*', hooks: [run('antigravity', 'PostToolUse')] },
+      Stop: run('antigravity', 'Stop'),
+    });
+    return { ...data, 'beeson-slides': { enabled: true, ...hooks } };
+  });
   return failed;
 }
 

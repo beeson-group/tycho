@@ -66,8 +66,9 @@ This bundle registers the viewer like the ES module, and it also defines `tycho`
 | `theme` | `dark` or `light`, a built-in palette that replaces the theme of the scene. The viewer follows a later change of this attribute |
 | `autoplay` | present or absent, whatever its value. When present, the viewer plays once the scene is loaded and the element is visible |
 | `kiosk` | present or absent, whatever its value. When present, the viewer hides every control and plays as with `autoplay`, which suits a slide, and it neither restores nor stores the state |
-| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers, the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
+| `minimal` | present or absent. When present, the viewer hides the Add panel group, the icons of the panel headers apart from the pencil of [a board](#the-board), the frame and rate readouts, the View group, and Export, while the title, the controls of the scene, play, the scrubber, and the speed menu stay. This suits a slide on which the controls of the scene are worked by hand. With the value `panels`, the Add panel group and the icons of the panel headers stay as well, for a slide on which panels are added by hand. With the value `slide`, the View group stays while the playback speed selector and step navigation are hidden |
 | `noexport` | present or absent, whatever its value. When present, the footer does not show the Export video capsule, which suits a page that is not meant for videos. The viewer follows a later change of this attribute, which cancels an export started from the removed capsule. The method `exportVideo` stays available to scripts |
+| `board` | the id of a declared panel with a 2d camera. Every panel that shows this declared panel has a pencil button in its header, with which the person at the page draws sketches on the panel, as described under [The pencil](#the-pencil). The attribute is ignored when the scene does not have this declared panel, and when the camera of the declared panel is a 3d camera |
 
 The viewer takes each file from its child block marked `data-tycho="scene"` or `data-tycho="data"`, else from the attribute, else from the block with the id `tycho-scene` or `tycho-data`.
 A page can thus hold several viewers, each with its child blocks.
@@ -108,7 +109,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `setInput(id, value, panel)` | sets the value of an input, as a control of the viewer does, without the event `tycho-input`, as described under [Inputs](#inputs) |
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
-| `reset()` | returns to the initial state of the scene and discards the stored state |
+| `reset()` | returns to the initial state of the scene, removes the sketches of every [board](#the-board), and discards the stored state |
 | `fitAll()` | returns every panel with camera keyframes to its keyframes (rule `camera-keyframes`), and fits the camera of every other panel to what the panel draws, panning and zooming it until its content fills it |
 | `exportVideo(options)` | records a video of the current state, as described below |
 | `seek(t)` | shows time `t` of the timeline, in seconds, paused (rule `timeline` of the spec) |
@@ -266,8 +267,24 @@ Any other board is dropped, also when the person at the page removes its panel o
 The viewer then cancels the stroke or the pull that is under way on this board, and it removes the sketches of the board with the event `'clear'`.
 These last events are given in the plane of the dropped board, and the last event of a pull has the scale and the frame at which the pull was drawn.
 A panel that stays shown without its board has the mode `'off'`.
-The boards are not part of `state`, and a reload of the page starts without them.
+The boards are not part of `state`.
+The viewer stores the sketches of a board with a pencil beside it, as described under [Sketches over a reload](#sketches-over-a-reload).
 A sketch is kept as points of the display plane of its panel, hence it stays at the same coordinates when the person at the page changes the display frame of the panel.
+
+### The pencil
+
+With the attribute `board` of the viewer, the person at the page enters and leaves the mode `'sketch'` without a script of the page.
+The attribute holds the id of a declared panel with a 2d camera.
+Every panel that shows this declared panel has a pencil button in its header, before the house icon.
+A press of the pencil sets the mode `'sketch'` on the board of its panel, and a second press sets the mode `'off'`.
+The pencil is shown as pressed while its board is in the mode `'sketch'`, also when the page set this mode with `setBoardMode`.
+The pencil stays under the attribute `minimal`.
+On a viewer with the attribute `kiosk` and in a video export, it is hidden with the header of its panel.
+pytycho writes the attribute with the argument `board` of `write_html`, as described under [Using the page](../guide/html.md#using-the-page).
+
+```html
+<tycho-viewer board="plane"></tycho-viewer>
+```
 
 ### Sketches
 
@@ -377,6 +394,24 @@ viewer.addEventListener('tycho-sketch', (ev) => {
   if (change === 'add' && !live) console.log(`sketch ${sketch.id} has ${sketch.controlPoints.length / 3} control points`);
 });
 ```
+
+### Sketches over a reload
+
+The viewer stores the sketches of every board with a [pencil](#the-pencil) in the local storage of the browser whenever it stores the state, together with the pencils that are pressed.
+The stored boards have a key of their own, which is built from the same hash of `scene.tys` as the key of the stored state.
+After a reload of the page, the viewer adds the stored sketches again once the scene is shown, each under a new id, and it presses the pencils that were pressed.
+It sends the event `tycho-sketch` with the change `'add'` for each of these sketches, with the `error` 0, and with the `join` `{how: 'forced', gap: 0, radius: 0}` for a closed one.
+A page that listens from its start thus gets the stored sketches as it gets drawn ones.
+A page that gives a board with a pencil sketches of its own at its start calls `clearSketches` first.
+The stored sketches are on the board by then, and the sketches of the page would otherwise be added to them at every reload.
+A panel gets its stored sketches only while it shows the declared panel of the attribute `board`, as it did when they were stored.
+
+A board without a pencil, i.e. one that the page switched on with `setBoardMode` on a panel that does not show the declared panel of the attribute, is left to the page.
+Neither its sketches nor its mode are stored, hence the page sets the mode and adds its sketches again after a reload, e.g. with `addSketch` and `controlPoints: true`.
+A viewer without the attribute `board` neither reads nor writes the stored boards.
+The boards are neither stored nor added again on a viewer with the attribute `kiosk` and for a scene that `loadArrays` showed, as holds for the state.
+`reset()` and the Reset scene button remove the sketches of every board with the event `'clear'`, release every pressed pencil, and discard the stored boards.
+A stored board that cannot be read is left out, and a page whose local storage is blocked works without the storing.
 
 ### Pulls
 
@@ -621,7 +656,7 @@ The maps `blues` and `reds` are the lighter part of matplotlib's `Blues` and `Re
 ## Icons
 
 The function `icon(name)` returns one of the viewer's icons as a new `<svg>` element, with which a page around the viewer shows the same icons as the viewer.
-The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'undo'`, `'plus'`, `'download'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
+The names are `'house'`, `'chevronDown'`, `'chevronLeft'`, `'chevronRight'`, `'grip'`, `'x'`, `'rotateCcw'`, `'turnLeft'`, `'turnRight'`, `'undo'`, `'plus'`, `'download'`, `'pencil'`, `'info'`, `'magnifier'`, `'settings'`, `'play'`, and `'pause'` (the type `IconName`).
 The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`, a cog, are not shown in the viewer.
 They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display.
 Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).

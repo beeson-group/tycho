@@ -409,7 +409,7 @@ describe.skipIf(chromePath === null)('the board in Chrome', () => {
     const container = await Container.parse(data);
     const block = (kind: string, bytes: Uint8Array) =>
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
-    const page = (name: string, attributes: string, change: (scene: Scene) => void) => {
+    const page = (name: string, attributes: string, change: (scene: Scene) => void, head = '') => {
       const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
       change(scene);
       validate(scene, container);
@@ -418,7 +418,14 @@ describe.skipIf(chromePath === null)('the board in Chrome', () => {
         `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script src="tycho.js"></script></head><body>
+</style><script>
+// the events of the sketches that a load restores are sent before a test can listen, hence the page logs them from its start
+window.early = [];
+document.addEventListener('tycho-sketch', (e) => early.push({ panel: e.detail.panel, change: e.detail.change, live: e.detail.live, join: e.detail.join, error: e.detail.error }));
+window.errors = [];
+addEventListener('error', (e) => errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+${head}</script><script src="tycho.js"></script></head><body>
 <tycho-viewer theme="dark" ${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`,
       );
@@ -429,6 +436,34 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     page('planes.html', '', (scene) => (scene.panels.w = { ...structuredClone(scene.panels.v!), camera: { kind: '2d', plane: 'xz' } }));
     page('kiosk.html', 'kiosk', () => undefined);
     page('color.html', 'style="--tycho-sketch: #0af"', () => undefined);
+    page('pencil.html', 'board="v"', () => undefined);
+    page('pencil-kiosk.html', 'board="v" kiosk', () => undefined);
+    page('pencil-minimal.html', 'board="v" minimal', () => undefined);
+    page('pencil-3d.html', 'board="v"', (scene) => (scene.panels.v!.camera = { kind: '3d' }));
+    page('pencil-two.html', 'board="w"', (scene) => {
+      scene.panels.w = structuredClone(scene.panels.v!);
+      scene.initial.panels.p2!.panel = 'w';
+    });
+    // a page that switches a board on from JavaScript and gives it a sketch of its own once the scene is shown
+    page(
+      'seeded.html',
+      '',
+      () => undefined,
+      `addEventListener('DOMContentLoaded', async () => {
+  const viewer = document.querySelector('tycho-viewer');
+  while (!viewer.state) await new Promise((r) => setTimeout(r, 20));
+  viewer.setBoardMode('p1', 'sketch');
+  viewer.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true });
+  window.seeded = true;
+});`,
+    );
+    // a browser that blocks the storage of a page throws at every read of `localStorage`
+    page(
+      'blocked.html',
+      'board="v"',
+      () => undefined,
+      `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } });`,
+    );
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -440,13 +475,20 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const frames = (count = 2): Promise<void> =>
     chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
 
-  /** Loads a page at 1000 by 600 px with a mouse, or as a phone on its side with a touch screen, and logs the events of the board. */
-  async function open(name = 'page.html', phone = false): Promise<void> {
+  /**
+   * Loads a page at 1000 by 600 px with a mouse, or as a phone with a touch screen, on its side or upright, and logs the events of the board.
+   * The page starts without what the pages before it stored, unless `reload` is true.
+   */
+  async function open(name = 'page.html', phone: boolean | 'upright' = false, reload = false): Promise<void> {
+    // a viewer that is removed stores its state at once, hence the page that is left does not store anything after the storage is cleared
+    if (!reload)
+      await chrome.evaluate(`(() => { try { document.querySelectorAll('tycho-viewer').forEach((e) => e.remove()); localStorage.clear(); } catch {} })()`);
+    const size = phone === 'upright' ? { width: 390, height: 844 } : { width: 844, height: 390 };
     await chrome.send(
       'Emulation.setDeviceMetricsOverride',
-      phone ? { width: 844, height: 390, deviceScaleFactor: 3, mobile: true } : { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false },
+      phone !== false ? { ...size, deviceScaleFactor: 3, mobile: true } : { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false },
     );
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone !== false, maxTouchPoints: 5 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}` });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
@@ -1615,5 +1657,377 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     // the drag has moved the camera, as on a panel whose mode is off
     const moved = await view();
     expect(Math.abs(moved.x0 - p.x0)).toBeGreaterThan(0.05 * (p.x1 - p.x0));
+  }, 60000);
+
+  // the pencil, i.e. the button of a board that the page switched on with the attribute `board`, and the saving of the boards
+
+  const pencil = (panel = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pencil')`;
+  /** The attribute `aria-pressed` of the pencil of a panel, or null for a panel without a pencil. */
+  const pressed = (panel = 'p1'): Promise<string | null> => call(`${pencil(panel)}?.getAttribute('aria-pressed') ?? null`);
+  const boarded = (panel = 'p1'): Promise<boolean> => call(`v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pbody').classList.contains('board')`);
+  const middle = (element: string): Promise<[number, number]> =>
+    call(`((r) => [r.left + r.width / 2, r.top + r.height / 2])(${element}.getBoundingClientRect())`);
+  async function click(at: [number, number]): Promise<void> {
+    await mouse('mousePressed', at);
+    await mouse('mouseReleased', at);
+    await frames();
+  }
+  /** The sketches of a panel without their ids, which a reload gives anew. */
+  const kept = async (panel = 'p1'): Promise<Omit<Read, 'id'>[]> =>
+    (await call<Record<string, Read[]>>(`v.sketches`))[panel]!.map(({ id: _, ...rest }) => rest);
+  const early = (): Promise<{ panel: string; change: string; live: boolean; join: SketchDetail['join']; error: number }[]> => call(`early`);
+  const resetScene = `v.shadowRoot.querySelector('[aria-label="Reset scene"]').click()`;
+
+  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which enters and leaves the mode sketch', async () => {
+    await open('pencil-two.html');
+    // p1 shows the declared panel v, and p2 the declared panel w, which the attribute names
+    expect(await pressed('p1')).toBeNull();
+    expect(await pressed('p2')).toBe('false');
+    expect(await call(`((b) => [b.getAttribute('aria-label'), b.title, b.nextElementSibling.getAttribute('aria-label')])(${pencil('p2')})`)).toEqual([
+      'Sketch',
+      'Sketch: draw on this panel',
+      'Reset view',
+    ]);
+    const p = await view('p2');
+    const [cx, cy] = center(p);
+    await click(await middle(pencil('p2')));
+    expect(await pressed('p2')).toBe('true');
+    expect(await boarded('p2')).toBe(true);
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    const drawn = await events<SketchEvent>();
+    expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p2', change: 'add', live: false });
+    near(await view('p2'), p);
+    // a second press leaves the mode. a drag then moves the camera, and the sketch is kept
+    await click(await middle(pencil('p2')));
+    expect(await pressed('p2')).toBe('false');
+    expect(await boarded('p2')).toBe(false);
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    expect(await events()).toEqual([]);
+    const moved = await view('p2');
+    expect(Math.abs(moved.x0 - p.x0)).toBeGreaterThan(0.05 * (p.x1 - p.x0));
+    expect(await kept('p2')).toHaveLength(1);
+    // the pencil follows the mode that the page sets
+    for (const [mode, state] of [
+      ['sketch', 'true'],
+      ['pull', 'false'],
+      ['sketch', 'true'],
+      ['off', 'false'],
+    ] as const) {
+      await call(`v.setBoardMode('p2', '${mode}')`);
+      expect(await pressed('p2'), mode).toBe(state);
+    }
+    // a panel that is made to show the declared panel of the attribute gets a pencil, and loses it with this declared panel
+    await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' }, p2: { ...s.panels.p2, panel: 'v' } } }))`);
+    await frames();
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', null]);
+  }, 60000);
+
+  it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it alone under minimal', async () => {
+    const shown = (selector: string): Promise<boolean[]> =>
+      call(`[...v.shadowRoot.querySelectorAll('.pheader ${selector}')].map((b) => b.getClientRects().length > 0)`);
+    await open('page.html');
+    expect(await shown('.pencil')).toEqual([]);
+    await open('pencil.html');
+    expect(await shown('.pencil')).toEqual([true, true]);
+    await open('pencil-minimal.html');
+    expect(await shown('.pencil')).toEqual([true, true]);
+    expect(await shown('.icon:not(.pencil)')).toEqual([false, false, false, false]);
+    await click(await middle(pencil()));
+    expect(await pressed()).toBe('true');
+    await open('pencil-kiosk.html');
+    expect(await shown('.pencil')).toEqual([false, false]);
+    // without a scene, a viewer that is given this attribute and a panel with a 3d camera reads it without an error
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'pencil-3d.html')}` });
+    expect(
+      await chrome.evaluate(`(async () => {
+        while (!document.querySelector('tycho-viewer')?.state) await new Promise((r) => setTimeout(r, 50));
+        const v = document.querySelector('tycho-viewer');
+        return [v.shadowRoot.querySelectorAll('.pheader').length, v.shadowRoot.querySelectorAll('.pencil').length, errors.length];
+      })()`),
+    ).toEqual([2, 0, 0]);
+  }, 60000);
+
+  it('gives the pencil the box of the other icons on a phone, where a tap within 6 px of this box presses it and one finger then draws', async () => {
+    const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
+      call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
+    // on a phone on its side, where the pencil fits on the row of the header, the header is as high as the one of a page without a pencil
+    await open('page.html', true);
+    const plain = await rect(`v.shadowRoot.querySelector('.pheader')`);
+    await open('pencil.html', true);
+    expect((await rect(`${pencil()}.closest('.pheader')`)).height).toBe(plain.height);
+    await open('pencil.html', 'upright');
+    const box = await rect(pencil());
+    const house = await rect(`${pencil()}.nextElementSibling`);
+    expect([box.width, box.height]).toEqual([house.width, house.height]);
+    /** The label of the button that a tap at a point of the page presses, or null. */
+    const under = (x: number, y: number): Promise<string | null> =>
+      call(`v.shadowRoot.elementFromPoint(${x}, ${y})?.closest('button')?.getAttribute('aria-label') ?? null`);
+    const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    expect([await under(box.left - 5, my), await under(box.right + 5, my), await under(mx, box.bottom + 5)]).toEqual(['Sketch', 'Sketch', 'Sketch']);
+    expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, null, null]);
+    expect([await under(house.left + 1, my), await under(house.right - 1, my)]).toEqual(['Reset view', 'Reset view']);
+    // above its box, the pencil is pressed within the gap between two rows of the header alone
+    expect([await under(mx, box.top - 1), await under(mx, box.top - 3)]).toEqual(['Sketch', expect.not.stringMatching('Sketch')]);
+    // the pencil does not reach out of the viewer or over another button of its header
+    const overlaps = await call<number>(`((h) => {
+      const boxes = [...h.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+      let n = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        if (boxes[i].left < 0 || boxes[i].right > innerWidth) n++;
+        for (let j = i + 1; j < boxes.length; j++)
+          if (boxes[i].left < boxes[j].right && boxes[j].left < boxes[i].right && boxes[i].top < boxes[j].bottom && boxes[j].top < boxes[i].bottom) n++;
+      }
+      return n;
+    })(${pencil()}.closest('.pheader'))`);
+    expect(overlaps).toBe(0);
+    const at: [number, number] = [box.left - 4, my];
+    await touch('touchStart', [at]);
+    await touch('touchEnd', []);
+    await frames();
+    expect(await pressed()).toBe('true');
+    const [cx, cy] = center(await view());
+    const path = arc(cx, cy, 50, 3.3, 6.1);
+    await touch('touchStart', [path[0]!]);
+    for (let i = 1; i < path.length; i++) {
+      await touch('touchMove', [path[i]!]);
+      if (i % 6 === 0) await frames(1);
+    }
+    await touch('touchEnd', []);
+    await frames();
+    const drawn = await events<SketchEvent>();
+    expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p1', change: 'add', live: false });
+    await touch('touchStart', [at]);
+    await touch('touchEnd', []);
+    await frames();
+    expect(await pressed()).toBe('false');
+  }, 60000);
+
+  it('saves the sketches and the pencil with the state of the page, and a reload brings them back', async () => {
+    await open('pencil.html');
+    await click(await middle(pencil()));
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await drag(arc(cx, cy, 90, 0, 2 * Math.PI - 0.35));
+    await call(`v.addSketch('p2', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, -1, 2, 0], { controlPoints: true, closed: true })`);
+    const before = [await kept('p1'), await kept('p2')];
+    expect(before.map((s) => s.map((x) => x.closed))).toEqual([[false, true], [true]]);
+    await open('pencil.html', false, true);
+    // the same sketches, to the last bit, each sent as an added sketch that was not fitted to a stroke
+    expect([await kept('p1'), await kept('p2')]).toEqual(before);
+    const forced = { how: 'forced', gap: 0, radius: 0 };
+    expect(await early()).toEqual([
+      { panel: 'p1', change: 'add', live: false, join: null, error: 0 },
+      { panel: 'p1', change: 'add', live: false, join: forced, error: 0 },
+      { panel: 'p2', change: 'add', live: false, join: forced, error: 0 },
+    ]);
+    // the pencil of p1 is pressed again, hence its sketches are painted, and the pencil of p2 is not
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
+    expect([await boarded('p1'), await boarded('p2')]).toEqual([true, false]);
+    const first = before[0]![0]!;
+    expect((await pixel(onPage(await view(), first.controlPoints[0]!, first.controlPoints[1]!)))[3]).toBe(255);
+    // a sketch that is removed, and a pencil that is released, stay so after the next reload
+    await call(`v.undoSketch('p1')`);
+    await click(await middle(pencil()));
+    await open('pencil.html', false, true);
+    expect([await kept('p1'), await kept('p2')]).toEqual([[before[0]![0]], before[1]]);
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
+    // Reset scene removes every sketch and releases every pencil, and the page then starts without them
+    await click(await middle(pencil('p2')));
+    await call(`v.store.update((s) => ({ ...s, layout: { ...s.layout, ratio: 0.4 } }))`);
+    const initial = `JSON.stringify(v.state) === JSON.stringify(v.scene.initial)`;
+    expect(await call(initial)).toBe(false);
+    await call(`(window.atClear = [], document.addEventListener('tycho-sketch', (e) => { if (e.detail.change === 'clear') atClear.push(${initial}); }))`);
+    await events();
+    await call(resetScene);
+    await frames();
+    expect((await events<SketchEvent>()).map((e) => [e.panel, e.change])).toEqual([
+      ['p1', 'clear'],
+      ['p2', 'clear'],
+    ]);
+    // a listener of either event finds the scene in its initial state
+    expect(await call(`atClear`)).toEqual([true, true]);
+    expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
+    expect(await boarded('p2')).toBe(false);
+    await open('pencil.html', false, true);
+    expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    expect(await early()).toEqual([]);
+    expect(await call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`)).toEqual([]);
+  }, 60000);
+
+  /** Waits until the viewer has stored what was changed, which it does 300 ms after the last change. */
+  const settle = (): Promise<void> => chrome.evaluate(`new Promise((r) => setTimeout(r, 400))`);
+  const boardKeys = (): Promise<string[]> => call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`);
+  const square = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+
+  it('saves a pencil that is pressed or released without a change of a sketch', async () => {
+    await open('pencil.html');
+    await settle();
+    await click(await middle(pencil()));
+    await open('pencil.html', false, true);
+    expect([await pressed(), await boarded()]).toEqual(['true', true]);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await settle();
+    await click(await middle(pencil()));
+    await open('pencil.html', false, true);
+    expect([await pressed(), await boarded()]).toEqual(['false', false]);
+    expect(await kept()).toHaveLength(1);
+  }, 60000);
+
+  it('leaves a board without a pencil to the page, hence the sketch that a page adds at its start is not doubled by a reload', async () => {
+    const counts: number[] = [];
+    for (let load = 1; load <= 4; load++) {
+      await open('seeded.html', false, load > 1);
+      await chrome.evaluate(`(async () => { while (!window.seeded) await new Promise((r) => setTimeout(r, 20)); })()`);
+      counts.push((await kept()).length);
+      await settle();
+    }
+    expect(counts).toEqual([1, 1, 1, 1]);
+    expect(await boardKeys()).toEqual([]);
+    // a viewer without the attribute neither reads nor writes what a viewer with a pencil stored for the same scene
+    await open('pencil.html');
+    await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
+    const before = await kept();
+    await open('page.html', false, true);
+    expect(await boardKeys()).toHaveLength(1);
+    expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    expect(await early()).toEqual([]);
+    await call(`(v.setBoardMode('p1', 'sketch'), v.addSketch('p1', [${square.map((x) => 2 * x)}], { controlPoints: true }))`);
+    await settle();
+    await call(resetScene);
+    await settle();
+    await open('pencil.html', false, true);
+    expect(await kept()).toEqual(before);
+  }, 60000);
+
+  it('stores and adds again the sketches of the panels with a pencil alone, and presses a stored pencil on these alone', async () => {
+    // p1 shows the declared panel v, and p2 the declared panel w, which the attribute names
+    await open('pencil-two.html');
+    await call(
+      `(v.setBoardMode('p1', 'sketch'), v.addSketch('p1', [${square}], { controlPoints: true }), v.addSketch('p2', [${square}], { controlPoints: true }))`,
+    );
+    await settle();
+    const [key] = await boardKeys();
+    expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
+      p2: { panel: 'w', pencil: false, sketches: [{ closed: false, points: square }] },
+    });
+    const record = (panel: string) => ({ panel, pencil: true, sketches: [{ closed: false, points: square }] });
+    await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify({ p1: record('v'), p2: record('w') }))}); })()`);
+    await open('pencil-two.html', false, true);
+    expect([(await kept('p1')).length, await boarded('p1'), await pressed('p1')]).toEqual([0, false, null]);
+    expect([(await kept('p2')).length, await boarded('p2'), await pressed('p2')]).toEqual([1, true, 'true']);
+    expect((await early()).map((e) => e.panel)).toEqual(['p2']);
+    // the same record for the scene of a viewer without the attribute
+    await open('pencil.html');
+    await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
+    await settle();
+    const [other] = await boardKeys();
+    await chrome.evaluate(
+      `(() => { v.remove(); localStorage.setItem('${other}', ${JSON.stringify(JSON.stringify({ p1: { ...record('v'), sketches: [] } }))}); })()`,
+    );
+    await open('page.html', false, true);
+    expect([await call(`v.sketches`), await boarded('p1'), await pressed('p1')]).toEqual([{ p1: [], p2: [] }, false, null]);
+  }, 60000);
+
+  it('does not add the stored sketches to a board that a second load of the scene kept, and not on a kiosk viewer', async () => {
+    await open('pencil.html');
+    await click(await middle(pencil()));
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await click(await middle(pencil()));
+    const before = await call<Read[]>(`v.sketches.p1`);
+    expect(before).toHaveLength(1);
+    // a kiosk viewer of the same scene neither adds the stored sketches nor stores its own
+    await open('pencil-kiosk.html', false, true);
+    expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    await call(`v.addSketch('p2', [${square}], { controlPoints: true })`);
+    await open('pencil.html', false, true);
+    expect([(await kept('p1')).length, (await kept('p2')).length]).toEqual([1, 0]);
+    const again = `(async () => {
+      const bytes = (kind) => Uint8Array.from(atob(v.querySelector('[data-tycho="' + kind + '"]').textContent), (c) => c.charCodeAt(0));
+      await v.load(new TextDecoder().decode(bytes('scene')), bytes('data'));
+    })()`;
+    // a board whose pencil is released keeps its sketches over a second load, under their ids, and the stored ones are not added to them
+    const shown = await call<Read[]>(`v.sketches.p1`);
+    await events();
+    await chrome.evaluate(again);
+    await frames();
+    expect(await call(`v.sketches.p1`)).toEqual(shown);
+    expect(await events()).toEqual([]);
+    // a board whose pencil is pressed, and whose sketches were removed since they were stored, stays without them
+    await click(await middle(pencil()));
+    await call(`v.clearSketches('p1')`);
+    await settle();
+    const [key] = await boardKeys();
+    const stale = { p1: { panel: 'v', pencil: true, sketches: [{ closed: false, points: square }] } };
+    await call(`localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify(stale))})`);
+    await events();
+    await chrome.evaluate(again);
+    await frames();
+    expect([await call(`v.sketches.p1`), await pressed()]).toEqual([[], 'true']);
+    expect(await events()).toEqual([]);
+  }, 60000);
+
+  it('skips what it cannot read of the stored boards, and shows the scene', async () => {
+    await open('pencil.html');
+    await call(`v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true })`);
+    await open('pencil.html', false, true);
+    const key = await call<string>(`Object.keys(localStorage).find((k) => k.startsWith('tycho:boards:'))`);
+    expect(key).toMatch(/^tycho:boards:[0-9a-f]{8}:\d+$/);
+    expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
+      p1: { panel: 'v', pencil: false, sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
+    });
+    const good = { closed: true, points: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0] };
+    const stored: unknown[] = [
+      '{',
+      'null',
+      '[1, 2]',
+      '{"p1": 5, "p2": {"panel": "v"}}',
+      // p1 has a sketch of three control points after a sketch that can be read, p2 is stored for another declared panel, and p9 is not shown
+      JSON.stringify({
+        p1: { panel: 'v', pencil: true, sketches: [good, { closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0] }, good] },
+        p2: { panel: 'w', pencil: true, sketches: [good] },
+        p9: { panel: 'v', pencil: true, sketches: [good] },
+      }),
+      JSON.stringify({
+        p1: { panel: 'v', pencil: 'yes', sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, null, 0] }, { points: 'abcdefghijkl' }] },
+      }),
+    ];
+    const found: unknown[] = [];
+    for (const text of stored) {
+      // the viewer is removed before the write, as a viewer that is left stores its boards
+      await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(text)}); })()`);
+      await open('pencil.html', false, true);
+      found.push([
+        (await kept('p1')).map((s) => [s.closed, s.controlPoints]),
+        await kept('p2'),
+        await pressed('p1'),
+        await pressed('p2'),
+        await call(`errors`),
+      ]);
+    }
+    const none = [[], [], 'false', 'false', []];
+    expect(found).toEqual([none, none, none, none, [[[true, good.points]], [], 'true', 'false', []], none]);
+  }, 60000);
+
+  it('draws, releases the pencil, and resets the scene on a page whose storage throws', async () => {
+    await open('blocked.html');
+    expect(await call(`(() => { try { return typeof localStorage; } catch (e) { return e.name; } })()`)).toBe('SecurityError');
+    await click(await middle(pencil()));
+    expect(await pressed()).toBe('true');
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    expect((await events<SketchEvent>()).pop()).toMatchObject({ change: 'add', live: false });
+    // the viewer tries to store the boards 300 ms after a change, and when the page is hidden
+    await chrome.evaluate(`new Promise((r) => setTimeout(r, 500))`);
+    await chrome.evaluate(`window.dispatchEvent(new Event('pagehide'))`);
+    await click(await middle(pencil()));
+    expect(await pressed()).toBe('false');
+    await call(resetScene);
+    await frames();
+    expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    expect(await call(`errors`)).toEqual([]);
   }, 60000);
 });

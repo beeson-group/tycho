@@ -126,6 +126,7 @@ const STYLE = `
   text-align: left; text-transform: none; overflow: hidden; min-height: 240px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.out { visibility: hidden; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 button, select, input { font: inherit; color: inherit; margin: 0; }
@@ -391,11 +392,14 @@ interface Widget {
   sync(scope: PanelScope): void;
 }
 
-/** Shows a widget only while the time `t` of the timeline lies in its `show_range` (rule `control`), writing to the page only on a change. */
+/**
+ * Shows a widget only while the time `t` of the timeline lies in its `show_range` (rule `control`), writing to the page only on a
+ * change. A widget out of its range keeps its place, so that the other controls stay where they are (hard invariant 7, #131).
+ */
 function showInRange(w: Widget, t: number): void {
   if (w.showRange === undefined) return;
-  const hidden = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
-  if (w.el.hidden !== hidden) w.el.hidden = hidden;
+  const out = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
+  if (w.el.classList.contains('out') !== out) w.el.classList.toggle('out', out);
 }
 
 /**

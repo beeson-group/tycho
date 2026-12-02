@@ -1207,7 +1207,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       // a time is not a stage, hence the viewer does not announce one
       expect(v.dispatchEvent).not.toHaveBeenCalled();
     });
-    it('shows a control only while the timeline lies in its show_range (rule `control`)', async () => {
+    it('shows a control only while the timeline lies in its show_range (rule `control`), and keeps its place otherwise', async () => {
       const { v, L } = await staged(undefined, (scene, L) =>
         scene.controls!.push({ kind: 'action', label: 'Late', from: 0, to: 1, show_range: [L / 4, L / 2] }),
       );
@@ -1222,7 +1222,8 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       ] as const) {
         v.seek(t);
         v.draw();
-        expect(late.hidden).toBe(hidden);
+        expect(late.classList.contains('out')).toBe(hidden);
+        expect(late.hidden).toBe(false);
       }
     });
     it('writes the readout of a number slider with the decimals of its step, or else of a hundredth of its range', () => {

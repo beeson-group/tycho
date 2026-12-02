@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { conflictGroups, resolvePerConflict } from '../../src/session/client/conflicts.ts';
+import { conflictGroups, resolvePerConflict, wholeTags } from '../../src/session/client/conflicts.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -52,4 +52,21 @@ test('per-conflict three-way merge supports mine, theirs, and both independently
   assert.ok(mixed.includes('Two') && mixed.includes('One'));
   assert.ok(mixed.includes('<p>Beta-clean</p>'));
   assert.ok(mixed.includes('<p>Gamma-ours</p>'));
+});
+
+test('keep both falls back to mine when a conflicting fragment splits a tag', () => {
+  assert.ok(wholeTags('<p class="a>b">One</p>'));
+  assert.ok(wholeTags('plain text'));
+  assert.ok(!wholeTags('p class="m">M'));
+  assert.ok(!wholeTags('<p class="m"'));
+  assert.ok(!wholeTags('M</p'));
+
+  const base = '<div><p>A</p></div>';
+  const at = base.indexOf('p>A');
+  const ours = { start: at, end: at + 3, text: 'p class="m">M' };
+  const theirs = { start: at, end: at + 3, text: 'p class="t">T' };
+  const mine = base.slice(0, at) + ours.text + base.slice(at + 3);
+  const other = base.slice(0, at) + theirs.text + base.slice(at + 3);
+  const groups = [{ start: at, end: at + 3, ours: [ours], theirs: [theirs], slide: 1, mineText: '', theirsText: '', removed: false }];
+  assert.equal(resolvePerConflict(base, mine, other, groups, ['both']), '<div><p class="m">M</p></div>');
 });

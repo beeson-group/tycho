@@ -299,8 +299,14 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
     for (const f of files) client.shell.media.adopt(f.path, f.blob);
     st.restored = client.shell.changedSlides(copy.base, copy.mine);
     const now = client.snapshot() ?? s;
-    const mine = customResolved ?? into(now.mine, side).text;
-    client.rewrite((text) => customResolved ?? into(text, side).text);
+    const resolved = customResolved as string | null;
+    const onto = (text: string) => {
+      if (resolved === null) return into(text, side).text;
+      if (text === s.mine) return resolved;
+      return apply(s.mine, mergePatches(diff(s.mine, text), diff(s.mine, resolved), 'ours', s.mine).patches);
+    };
+    const mine = onto(now.mine);
+    client.rewrite(onto);
     st.stored = true;
     await run('readwrite', (store) => {
       for (const r of taken) store.delete(r.id);

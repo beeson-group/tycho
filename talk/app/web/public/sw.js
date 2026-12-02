@@ -60,30 +60,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/p/')) {
-    const isAsset = /\/(?:theme|brand)\//.test(url.pathname);
-    event.respondWith(
-      isAsset
-        ? caches.match(req).then(
-            (cached) =>
-              cached ||
-              fetch(req).then((res) => {
-                if (res.ok) {
-                  const copy = res.clone();
-                  void caches.open(PROJECT_CACHE).then((c) => c.put(req, copy));
-                }
-                return res;
-              }),
-          )
-        : fetch(req)
-            .then((res) => {
-              if (res.ok) {
-                const copy = res.clone();
-                void caches.open(PROJECT_CACHE).then((c) => c.put(req, copy));
-              }
-              return res;
-            })
-            .catch(() => caches.match(req)),
-    );
+    const network = fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        void caches.open(PROJECT_CACHE).then((c) => c.put(req, copy));
+      }
+      return res;
+    });
+    if (/\/(?:theme|brand)\//.test(url.pathname)) {
+      event.waitUntil(network.catch(() => {}));
+      event.respondWith(caches.match(req).then((cached) => cached || network));
+    } else {
+      event.respondWith(network.catch(() => caches.match(req)));
+    }
     return;
   }
   event.respondWith(

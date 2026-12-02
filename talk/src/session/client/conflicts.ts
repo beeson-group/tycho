@@ -8,8 +8,8 @@ const OFFLINE = 5000;
 
 const CSS = `
 dialog.beeson-session-conflicts .row button { min-height: 32px; }
-dialog.beeson-session-conflicts li { overflow-wrap: anywhere; margin: 0 0 10px; }
-dialog.beeson-session-conflicts .conflict-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; }
+dialog.beeson-session-conflicts li { overflow-wrap: anywhere; }
+dialog.beeson-session-conflicts .conflict-item { margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; }
 dialog.beeson-session-conflicts .conflict-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog.beeson-session-conflicts .conflict-picks button { min-height: 28px; padding: 0 10px; font: inherit; font-size: 12px; border: 1px solid var(--ed-control-line); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); cursor: pointer; }
 dialog.beeson-session-conflicts .conflict-picks button[aria-pressed="true"] { background: var(--ed-select); color: var(--ed-on-select); border-color: var(--ed-select); font-weight: 600; }
@@ -44,6 +44,28 @@ function snippet(text: string, r: { start: number; end: number }): string {
     .replace(/\s+/g, ' ')
     .trim();
   return plain.length > 60 ? `${plain.slice(0, 59)}…` : plain;
+}
+
+type Item = { slide: number | null; text: string; removed: boolean };
+function texts(client: Client, base: string, mine: string, theirs: string): Item[] {
+  const others = diff(base, theirs);
+  const found: { removed: boolean; r: { start: number; end: number; text: string } }[] = [];
+  let delta = 0;
+  for (const o of diff(base, mine)) {
+    const at = o.start + delta;
+    delta += o.text.length - (o.end - o.start);
+    if (!others.some((t) => conflict(o, t) && !(t.start === o.start && t.end === o.end && t.text === o.text))) continue;
+    found.push(o.text ? { removed: false, r: { start: at, end: at + o.text.length, text: '' } } : { removed: true, r: { start: o.start, end: o.end, text: '' } });
+  }
+  const slides = new Map<object, number | null>();
+  for (const removed of [false, true]) for (const f of found) if (f.removed === removed) slides.set(f, client.shell.slidesAt(removed ? base : mine, [f.r])[0] ?? null);
+  const out = new Map<string, Item>();
+  for (const f of found) {
+    const slide = slides.get(f) ?? null;
+    const text = snippet(f.removed ? base : mine, f.r);
+    out.set(`${slide}\n${f.removed}\n${text}`, { slide, text, removed: f.removed });
+  }
+  return [...out.values()];
 }
 
 export type Pick = 'mine' | 'theirs' | 'both';
@@ -93,6 +115,22 @@ function applySlice(base: string, start: number, end: number, patches: Patch[]):
   return apply(base.slice(start, end), shifted);
 }
 
+export function wholeTags(text: string): boolean {
+  let tag = false;
+  let quote = '';
+  for (const c of text) {
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (tag) {
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '>') tag = false;
+      else if (c === '<') return false;
+    } else if (c === '<') tag = true;
+    else if (c === '>') return false;
+  }
+  return !tag && !quote;
+}
+
 export function resolvePerConflict(base: string, mine: string, theirs: string, groups: Group[], picks: Pick[]): string {
   const inGroup = (p: Patch) => groups.some((g) => (p.start === p.end ? p.start >= g.start && p.start <= g.end : p.start < g.end && p.end > g.start));
   const cleanOurs = diff(base, mine).filter((p) => !inGroup(p));
@@ -105,7 +143,7 @@ export function resolvePerConflict(base: string, mine: string, theirs: string, g
     let text: string;
     if (pick === 'theirs') text = theirsText;
     else if (pick === 'both') {
-      if (!theirsText) text = mineText;
+      if (!theirsText || !wholeTags(theirsText) || !wholeTags(mineText)) text = mineText;
       else if (!mineText) text = theirsText;
       else text = /</.test(theirsText + mineText) ? `${theirsText}\n${mineText}` : `${theirsText} ${mineText}`;
     } else {
@@ -117,7 +155,7 @@ export function resolvePerConflict(base: string, mine: string, theirs: string, g
   return apply(base, chosen);
 }
 
-const labelOf = (g: Group): string => (g.removed ? (g.slide ? `Slide ${g.slide} (removed by you): ` : 'Removed by you: ') : g.slide ? `Slide ${g.slide}: ` : '');
+const labelOf = (g: { slide: number | null; removed: boolean }): string => (g.removed ? (g.slide ? `Slide ${g.slide} (removed by you): ` : 'Removed by you: ') : g.slide ? `Slide ${g.slide}: ` : '');
 
 function snapshotOffline(client: Client, text: string, reason: string): void {
   setAside(text, reason).catch((e: unknown) => {
@@ -137,8 +175,44 @@ function snapshotOffline(client: Client, text: string, reason: string): void {
   });
 }
 
+function askSummary(client: Client, base: string, mine: string, theirs: string): Promise<Side> {
+  const items = texts(client, base, mine, theirs);
+  const list = make('ul');
+  for (const i of items) list.append(make('li', '', `${labelOf(i)}${i.text ? `“${i.text}”` : 'a change without text'}`));
+  const slides = [...new Set(items.flatMap((i) => (i.slide ? [i.slide] : [])))].sort((a, b) => a - b);
+  const dialog = client.shell.dialog({
+    title: 'Others changed texts that you edited offline',
+    text: `You and others changed the texts below${client.shell.onSlides(slides)} while you were offline. Every other edit of yours and of the others is kept either way.`,
+    body: items.length ? list : undefined,
+    className: 'beeson-session-conflicts',
+    dismissable: false,
+    stay: ['download'],
+    buttons: [
+      { label: 'Download my version', title: 'Download the deck with your version of these texts', value: 'download' },
+      { label: 'Keep theirs', title: 'Drop your edits of these texts, and keep the version of the others', value: 'theirs' },
+      { label: 'Keep mine', title: 'Send your version of these texts', value: 'ours', primary: true },
+    ],
+    onButton: (value) => {
+      if (value === 'download') client.shell.download(mine);
+    },
+  });
+  const off = client.on('ended', () => dialog.close('ours'));
+  return dialog.open('ours').then((value) => {
+    off();
+    dialog.el.remove();
+    if (value !== 'theirs') return 'ours';
+    let text = mine;
+    try {
+      text = client.port.text();
+    } catch {}
+    snapshotOffline(client, text, 'Your version of these texts was not sent.');
+    return 'theirs';
+  });
+}
+
 export function ask(client: Client, base: string, mine: string, theirs: string, onResolved?: (text: string) => void): Promise<Side> {
   style('conflicts', CSS);
+  if (!client.managed) return askSummary(client, base, mine, theirs);
   const groups = conflictGroups(client, base, mine, theirs);
   const picks: Pick[] = groups.map(() => 'mine');
   const list = make('ul');

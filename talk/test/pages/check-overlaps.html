@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Deck with text over figures</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+</head>
+<body>
+<div class="reveal">
+  <div class="slides">
+    <section>
+      <h2>Text over a drawing</h2>
+      <div class="tikz" data-figure="band" style="width: 600px; height: 200px"></div>
+      <p style="translate: 0 -150px">A line written over the drawing.</p>
+    </section>
+    <section>
+      <h2>Text in the empty part of a figure</h2>
+      <div class="tikz" data-figure="band" style="width: 600px; height: 200px"></div>
+      <p style="translate: 0 -70px">A line below the drawing.</p>
+    </section>
+    <section>
+      <h2>Text with a figure in the leading of its line</h2>
+      <img src="clip-a.png" alt="" style="width: 600px; height: 200px">
+      <p style="translate: 0 -21px">A line under the picture.</p>
+    </section>
+  </div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

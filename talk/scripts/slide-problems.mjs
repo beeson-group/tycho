@@ -79,10 +79,19 @@ export const stepWatch = String.raw`(() => {
     });
     const figureSel = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, table, pre';
     const meets = (a, b) => a.bottom > b.top + 2 && a.top < b.bottom - 2 && a.right > b.left + 2 && a.left < b.right - 2;
+    const partsOf = (f) => {
+      if (!f.el.matches('.tikz')) return [f.r];
+      const parts = [...f.el.querySelectorAll('svg path, svg use, svg text, svg rect, svg circle, svg ellipse, svg line, svg polyline, svg polygon, svg image')]
+        .filter((part) => !part.closest('defs, clipPath, mask, symbol, pattern, marker'))
+        .map((part) => part.getBoundingClientRect())
+        .filter((box) => box.width > 0 || box.height > 0);
+      return parts.length ? parts : [f.r];
+    };
     const figs = [...slide.querySelectorAll(figureSel)]
       .filter((f) => !f.closest('.plate, .backdrop, .surface, aside.notes') && !f.parentElement?.closest('.plot') && f.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
       .map((f) => ({ el: f, r: f.getBoundingClientRect(), kind: f.matches('table') ? 'table' : f.matches('pre') ? 'code' : f.matches('.plot') ? 'plot' : f.matches('.tikz') ? 'TikZ figure' : f.matches('.qr') ? 'QR code' : f.matches('video') ? 'video' : f.matches('tycho-viewer') ? 'scene' : 'figure' }))
-      .filter((f) => f.r.width > 2 && f.r.height > 2);
+      .filter((f) => f.r.width > 2 && f.r.height > 2)
+      .map((f) => ({ ...f, parts: partsOf(f) }));
     const textRects = (el) => {
       const out = [];
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -91,7 +100,12 @@ export const stepWatch = String.raw`(() => {
         if (node.parentElement?.closest('mjx-container, svg, script, style, aside')) continue;
         const r = document.createRange();
         r.selectNodeContents(node);
-        for (const box of r.getClientRects()) if (box.width > 1 && box.height > 1) out.push(box);
+        const em = parseFloat(getComputedStyle(node.parentElement).fontSize) * scale;
+        for (const box of r.getClientRects()) {
+          if (box.width <= 1 || box.height <= 1) continue;
+          const leading = Math.max(0, (box.height - em) / 2);
+          out.push({ left: box.left, right: box.right, top: box.top + leading, bottom: box.bottom - leading });
+        }
       }
       for (const svg of el.querySelectorAll('mjx-container > svg')) {
         const box = svg.getBoundingClientRect();
@@ -108,7 +122,7 @@ export const stepWatch = String.raw`(() => {
       if (!candidates.length) continue;
       const lines = textRects(el);
       for (const f of candidates) {
-        if (lines.some((l) => meets(l, f.r))) overlaps.push({ text: textOf(el), kind: f.kind });
+        if (lines.some((l) => f.parts.some((part) => meets(l, part)))) overlaps.push({ text: textOf(el), kind: f.kind });
       }
     }
     const before = last?.slide === slide ? last.seen : null;

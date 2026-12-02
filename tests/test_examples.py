@@ -31,18 +31,28 @@ def _example(name: str):
     return module
 
 
-@pytest.mark.parametrize("name", ["broucke", "manifolds", "s-to-z"])
-def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(name):
-    tree = ast.parse((EXAMPLES / name / "build.py").read_text(encoding="utf-8"))
+@pytest.mark.parametrize(
+    "script",
+    [
+        "broucke/build.py",
+        "manifolds/build.py",
+        "s-to-z/build.py",
+        "periodic-orbit-catalog/build.py",
+        "periodic-orbit-catalog/pack.py",
+        "periodic-orbit-catalog/fetch.py",
+    ],
+)
+def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
+    tree = ast.parse((EXAMPLES / script).read_text(encoding="utf-8"))
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imported.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "build.py imports nothing relative to itself"
+            assert node.level == 0, "the script imports nothing relative to itself"
             assert node.module is not None
             imported.add(node.module.split(".")[0])
-    assert imported, "build.py imports nothing, so the walk found no import"
+    assert imported, "the script imports nothing, so the walk found no import"
     assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == set()
 
 

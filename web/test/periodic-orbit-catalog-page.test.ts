@@ -1,0 +1,2039 @@
+// Tests in a headless Google Chrome the page of examples/periodic-orbit-catalog, at the size of a desktop and of a phone. The page is
+// built by `build.py --sample` from the sample of JPL's answers, with the runtime in src/pytycho/_static. The test is skipped where
+// uv, the built runtime, or Chrome is missing. The web job of CI has no uv, hence the test runs only on a machine with all three.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
+
+// HOOKS runs before the scripts of the page. It keeps what the page writes to the console and the files that the page offers to save.
+const HOOKS = `
+window.__errors = [];
+addEventListener('error', (e) => __errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
+for (const kind of ['error', 'warn']) {
+  const say = console[kind];
+  console[kind] = (...a) => {
+    __errors.push(kind + ': ' + a.map(String).join(' '));
+    say.apply(console, a);
+  };
+}
+window.__files = [];
+const make = URL.createObjectURL;
+URL.createObjectURL = (blob) => {
+  __files.push({ blob, name: '' });
+  return make.call(URL, blob);
+};
+const click = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function () {
+  if (this.download) __files.at(-1).name = this.download;
+  else click.call(this);
+};`;
+
+// READY waits for the page, and then keeps the calls of loadArrays and updateArrays with their arrays.
+const READY = `(async () => {
+  const t0 = Date.now();
+  while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
+    if (Date.now() - t0 > 30000) throw new Error('the page did not load: ' + __errors.join(' | ') + document.body.innerText.slice(0, 300));
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const v = document.querySelector('tycho-viewer');
+  window.__calls = [];
+  for (const name of ['loadArrays', 'updateArrays']) {
+    const call = v[name].bind(v);
+    v[name] = (...a) => {
+      __calls.push({ name, arrays: a[name === 'loadArrays' ? 1 : 0] });
+      return call(...a);
+    };
+  }
+  window.settle = async () => {
+    await catalogPage.idle();
+    for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
+  };
+  window.set = async (control, value) => {
+    control.value = String(value);
+    // a slider is read while it moves, and a field once its text is entered
+    for (const type of control.tagName === 'SELECT' ? ['change'] : control.type === 'range' ? ['input'] : ['input', 'change']) {
+      control.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+    await settle();
+  };
+  window.control = (name) => document.querySelector('#first [name=' + name + ']');
+  window.openTable = async () => {
+    const toggle = document.querySelector('#table button[name=table]');
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+    await settle();
+  };
+  // the place and the size of every part of the first screen and of the head of the table, without the texts of the readouts,
+  // without the settings, which are opened over the page, and without what is drawn of a filter: the bars and the part between the thumbs
+  window.places = () =>
+    [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .map((e) => {
+        const r = e.getBoundingClientRect();
+        return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+      });
+  window.moved = (before) => places().filter((place, k) => place !== before[k]);
+  window.file = async () => {
+    const f = __files.at(-1);
+    return { name: f.name, rows: (await f.blob.text()).trim().split('\\n') };
+  };
+  await settle();
+})()`;
+
+interface Menus {
+  family: string;
+  libr: string | null;
+  points: string[] | null;
+  branches: string[] | null;
+  wrong: string[];
+}
+interface CsvFile {
+  name: string;
+  rows: string[];
+}
+
+const DEVICES = [
+  { name: 'a desktop', width: 1440, height: 900, phone: false },
+  { name: 'a phone', width: 390, height: 844, phone: true },
+];
+
+describe.skipIf(chromePath === null || !buildable)('the page of the periodic orbit catalog', () => {
+  let chrome: Chrome;
+  let dir: string;
+  let page: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
+    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir], { cwd: root, stdio: 'pipe' });
+    page = `file://${join(dir, 'periodic-orbit-catalog.html')}`;
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
+  }, 180_000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function open(width: number, height: number, phone: boolean): Promise<void> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 3 : 1, mobile: phone });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: page });
+    await chrome.evaluate(READY);
+  }
+  const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
+  const errors = (): Promise<string[]> => chrome.evaluate<string[]>(`[...__errors.splice(0), document.querySelector('#status').textContent].filter(Boolean)`);
+
+  async function press(x: number, y: number, phone: boolean): Promise<void> {
+    if (phone) {
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    }
+    await run('await settle();');
+  }
+
+  it('makes a new viewer when its width crosses the width of a phone', async () => {
+    await open(1440, 900, false);
+    interface Viewer {
+      panels: string[];
+      minimal: boolean;
+      colored: boolean;
+      colorbars: number;
+      capsules: (string | null)[];
+    }
+    const resize = async (width: number, height: number): Promise<Viewer> => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      return run(`
+        await new Promise((r) => setTimeout(r, 200));
+        while (!document.querySelector('tycho-viewer').state) await new Promise((r) => setTimeout(r, 50));
+        await settle();
+        const v = document.querySelector('tycho-viewer');
+        return {
+          panels: Object.values(v.state.panels).map((p) => p.panel),
+          minimal: v.hasAttribute('minimal'),
+          colored: v.scene.panels.rotating.layers[0].color.parameter === 'value',
+          colorbars: [...v.shadowRoot.querySelectorAll('.cbars')].filter((e) => e.getClientRects().length > 0).length,
+          capsules: [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('aria-label')),
+        };`);
+    };
+    const wide = { panels: ['rotating'], minimal: false, colored: true, colorbars: 1, capsules: ['View'] };
+    expect(await resize(1440, 900)).toEqual(wide);
+    expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: [] });
+    expect(await resize(844, 390)).toEqual(wide);
+    expect(await errors()).toEqual([]);
+  });
+
+  for (const { name, width, height, phone } of DEVICES) {
+    describe(`on ${name}`, () => {
+      beforeAll(() => open(width, height, phone));
+
+      it('loads without an error, fetches nothing, and shows one family in the rotating panel', async () => {
+        const at = await run<{
+          fetched: number;
+          title: string[];
+          sets: string[];
+          shown: string[];
+          declared: Record<string, string>;
+          cameras: string[];
+          frames: string[];
+          overflow: number;
+        }>(`
+          const v = document.querySelector('tycho-viewer');
+          return {
+            fetched: performance.getEntriesByType('resource').length,
+            title: [document.title, document.querySelector('h1').textContent],
+            sets: Object.keys(v.scene.trajectory_sets),
+            shown: Object.values(v.state.panels).map((p) => p.panel),
+            declared: Object.fromEntries(Object.entries(v.scene.panels).map(([id, p]) => [id, p.label])),
+            cameras: [...new Set(Object.values(v.scene.panels).map((p) => p.camera.kind))],
+            frames: Object.values(v.scene.frames).map((f) => f.label),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(at.fetched).toBe(0);
+        expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
+        expect(at.sets).toEqual(['family', 'orbit', 'surfaces']);
+        expect(at.shown).toEqual(['rotating']);
+        expect(at.declared).toEqual({ rotating: 'rotating', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
+        expect(at.cameras).toEqual(['3d']);
+        expect(at.frames).toEqual(['rotating', 'inertial', 'inertial, Earth', 'inertial, Moon']);
+        expect(at.overflow).toBeLessThanOrEqual(0);
+      });
+
+      it('plots x₀ against the Jacobi constant on the parameter panel at first', async () => {
+        const seen = await run<{ axes: string[]; titles: string[] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            if (this.canvas === ui.chart) texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          // the same abscissa is chosen again, hence the panel is drawn once more in the same axes
+          await set(control('chart-x'), axes[0]);
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return { axes, titles: texts.slice(-2) };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.axes).toEqual(['jacobi', 'x']);
+        expect(seen.titles).toEqual(['Jacobi constant, C', 'Initial x, x₀ [DU]']);
+      });
+
+      it('starts a planar family above its plane, with its drawn orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
+        interface Look {
+          requires: string[];
+          cameras: Record<string, { kind: string; keyframes?: { at: number; center: number[]; width: number; azimuth: number; elevation: number }[] }>;
+          // for each panel, the largest distance of a framed point from the center of the window, as a fraction of the distance to its edge
+          reach: Record<string, number>;
+        }
+        const seen = await run<{ planar: Look; km: Look; spatial: Look; lunit: number }>(`
+          const { catalog, slot } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
+          const aspect = area.width / area.height;
+          const look = async (family, unit) => {
+            __calls.length = 0;
+            document.querySelector('#units input[value=' + unit + ']').click();
+            await set(control('family'), family);
+            const arrays = __calls.findLast((c) => c.name === 'loadArrays').arrays;
+            const { mass_ratio: mu, L, lunit } = catalog.system(slot.record.system);
+            const length = unit === 'km' ? lunit : 1;
+            const points = [[(1 - mu) * length, 0]];
+            if (slot.record.libr !== null) points.push(L[slot.record.libr - 1].map((c) => c * length));
+            for (const set of ['family', 'selected', 'orbit'])
+              if (arrays[set + '/positions']) {
+                const p = arrays[set + '/positions'].data;
+                for (let k = 0; k < p.length; k += 3) points.push([p[k], p[k + 1]]);
+              }
+            const reach = {};
+            for (const [id, panel] of Object.entries(v.scene.panels)) {
+              const key = panel.camera.keyframes?.[0];
+              if (!key) continue;
+              const origin = { rotating: null, 'inertial-primary': -mu * length, 'inertial-secondary': (1 - mu) * length }[id];
+              const half = [key.width / 2, key.width / 2 / aspect];
+              reach[id] = Math.max(
+                ...points.map(([x, y]) =>
+                  origin === null
+                    ? Math.max(Math.abs(x - key.center[0]) / half[0], Math.abs(y - key.center[1]) / half[1])
+                    : Math.hypot(x - origin, y) / Math.min(...half),
+                ),
+              );
+            }
+            return { requires: v.scene.requires, cameras: Object.fromEntries(Object.entries(v.scene.panels).map(([id, p]) => [id, p.camera])), reach };
+          };
+          const out = { planar: await look('lyapunov', 'du'), km: await look('lyapunov', 'km'), spatial: await look('halo', 'du') };
+          document.querySelector('#units input[value=du]').click();
+          await settle();
+          return { ...out, lunit: catalog.system(slot.record.system).lunit };`);
+        expect(await errors()).toEqual([]);
+        for (const look of [seen.planar, seen.km]) {
+          expect(look.requires).toContain('camera.keyframes_3d');
+          expect(Object.keys(look.reach)).toEqual(['rotating', 'inertial-primary', 'inertial-secondary']);
+          for (const [id, camera] of Object.entries(look.cameras)) {
+            expect(camera.kind).toBe('3d');
+            expect(camera.keyframes).toHaveLength(1);
+            expect(camera.keyframes![0]).toMatchObject({ at: 0, azimuth: -90, elevation: 90 });
+            expect(camera.keyframes![0]!.center[2]).toBe(0);
+            if (id !== 'rotating') expect(camera.keyframes![0]!.center).toEqual([0, 0, 0]);
+            expect(look.reach[id]).toBeGreaterThan(0.8);
+            expect(look.reach[id]).toBeLessThan(1);
+          }
+        }
+        const width = (look: Look) => look.cameras.rotating!.keyframes![0]!.width;
+        expect(width(seen.km) / width(seen.planar) / seen.lunit).toBeCloseTo(1, 9);
+        expect(seen.spatial.requires).not.toContain('camera.keyframes_3d');
+        expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
+      });
+
+      it('explains only from info icons, of which the first screen has two, and keeps its sentences for the credits', async () => {
+        const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
+          const infos = [...document.querySelectorAll('.info')];
+          return {
+            sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
+            untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings], [name=home], [name=play])').length,
+            first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
+            icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
+            lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
+          };`);
+        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
+      });
+
+      it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
+        const seen = await run<{ systems: string[]; empty: string[]; menus: Menus[]; disabled: string[]; moved: string[] }>(`
+          const { catalog, slot } = catalogPage;
+          const records = [...catalog.records.values()];
+          const offered = (name) => (control(name).disabled ? null : [...control(name).options].map((o) => o.value));
+          const unique = (values) => [...new Set(values.filter((v) => v !== null).map(String))].sort();
+          const same = (a, b) => JSON.stringify(a === null ? [] : [...a].sort()) === JSON.stringify(b);
+          const systems = [...control('system').options].map((o) => o.value);
+          const before = places();
+          const menus = [];
+          const moves = [];
+          for (const family of offered('family')) {
+            await set(control('family'), family);
+            moves.push(...moved(before));
+            for (const libr of offered('libr') ?? [null]) {
+              if (libr !== null) await set(control('libr'), libr);
+              const { system } = slot.record;
+              const inFamily = records.filter((r) => r.system === system && r.family === family);
+              const here = inFamily.filter((r) => libr === null || String(r.libr) === libr);
+              const wrong = [];
+              if (!same(offered('libr'), unique(inFamily.map((r) => r.libr)))) wrong.push('libration points');
+              if (!same(offered('branch'), unique(here.map((r) => r.branch)))) wrong.push('branches');
+              if (slot.record.family !== family || (libr !== null && String(slot.record.libr) !== libr)) wrong.push('slot');
+              menus.push({ family, libr, points: offered('libr'), branches: offered('branch'), wrong });
+            }
+          }
+          await set(control('family'), 'lyapunov');
+          const disabled = [control('branch').disabled, control('branch').textContent, control('branch').getClientRects().length > 0].map(String);
+          return { systems, empty: systems.filter((s) => !records.some((r) => r.system === s)), menus, disabled, moved: moves };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.systems.length).toBeGreaterThan(0);
+        expect(seen.empty).toEqual([]);
+        expect(seen.menus.filter((m) => m.wrong.length > 0)).toEqual([]);
+        // the sample has the halo family at L1 in two branches, the Lyapunov family at L1, and the vertical family at L4 and L5
+        const menu = (family: string) => seen.menus.find((m) => m.family === family)!;
+        expect(seen.menus.map((m) => `${m.family} ${m.libr}`).sort()).toEqual(['halo 1', 'lyapunov 1', 'vertical 4', 'vertical 5']);
+        expect([...menu('halo').branches!].sort()).toEqual(['N', 'S']);
+        expect(menu('lyapunov').branches).toBeNull();
+        expect(menu('vertical').points).toEqual(['4', '5']);
+        expect(seen.disabled).toEqual(['true', '–', 'true']);
+        expect(seen.moved).toEqual([]);
+      });
+
+      it('moves the marker of the colorbar to the member that the slider makes current, and to its value in a new color', async () => {
+        const bar = await run<{
+          role: string | null;
+          now: number;
+          input: number;
+          value: number;
+          marker: string;
+          before: string;
+          moved: string[];
+          colored: number[];
+        }>(`
+          const { slot } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          await set(control('family'), 'halo');
+          await set(control('member'), 2);
+          const g = () => v.shadowRoot.querySelector('.cbar-g');
+          const before = g().querySelector('i').style.bottom;
+          const was = places();
+          await set(control('member'), Math.floor(slot.members.length * 0.8));
+          return {
+            role: g().getAttribute('role'),
+            now: Number(g().getAttribute('aria-valuenow')),
+            input: v.state.inputs.member,
+            value: catalogPage.coloring().value(slot.member),
+            marker: g().querySelector('i').style.bottom,
+            before,
+            moved: moved(was),
+            colored: await (async () => {
+              await set(control('color'), 'stability');
+              const out = [v.state.inputs.member, Math.log10(slot.branch.value('stability', slot.member))];
+              await set(control('color'), 'jacobi');
+              return out;
+            })(),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(bar.role).toBe('slider');
+        expect(bar.input).toBe(bar.value);
+        expect(bar.now).toBe(bar.value);
+        expect(bar.marker).not.toBe(bar.before);
+        expect(bar.moved).toEqual([]);
+        expect(bar.colored[0]).toBeCloseTo(bar.colored[1]!, 12);
+      });
+
+      it('makes the member nearest to a click on the colorbar current, by updateArrays and without an event loop', async () => {
+        const at = await run<{ x: number; y: number; member: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('member'), 0);
+          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          __calls.length = 0;
+          window.__inputs = 0;
+          document.querySelector('tycho-viewer').addEventListener('tycho-input', () => __inputs++);
+          return { x: r.left + r.width / 2, y: r.top + r.height * 0.3, member: catalogPage.slot.member };`);
+        await press(at.x, at.y, phone);
+        const picked = await run<{ member: number; input: number; nearer: number[]; calls: string[]; events: number; shown: string }>(`
+          const { slot, ui } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const value = catalogPage.coloring().value;
+          const input = v.state.inputs.member;
+          const d = (i) => Math.abs(value(i) - input);
+          return {
+            member: slot.member,
+            input,
+            nearer: Array.from(slot.members).filter((i) => d(i) < d(slot.member)),
+            calls: __calls.map((c) => c.name),
+            events: __inputs,
+            shown: slot.members[Number(control('member').value)],
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(picked.member).not.toBe(at.member);
+        expect(picked.nearer).toEqual([]);
+        expect(picked.events).toBe(1);
+        expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
+        expect(picked.shown).toBe(picked.member);
+      });
+
+      it('reaches more members by a drag along the colorbar than the viewer draws', async () => {
+        const at = await run<{ x: number; top: number; bottom: number; members: number; drawn: number; before: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          const before = catalogPage.view.count;
+          await set(document.querySelector('[name=preview]'), 10);
+          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          window.__picked = new Set();
+          document.querySelector('tycho-viewer').addEventListener('tycho-input', (e) => e.detail.id === 'member' && __picked.add(catalogPage.slot.member));
+          return { x: r.left + r.width / 2, top: r.top + 2, bottom: r.bottom - 2, members: catalogPage.slot.members.length, drawn: catalogPage.view.count, before };`);
+        expect(at.members).toBeGreaterThan(at.drawn);
+        const steps = 80;
+        const point = (k: number) => ({ x: at.x, y: at.top + ((at.bottom - at.top) * k) / steps });
+        const pointer = (type: string, k: number) =>
+          phone
+            ? chrome.send('Input.dispatchTouchEvent', { type: `touch${type}`, touchPoints: type === 'End' ? [] : [point(k)] })
+            : chrome.send('Input.dispatchMouseEvent', {
+                type: `mouse${{ Start: 'Pressed', Move: 'Moved', End: 'Released' }[type]}`,
+                ...point(k),
+                button: 'left',
+                clickCount: 1,
+              });
+        await pointer('Start', 0);
+        for (let k = 1; k <= steps; k++) await pointer('Move', k);
+        await pointer('End', steps);
+        const picked = await run<number>(`await settle(); await set(document.querySelector('[name=preview]'), ${at.before}); return __picked.size;`);
+        expect(await errors()).toEqual([]);
+        expect(picked).toBeGreaterThan(at.drawn);
+      });
+
+      it('moves through the members with the slider and the buttons, by updateArrays', async () => {
+        const moved = await run<{ calls: string[]; keys: string[]; drawn: number[]; state: number[]; member: string; values: string[]; next: number }>(`
+          const { slot, ui } = catalogPage;
+          await set(control('family'), 'halo');
+          await set(control('branch'), 'N');
+          await set(control('member'), 0);
+          const values = [document.querySelector('#member .values').textContent];
+          __calls.length = 0;
+          await set(control('member'), 3);
+          values.push(document.querySelector('#member .values').textContent);
+          const calls = __calls.map((c) => c.name);
+          const arrays = Object.assign({}, ...__calls.map((c) => c.arrays));
+          const out = {
+            calls,
+            keys: Object.keys(arrays),
+            drawn: Array.from(arrays['orbit/positions'].data.slice(0, 3)),
+            state: Array.from(slot.branch.state.slice(18, 21)),
+            member: slot.members[Number(control('member').value)] + ', ' + ui.values.source.textContent,
+            values,
+          };
+          control('next').click();
+          await settle();
+          return { ...out, next: slot.member };`);
+        expect(await errors()).toEqual([]);
+        expect(moved.calls.length).toBeGreaterThan(0);
+        expect(new Set(moved.calls)).toEqual(new Set(['updateArrays']));
+        expect(moved.keys).toEqual(expect.arrayContaining(['orbit/positions', 'orbit/time', 'family/offset']));
+        moved.drawn.forEach((v, k) => expect(v).toBeCloseTo(moved.state[k]!, 12));
+        expect(moved.member).toBe('3, JPL');
+        expect(moved.values[1]).not.toBe(moved.values[0]);
+        expect(moved.next).toBe(4);
+      });
+
+      it('makes the member under a click on the parameter panel current', async () => {
+        // a member whose point has no other point within 6 pixels
+        const point = await run<{ x: number; y: number; member: number } | null>(`
+          const { ui, slot } = catalogPage;
+          await set(control('chart-x'), 'jacobi');
+          await set(control('chart-y'), 'stability');
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const box = ui.chart.getBoundingClientRect();
+          const { members, px, py } = ui.hits;
+          for (let k = 0; k < members.length; k++) {
+            if (members[k] === slot.member) continue;
+            if (members.every((_, j) => j === k || Math.hypot(px[j] - px[k], py[j] - py[k]) > 6)) return { x: box.left + px[k], y: box.top + py[k], member: members[k] };
+          }
+          return null;`);
+        expect(point).not.toBeNull();
+        await run('__calls.length = 0;');
+        await press(point!.x, point!.y, phone);
+        const picked = await run<{ member: number; calls: string[]; shown: number; row: string | undefined }>(`
+          const { slot } = catalogPage;
+          const calls = __calls.map((c) => c.name);
+          await openTable();
+          const out = { member: slot.member, calls, shown: slot.members[Number(control('member').value)], row: document.querySelector('#table tr.current')?.dataset.member };
+          scrollTo(0, 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(picked.member).toBe(point!.member);
+        expect(picked.shown).toBe(point!.member);
+        expect(picked.row).toBe(String(point!.member));
+        expect(new Set(picked.calls)).toEqual(new Set(['updateArrays']));
+      });
+
+      it('titles each axis of the parameter panel with the name of its parameter in words, and keeps the menus short', async () => {
+        const seen = await run<{ texts: string[]; options: string[] }>(`
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['x', 'jacobi']]) {
+            await set(control('chart-x'), x);
+            await set(control('chart-y'), y);
+          }
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return { texts, options: [...control('chart-y').options].map((o) => o.textContent) };`);
+        expect(await errors()).toEqual([]);
+        for (const title of [
+          'Initial x, x₀ [DU]',
+          'Initial y, y₀ [DU]',
+          'Initial z, z₀ [DU]',
+          'Initial x-velocity, ẋ₀ [DU/TU]',
+          'Initial y-velocity, ẏ₀ [DU/TU]',
+          'Initial z-velocity, ż₀ [DU/TU]',
+          'Period, T [TU]',
+          'Jacobi constant, C',
+          'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+        ])
+          expect(seen.texts).toContain(title);
+        for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀']);
+      });
+
+      it('draws each body in its own color, after the theme', async () => {
+        const seen = await run<{ shown: string[]; table: Record<string, string[]> }>(`
+          const v = document.querySelector('tycho-viewer');
+          const names = ['Sun', 'Earth', 'Moon', 'Mars', 'Phobos', 'Jupiter', 'Europa', 'Saturn', 'Enceladus', 'Titan'];
+          return {
+            shown: [v.scene.bodies.primary.color, v.scene.bodies.secondary.color],
+            table: Object.fromEntries(names.map((n) => [n, ['dark', 'light'].map((t) => catalogPage.bodyColor(n, t))])),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.shown).toEqual(['#56b4e9', '#999999']);
+        expect(seen.table.Earth).toEqual(['#56b4e9', '#56b4e9']);
+        expect(seen.table.Moon).toEqual(['#999999', '#999999']);
+        expect(seen.table.Mars).toEqual(['#e27b58', '#663926']);
+        expect(seen.table.Sun).toEqual(['#ffcc33', '#fc9601']);
+        for (const [name, [dark, light]] of Object.entries(seen.table)) {
+          expect(dark, name).toMatch(/^#[0-9a-f]{6}$/);
+          expect(light, name).toMatch(/^#[0-9a-f]{6}$/);
+        }
+      });
+
+      it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {
+        const seen = await run<{ tips: string[]; stored: string[]; marked: number; fold: string; off: number[]; x: number; y: number; tip: string }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('chart-y'), 'stability');
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          // the sample has no fold in this family, hence one is put between two of its members here
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
+          await set(control('chart-x'), 'jacobi');
+          const fold = document.querySelector('#chart .mark:last-child').dataset.tip;
+          slot.record.bifurcations = stored;
+          await set(control('chart-x'), 'jacobi');
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const box = ui.chart.getBoundingClientRect();
+          const marks = [...document.querySelectorAll('#chart .mark')];
+          // the tangent bifurcations, the folds, and the period-doublings are marked, and the period-triplings and -quadruplings are not
+          const marked = stored.filter((b) => ['tangent', 'fold', 'doubling'].includes(b.type));
+          // the center of every marker lies on the line between the points of the two members around its bifurcation
+          const off = marks.map((m, k) => {
+            const at = marked[k].at;
+            const [i, j] = [Math.floor(at), Math.ceil(at)].map((n) => ui.hits.members.indexOf(n));
+            const f = at - Math.floor(at);
+            const r = m.getBoundingClientRect();
+            const x = ui.hits.px[i] + f * (ui.hits.px[j] - ui.hits.px[i]);
+            const y = ui.hits.py[i] + f * (ui.hits.py[j] - ui.hits.py[i]);
+            return Math.hypot(r.left + r.width / 2 - box.left - x, r.top + r.height / 2 - box.top - y);
+          });
+          const halo = marks.find((m) => /Halo/.test(m.dataset.tip));
+          const r = halo.getBoundingClientRect();
+          return {
+            tips: marks.map((m) => m.dataset.tip),
+            stored: stored.map((b) => b.type),
+            marked: marked.length,
+            fold,
+            off,
+            x: r.left + r.width / 2,
+            y: r.top + r.height / 2,
+            tip: halo.dataset.tip,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.stored).toContain('tripling');
+        expect(seen.tips).toHaveLength(seen.marked);
+        expect(seen.marked).toBeGreaterThan(1);
+        for (const text of seen.tips) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
+        seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
+        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
+        expect(seen.fold).toBe('Simple fold bifurcation.');
+        const tip = () =>
+          run<{ hidden: boolean; text: string }>(`const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`);
+        expect((await tip()).hidden).toBe(true);
+        if (phone) {
+          await press(seen.x, seen.y, true);
+          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          await press(seen.x, seen.y, true);
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x, y: seen.y });
+          expect(await tip()).toEqual({ hidden: false, text: seen.tip });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x + 60, y: seen.y + 60 });
+        }
+        expect((await tip()).hidden).toBe(true);
+        await run(`scrollTo(0, 0); await set(control('family'), 'halo'); await set(control('libr'), '1');`);
+        expect(await errors()).toEqual([]);
+      });
+
+      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their switch is on', async () => {
+        interface Marker {
+          tip: string;
+          hollow: boolean;
+          round: string;
+          turned: boolean;
+          width: number;
+          size: number;
+        }
+        const seen = await run<{ off: Marker[]; on: Marker[]; ghosts: string[][]; calls: number; matched: string }>(`
+          const { ui, slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-y'), 'stability');
+          await set(control('chart-x'), 'jacobi');
+          // the shape of each marker that is shown, and the size of its button
+          const read = () =>
+            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden).map((m) => {
+              const shape = getComputedStyle(m, '::before');
+              return {
+                tip: m.dataset.tip,
+                hollow: m.classList.contains('hollow'),
+                round: shape.borderRadius,
+                turned: shape.transform !== 'none',
+                width: parseFloat(shape.width) + 2 * parseFloat(shape.borderLeftWidth),
+                size: m.getBoundingClientRect().width,
+              };
+            });
+          const out = { off: read(), ghosts: [] };
+          // the sample has no family born at a period-multiplying bifurcation, hence one is put between two members here
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          const tripling = control('tripling');
+          __calls.length = 0;
+          tripling.click();
+          await settle();
+          out.calls = __calls.length;
+          out.on = read();
+          out.ghosts.push([...ui.ghosts]);
+          tripling.click();
+          await settle();
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          out.matched = read().at(-1).tip;
+          slot.record.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
+        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
+        expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
+        expect(seen.on.map((m) => m.tip)).toEqual([
+          doubling,
+          tripling,
+          quadrupling,
+          ...tangents,
+          'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+        ]);
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        // the switch redraws the parameter panel alone, and draws the ghost of the family born at a period-tripling
+        expect(seen.calls).toBe(0);
+        expect(seen.ghosts).toEqual([
+          ['earth-moon/halo/L1/N'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+        ]);
+        const diamond = seen.on[0]!;
+        expect(diamond).toMatchObject({ hollow: false, round: '0px', turned: true });
+        for (const m of seen.on) {
+          const hollow = /^Period-(tripling|quadrupling)/.test(m.tip);
+          expect(m.hollow).toBe(hollow);
+          if (hollow) {
+            expect(m).toMatchObject({ round: '50%', turned: false });
+            expect(m.width).toBeCloseTo(7, 0);
+          }
+          expect(m.size).toBe(diamond.size);
+        }
+        expect(diamond.size).toBe(phone ? 42 : 18);
+      });
+
+      it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
+        const seen = await run<{ ghosts: string[]; dashed: number; texts: string[]; bare: string[] }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('chart-y'), 'stability');
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          const g = CanvasRenderingContext2D.prototype;
+          const [dash, fill] = [g.setLineDash, g.fillText];
+          let dashed = 0;
+          let texts = [];
+          g.setLineDash = function (segments) {
+            if (segments.length > 0) dashed++;
+            return dash.call(this, segments);
+          };
+          g.fillText = function (text, ...rest) {
+            texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          await set(control('chart-x'), 'jacobi');
+          const out = { ghosts: [...ui.ghosts], dashed, texts };
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [];
+          texts = [];
+          await set(control('chart-x'), 'jacobi');
+          out.bare = texts;
+          slot.record.bifurcations = stored;
+          [g.setLineDash, g.fillText] = [dash, fill];
+          await set(control('chart-x'), 'jacobi');
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.ghosts).toEqual(['earth-moon/halo/L1/N']);
+        expect(seen.dashed).toBeGreaterThan(0);
+        expect(seen.texts).toEqual(seen.bare);
+      });
+
+      it('draws the ghosts of both mirror images born at a bifurcation where an axis is a component that the mirror changes in sign', async () => {
+        const seen = await run<{ ghosts: string[][]; shown: number[] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          const g = CanvasRenderingContext2D.prototype;
+          const [dash, line] = [g.setLineDash, g.lineTo];
+          let dashed = false;
+          let points = [];
+          g.setLineDash = function (segments) {
+            dashed = segments.length > 0;
+            return dash.call(this, segments);
+          };
+          g.lineTo = function (x, y) {
+            if (this.canvas === ui.chart && dashed) points.push([x, y]);
+            return line.call(this, x, y);
+          };
+          const out = { ghosts: [], shown: [] };
+          // z₀ against C, and C against T
+          for (const [x, y] of [['jacobi', 'z'], ['period', 'jacobi']]) {
+            await set(control('chart-x'), x);
+            points = [];
+            await set(control('chart-y'), y);
+            out.ghosts.push([...ui.ghosts]);
+            if (y === 'z') {
+              const p = ui.plot;
+              const inside = points.filter(([px, py]) => px > p.left && px < p.right && py > p.top && py < p.bottom);
+              const middle = (p.top + p.bottom) / 2;
+              out.shown = [inside.filter(([, py]) => py < middle - 1).length, inside.filter(([, py]) => py > middle + 1).length];
+            }
+          }
+          [g.setLineDash, g.lineTo] = [dash, line];
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.ghosts).toEqual([['earth-moon/halo/L1/N', 'earth-moon/halo/L1/S'], ['earth-moon/halo/L1/N']]);
+        // the northern halo orbits start above z₀ = 0 and the southern ones below, near the middle of the plot
+        expect(seen.shown[0]).toBeGreaterThan(0);
+        expect(seen.shown[1]).toBeGreaterThan(0);
+      });
+
+      it('zooms the parameter panel about the pointer, moves it by a drag, and resets it from its home button', async () => {
+        interface Look {
+          spot: number[];
+          width: number;
+          height: number;
+          home: boolean;
+          member: number;
+          marks: number[];
+          outside: number;
+        }
+        // LOOK reads the place of the current member on the canvas, the size of the family there, and the markers that are shown
+        await run(`
+          const { ui, slot } = catalogPage;
+          window.look = () => {
+            const { px, py, members } = ui.hits;
+            const k = members.indexOf(slot.member);
+            const p = ui.plot;
+            const box = ui.chart.getBoundingClientRect();
+            const marks = [...document.querySelectorAll('#chart .mark')].map((m) => {
+              const r = m.getBoundingClientRect();
+              return [m.hidden, r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
+            });
+            return {
+              spot: [px[k], py[k]],
+              width: px.at(-1) - px[0],
+              height: py.at(-1) - py[0],
+              home: ui.home.disabled,
+              member: slot.member,
+              marks: [marks.length, marks.filter((m) => m[0]).length],
+              outside: marks.filter(([hidden, x, y]) => !hidden && (x < p.left || x > p.right || y < p.top || y > p.bottom)).length,
+            };
+          };
+          // the wheel is turned near a place of the canvas, at whole pixels of the window, which are all that a wheel event keeps
+          window.wheel = async (x, y, deltaY) => {
+            const box = ui.chart.getBoundingClientRect();
+            const event = new WheelEvent('wheel', { deltaY, clientX: Math.round(box.left + x), clientY: Math.round(box.top + y), bubbles: true, cancelable: true });
+            ui.chartBox.dispatchEvent(event);
+            await settle();
+            return { caught: event.defaultPrevented, at: [event.clientX - box.left, event.clientY - box.top] };
+          };
+          scrollTo(0, 0);
+          await set(control('chart-x'), 'jacobi');
+          await set(control('chart-y'), 'stability');
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          // the member nearest to the middle of the plot is selected, so that the view is not held at an end of an axis
+          const p = ui.plot;
+          const far = (k) => Math.hypot(ui.hits.px[k] - (p.left + p.right) / 2, ui.hits.py[k] - (p.top + p.bottom) / 2);
+          let best = 0;
+          for (let k = 1; k < ui.hits.members.length; k++) if (far(k) < far(best)) best = k;
+          await set(control('member'), best);
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();`);
+        const seen = await run<{
+          icon: (string | number | null)[];
+          first: Look;
+          scrolls: boolean;
+          zoomed: Look;
+          caught: boolean;
+          pointer: number[];
+          abscissa: Look;
+          moved: string[];
+          at: number[];
+        }>(`
+          const { ui } = catalogPage;
+          const before = places();
+          const out = { icon: [ui.home.querySelectorAll('svg.i-house').length, ui.home.textContent, ui.home.getAttribute('aria-label')], first: look() };
+          // at the home view the wheel zooms in, and it is left to the page when it would zoom out. it is turned over the first member
+          const first = [ui.hits.px[0], ui.hits.py[0]];
+          out.scrolls = !(await wheel(...first, 400)).caught;
+          const turned = await wheel(...first, -400);
+          out.caught = turned.caught;
+          out.pointer = turned.at;
+          out.zoomed = look();
+          await wheel(out.zoomed.spot[0], ui.plot.bottom + 12, -400);
+          out.abscissa = look();
+          out.moved = moved(before);
+          // a place in the plot that is far from every member, from which a drag moves the view
+          const { px, py } = ui.hits;
+          const p = ui.plot;
+          const places_ = [0.15, 0.5, 0.85].flatMap((u) => [0.15, 0.5, 0.85].map((v) => [p.left + u * (p.right - p.left), p.top + v * (p.bottom - p.top)]));
+          const near = ([a, b]) => Math.min(...Array.from(px, (q, k) => Math.hypot(q - a, py[k] - b)));
+          const empty = places_.reduce((a, b) => (near(b) > near(a) ? b : a));
+          const box = ui.chart.getBoundingClientRect();
+          out.at = [box.left + empty[0], box.top + empty[1], near(empty)];
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.icon).toEqual([1, '', 'Reset view']);
+        expect(seen.first.home).toBe(true);
+        expect(seen.first.marks[1]).toBe(0);
+        expect(seen.scrolls).toBe(true);
+        expect(seen.caught).toBe(true);
+        expect(seen.zoomed.home).toBe(false);
+        // the place under the pointer stays, and the family grows from it by the factor of the zoom on both axes
+        for (const k of [0, 1]) expect(seen.zoomed.spot[k]! - seen.pointer[k]!).toBeCloseTo(Math.exp(0.8) * (seen.first.spot[k]! - seen.pointer[k]!), 1);
+        expect(seen.zoomed.width / seen.first.width).toBeCloseTo(Math.exp(0.8), 3);
+        expect(seen.zoomed.height / seen.first.height).toBeCloseTo(Math.exp(0.8), 3);
+        // over the numbers of the abscissa, only the abscissa is zoomed
+        expect(seen.abscissa.width / seen.zoomed.width).toBeCloseTo(Math.exp(0.8), 3);
+        expect(seen.abscissa.height).toBeCloseTo(seen.zoomed.height, 6);
+        expect(seen.abscissa.outside).toBe(0);
+        expect(seen.moved).toEqual([]);
+        expect(seen.at[2]).toBeGreaterThan(48);
+
+        const [x, y] = seen.at as [number, number, number];
+        if (phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 30, y: y + 20 }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 30, y: y + 20, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 30, y: y + 20, button: 'left', clickCount: 1 });
+        }
+        const dragged = await run<Look>(`await settle(); return look();`);
+        expect(dragged.member).toBe(seen.abscissa.member);
+        expect(dragged.spot[0]! - seen.abscissa.spot[0]!).toBeCloseTo(30, 0);
+        expect(dragged.spot[1]! - seen.abscissa.spot[1]!).toBeCloseTo(20, 0);
+        expect(dragged.width).toBeCloseTo(seen.abscissa.width, 6);
+
+        if (!phone) {
+          // the wheel button moves the view from a member as well, and the member is not made current
+          const other = await run<{ at: number[]; caught: boolean[] }>(`
+            const { ui, slot } = catalogPage;
+            const { px, py, members } = ui.hits;
+            const p = ui.plot;
+            const [a, b] = look().spot;
+            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 40 && px[k] < p.right - 40 && py[k] > p.top + 40 && py[k] < p.bottom - 40);
+            const box = ui.chart.getBoundingClientRect();
+            // the menu of the right button, and the scrolling of the wheel button, are kept from the plot
+            const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
+              const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });
+              ui.chart.dispatchEvent(event);
+              return event.defaultPrevented;
+            });
+            return { at: [box.left + px[k], box.top + py[k], box.left, box.top], caught };`);
+          expect(other.caught).toEqual([true, true, false]);
+          const [mx, my, left, top] = other.at as [number, number, number, number];
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'middle', buttons: 4, clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 30, y: my + 20, button: 'middle', buttons: 4 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 30, y: my + 20, button: 'middle', clickCount: 1 });
+          const panned = await run<Look>(`await settle(); return look();`);
+          expect(panned.member).toBe(dragged.member);
+          expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
+          expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
+          expect(panned.width).toBeCloseTo(dragged.width, 6);
+          // the right button zooms about the place where it went down, by a factor of two for 100 px, in by a drag upward and out by a drag downward
+          const right = async (dy: number): Promise<Look> => {
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx + 25, y: my + dy, button: 'right', clickCount: 1 });
+            return run<Look>(`await settle(); return look();`);
+          };
+          const closer = await right(-100);
+          expect(closer.member).toBe(dragged.member);
+          expect(closer.width / panned.width).toBeCloseTo(2, 3);
+          expect(closer.height / panned.height).toBeCloseTo(2, 3);
+          for (const [k, from] of [mx - left, my - top].entries()) expect(closer.spot[k]! - from).toBeCloseTo(2 * (panned.spot[k]! - from), 1);
+          const farther = await right(100);
+          expect(farther.width).toBeCloseTo(panned.width, 3);
+          for (const k of [0, 1]) expect(farther.spot[k]!).toBeCloseTo(panned.spot[k]!, 1);
+          expect(await errors()).toEqual([]);
+        }
+
+        if (phone) {
+          // two fingers that move apart to twice their distance zoom in by a factor of two
+          const pinch = (d: number) => [
+            { x: x - d, y, id: 0 },
+            { x: x + d, y, id: 1 },
+          ];
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(30) });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(60) });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          const pinched = await run<Look>(`await settle(); return look();`);
+          expect(pinched.width / dragged.width).toBeCloseTo(2, 1);
+          expect(pinched.height / dragged.height).toBeCloseTo(2, 1);
+          expect(pinched.member).toBe(dragged.member);
+        }
+
+        const after = await run<{ deep: Look; keys: Look[]; home: Look; twice: boolean; family: boolean[] }>(`
+          const { ui, view } = catalogPage;
+          const key = async (k) => {
+            ui.chart.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            await settle();
+            return look();
+          };
+          const out = {};
+          await wheel(...look().spot, -2400);
+          out.deep = look();
+          out.keys = [await key('-'), await key('+')];
+          ui.home.click();
+          await settle();
+          out.home = look();
+          await key('+');
+          ui.chart.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          await settle();
+          out.twice = ui.home.disabled;
+          await key('+');
+          out.family = [ui.home.disabled];
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          out.family.push(ui.home.disabled, JSON.stringify(view.window) === '{"x":[0,1],"y":[0,1]}');
+          scrollTo(0, 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        // a marker that a zoom moves out of the plot is hidden
+        expect(after.deep.marks[1]).toBeGreaterThan(0);
+        expect(after.deep.outside).toBe(0);
+        expect(after.keys[0]!.width / after.deep.width).toBeCloseTo(2 / 3, 3);
+        expect(after.keys[1]!.width / after.keys[0]!.width).toBeCloseTo(3 / 2, 3);
+        expect(after.home.home).toBe(true);
+        expect(after.home.width).toBeCloseTo(seen.first.width, 6);
+        expect(after.home.spot[0]).toBeCloseTo(seen.first.spot[0]!, 6);
+        expect(after.home.marks[1]).toBe(0);
+        expect(after.twice).toBe(true);
+        expect(after.family).toEqual([false, true, true]);
+      });
+
+      it('draws the family on the parameter panel as a line through its members, broken at a gap of the family and at a member left out by a filter', async () => {
+        const seen = await run<{ apart: number; inside: boolean; clear: number; line: number; gap: number; filtered: number }>(`
+          const { ui, slot } = catalogPage;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          await set(control('member'), 0);
+          await set(control('chart-x'), 'x');
+          await set(control('chart-y'), 'jacobi');
+          ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const all = slot.members;
+          const pieces = slot.record.pieces;
+          const spot = (i) => {
+            const k = ui.hits.members.indexOf(i);
+            return [ui.hits.px[k], ui.hits.py[k]];
+          };
+          const middle = (i, j) => [0, 1].map((n) => (spot(i)[n] + spot(j)[n]) / 2);
+          const apart = (i, j) => Math.hypot(spot(i)[0] - spot(j)[0], spot(i)[1] - spot(j)[1]);
+          // the line is looked at between the members k and k + 1, whose middle is the nearest to the middle of the plot
+          const p = ui.plot;
+          const far = (k) => Math.hypot(middle(all[k], all[k + 1])[0] - (p.left + p.right) / 2, middle(all[k], all[k + 1])[1] - (p.top + p.bottom) / 2);
+          let k = 1;
+          for (let n = 2; n < all.length - 3; n++) if (far(n) < far(k)) k = n;
+          // a gap of the family is put before member k, and member k + 2 is left out here as a filter would leave it out
+          slot.record.pieces = [all[k]];
+          slot.members = all.filter((i) => i !== all[k + 2]);
+          await set(control('chart-x'), 'x');
+          const wheel = async (x, y) => {
+            const box = ui.chart.getBoundingClientRect();
+            ui.chartBox.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: Math.round(box.left + x), clientY: Math.round(box.top + y), bubbles: true, cancelable: true }));
+            await settle();
+          };
+          for (let t = 0; t < 20 && apart(all[k], all[k + 1]) < 24; t++) await wheel(...middle(all[k], all[k + 1]));
+          const g = ui.chart.getContext('2d');
+          // the pixels of the canvas within one pixel of the device around a place, each as red, green, blue, and alpha
+          const around = ([x, y]) => {
+            const data = g.getImageData(Math.floor(x * devicePixelRatio) - 1, Math.floor(y * devicePixelRatio) - 1, 3, 3).data;
+            return Array.from({ length: 9 }, (_, n) => data.slice(4 * n, 4 * n + 4));
+          };
+          // the smallest distance in RGB between an opaque pixel around the middle of two members and the colors of their points
+          const painted = (i, j) => {
+            const colors = [i, j].map((m) => around(spot(m))[4]);
+            const opaque = around(middle(i, j)).filter((q) => q[3] >= 160);
+            return Math.min(999, ...opaque.flatMap((q) => colors.map((c) => Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]))));
+          };
+          const looked = [[all[k], all[k + 1]], [all[k - 1], all[k]], [all[k + 1], all[k + 3]]];
+          const now = spot(slot.member);
+          const out = {
+            apart: apart(all[k], all[k + 1]),
+            inside: looked.flat().every((i) => spot(i)[0] > p.left + 2 && spot(i)[0] < p.right - 2 && spot(i)[1] > p.top + 2 && spot(i)[1] < p.bottom - 2),
+            // the distance of the places looked at from the cross-hair and the ring of the current member
+            clear: Math.min(...looked.map(([i, j]) => middle(i, j)).flatMap(([x, y]) => [Math.abs(x - now[0]), Math.abs(y - now[1]), Math.hypot(x - now[0], y - now[1]) - 10])),
+            line: painted(...looked[0]),
+            gap: painted(...looked[1]),
+            filtered: painted(...looked[2]),
+          };
+          slot.record.pieces = pieces;
+          slot.members = all;
+          ui.home.click();
+          await set(control('chart-x'), 'x');
+          scrollTo(0, 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.inside).toBe(true);
+        expect(seen.clear).toBeGreaterThan(3);
+        expect(seen.apart).toBeGreaterThan(12);
+        expect(seen.line).toBeLessThan(40);
+        expect(seen.gap).toBeGreaterThan(40);
+        expect(seen.filtered).toBeGreaterThan(40);
+      });
+
+      it('draws a component of the initial state that differs only by round-off as one value, in the middle of its axis, under short ticks', async () => {
+        const seen = await run<{ spots: number[][]; middle: number[]; ticks: string[][] }>(`
+          const { ui } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          // ż₀ and y₀ of a halo orbit are zero by symmetry, and are stored with the round-off of the corrector
+          await set(control('chart-x'), 'vz');
+          const g = CanvasRenderingContext2D.prototype;
+          const fill = g.fillText;
+          const texts = [];
+          g.fillText = function (text, x, y, ...rest) {
+            if (this.canvas === ui.chart) texts.push({ text: String(text), align: this.textAlign, y });
+            return fill.call(this, text, x, y, ...rest);
+          };
+          await set(control('chart-y'), 'y');
+          g.fillText = fill;
+          const p = ui.plot;
+          const out = {
+            spots: Array.from(ui.hits.members, (_, k) => [ui.hits.px[k], ui.hits.py[k]]),
+            middle: [(p.left + p.right) / 2, (p.top + p.bottom) / 2],
+            ticks: [texts.filter((t) => t.align === 'center' && t.y === p.bottom + 6), texts.filter((t) => t.align === 'right')].map((ts) => ts.map((t) => t.text)),
+          };
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.spots.length).toBeGreaterThan(1);
+        for (const spot of seen.spots) [0, 1].forEach((n) => expect(Math.abs(spot[n]! - seen.middle[n]!)).toBeLessThan(0.5));
+        for (const texts of seen.ticks) {
+          expect(texts.length).toBeGreaterThan(1);
+          expect(new Set(texts).size).toBe(texts.length);
+          for (const text of texts) expect(text.length).toBeLessThanOrEqual(6);
+        }
+      });
+
+      it('filters the members by a range of the period', async () => {
+        const filtered = await run<{ all: number; left: number; max: string; count: string; table: string; inside: boolean; after: number }>(`
+          const { slot, ui } = catalogPage;
+          const { branch } = slot;
+          const all = slot.members.length;
+          const periods = Array.from(branch.period).sort((a, b) => a - b);
+          await set(control('period-lowest'), periods[Math.floor(all / 2)]);
+          const out = {
+            all,
+            left: slot.members.length,
+            max: control('member').max,
+            count: ui.count.textContent,
+            table: ui.tableCount.textContent,
+            inside: Array.from(slot.members).every((i) => branch.period[i] >= periods[Math.floor(all / 2)]),
+          };
+          control('clear').click();
+          await settle();
+          return { ...out, after: slot.members.length };`);
+        expect(await errors()).toEqual([]);
+        expect(filtered.left).toBeGreaterThan(0);
+        expect(filtered.left).toBeLessThan(filtered.all);
+        expect(filtered.max).toBe(String(filtered.left - 1));
+        expect(filtered.count).toBe(`${filtered.left}/${filtered.all} in range`);
+        expect(filtered.table).toBe(`0/${filtered.left} selected`);
+        expect(filtered.inside).toBe(true);
+        expect(filtered.after).toBe(filtered.all);
+      });
+
+      it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {
+        const kept = await run<{ period: number; one: number; shown: string[]; after: number; ranges: number[]; low: number; back: number }>(`
+          const { slot } = catalogPage;
+          const { branch } = slot;
+          const units = async (id) => {
+            document.querySelector('#units input[value=' + id + ']').click();
+            await settle();
+          };
+          const period = branch.period[Math.floor(branch.count / 3)];
+          await set(control('period-lowest'), period);
+          await set(control('period-highest'), period);
+          const one = slot.members.length;
+          await units('km');
+          const shown = [control('period-lowest').value, control('period-highest').value];
+          await set(control('stability-highest'), 1e9);
+          const after = slot.members.length;
+          const ranges = Array.from(slot.ranges.period);
+          // an edit changes the bound of its field, in the units shown
+          await set(control('period-lowest'), 0);
+          const low = slot.ranges.period[0];
+          await units('du');
+          for (const name of ['period-lowest', 'period-highest', 'stability-highest']) await set(control(name), '');
+          return { period, one, shown, after, ranges, low, back: slot.members.length };`);
+        expect(await errors()).toEqual([]);
+        expect(kept.one).toBe(1);
+        // the fields show the period in days, rounded
+        expect(Number(kept.shown[0])).not.toBe(kept.period);
+        expect(kept.shown[0]).toBe(kept.shown[1]);
+        expect(kept.after).toBe(1);
+        expect(kept.ranges).toEqual([kept.period, kept.period]);
+        expect(kept.low).toBe(0);
+        expect(kept.back).toBeGreaterThan(1);
+      });
+
+      it('switches the units of the axes, the readouts, the filters, the table, and the files', async () => {
+        const km = await run<{
+          calls: string[];
+          unit: string;
+          ratio: number;
+          length: number;
+          period: string;
+          filter: string;
+          head: string;
+          file: CsvFile;
+          x0: number;
+          moved: string[];
+          titles: string[];
+        }>(`
+          const { slot, ui } = catalogPage;
+          const v = document.querySelector('tycho-viewer');
+          const before = places();
+          __calls.length = 0;
+          document.querySelector('#units input[value=km]').click();
+          await settle();
+          const { branch, member } = slot;
+          const drawn = __calls.at(-1).arrays['orbit/positions'].data[0];
+          document.querySelector('button[name=download-members]').click();
+          const out = {
+            calls: __calls.map((c) => c.name),
+            unit: v.scene.frames.rotating.unit,
+            ratio: drawn / branch.state[6 * member],
+            length: branch.system.lunit,
+            period: ui.values.period.textContent,
+            filter: ui.filters.period.label.textContent,
+            head: document.querySelector('#table thead').textContent,
+            file: await file(),
+            x0: branch.state[0],
+            moved: moved(before),
+            titles: [],
+          };
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            out.titles.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          const axes = [control('chart-x').value, control('chart-y').value];
+          for (const [x, y] of [['x', 'vx'], ['z', 'vz'], axes]) {
+            await set(control('chart-x'), x);
+            await set(control('chart-y'), y);
+          }
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(km.calls.at(-1)).toBe('loadArrays');
+        expect(km.unit).toBe('km');
+        expect(km.ratio).toBeCloseTo(km.length, 6);
+        expect(km.period).toMatch(/^[\d.]+ d$/);
+        expect(km.filter).toBe('Period, T [d]');
+        expect(km.head).toContain('x₀ [km]');
+        for (const title of ['Initial x, x₀ [km]', 'Initial x-velocity, ẋ₀ [km/s]', 'Initial z, z₀ [km]', 'Initial z-velocity, ż₀ [km/s]'])
+          expect(km.titles).toContain(title);
+        expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
+        expect(km.file.rows[0]).toBe('member,x0 [km],y0 [km],z0 [km],vx0 [km/s],vy0 [km/s],vz0 [km/s],C [DU2/TU2],T [d],stability,source');
+        expect(Number(km.file.rows[1]!.split(',')[1])).toBeCloseTo(km.x0 * km.length, 6);
+        expect(km.moved).toEqual([]);
+
+        const plain = await run<{
+          unit: string;
+          period: string;
+          head: string;
+          members: number;
+          file: CsvFile;
+          first: string;
+          states: CsvFile;
+          state: number[];
+          time: number;
+        }>(`
+          const { slot, ui } = catalogPage;
+          document.querySelector('#units input[value=du]').click();
+          await settle();
+          const { branch, member } = slot;
+          const m = branch.member(0);
+          document.querySelector('button[name=download-members]').click();
+          const members = await file();
+          document.querySelector('button[name=download-states]').click();
+          return {
+            unit: document.querySelector('tycho-viewer').scene.frames.rotating.unit,
+            period: ui.values.period.textContent,
+            head: document.querySelector('#table thead').textContent,
+            members: slot.members.length,
+            file: members,
+            first: [1, ...branch.state.slice(0, 6), m.jacobi, m.period, m.stability, m.source].join(','),
+            states: await file(),
+            state: Array.from(branch.state.slice(6 * member, 6 * member + 6)),
+            time: branch.period[member],
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(plain.unit).toBe('DU');
+        expect(plain.period).toMatch(/^[\d.]+ TU$/);
+        expect(plain.head).toContain('x₀ [DU]');
+        expect(plain.file.rows[0]).toBe('member,x0 [DU],y0 [DU],z0 [DU],vx0 [DU/TU],vy0 [DU/TU],vz0 [DU/TU],C [DU2/TU2],T [TU],stability,source');
+        expect(plain.file.rows.length).toBe(plain.members + 1);
+        expect(plain.file.rows[1]).toBe(plain.first);
+        expect(plain.states.rows[0]).toBe('time [TU],x [DU],y [DU],z [DU],vx [DU/TU],vy [DU/TU],vz [DU/TU]');
+        expect(plain.states.rows.length).toBeGreaterThan(256);
+        expect(plain.states.rows[1]!.split(',').map(Number)).toEqual([0, ...plain.state]);
+        const last = plain.states.rows.at(-1)!.split(',').map(Number);
+        expect(last[0]).toBeCloseTo(plain.time, 12);
+        // the orbit is closed after one period
+        plain.state.forEach((v, k) => expect(last[k + 1]).toBeCloseTo(v, 6));
+      });
+
+      it('names the source of a member that was added, and shows a member that is selected by its checkbox in the table', async () => {
+        const made = await run<{ source: string; row: string; csv: string; sets: string[]; selected: number; keys: string[]; count: string; after: string[] }>(`
+          const { slot, ui } = catalogPage;
+          // the sample has members of JPL only, hence one member gets the source DyLAN here
+          slot.branch.source[5] = 1;
+          await openTable();
+          await set(control('member'), 5);
+          const row = () => document.querySelector('#table tr[data-member="5"]');
+          document.querySelector('button[name=download-members]').click();
+          const csv = (await file()).rows[6];
+          __calls.length = 0;
+          row().querySelector('input[type=checkbox]').click();
+          await settle();
+          const v = document.querySelector('tycho-viewer');
+          const out = {
+            source: ui.values.source.textContent,
+            row: row().textContent,
+            csv,
+            sets: Object.keys(v.scene.trajectory_sets),
+            selected: v.scene.trajectory_sets.selected?.trajectories,
+            keys: Object.keys(__calls.at(-1).arrays),
+            count: ui.tableCount.textContent,
+          };
+          row().querySelector('input[type=checkbox]').click();
+          await settle();
+          return { ...out, after: Object.keys(v.scene.trajectory_sets) };`);
+        expect(await errors()).toEqual([]);
+        expect(made.source).toBe('DyLAN');
+        expect(made.row).toMatch(/DyLAN$/);
+        expect(made.csv).toMatch(/^6,.*,DyLAN$/);
+        expect(made.sets).toContain('selected');
+        expect(made.selected).toBe(1);
+        expect(made.keys).toContain('selected/positions');
+        expect(made.count).toMatch(/^1\/\d+ selected$/);
+        expect(made.after).not.toContain('selected');
+      });
+
+      it('colors the family and the chosen orbit by the chosen parameter, with one colorbar that is titled as the parameter', async () => {
+        interface Color {
+          parameter?: string;
+          colormap?: string[];
+          range?: number[];
+        }
+        const colors = await run<
+          { by: string; color: Color; bold: Color; label: string; boldLabel: string; value: number; boldValue: number; bars: number; moved: string[] }[]
+        >(`
+          const v = document.querySelector('tycho-viewer');
+          const shown = (e) => e.getClientRects().length > 0;
+          const before = places();
+          const out = [];
+          for (const by of ['period', 'stability', 'jacobi']) {
+            await set(control('color'), by);
+            const layer = v.scene.panels.rotating.layers.find((l) => l.kind === 'trajectories' && l.sets.set === 'family');
+            const bold = v.scene.panels.rotating.layers.find((l) => l.kind === 'trajectories' && l.sets.set === 'orbit' && l.reveal === undefined);
+            const sent = __calls.findLast((c) => c.arrays['orbit/value']).arrays['orbit/value'];
+            out.push({
+              by,
+              color: layer.color,
+              bold: bold.color,
+              label: v.scene.trajectory_sets.family.parameters.value.label,
+              boldLabel: v.scene.trajectory_sets.orbit.parameters.value.label,
+              value: catalogPage.coloring().value(catalogPage.slot.member),
+              boldValue: sent[0],
+              bars: [...v.shadowRoot.querySelectorAll('.cbars')].filter(shown).length,
+              moved: moved(before),
+            });
+          }
+          return out;`);
+        expect(await errors()).toEqual([]);
+        for (const c of colors) {
+          expect(c.color.parameter).toBe('value');
+          expect(c.color.colormap).toEqual(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']);
+          expect(c.bold).toEqual(c.color);
+          expect(c.boldLabel).toBe(c.label);
+          expect(c.boldValue).toBe(c.value);
+          expect(c.bars).toBe(1);
+          expect(c.moved).toEqual([]);
+        }
+        expect(colors.map((c) => c.label.replace('log₁₀ s', 'S'))).toEqual(['T [TU]', 'Stability index', 'C']);
+        expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
+      });
+
+      it('opens the units, the coloring, the number of orbits, and the marked bifurcations over the page from the cog, without moving the page', async () => {
+        const seen = await run<{
+          closed: boolean;
+          open: boolean;
+          inside: boolean;
+          moved: string[];
+          outside: boolean;
+          escaped: boolean;
+          expanded: string[];
+          cog: (string | number | null)[];
+          labels: string[];
+        }>(`
+          scrollTo(0, 0);
+          const panel = document.querySelector('#settings');
+          const toggle = control('settings');
+          const shown = () => panel.getClientRects().length > 0;
+          const closed = !shown();
+          const before = places();
+          const expanded = [toggle.getAttribute('aria-expanded')];
+          toggle.click();
+          await settle();
+          const r = panel.getBoundingClientRect();
+          const out = {
+            closed,
+            open: shown(),
+            inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+            moved: moved(before),
+            cog: [toggle.querySelectorAll('svg.i-settings').length, toggle.textContent, toggle.getAttribute('aria-label')],
+            labels: [...panel.querySelectorAll('.name')].map((e) => e.textContent),
+          };
+          expanded.push(toggle.getAttribute('aria-expanded'));
+          document.querySelector('#stage').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          out.outside = !shown();
+          toggle.click();
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          out.escaped = !shown();
+          return { ...out, expanded };`);
+        expect(await errors()).toEqual([]);
+        expect(seen).toEqual({
+          closed: true,
+          open: true,
+          inside: true,
+          moved: [],
+          outside: true,
+          escaped: true,
+          expanded: ['false', 'true'],
+          cog: [1, '', 'Settings'],
+          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations'],
+        });
+      });
+
+      it('marks the period-triplings and -quadruplings from a switch in the settings, which fits beside its label and moves nothing', async () => {
+        const seen = await run<{ checked: boolean[]; moved: string[][]; inside: boolean; wraps: boolean; height: number; label: string }>(`
+          scrollTo(0, 0);
+          const toggle = control('settings');
+          toggle.click();
+          await settle();
+          const panel = document.querySelector('#settings');
+          const tripling = control('tripling');
+          const row = tripling.closest('label');
+          const before = places();
+          const out = { checked: [tripling.checked], moved: [] };
+          for (let k = 0; k < 2; k++) {
+            row.click();
+            await settle();
+            out.checked.push(tripling.checked);
+            out.moved.push(moved(before));
+          }
+          const [r, p] = [row.getBoundingClientRect(), panel.getBoundingClientRect()];
+          out.inside = r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom && p.left >= 0 && p.right <= innerWidth;
+          const text = row.querySelector('span');
+          out.wraps = row.scrollWidth > row.clientWidth || text.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(text).lineHeight);
+          out.height = r.height;
+          out.label = row.textContent;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.checked).toEqual([false, true, false]);
+        expect(seen.moved).toEqual([[], []]);
+        expect(seen.inside).toBe(true);
+        expect(seen.wraps).toBe(false);
+        expect(seen.height).toBeGreaterThanOrEqual(phone ? 42 : 30);
+        expect(seen.label).toBe('Period-tripling and -quadrupling');
+      });
+
+      it('closes the filters at first, and opens them from their title, with the count beside it only while they are open', async () => {
+        await open(width, height, phone);
+        const seen = await run<{
+          shown: number[];
+          clear: string[];
+          count: string[];
+          counted: string[];
+          expanded: (string | null)[];
+          labels: string[];
+          axes: string[];
+          moved: string[];
+        }>(`
+          const toggle = control('filters');
+          const visible = () => [...document.querySelectorAll('#filters input')].filter((e) => e.getClientRects().length > 0).length;
+          const clear = () => getComputedStyle(control('clear')).visibility;
+          const counted = () => getComputedStyle(catalogPage.ui.count).visibility;
+          const head = () => JSON.stringify([...document.querySelectorAll('#filters header > *')].map((e) => e.getBoundingClientRect()));
+          const out = { shown: [visible()], clear: [clear()], counted: [counted()], count: [catalogPage.ui.count.textContent], expanded: [toggle.getAttribute('aria-expanded')] };
+          const before = head();
+          toggle.click();
+          await settle();
+          out.moved = head() === before ? [] : ['head'];
+          out.shown.push(visible());
+          out.clear.push(clear());
+          out.counted.push(counted());
+          out.count.push(catalogPage.ui.count.textContent);
+          out.expanded.push(toggle.getAttribute('aria-expanded'));
+          out.labels = [...document.querySelectorAll('#filters .range .name')].map((e) => e.textContent);
+          out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        // a filter has two fields and the two thumbs of its slider
+        expect(seen.shown).toEqual([0, 12]);
+        expect(seen.clear).toEqual(['hidden', 'visible']);
+        expect(seen.counted).toEqual(['hidden', 'visible']);
+        expect(seen.moved).toEqual([]);
+        expect(seen.count[0]).toMatch(/^(\d+)\/\1 in range$/);
+        expect(seen.count[1]).toBe(seen.count[0]);
+        expect(seen.expanded).toEqual(['false', 'true']);
+        expect(seen.labels).toEqual(['Period, T [TU]', 'Jacobi constant, C', 'Stability index']);
+        expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
+      });
+
+      it('closes the table at first, and opens it at the current member, with the count beside it only while it is open, and a download icon and an info icon on each file', async () => {
+        await open(width, height, phone);
+        const seen = await run<{
+          rows: number;
+          open: number;
+          selected: string | undefined;
+          member: number;
+          icons: number[];
+          files: (string | null)[][];
+          gaps: number[][];
+          closed: number;
+          about: number[];
+          counted: string[];
+        }>(`
+          const { slot } = catalogPage;
+          const counted = () => getComputedStyle(catalogPage.ui.tableCount).visibility;
+          await set(control('member'), Math.floor(slot.members.length * 0.7));
+          const toggle = document.querySelector('#table button[name=table]');
+          const rows = () => document.querySelectorAll('#table tr[data-member]').length;
+          const about = () => document.querySelector('#about').getBoundingClientRect().top + scrollY;
+          const out = { rows: rows(), member: slot.member, about: [about()], counted: [counted()] };
+          toggle.click();
+          await settle();
+          out.open = rows();
+          out.counted.push(counted());
+          out.selected = document.querySelector('#table tr.current')?.dataset.member;
+          out.about.push(about());
+          out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
+          const actions = [...document.querySelectorAll('#table .action')];
+          out.files = actions.map((a) => [a.children[0].textContent, a.children[1].getAttribute('aria-label'), a.children[1].dataset.tip ? 'told' : null]);
+          // the space from a file to its info icon, and from this icon to what comes after it in the same row
+          out.gaps = actions.map((a) => {
+            const [file, icon] = [...a.children].map((e) => e.getBoundingClientRect());
+            const next = a.nextElementSibling?.getBoundingClientRect();
+            return [icon.left - file.right, next && next.top < icon.bottom ? next.left - icon.right : 1e9];
+          });
+          toggle.click();
+          await settle();
+          out.closed = rows();
+          out.about.push(about());
+          out.counted.push(counted());
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.rows).toBe(0);
+        expect(seen.open).toBeGreaterThan(0);
+        expect(seen.selected).toBe(String(seen.member));
+        expect(seen.icons).toEqual([1, 1]);
+        expect(seen.files).toEqual([
+          ['Initial conditions (CSV)', 'About Initial conditions (CSV)', 'told'],
+          ['Current orbit (CSV)', 'About Current orbit (CSV)', 'told'],
+        ]);
+        for (const [own, next] of seen.gaps) {
+          expect(own).toBeGreaterThanOrEqual(0);
+          expect(next! / own!).toBeGreaterThan(2);
+        }
+        expect(seen.closed).toBe(0);
+        // the count of the selected members is beside the title only while the table is open
+        expect(seen.counted).toEqual(['hidden', 'visible', 'hidden']);
+        expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
+        expect(seen.about[2]).toBe(seen.about[0]);
+      });
+
+      it('closes the detailed information at first, and points the chevron of a title right while its part is closed and down while it is open', async () => {
+        await open(width, height, phone);
+        const seen = await run<{
+          names: string[];
+          label: string | null;
+          shown: boolean[];
+          expanded: (string | null)[];
+          turns: string[][];
+          sizes: boolean[];
+          credits: string[];
+          links: (string | null)[][];
+        }>(`
+          const toggles = [...document.querySelectorAll('.disclosure')];
+          const about = document.querySelector('button[name=about]');
+          const details = document.querySelector('#details');
+          const turn = (t) => getComputedStyle(t.querySelector('svg.i-chevronRight')).transform;
+          const box = (t) => JSON.stringify(t.getBoundingClientRect().toJSON(), ['width', 'height']);
+          const out = { names: toggles.map((t) => t.name), label: about.textContent, shown: [details.getClientRects().length > 0], expanded: [about.getAttribute('aria-expanded')], turns: [toggles.map(turn)] };
+          const before = toggles.map(box);
+          for (const t of toggles) t.click();
+          await settle();
+          out.shown.push(details.getClientRects().length > 0);
+          out.expanded.push(about.getAttribute('aria-expanded'));
+          out.turns.push(toggles.map(turn));
+          out.sizes = toggles.map((t, k) => box(t) === before[k]);
+          out.credits = [...details.querySelectorAll('.credits p')].map((p) => p.textContent);
+          out.links = [...details.querySelectorAll('.credits a')].map((a) => [a.textContent, a.getAttribute('href')]);
+          for (const t of toggles) t.click();
+          await settle();
+          out.shown.push(details.getClientRects().length > 0);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.names).toEqual(['filters', 'table', 'about']);
+        expect(seen.label).toBe('Detailed information');
+        expect(seen.shown).toEqual([false, true, false]);
+        expect(seen.expanded).toEqual(['false', 'true']);
+        // a quarter turn clockwise turns the chevron that points right into one that points down
+        expect(seen.turns).toEqual([Array(3).fill('none'), Array(3).fill('matrix(0, 1, -1, 0, 0, 0)')]);
+        expect(seen.sizes).toEqual([true, true, true]);
+        // the credits are three short paragraphs of whole sentences
+        expect(seen.credits).toHaveLength(3);
+        expect(seen.credits[0]).toBe('The data are taken from the Three-Body Periodic Orbit Catalog of NASA/JPL Solar System Dynamics.');
+        // the sentence on pydylan, with its link, is written only for a catalog that has members of pydylan
+        const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
+        const added = seen.credits[1]!.endsWith(continued);
+        expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
+          /^The data of JPL are changed in this page\. Each branch of a family is thinned to at most \d+ members\.$/,
+        );
+        expect(seen.credits[2]).toBe('NASA, Caltech, and JPL do not endorse this page.');
+        expect(seen.links).toEqual([
+          ['Three-Body Periodic Orbit Catalog', 'https://ssd.jpl.nasa.gov/tools/periodic_orbits.html'],
+          ...(added ? [['pydylan', 'https://github.com/beeson-group/pydylan']] : []),
+        ]);
+      });
+
+      it('writes C, T, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
+        const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
+          const { slot } = catalogPage;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          return {
+            terms: [...document.querySelectorAll('#member dt')].map((e) => e.textContent.trim()),
+            mu: document.querySelector('#member [data-value=mu] dd').textContent,
+            ratio: slot.branch.system.mass_ratio,
+            about: document.querySelector('#about').textContent,
+            points: [...control('libr').options].map((o) => o.textContent),
+            x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
+            head: document.querySelector('#table thead').textContent,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.terms).toEqual(['C', 'T', 'source', 'μ']);
+        expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
+        expect(seen.about).not.toContain('mass ratio');
+        expect(seen.about).toContain('L1 (x, y)');
+        expect(seen.points.length).toBeGreaterThan(0);
+        for (const point of seen.points) expect(point).toMatch(/^L[1-5]$/);
+        expect(seen.x).toBe('x₀');
+        expect(seen.head).toContain('ẋ₀ [DU/TU]');
+      });
+
+      it('keeps every part of the first screen in its place when the family or the member changes', async () => {
+        const moves = await run<string[]>(`
+          const before = places();
+          const out = [];
+          for (const [family, libr] of [['vertical', '5'], ['lyapunov', '1'], ['halo', '1']]) {
+            await set(control('family'), family);
+            await set(control('libr'), libr);
+            for (const at of [0, Number(control('member').max)]) {
+              await set(control('member'), at);
+              out.push(...moved(before).map((place) => family + ' ' + at + ': ' + place));
+            }
+          }
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(moves).toEqual([]);
+      });
+
+      if (phone)
+        it('opens an explanation by a tap on its info icon, which has the size of a finger with its surroundings', async () => {
+          const info = await run<{ coarse: boolean; x: number; y: number; tip: string }>(`
+            const i = document.querySelector('#member [data-value=source] .info');
+            i.scrollIntoView({ block: 'center' });
+            const r = i.getBoundingClientRect();
+            return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.dataset.tip };`);
+          expect(info.coarse).toBe(true);
+          expect(info.tip).toContain('pydylan');
+          const tip = () =>
+            run<{ hidden: boolean; text: string; inside: boolean }>(`
+            const t = document.querySelector('#tip');
+            const r = t.getBoundingClientRect();
+            return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
+          // a finger also reaches the icon from just beside it
+          await press(info.x + 14, info.y, true);
+          expect(await tip()).toEqual({ hidden: false, text: info.tip, inside: true });
+          await press(info.x, info.y, true);
+          expect((await tip()).hidden).toBe(true);
+          expect(await errors()).toEqual([]);
+        });
+      else
+        it('shows an explanation while the pointer of a mouse is over its info icon, and not over the label beside it', async () => {
+          const at = await run<{ icon: number[]; label: number[]; tip: string; away: number[] }>(`
+            scrollTo(0, 0);
+            const pair = document.querySelector('#member [data-value=source]');
+            const middle = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+            return { icon: middle(pair.querySelector('.info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('.info').dataset.tip, away: middle(document.querySelector('#stage')) };`);
+          const tip = () =>
+            run<{ hidden: boolean; text: string }>(
+              `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
+            );
+          const move = (to: number[]) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to[0], y: to[1] });
+          await move(at.label);
+          expect((await tip()).hidden).toBe(true);
+          await move(at.icon);
+          expect(await tip()).toEqual({ hidden: false, text: at.tip });
+          // a click keeps the explanation that the pointer has opened
+          await press(at.icon[0]!, at.icon[1]!, false);
+          expect((await tip()).hidden).toBe(false);
+          await move(at.away);
+          expect((await tip()).hidden).toBe(true);
+          // an explanation of the detailed information, below the table, is opened as well
+          const below = await run<number[]>(`
+            const toggle = document.querySelector('button[name=about]');
+            if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+            const i = document.querySelector('#about .info');
+            i.scrollIntoView({ block: 'center' });
+            await settle();
+            const r = i.getBoundingClientRect();
+            return [r.left + r.width / 2, r.top + r.height / 2];`);
+          await move(below);
+          expect((await tip()).text).toContain('thinning');
+          await move(at.away);
+          expect(await errors()).toEqual([]);
+        });
+
+      if (phone)
+        it('has the viewer under the menus in one column, and controls of the size of a finger', async () => {
+          const at = await run<{ order: number[]; wide: string[]; small: string[] }>(`
+            const top = (s) => document.querySelector(s).getBoundingClientRect().top + scrollY;
+            const shown = (e) => e.getClientRects().length > 0;
+            const controls = [...document.querySelectorAll('select, button:not(.info), input[type=range], input[type=number], .segmented label')].filter((e) => !e.closest('tbody'));
+            return {
+              order: ['#title', '#menus', '#stage', '#member', '#chart', '#filters', '#table', '#about'].map(top),
+              wide: ['#title', '#menus', '#stage', '#member', '#chart', '#filters'].filter((s) => document.querySelector(s).getBoundingClientRect().width < innerWidth - 1),
+              small: controls.filter((e) => shown(e) && e.getBoundingClientRect().height < 36).map((e) => e.outerHTML.slice(0, 80)),
+            };`);
+          expect(at.order).toEqual([...at.order].sort((a, b) => a - b));
+          expect(at.wide).toEqual([]);
+          expect(at.small).toEqual([]);
+        });
+      else
+        it('holds the viewer on the left, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+          await open(width, height, phone);
+          const at = await run<{
+            outside: string[];
+            table: number;
+            left: Record<string, number>;
+            top: Record<string, number>;
+            viewer: number[];
+            overflow: number;
+          }>(`
+            const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const parts = ['#title', '#menus', '#filters', '#stage', '#member', '#chart'];
+            return {
+              outside: parts.filter((s) => r(s).top < 0 || r(s).bottom > innerHeight + 1 || r(s).left < 0 || r(s).right > innerWidth + 1 || r(s).height < 30),
+              table: r('#table').top,
+              left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
+              top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
+              viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
+              overflow: document.documentElement.scrollWidth - innerWidth,
+            };`);
+          expect(await errors()).toEqual([]);
+          expect(at.outside).toEqual([]);
+          expect(at.table).toBeGreaterThanOrEqual(height);
+          expect(at.overflow).toBeLessThanOrEqual(0);
+          expect(at.viewer[0]).toBeGreaterThan(900);
+          expect(at.viewer[2]).toBe(0);
+          expect(at.viewer[3]).toBe(height);
+          const { left, top } = at;
+          expect(left['#stage']).toBe(0);
+          expect(left['#choose']).toBe(Math.round(at.viewer[0]!));
+          expect(left['#look']).toBe(left['#choose']);
+          expect(left['#member']).toBe(left['#chart']);
+          expect(
+            top['#title']! < top['#menus']! && top['#menus']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
+          ).toBe(true);
+        });
+
+      it('sets a bound of a filter from a thumb, from its field, and from the arrow keys of the field, under a histogram of the members', async () => {
+        await open(width, height, phone);
+        interface Filter {
+          low: string;
+          high: string;
+          thumbs: number[];
+          lit: number;
+          range: (number | null)[];
+          left: number;
+          inside: boolean;
+        }
+        const seen = await run<{
+          all: number;
+          bars: number[];
+          tall: number;
+          keypad: (string | null)[];
+          slid: Filter;
+          up: Filter;
+          pushed: Filter;
+          crossed: Filter;
+          cleared: Filter;
+          moved: string[];
+        }>(`
+          const { slot, ui } = catalogPage;
+          control('filters').click();
+          await settle();
+          const f = ui.filters.jacobi;
+          const read = () => {
+            const [lo, hi] = slot.ranges.jacobi ?? [];
+            return {
+              low: f.low.value,
+              high: f.high.value,
+              thumbs: f.thumbs.map((t) => Number(t.value)),
+              lit: f.bars.filter((b) => b.classList.contains('in')).length,
+              range: [lo ?? null, hi ?? null],
+              left: slot.members.length,
+              inside: Array.from(slot.members).every((i) => slot.branch.value('jacobi', i) >= (lo ?? -1e99) && slot.branch.value('jacobi', i) <= (hi ?? 1e99)),
+            };
+          };
+          const out = { all: slot.branch.count, bars: Object.values(ui.filters).map((g) => g.bars.length), tall: Math.max(...f.bars.map((b) => b.getBoundingClientRect().height)) };
+          // a phone shows its decimal keypad for a parameter without negative values, and its whole keyboard for the others
+          out.keypad = [f.low.getAttribute('inputmode')];
+          await set(control('family'), 'vertical');
+          out.keypad.push(slot.branch.extent('jacobi')[0] < 0 ? f.low.getAttribute('inputmode') : 'no negative value');
+          await set(control('family'), 'halo');
+          await set(control('branch'), 'N');
+          const before = places();
+          await set(control('jacobi-lowest-slider'), 600);
+          out.slid = read();
+          out.moved = moved(before);
+          f.low.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+          await settle();
+          out.up = read();
+          // a thumb that is pushed past the other one stops at it
+          await set(control('jacobi-highest-slider'), 100);
+          out.pushed = read();
+          // a number in a field that lies past the other bound opens the other bound
+          await set(control('jacobi-highest'), out.up.range[0] - 0.25);
+          out.crossed = read();
+          control('clear').click();
+          await settle();
+          out.cleared = read();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.bars).toEqual([40, 40, 40]);
+        expect(seen.keypad).toEqual(['decimal', 'text']);
+        expect(seen.tall).toBeGreaterThan(12);
+        expect(seen.moved).toEqual([]);
+        const { slid, up, pushed, crossed, cleared } = seen;
+        expect(slid.range[1]).toBeNull();
+        expect(slid.low).toBe(String(slid.range[0]));
+        // the thumb gives a round number, of four digits here
+        expect(slid.low.replace('.', '').length).toBeLessThanOrEqual(4);
+        expect(slid.high).toBe('');
+        expect(Math.abs(slid.thumbs[0]! - 600)).toBeLessThanOrEqual(1);
+        expect(slid.thumbs[1]).toBe(1000);
+        expect(slid.left).toBeGreaterThan(0);
+        expect(slid.left).toBeLessThan(seen.all);
+        expect(slid.lit).toBeGreaterThan(0);
+        expect(slid.lit).toBeLessThan(40);
+        expect(up.range[0]).toBeGreaterThan(slid.range[0]!);
+        expect(Math.abs(up.thumbs[0]! - 610)).toBeLessThanOrEqual(1);
+        expect(up.low).toBe(String(up.range[0]));
+        expect(pushed.range[0]).toBe(up.range[0]);
+        expect(pushed.range[1]).toBeGreaterThanOrEqual(pushed.range[0]!);
+        expect(Math.abs(pushed.thumbs[1]! - pushed.thumbs[0]!)).toBeLessThanOrEqual(1);
+        expect(crossed.range).toEqual([null, up.range[0]! - 0.25]);
+        expect(crossed.low).toBe('');
+        for (const state of [slid, up, pushed, crossed]) expect(state.inside).toBe(true);
+        expect(cleared).toEqual({ low: '', high: '', thumbs: [0, 1000], lit: 40, range: [null, null], left: seen.all, inside: true });
+
+        // under the pointer, only the thumbs of a slider move a bound. a press on the rail between them does not
+        const at = await run<{ thumb: number[]; rail: number[] }>(`
+          const f = catalogPage.ui.filters.jacobi;
+          f.thumbs[0].scrollIntoView({ block: 'center' });
+          await settle();
+          const r = f.thumbs[0].getBoundingClientRect();
+          const size = parseFloat(getComputedStyle(f.thumbs[0]).getPropertyValue('--thumb'));
+          return { thumb: [r.left + size / 2, r.top + r.height / 2], rail: [r.left + r.width / 2, r.top + r.height / 2] };`);
+        await press(at.rail[0]!, at.rail[1]!, phone);
+        const pressed = await run<number>(`return Object.keys(catalogPage.slot.ranges).length;`);
+        const [x, y] = at.thumb as [number, number];
+        if (phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 80, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 40, y, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 80, y, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 80, y, button: 'left', clickCount: 1 });
+        }
+        const dragged = await run<{ low: number | null; high: number | null; thumb: number }>(`
+          await settle();
+          const [low, high] = catalogPage.slot.ranges.jacobi ?? [];
+          return { low: low ?? null, high: high ?? null, thumb: Number(catalogPage.ui.filters.jacobi.thumbs[0].value) };`);
+        expect(await errors()).toEqual([]);
+        expect(pressed).toBe(0);
+        expect(dragged.low).not.toBeNull();
+        expect(dragged.high).toBeNull();
+        expect(dragged.thumb).toBeGreaterThan(100);
+      });
+
+      it('plays, pauses, and scrubs the clock from a bar of the page, with the time on its right, and shows the viewer without its Playback capsule and its readouts', async () => {
+        await open(width, height, phone);
+        interface Clock {
+          playing: boolean;
+          label: string | null;
+          title: string;
+          icons: number[];
+          time: number;
+          scrub: number;
+          t: string;
+          expected: number;
+        }
+        const seen = await run<{
+          capsules: number;
+          readouts: number;
+          states: Clock[];
+          moved: string[];
+          inside: boolean;
+          below: boolean;
+          over: number;
+          ends: number[][];
+          gap: number | null;
+          widths: number[];
+          blue: boolean;
+          touch: (boolean | string)[];
+        }>(`
+          const v = document.querySelector('tycho-viewer');
+          const bar = document.querySelector('#stage #clock');
+          const button = bar.querySelector('button[name=play]');
+          const scrub = bar.querySelector('input[name=scrub]');
+          const read = () => {
+            const time = catalogPage.drawn.bold.orbit.time;
+            return {
+              playing: v.playing,
+              label: button.getAttribute('aria-label'),
+              title: button.title,
+              icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
+              time: v.time,
+              scrub: Number(scrub.value),
+              t: bar.querySelector('.time').textContent,
+              expected: time[0] + (v.time / 12) * (time[time.length - 1] - time[0]),
+            };
+          };
+          const before = places();
+          const visible = (e) => e.getClientRects().length > 0;
+          const out = {
+            capsules: v.shadowRoot.querySelectorAll('.cap.playback').length,
+            readouts: [...v.shadowRoot.querySelectorAll('.stats *')].filter((e) => visible(e) && e.children.length === 0 && e.textContent.trim() !== '').length,
+            states: [read()],
+          };
+          button.click();
+          await new Promise((r) => setTimeout(r, 400));
+          out.states.push(read());
+          // the clock runs on when another member and another branch are shown
+          await set(control('member'), 3);
+          await set(control('branch'), 'S');
+          out.states.push(read());
+          button.click();
+          await settle();
+          out.states.push(read());
+          await set(scrub, 360);
+          out.states.push(read());
+          out.moved = moved(before);
+          const [b, s, p] = [bar, document.querySelector('#stage'), v.shadowRoot.querySelector('.panel-area')].map((e) => e.getBoundingClientRect());
+          out.inside = b.left >= s.left && b.right <= s.right && b.top >= s.top && b.bottom <= s.bottom && b.width > 0;
+          out.below = b.top >= p.bottom - 0.5;
+          // the bar is not over a capsule of the viewer
+          const hit = (r) => r.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+          out.over = [...v.shadowRoot.querySelectorAll('.cap')].filter((e) => hit(e.getBoundingClientRect())).length;
+          // the distances of the bar, and of the View group of the viewer, from the left and from the right end of the viewer
+          const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
+          const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter(visible);
+          out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
+          out.gap = group.length > 0 ? group[0].getBoundingClientRect().left - b.right : null;
+          out.widths = [scrub.getBoundingClientRect().width];
+          out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
+          // what the pointer touches in the viewer is in the accent of the page
+          const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
+          out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.capsules).toBe(0);
+        expect(seen.readouts).toBe(0);
+        const [first, played, changed, paused, scrubbed] = seen.states as [Clock, Clock, Clock, Clock, Clock];
+        const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
+        expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        expect(played).toMatchObject({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1] });
+        expect(played.time).toBeGreaterThan(0);
+        expect(played.scrub).toBeGreaterThan(0);
+        expect(changed.playing).toBe(true);
+        expect(changed.label).toBe('Pause');
+        expect(paused).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0] });
+        // a paused clock shows the time of the current member at the place of the slider, to four digits
+        for (const clock of [paused, scrubbed]) {
+          expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
+          expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);
+        }
+        expect(scrubbed.playing).toBe(false);
+        expect(scrubbed.time).toBeCloseTo(6, 6);
+        expect(seen.moved).toEqual([]);
+        expect(seen.inside).toBe(true);
+        expect(seen.below).toBe(true);
+        expect(seen.over).toBe(0);
+        expect(seen.widths[0]).toBeGreaterThan(150);
+        expect(seen.blue).toBe(true);
+        const [bar, group] = seen.ends as [number[], number[] | undefined];
+        expect(bar[0]).toBeLessThan(20);
+        if (phone) {
+          // a phone has no View group, and the bar spans the width of the viewer
+          expect(group).toBeUndefined();
+          expect(bar[1]).toBeLessThan(20);
+        } else {
+          // the bar runs from the left end of the row to the View group, which is at the right end
+          expect(group![1]).toBeLessThan(20);
+          expect(seen.gap).toBeGreaterThanOrEqual(8);
+          expect(seen.gap).toBeLessThanOrEqual(24);
+        }
+        expect(seen.touch[0]).toBe(true);
+        expect(seen.touch[1]).toMatch(/0\.16\)$/);
+      });
+    });
+  }
+});

@@ -14,9 +14,17 @@ A panel with a 2d camera on which the person at the page draws with the pointer,
 
 Avoid "canvas" and "whiteboard".
 
+## Branch
+
+The part of a family that is told apart by a symmetry or a resonance, such as the northern and the southern halo orbits, or the periapsis and the apoapsis branch of a Broucke family.
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.
+
+## Catalog
+
+The periodic orbits of a page given as initial conditions, i.e. the initial state of every member of every family of every system, each with its period and its source.
 
 ## Channel
 
@@ -58,6 +66,10 @@ Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggab
 
 A rule of TyCHO that is followed by default and may be argued with, as opposed to a hard invariant.
 
+## Current member
+
+The member of a slot whose orbit is drawn, and whose values are shown in the readouts. On the catalog page, it is the member at which the slider stands. It is told apart from a selected member.
+
 ## Data container
 
 The binary file `data.tyd`, in which the named, typed arrays of a scene are stored.
@@ -75,6 +87,10 @@ The trajectory sets over which a slider ranges, whose values of the slider's par
 ## Evaluator
 
 The pure function that returns what each panel draws at a frame index. One evaluator is written in Python and one in TypeScript, and both are held to the answers of the conformance corpus.
+
+## Family
+
+Periodic orbits that are continued from each other. In a catalog, a family is given by its system, its name, and, where it has them, its libration point and its branch.
 
 ## Feature
 
@@ -103,6 +119,10 @@ Avoid "chip".
 The integer number of an instant of the animation. Two indices that differ by a whole loop are the same instant.
 
 Avoid "animation frame", "step", and "tick".
+
+## Ghost
+
+The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the family that bifurcates. A ghost does not change the axes of the panel.
 
 ## Hard invariant
 
@@ -232,6 +252,10 @@ What is shown on a page, as described by the scene document `scene.tys` and the 
 
 The JSON file `scene.tys`, in which what is drawn from the arrays of the data container, and how, is described.
 
+## Selected member
+
+A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+
 ## Sketch
 
 A curve that the person at the page draws on a board, kept as a cubic B-spline that the viewer fits to the stroke, i.e. to the path of the pointer from its press to its release.
@@ -241,6 +265,14 @@ Avoid "drawing", "path", and "curve" for the fitted spline with its control poin
 ## Slider
 
 The control that sets an input of kind parameter or number, stopping at parameter values in a domain or sweeping continuously over `[min, max]`.
+
+## Slot
+
+The choice of one family branch of a catalog and of one of its members, the current member, with the filters of the members. The catalog page has one slot, and a page that compares two orbits has two.
+
+## Source
+
+Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN.
 
 ## Step
 

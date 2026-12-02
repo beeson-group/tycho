@@ -26,6 +26,7 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    uv run python examples/manifolds/build.py
    uv run python examples/s-to-z/build.py
    uv run python examples/s-to-z/build.py --slide
+   uv run python examples/zeta/build.py
    uv run python examples/periodic-orbit-catalog/build.py
    uv run python examples/periodic-orbit-catalog/build.py --slide
    uv run python examples/board/build.py
@@ -35,6 +36,7 @@ Run the steps below from the repository root of a checkout of the tag, with the 
    node web/scripts/poster.mjs examples/broucke/broucke.html examples/broucke/broucke.png
    node web/scripts/poster.mjs examples/manifolds/manifolds.html examples/manifolds/manifolds.png
    node web/scripts/poster.mjs examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png
+   node web/scripts/poster.mjs examples/zeta/zeta.html examples/zeta/zeta.png
    node web/scripts/poster.mjs examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png
    node web/scripts/poster.mjs examples/board/board.html examples/board/board.png
    ```
@@ -49,6 +51,7 @@ Run the steps below from the repository root of a checkout of the tag, with the 
      examples/broucke/broucke.html examples/broucke/broucke.png examples/broucke/broucke-input.tyd \
      examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-input.tyd \
      examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png examples/s-to-z/s-to-z-slide.html \
+     examples/zeta/zeta.html examples/zeta/zeta.png \
      examples/periodic-orbit-catalog/periodic-orbit-catalog.html examples/periodic-orbit-catalog/periodic-orbit-catalog.png \
      examples/periodic-orbit-catalog/periodic-orbit-catalog-slide.html \
      examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd \

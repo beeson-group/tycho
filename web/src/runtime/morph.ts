@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { conformalExp } from '../evaluate/complex.js';
-import { resolveMorphCoord, resolveNumber, type LayerEnv } from '../evaluate/layers.js';
+import { morphImage, morphPeriod, resolveMorphCoord, type LayerEnv } from '../evaluate/layers.js';
 import { inputDef, inputValue } from '../evaluate/resolve.js';
 import { opacityAt, timeAt } from '../evaluate/timeline.js';
 import type { MorphItem, MorphLayer } from '../scene.js';
@@ -35,19 +35,36 @@ vec2 conformalExp(vec2 s, float alpha, float period) {
 }
 `;
 
-const REGION_VS = /* glsl */ `
+/** The map `zeta` is a linear homotopy to images that are summed once on the CPU, hence the shader only blends them. */
+const MAP_GLSL = {
+  conformal_exp: `${CONFORMAL_GLSL}
+vec2 morphPoint(vec2 s, vec2 image) {
+  return conformalExp(s, uAlpha, uPeriod);
+}
+`,
+  zeta: `
+vec2 morphPoint(vec2 s, vec2 image) {
+  return mix(s, image, uAlpha);
+}
+`,
+};
+
+type MapName = keyof typeof MAP_GLSL;
+
+const regionVs = (map: MapName) => /* glsl */ `
 attribute vec2 aParam;
+${map === 'zeta' ? 'attribute vec2 aImage;' : ''}
 uniform vec4 uRange;
 uniform float uAlpha;
 uniform float uPeriod;
 uniform float uZ;
 varying vec2 vBase;
-${CONFORMAL_GLSL}
+${MAP_GLSL[map]}
 void main() {
   float u = mix(uRange.x, uRange.y, aParam.x);
   float v = mix(uRange.z, uRange.w, aParam.y);
   vBase = vec2(u, v);
-  vec2 p = conformalExp(vBase, uAlpha, uPeriod);
+  vec2 p = morphPoint(vBase, ${map === 'zeta' ? 'aImage' : 'vec2(0.0)'});
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, uZ, 1.0);
 }
 `;
@@ -75,11 +92,12 @@ void main() {
 }
 `;
 
-const LINE_VS = /* glsl */ `
+const lineVs = (map: MapName) => /* glsl */ `
 attribute float aSide;
 attribute float aEnd;
 attribute vec2 aT;
 attribute vec2 aDist;
+${map === 'zeta' ? 'attribute vec4 aImage;' : ''}
 uniform vec2 uFrom;
 uniform vec2 uTo;
 uniform float uAlpha;
@@ -89,7 +107,7 @@ uniform float uWidth;
 uniform vec2 uResolution;
 uniform float uDashed;
 varying float vDist;
-${CONFORMAL_GLSL}
+${MAP_GLSL[map]}
 void main() {
   if (aT.x >= uReveal) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -103,8 +121,13 @@ void main() {
     vDist = 0.0;
     return;
   }
-  vec2 p0 = conformalExp(mix(uFrom, uTo, t0), uAlpha, uPeriod);
-  vec2 p1 = conformalExp(mix(uFrom, uTo, t1), uAlpha, uPeriod);
+  ${
+    map === 'zeta'
+      ? 'vec2 image0 = aImage.xy;\n  vec2 image1 = mix(aImage.xy, aImage.zw, (t1 - aT.x) / (aT.y - aT.x));'
+      : 'vec2 image0 = vec2(0.0);\n  vec2 image1 = vec2(0.0);'
+  }
+  vec2 p0 = morphPoint(mix(uFrom, uTo, t0), image0);
+  vec2 p1 = morphPoint(mix(uFrom, uTo, t1), image1);
   vec4 clip0 = projectionMatrix * modelViewMatrix * vec4(p0, 0.001, 1.0);
   vec4 clip1 = projectionMatrix * modelViewMatrix * vec4(p1, 0.001, 1.0);
   if (clip0.w <= 0.0 && clip1.w <= 0.0) {
@@ -164,6 +187,10 @@ interface RegionEntry {
   u1: number;
   v0: number;
   v1: number;
+  nu: number;
+  nv: number;
+  /** The images of the vertices under the map zeta at alpha = 1, in x and y, or null under the map conformal_exp. */
+  images: Float64Array | null;
 }
 
 interface LineEntry {
@@ -179,11 +206,13 @@ interface LineEntry {
   lastPeriod: number;
   from: [number, number];
   to: [number, number];
+  /** The images of the samples under the map zeta at alpha = 1, in x and y, or null under the map conformal_exp. */
+  images: Float64Array | null;
 }
 
 type MorphEntry = RegionEntry | LineEntry;
 
-function buildRegionGeometry(nu: number, nv: number): THREE.BufferGeometry {
+function buildRegionGeometry(nu: number, nv: number, images: Float64Array | null): THREE.BufferGeometry {
   const cols = nu + 1;
   const rows = nv + 1;
   const count = cols * rows;
@@ -211,13 +240,59 @@ function buildRegionGeometry(nu: number, nv: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aParam', new THREE.BufferAttribute(param, 2));
+  if (images !== null) g.setAttribute('aImage', new THREE.BufferAttribute(Float32Array.from(images), 2));
   g.setIndex(indices);
   return g;
+}
+
+/**
+ * The images of the items of a zeta layer, summed once for as long as the layer lives, hence a new draw of the same layer, as after
+ * `updateArrays`, a change of the theme, or the restore of a lost context, does not sum them again.
+ */
+const imageCache = new WeakMap<MorphLayer, WeakMap<MorphItem, { terms: number; images: Float64Array }>>();
+
+function cachedImages(layer: MorphLayer, item: MorphItem, compute: () => Float64Array): Float64Array {
+  let items = imageCache.get(layer);
+  if (items === undefined) imageCache.set(layer, (items = new WeakMap()));
+  const hit = items.get(item);
+  if (hit !== undefined && hit.terms === layer.terms) return hit.images;
+  const images = compute();
+  items.set(item, { terms: layer.terms!, images });
+  return images;
+}
+
+/** The images of the vertices of a region of a zeta layer at alpha = 1, in the order of `buildRegionGeometry`. */
+function regionImages(layer: MorphLayer, item: RegionItem, nu: number, nv: number): Float64Array {
+  const [u0, u1] = [resolveMorphCoord(item.u[0], Number.NaN), resolveMorphCoord(item.u[1], Number.NaN)];
+  const [v0, v1] = [resolveMorphCoord(item.v[0], Number.NaN), resolveMorphCoord(item.v[1], Number.NaN)];
+  const out = new Float64Array(2 * (nu + 1) * (nv + 1));
+  let k = 0;
+  for (let j = 0; j <= nv; j++) {
+    for (let i = 0; i <= nu; i++) {
+      const [x, y] = morphImage(layer, 1, Number.NaN, u0 + (i / nu) * (u1 - u0), v0 + (j / nv) * (v1 - v0));
+      out[k++] = x;
+      out[k++] = y;
+    }
+  }
+  return out;
+}
+
+/** The images of the samples of a line of a zeta layer at alpha = 1. */
+function lineImages(layer: MorphLayer, item: LineItem, samples: number): Float64Array {
+  const [fx, fy] = [resolveMorphCoord(item.from[0], Number.NaN), resolveMorphCoord(item.from[1], Number.NaN)];
+  const [tx, ty] = [resolveMorphCoord(item.to[0], Number.NaN), resolveMorphCoord(item.to[1], Number.NaN)];
+  const out = new Float64Array(2 * samples);
+  for (let i = 0; i < samples; i++) {
+    const s = i / (samples - 1);
+    [out[2 * i]!, out[2 * i + 1]!] = morphImage(layer, 1, Number.NaN, fx + s * (tx - fx), fy + s * (ty - fy));
+  }
+  return out;
 }
 
 function buildLineGeometry(
   samples: number,
   hasDash: boolean,
+  images: Float64Array | null,
 ): {
   geometry: THREE.InstancedBufferGeometry;
   distAttr: THREE.InstancedBufferAttribute | null;
@@ -239,6 +314,12 @@ function buildLineGeometry(
     aT[2 * i + 1] = (i + 1) / segs;
   }
   g.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 2));
+  if (images !== null) {
+    // the images of the two ends of each segment
+    const pairs = new Float32Array(segs * 4);
+    for (let i = 0; i < segs; i++) pairs.set(images.subarray(2 * i, 2 * i + 4), 4 * i);
+    g.setAttribute('aImage', new THREE.InstancedBufferAttribute(pairs, 4));
+  }
 
   let distAttr: THREE.InstancedBufferAttribute | null = null;
   let distArr: Float32Array | null = null;
@@ -258,6 +339,7 @@ export class MorphDraw implements Draw {
   readonly group = new THREE.Group();
   private readonly entries: MorphEntry[] = [];
   private readonly layer: MorphLayer;
+  private readonly map: MapName;
   private lastAlpha = 0;
   private lastPeriod = 1;
 
@@ -265,15 +347,18 @@ export class MorphDraw implements Draw {
   constructor(ctx: DrawContext, layer: MorphLayer, key: string, index: number) {
     this.key = key;
     this.layer = layer;
+    this.map = layer.map;
+    const zeta = layer.map === 'zeta';
     const fg = ctx.theme.foreground;
     let lines = 0;
     for (const item of layer.items) {
       const rgb = hexRgb(themed(item.color ?? fg, ctx.theme));
       if (item.kind === 'region') {
         const [nu, nv] = item.samples ?? [24, 24];
-        const geometry = buildRegionGeometry(Math.max(1, nu), Math.max(1, nv));
+        const images = zeta ? cachedImages(layer, item, () => regionImages(layer, item, Math.max(1, nu), Math.max(1, nv))) : null;
+        const geometry = buildRegionGeometry(Math.max(1, nu), Math.max(1, nv), images);
         const material = new THREE.ShaderMaterial({
-          vertexShader: REGION_VS,
+          vertexShader: regionVs(this.map),
           fragmentShader: REGION_FS,
           transparent: true,
           depthWrite: false,
@@ -293,13 +378,14 @@ export class MorphDraw implements Draw {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.frustumCulled = false;
         this.group.add(mesh);
-        this.entries.push({ kind: 'region', item, mesh, geometry, material, u0: 0, u1: 1, v0: 0, v1: 1 });
+        this.entries.push({ kind: 'region', item, mesh, geometry, material, u0: 0, u1: 1, v0: 0, v1: 1, nu: Math.max(1, nu), nv: Math.max(1, nv), images });
       } else {
         const samples = Math.max(2, item.samples ?? 64);
         const dash = item.dash;
-        const { geometry, distAttr, distArr } = buildLineGeometry(samples, dash !== undefined);
+        const images = zeta ? cachedImages(layer, item, () => lineImages(layer, item, samples)) : null;
+        const { geometry, distAttr, distArr } = buildLineGeometry(samples, dash !== undefined, images);
         const material = new THREE.ShaderMaterial({
-          vertexShader: LINE_VS,
+          vertexShader: lineVs(this.map),
           fragmentShader: LINE_FS,
           transparent: true,
           depthWrite: false,
@@ -337,6 +423,7 @@ export class MorphDraw implements Draw {
           lastPeriod: Number.NaN,
           from: [0, 0],
           to: [1, 0],
+          images,
         });
       }
     }
@@ -346,7 +433,7 @@ export class MorphDraw implements Draw {
     const s = timeAt(env.clock, env.q);
     const layerOpacity = opacityAt(layer.opacity, s, 1);
     const alpha = opacityAt(layer.alpha, s, 0);
-    const period = resolveNumber(env.scope, layer.period, 'morph', true, 'a morph period');
+    const period = morphPeriod(env, layer);
     this.lastAlpha = alpha;
     this.lastPeriod = period;
     this.group.visible = layerOpacity > 0;
@@ -369,7 +456,7 @@ export class MorphDraw implements Draw {
       entry.mesh.visible = true;
       const u = entry.material.uniforms;
       u.uAlpha!.value = alpha;
-      u.uPeriod!.value = period;
+      u.uPeriod!.value = Number.isNaN(period) ? 1 : period;
       u.uOpacity!.value = itemOpacity;
 
       if (entry.kind === 'region') {
@@ -412,15 +499,15 @@ export class MorphDraw implements Draw {
         entry.to = [tx, ty];
         (u.uFrom!.value as THREE.Vector2).set(fx, fy);
         (u.uTo!.value as THREE.Vector2).set(tx, ty);
-        if (entry.distArr !== null && entry.distAttr !== null && (coordsChanged || alpha !== entry.lastAlpha || period !== entry.lastPeriod)) {
+        if (entry.distArr !== null && entry.distAttr !== null && (coordsChanged || alpha !== entry.lastAlpha || !Object.is(period, entry.lastPeriod))) {
           entry.lastAlpha = alpha;
           entry.lastPeriod = period;
           const segs = entry.samples - 1;
           let acc = 0;
-          let [px, py] = conformalExp(fx, fy, alpha, period);
+          let [px, py] = this.imageOf(entry, 0, fx, fy);
           for (let i = 0; i < segs; i++) {
             const t1 = (i + 1) / segs;
-            const [nx, ny] = conformalExp(fx + t1 * (tx - fx), fy + t1 * (ty - fy), alpha, period);
+            const [nx, ny] = this.imageOf(entry, i + 1, fx + t1 * (tx - fx), fy + t1 * (ty - fy));
             const ds = Math.hypot(nx - px, ny - py);
             entry.distArr[2 * i] = acc;
             acc += ds;
@@ -434,27 +521,36 @@ export class MorphDraw implements Draw {
     }
   }
 
+  /** The image of the point u + j v, whose number among the vertices of the entry is `k`, at the progress and the period of the last update. */
+  private imageOf(entry: MorphEntry, k: number, u: number, v: number): [number, number] {
+    if (entry.images === null) return conformalExp(u, v, this.lastAlpha, this.lastPeriod);
+    const a = this.lastAlpha;
+    return [(1 - a) * u + a * entry.images[2 * k]!, (1 - a) * v + a * entry.images[2 * k + 1]!];
+  }
+
   extend(box: THREE.Box3): void {
     const tmp = new THREE.Vector3();
     for (const entry of this.entries) {
       if (!entry.mesh.visible) continue;
       if (entry.kind === 'region') {
-        const samples = 5;
-        for (let j = 0; j < samples; j++) {
-          const v = entry.v0 + (j / (samples - 1)) * (entry.v1 - entry.v0);
-          for (let i = 0; i < samples; i++) {
-            const u = entry.u0 + (i / (samples - 1)) * (entry.u1 - entry.u0);
-            const [x, y] = conformalExp(u, v, this.lastAlpha, this.lastPeriod);
+        // a zeta region is probed at all its vertices, which have the images, and a conformal_exp region at 5 by 5 points
+        const cu = entry.images !== null ? entry.nu + 1 : 5;
+        const cv = entry.images !== null ? entry.nv + 1 : 5;
+        for (let j = 0; j < cv; j++) {
+          const v = entry.v0 + (j / (cv - 1)) * (entry.v1 - entry.v0);
+          for (let i = 0; i < cu; i++) {
+            const u = entry.u0 + (i / (cu - 1)) * (entry.u1 - entry.u0);
+            const [x, y] = this.imageOf(entry, j * cu + i, u, v);
             box.expandByPoint(tmp.set(x, y, 0));
           }
         }
       } else {
-        const samples = 17;
+        const samples = entry.images !== null ? entry.samples : 17;
         for (let i = 0; i < samples; i++) {
           const t = i / (samples - 1);
           const u = entry.from[0] + t * (entry.to[0] - entry.from[0]);
           const v = entry.from[1] + t * (entry.to[1] - entry.from[1]);
-          const [x, y] = conformalExp(u, v, this.lastAlpha, this.lastPeriod);
+          const [x, y] = this.imageOf(entry, i, u, v);
           box.expandByPoint(tmp.set(x, y, 0));
         }
       }

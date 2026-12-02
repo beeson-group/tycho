@@ -322,6 +322,12 @@ Trajectories that share a frame and a meaning, such as a family of periodic orbi
 
 Avoid "track set" and "family" for a set that is not a family.
 
+## Truncation order
+
+The number of terms of a series that are summed before the sum is cut off, as in the `terms` of a `morph` layer with the map `zeta`, which evaluates the Riemann zeta function from this many terms.
+
+Avoid "degree" and "length" for it.
+
 ## View
 
 What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline.

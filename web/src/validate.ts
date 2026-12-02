@@ -6,6 +6,7 @@
 import type { DataStore } from './container.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
+import { ZETA_MAX_TERMS } from './evaluate/complex.js';
 import { Frames } from './evaluate/frames.js';
 import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
@@ -113,7 +114,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
-  morph: ['kind', 'map', 'alpha', 'period', 'items', 'opacity', 'visible'],
+  morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
@@ -414,22 +415,32 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
   checkColor(scene, id, layer.color);
 }
 
-function morphCoord(c: MorphCoord, id: string): void {
+function morphCoord(c: MorphCoord, id: string, nyquist: boolean): void {
   if (typeof c === 'number') {
     if (!Number.isFinite(c)) fail('morph', `panel ${id}: a morph coordinate is ${String(c)}, not finite`);
     return;
   }
+  if (!nyquist) fail('morph', `panel ${id}: a Nyquist multiple needs the period of a conformal_exp morph`);
   if (c === null || typeof c !== 'object' || !('nyquist' in c) || !finite(c.nyquist))
     fail('morph', `panel ${id}: a morph coordinate is ${JSON.stringify(c)}, not a finite number or {nyquist}`);
 }
 
 function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
-  if (layer.map !== 'conformal_exp') fail('morph', `panel ${id}: morph map is ${JSON.stringify(layer.map)}, not conformal_exp`);
+  if (layer.map !== 'conformal_exp' && layer.map !== 'zeta') fail('morph', `panel ${id}: morph map is ${JSON.stringify(layer.map)}, not conformal_exp or zeta`);
   checkKeyframed(layer.alpha, `panel ${id}: a morph layer's alpha`, isOpacity, 'morph');
-  if (typeof layer.period === 'number') {
-    if (!finite(layer.period) || layer.period <= 0) fail('morph', `panel ${id}: morph period ${layer.period} is not positive`);
+  const conformal = layer.map === 'conformal_exp';
+  if (conformal) {
+    if (layer.terms !== undefined) fail('morph', `panel ${id}: a conformal_exp morph has terms`);
+    if (layer.period === undefined) fail('morph', `panel ${id}: a conformal_exp morph lacks a period`);
+    else if (typeof layer.period === 'number') {
+      if (!finite(layer.period) || layer.period <= 0) fail('morph', `panel ${id}: morph period ${layer.period} is not positive`);
+    } else {
+      checkInputRef(scene, layer.period.input, 'number', 'morph');
+    }
   } else {
-    checkInputRef(scene, layer.period.input, 'number', 'morph');
+    if (layer.period !== undefined) fail('morph', `panel ${id}: a zeta morph has a period`);
+    if (!Number.isInteger(layer.terms) || layer.terms! < 1 || layer.terms! > ZETA_MAX_TERMS)
+      fail('morph', `panel ${id}: a zeta morph has terms ${JSON.stringify(layer.terms)}, not an integer from 1 to ${ZETA_MAX_TERMS}`);
   }
   checkKeyframed(layer.opacity, `panel ${id}: a morph layer's opacity`, isOpacity, 'morph');
   if (!Array.isArray(layer.items)) fail('morph', `panel ${id}: morph items is not a list`);
@@ -437,8 +448,8 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
     if (item.visible !== undefined) checkInputRef(scene, item.visible.input, 'toggle', 'visible');
     checkKeyframed(item.opacity, `panel ${id}: morph item opacity`, isOpacity, 'morph');
     if (item.kind === 'line') {
-      item.from.forEach((c) => morphCoord(c, id));
-      item.to.forEach((c) => morphCoord(c, id));
+      item.from.forEach((c) => morphCoord(c, id, conformal));
+      item.to.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Number.isInteger(item.samples) || item.samples < 2))
         fail('morph', `panel ${id}: morph line samples ${item.samples} is less than 2`);
       if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph line color ${item.color} is not #rrggbb`);
@@ -447,8 +458,8 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
         fail('morph', `panel ${id}: morph line dash is invalid`);
       checkKeyframed(item.reveal, `panel ${id}: morph line reveal`, isOpacity, 'morph');
     } else if (item.kind === 'region') {
-      item.u.forEach((c) => morphCoord(c, id));
-      item.v.forEach((c) => morphCoord(c, id));
+      item.u.forEach((c) => morphCoord(c, id, conformal));
+      item.v.forEach((c) => morphCoord(c, id, conformal));
       if (item.samples !== undefined && (!Array.isArray(item.samples) || item.samples.length !== 2 || item.samples.some((s) => !Number.isInteger(s) || s < 1)))
         fail('morph', `panel ${id}: morph region samples are invalid`);
       if (item.color !== undefined && !COLOR.test(item.color)) fail('morph', `panel ${id}: morph region color ${item.color} is not #rrggbb`);
@@ -456,7 +467,7 @@ function checkMorphLayer(scene: Scene, id: string, layer: MorphLayer): void {
       if (item.reveal_origin !== undefined) {
         if (!Array.isArray(item.reveal_origin) || item.reveal_origin.length !== 2)
           fail('morph', `panel ${id}: morph region reveal_origin must be a 2-element list`);
-        item.reveal_origin.forEach((c) => morphCoord(c, id));
+        item.reveal_origin.forEach((c) => morphCoord(c, id, conformal));
       }
     } else fail('morph', `panel ${id}: unknown morph item kind ${JSON.stringify((item as { kind: unknown }).kind)}`);
   }

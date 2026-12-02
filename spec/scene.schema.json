@@ -1846,31 +1846,63 @@
           }
         },
         {
-          "description": "In a morph layer, curves and regions deform continuously along a parametric conformal homotopy over the timeline. (rule `morph`)",
+          "description": "In a morph layer, curves and regions deform continuously along a homotopy over the timeline. (rule `morph`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
             "kind",
             "map",
             "alpha",
-            "period",
             "items"
           ],
+          "if": {
+            "required": [
+              "map"
+            ],
+            "properties": {
+              "map": {
+                "const": "zeta"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "terms"
+            ],
+            "not": {
+              "required": [
+                "period"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "period"
+            ],
+            "not": {
+              "required": [
+                "terms"
+              ]
+            }
+          },
           "properties": {
             "kind": {
               "description": "The kind is \"morph\".",
               "const": "morph"
             },
             "map": {
-              "description": "The conformal rolling-ribbon homotopy is \"conformal_exp\". (rule `morph`)",
-              "const": "conformal_exp"
+              "description": "The homotopy is the conformal rolling-ribbon homotopy \"conformal_exp\", which needs a period, or the linear homotopy to the truncated Riemann zeta function \"zeta\", which needs terms. (rule `morph`)",
+              "enum": [
+                "conformal_exp",
+                "zeta"
+              ]
             },
             "alpha": {
               "description": "The normalized morph parameter in [0, 1], given as a number or keyframes. (rule `morph`)",
               "$ref": "#/$defs/opacity"
             },
             "period": {
-              "description": "The sampling period T > 0 is given as a positive number or by an input of kind number. (rule `morph`)",
+              "description": "The sampling period T > 0 of the map \"conformal_exp\" is given as a positive number or by an input of kind number. (rule `morph`)",
               "anyOf": [
                 {
                   "type": "number",
@@ -1880,6 +1912,12 @@
                   "$ref": "#/$defs/inputRef"
                 }
               ]
+            },
+            "terms": {
+              "description": "The number of terms of the sum that gives the map \"zeta\" is an integer from 1 to 400. (rule `morph`)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 400
             },
             "items": {
               "description": "The lines and regions deformed by the homotopy.",

@@ -37,6 +37,7 @@ def _example(name: str):
         "broucke/build.py",
         "manifolds/build.py",
         "s-to-z/build.py",
+        "zeta/build.py",
         "board/build.py",
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
@@ -248,3 +249,54 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
         assert "roc" not in surfs[0]
     slide_html = slide_html_path.read_text(encoding="utf-8")
     assert '<tycho-viewer minimal="slide">' in slide_html
+
+
+def test_zeta_example_builds_a_valid_scene(tmp_path):
+    build = _example("zeta")
+    runtime = None if (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file() else ""
+    html_path = build.build(tmp_path, write_page=True, runtime=runtime)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    assert doc["version"] == "0.6"
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.validate(doc, SCHEMA)
+    assert doc["panels"]["zeta"]["camera_switch"] is False
+    layer = doc["panels"]["zeta"]["layers"][1]
+    assert (layer["map"], layer["terms"]) == ("zeta", build.TERMS)
+    data = Container.read(tmp_path / "zeta.tyd")
+    frames = doc["clock"]["frame_count"]
+    # no sample of the grid is at the pole, which the evaluator would reject
+    plane = evaluate(doc, data, doc["initial"], 0)["panels"]["zeta"]["layers"][1]["items"]
+    image = evaluate(doc, data, doc["initial"], frames - 1)["panels"]["zeta"]["layers"][1]["items"]
+    assert len(plane) == len(image) == len(layer["items"])
+    # the critical line is the item of the thickest line. At the start it is the plane, and at the end it passes the first zero
+    thickest = max((i for i, item in enumerate(layer["items"]) if item["kind"] == "line"), key=lambda i: layer["items"][i]["width"])
+    omega = np.linspace(-build.LIMIT, build.LIMIT, len(plane[thickest]["points"]))
+    assert np.allclose(np.array(plane[thickest]["points"])[:, :2], np.column_stack([np.full_like(omega, 0.5), omega]))
+    near_zero = np.abs(omega - 14.134725141734693) < 0.02
+    assert np.abs(np.array(image[thickest]["points"])[near_zero, :2]).max() < 0.05
+    html = html_path.read_text(encoding="utf-8")
+    assert 'data-tycho="scene"' in html
+    assert "<script src=" not in html
+    assert not any(placeholder in html for placeholder in ("{{TERMS}}", "{{VIEWER}}", "{{RUNTIME}}"))
+    assert f"<output>{build.TERMS}</output>" in html
+    assert '<tycho-viewer theme="dark">' in html
+
+
+def test_the_zeta_example_shows_the_whole_plane_first_and_the_image_by_the_middle_of_its_loop(tmp_path):
+    build = _example("zeta")
+    build.build(tmp_path, write_page=False)
+    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
+    seconds = doc["clock"]["seconds"]
+    steps = {step["id"]: step["at"] for step in doc["steps"]}
+    layer = doc["panels"]["zeta"]["layers"][1]
+    # the poster is taken at the middle of the loop, which shows the image and not a deformed plane
+    ramp = layer["alpha"]["keyframes"]
+    assert (ramp[0][0], ramp[-1][0], ramp[-1][1]) == (0.0, steps["image"], 1.0)
+    assert steps["image"] <= seconds / 2
+    # every line is drawn before the morph begins, hence the morph does not deform a line that is still appearing
+    for item in layer["items"]:
+        assert item["reveal"]["keyframes"][-1][0] <= steps["morph"]
+    # at the aspect 1.9 of the panels of a 1440 by 900 page, the first window holds every line up to |omega| = 16.8
+    first = doc["panels"]["zeta"]["camera"]["keyframes"][0]
+    assert first["width"] / 1.9 >= 2 * 16.8
+    assert doc["panels"]["zeta"]["camera"]["keyframes"][-1]["at"] == steps["image"]

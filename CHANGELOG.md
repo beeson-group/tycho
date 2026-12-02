@@ -50,6 +50,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- On a phone in landscape, the panels take the whole height of the viewer, and the controls stand in a column at their right, which scrolls (#155). At 667 by 375 px, the panel area of the Broucke page was 120 px high, and the panel headers covered between 53% and 77% of each panel.
 - A `playTo` under way pauses at its step the next time the clock reaches it, also when the playback speed changes, when the viewer leaves the viewport and comes back, or when the viewer is taken out of the page and put back after the clock wrapped (#84). The viewer played past the step once, paused there one loop later, and fired the event `tycho-step` one loop late.
 - A finger pressed on a panel while a pen or a mouse is pressed on it, or the reverse, is left out of the camera controls (#92). The controls raised two uncaught errors, `TypeError` for `x` of an undefined position, at the press and at the release of the finger. On a board, the finger still cancels the stroke or the pull of the pen.
 - A compact select whose longest label is wider than the page is narrowed to the page, and its label ends in an ellipsis (#79). On a phone, the select ran past the right edge of the screen, and its chevron was cut off.

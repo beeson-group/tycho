@@ -152,8 +152,10 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-/** The pages on which a pole-zero pad starts collapsed, i.e. a narrow one, and a phone on its side. */
-const PICKER_COLLAPSED = '(max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+/** A phone on its side, whose controls stand beside the panel area. */
+const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+/** The pages that are laid out for a phone, i.e. a narrow one and a phone on its side. A pole-zero pad starts collapsed on them. */
+const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -390,11 +392,17 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 /* a phone on its side is too short for the pad in one column, hence the controls stand beside the canvas */
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+@media ${PHONE_LANDSCAPE} {
   .picker:not(.collapsed) { width: auto; }
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }
   .pz-canvas { grid-row: 1 / span 4; }
+  /* the panel area takes the whole height of the viewer, and the controls beside it scroll. the viewer writes its height as --root-height */
+  .root:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
+  .root:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
+  /* the label of a panel handle is cut before the tools of the header wrap to a second row, and the handle takes the room the tools leave */
+  .pheader .handle { flex: 1 1 6em; max-width: max-content; }
+  .pheader .sp { display: none; }
 }
 
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px 10px; }
@@ -427,7 +435,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .status { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--dim); white-space: pre-wrap; z-index: 5; }
 .status.error { color: var(--error); }
 
-@media (max-width: 720px) {
+@media ${PHONE} {
   header { padding: 6px 10px; gap: 6px 10px; }
   header h1 { font-size: 15px; }
   .vars { gap: 6px 10px; }
@@ -1291,6 +1299,7 @@ export class TychoViewerElement extends Base {
       return;
     }
     this.resizeObserver = new ResizeObserver(() => {
+      this.root.style.setProperty('--root-height', `${this.root.clientHeight}px`);
       this.measurePanelArea();
       this.layoutDom();
       this.fitAddGroup();
@@ -1298,6 +1307,7 @@ export class TychoViewerElement extends Base {
     });
     this.resizeObserver.observe(this.panelArea);
     this.resizeObserver.observe(this.header);
+    this.resizeObserver.observe(this.root);
     this.overlayObserver = new ResizeObserver((entries) => {
       const pids = new Set(entries.map((e) => (e.target.closest('.panel') as HTMLElement | null)?.dataset.id));
       for (const pid of pids) {
@@ -2625,7 +2635,7 @@ export class TychoViewerElement extends Base {
     this.sceneWidgets = [];
     for (const p of this.pickers) p.dispose();
     this.pickers = [];
-    const mobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PICKER_COLLAPSED).matches;
+    const mobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
     for (const c of scene.controls ?? []) {
       if (c.kind === 'playback') continue;
       if (c.kind === 'points_2d') {

@@ -151,8 +151,8 @@ Its panel is a [board](api/javascript.md#the-board), i.e. a panel with a 2d came
 The page is written with `write_html(path, board="plane")`, hence the header of the panel holds a pencil button.
 
 - While the pencil is pressed, a drag draws a sketch, e.g. the shape of an orbit about a libration point or of a transfer to the Moon.
-- A smooth curve is fitted to each stroke, and the circles on the curve are its control points, which can be dragged.
-- The sketches are kept over a reload of the page, and the Reset scene button removes them.
+- A smooth curve is fitted to each stroke, and the circles beside the curve are its control points, which can be dragged to bend the curve.
+- What a reload of the page and the Reset scene button do with the sketches is described under [Sketches over a reload](api/javascript.md#sketches-over-a-reload).
 
 A script in a host page reads the sketches from the viewer, e.g. as the first guess of a trajectory optimizer.
 

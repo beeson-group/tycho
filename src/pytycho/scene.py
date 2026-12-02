@@ -3759,9 +3759,7 @@ class Scene:
     ) -> dict[str, int]:
         """Writes the scene as one self-contained page, and returns the stored size in bytes of every array and of the page.
 
-        ``title``, ``kiosk``, ``minimal``, ``board``, and ``runtime`` are those of :func:`pytycho.build_html`. With ``board``, the id of a
-        declared panel with a 2d camera, every panel that shows it gets a pencil button, with which the person at the page draws
-        sketches on the panel.
+        ``title``, ``kiosk``, ``minimal``, ``board``, and ``runtime`` are those of :func:`pytycho.build_html`.
         """
         from .html import write_html
 

@@ -942,6 +942,8 @@ export async function startAppServer(
           return;
         }
         const members = await membersOf();
+        let pulled: { pull: Awaited<ReturnType<typeof gitPullSafe>>; status: Awaited<ReturnType<typeof gitStatus>> } | undefined;
+        let repinned = false;
         await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('link a GitHub repository before pulling', 400);
           const branch = current.githubBranch || 'main';
@@ -956,10 +958,13 @@ export async function startAppServer(
           });
           if (pull.themeVersion && pull.themeVersion !== current.themeVersion) {
             await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
-            await pool.evict(project.id);
+            pool.repin(project.id, pull.themeVersion);
+            repinned = true;
           }
-          writeJson(res, 200, { pull, status: await gitStatus(dir, branch) });
+          pulled = { pull, status: await gitStatus(dir, branch) };
         });
+        if (repinned) await pool.evict(project.id);
+        if (pulled) writeJson(res, 200, pulled);
         return;
       }
 

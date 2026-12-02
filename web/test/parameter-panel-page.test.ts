@@ -125,8 +125,8 @@ function pixel(x, y) {
   return [...c.getContext('2d').getImageData(Math.round((x - r.left) * s), Math.round((y - r.top) * s), 1, 1).data];
 }
 // the time in milliseconds that the plot takes for its picks, for its draws, and for what the viewer resolves for it after a change of
-// the state, and the count of its fills and strokes
-const spent = { work: 0, calls: { pick: 0, draw: 0, syncPlot: 0 }, fills: 0, strokes: 0 };
+// the state, and the count of its fills, its strokes, and its filled rectangles
+const spent = { work: 0, calls: { pick: 0, draw: 0, syncPlot: 0 }, fills: 0, strokes: 0, rects: 0 };
 function measure() {
   const P = tycho.ParameterPlot.prototype;
   for (const [on, name] of [[P, 'pick'], [P, 'draw'], [Object.getPrototypeOf(viewer), 'syncPlot']]) {
@@ -137,8 +137,11 @@ function measure() {
       try { return f.apply(this, args); } finally { spent.work += performance.now() - t; spent.calls[name]++; }
     };
   }
+}
+// counts the fills, the strokes, and the filled rectangles of the plot, which costs time of its own
+function countPaints() {
   const C = CanvasRenderingContext2D.prototype;
-  for (const [name, key] of [['fill', 'fills'], ['stroke', 'strokes']]) {
+  for (const [name, key] of [['fill', 'fills'], ['stroke', 'strokes'], ['fillRect', 'rects']]) {
     const f = C[name];
     C[name] = function (...args) {
       // the plot paints its members on a canvas that is not on the page
@@ -391,21 +394,20 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(found).toEqual([]);
       }, 60000);
 
-      it('paints five thousand members whose colors go up and down along the family with one fill and one stroke for each color', async () => {
+      it('paints five thousand members whose colors go up and down along the family with a rectangle each and a stroke for each color', async () => {
         await open(s, 5000, 'plot', ',phase');
         const count = (act: string) =>
-          chrome.evaluate<{ fills: number; strokes: number }>(`(async () => {
-            spent.fills = spent.strokes = 0;
+          chrome.evaluate<{ fills: number; strokes: number; rects: number }>(`(async () => {
+            spent.fills = spent.strokes = spent.rects = 0;
             ${act};
             await frames(3);
-            return { fills: spent.fills, strokes: spent.strokes };
+            return { fills: spent.fills, strokes: spent.strokes, rects: spent.rects };
           })()`);
-        await chrome.evaluate(`measure()`);
-        // the plot has 64 colors. the grid and the markers take the rest
+        await chrome.evaluate(`countPaints()`);
+        // the plot has 64 colors. the grid and the markers take the rest of the strokes, and the markers the fills
         const whole = await count(`viewer.fitAll()`);
-        expect(whole.fills).toBeGreaterThan(60);
-        expect(whole.fills).toBeLessThan(80);
-        expect(whole.strokes).toBeGreaterThan(60);
+        expect(whole.rects).toBe(5000);
+        expect(whole.fills).toBeLessThan(8);
         expect(whole.strokes).toBeLessThan(100);
         // every member is painted, the first and the last one of a color alike
         for (const k of [1, 2, 2500, 4998]) {
@@ -415,7 +417,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         // another current member leaves the picture of the members as it is, and only its markers are painted
         const moved = await count(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
         expect(moved.fills + moved.strokes).toBeGreaterThan(0);
-        expect(moved.fills + moved.strokes).toBeLessThan(8);
+        expect(moved.fills + moved.strokes + moved.rects).toBeLessThan(8);
         const last = await member(4999);
         expect(await chrome.evaluate<number[]>(`pixel(${last.x}, ${last.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       });

@@ -12,6 +12,7 @@ import {
   plotData,
   samePicture,
   steppedValue,
+  traceMembers,
   zoomWindow,
   type PlotData,
 } from '../src/runtime/parameters';
@@ -146,6 +147,45 @@ describe('nearestHit', () => {
   it('leaves out a member outside the plot', () => {
     expect(nearestHit(Float32Array.of(60, 100), Float32Array.of(100, 100), 70, 100, box)).toBe(1);
     expect(nearestHit(Float32Array.of(60), Float32Array.of(100), 70, 100, box)).toBe(-1);
+  });
+});
+
+describe('traceMembers', () => {
+  const box = plotBox(400, 300, 30);
+  // a context that records the calls of a trace, each as its name and its arguments, with the style that was set before it
+  const recorder = () => {
+    const calls: string[] = [];
+    const g = {
+      strokeStyle: '',
+      fillStyle: '',
+      beginPath: () => {},
+      moveTo: (x: number, y: number) => calls.push(`M ${x} ${y}`),
+      lineTo: (x: number, y: number) => calls.push(`L ${x} ${y}`),
+      stroke: () => calls.push(`stroke ${g.strokeStyle}`),
+      fillRect: (x: number, y: number) => calls.push(`R ${x + 1.5} ${y + 1.5} ${g.fillStyle}`),
+    };
+    return { g, calls };
+  };
+  it('draws the line through the members and a point at each, by color', () => {
+    const { g, calls } = recorder();
+    const [px, py] = [Float32Array.of(100, 110, 120, 130), Float32Array.of(100, 100, 100, 100)];
+    traceMembers(g, px, py, Uint8Array.of(0, 0, 1, 1), Uint32Array.of(0, 1, 2, 3), ['a', 'b'], true, box);
+    expect(calls.join('; ')).toBe(
+      'stroke ; M 100 100; L 110 100; L 120 100; stroke a; M 120 100; L 130 100; stroke b; R 100 100 a; R 110 100 a; R 120 100 b; R 130 100 b',
+    );
+  });
+  it('leaves out a segment that the points at its ends cover, a segment outside the plot, and a point outside the plot', () => {
+    const { g, calls } = recorder();
+    const n = 1002;
+    const px = Float32Array.from({ length: n }, (_, i) => 100 + i / 10);
+    const py = new Float32Array(n).fill(100);
+    [px[n - 2], px[n - 1]] = [1000, 1010];
+    const order = Uint32Array.from({ length: n }, (_, i) => i);
+    traceMembers(g, px, py, new Uint8Array(n), order, ['a'], true, box);
+    const [lines, points] = [calls.filter((c) => c.startsWith('M') || c.startsWith('L')), calls.filter((c) => c.startsWith('R'))];
+    // the segment that leaves the plot is drawn, and the clip of the plot cuts it
+    expect(lines).toEqual([`M ${px[n - 3]} 100`, 'L 1000 100']);
+    expect(points).toHaveLength(n - 2);
   });
 });
 

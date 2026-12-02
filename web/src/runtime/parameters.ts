@@ -160,6 +160,63 @@ export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: numb
   return best;
 }
 
+type Tracer = Pick<CanvasRenderingContext2D, 'strokeStyle' | 'fillStyle' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'fillRect'>;
+
+/**
+ * Strokes the line through the members of a set at (px, py), when `line` is true, and fills a square point at each member over it.
+ * Each segment of the line has the color of its first member. The segments of one color are stroked together, and the points are filled
+ * by color, in the order `order`, which visits the members by their shades `shade`. What the clip of the box would
+ * cut whole is left out, and so is a segment shorter than 2 pixels, which the points at its ends cover. Hence a dense family costs
+ * little more than its points.
+ */
+export function traceMembers(
+  g: Tracer,
+  px: ArrayLike<number>,
+  py: ArrayLike<number>,
+  shade: Uint8Array | null,
+  order: Uint32Array | null,
+  colors: readonly string[],
+  line: boolean,
+  box: Box,
+): void {
+  const n = px.length;
+  // the points are squares 3 pixels wide, and the line is 1.5 pixels wide
+  const [left, right, top, bottom] = [box.left - 1.5, box.right + 1.5, box.top - 1.5, box.bottom + 1.5];
+  let color = -1;
+  if (line) {
+    g.beginPath();
+    let last = -2;
+    for (let i = 0; i < n; i++) {
+      const k = order === null ? i : order[i]!;
+      if (k === n - 1) continue;
+      const [x0, y0, x1, y1] = [px[k]!, py[k]!, px[k + 1]!, py[k + 1]!];
+      if ((x1 - x0) ** 2 + (y1 - y0) ** 2 < 4) continue;
+      if ((x0 < left && x1 < left) || (x0 > right && x1 > right) || (y0 < top && y1 < top) || (y0 > bottom && y1 > bottom)) continue;
+      const s = shade === null ? 0 : shade[k]!;
+      if (s !== color) {
+        g.stroke();
+        g.beginPath();
+        g.strokeStyle = colors[(color = s)]!;
+        last = -2;
+      }
+      if (k !== last + 1) g.moveTo(x0, y0);
+      g.lineTo(x1, y1);
+      last = k;
+    }
+    g.stroke();
+  }
+  // a point is filled as a rectangle of its own, which costs less than a rectangle in a path
+  color = -1;
+  for (let i = 0; i < n; i++) {
+    const k = order === null ? i : order[i]!;
+    const [x, y] = [px[k]!, py[k]!];
+    if (x < left || x > right || y < top || y > bottom) continue;
+    const s = shade === null ? 0 : shade[k]!;
+    if (s !== color) g.fillStyle = colors[(color = s)]!;
+    g.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+}
+
 export interface PlotAxis {
   parameter: string;
   label: string;
@@ -773,48 +830,12 @@ export class ParameterPlot {
     g.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
     g.clip();
     g.lineJoin = 'round';
+    g.lineWidth = 1.5;
     let at = 0;
     for (const layer of data.layers) {
       for (const set of layer.sets) {
-        const n = set.x.length;
         const { px: hx, py: hy } = this.places[at++]!;
-        const { shade, order } = set;
-        // each segment of the line has the color of its first member. the segments of one color are stroked together, and the points
-        // of one color are filled together, in the order of the colors, whatever the order of the colors along the set is
-        let color = -1;
-        if (layer.line) {
-          g.lineWidth = 1.5;
-          g.beginPath();
-          let last = -2;
-          for (let i = 0; i < n; i++) {
-            const k = order === null ? i : order[i]!;
-            if (k === n - 1) continue;
-            const s = shade === null ? 0 : shade[k]!;
-            if (s !== color) {
-              g.stroke();
-              g.beginPath();
-              g.strokeStyle = layer.colors[(color = s)]!;
-              last = -2;
-            }
-            if (k !== last + 1) g.moveTo(hx[k]!, hy[k]!);
-            g.lineTo(hx[k + 1]!, hy[k + 1]!);
-            last = k;
-          }
-          g.stroke();
-        }
-        color = -1;
-        g.beginPath();
-        for (let i = 0; i < n; i++) {
-          const k = order === null ? i : order[i]!;
-          const s = shade === null ? 0 : shade[k]!;
-          if (s !== color) {
-            g.fill();
-            g.beginPath();
-            g.fillStyle = layer.colors[(color = s)]!;
-          }
-          g.rect(hx[k]! - 1.5, hy[k]! - 1.5, 3, 3);
-        }
-        g.fill();
+        traceMembers(g, hx, hy, set.shade, set.order, layer.colors, layer.line, box);
       }
     }
   }

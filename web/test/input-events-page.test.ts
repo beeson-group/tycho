@@ -126,6 +126,13 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     expect(await chrome.evaluate<number>(`viewer.renderer.colorbars('p1')[0].marker`)).toBeCloseTo(0.5, 12);
   });
 
+  it('writes the unit of the parameter in brackets after the label of the bar, which sets the input', async () => {
+    await open();
+    expect(await chrome.evaluate<string>(`viewer.shadowRoot.querySelector('.cbar-t').textContent`)).toBe('radius [DU]');
+    expect(await chrome.evaluate<string>(`viewer.renderer.colorbars('p1')[0].label`)).toBe('radius [DU]');
+    expect(await chrome.evaluate<boolean>(`bar().classList.contains('live')`)).toBe(true);
+  });
+
   it('fires the event at most once per animation frame during a drag', async () => {
     await open();
     await mouse('mousePressed', 0.02);

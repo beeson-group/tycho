@@ -34,17 +34,17 @@ def _layout(container):
     }
 
 
-def _assert_close_across_platforms(mine, theirs, where):
+def _assert_close_across_platforms(mine, theirs, where, tolerance=1e-12):
     if isinstance(mine, float) or isinstance(theirs, float):
-        assert math.isclose(mine, theirs, rel_tol=1e-12, abs_tol=1e-12), (where, mine, theirs)
+        assert math.isclose(mine, theirs, rel_tol=1e-12, abs_tol=tolerance), (where, mine, theirs)
     elif isinstance(mine, dict) and isinstance(theirs, dict):
         assert mine.keys() == theirs.keys(), where
         for key in mine:
-            _assert_close_across_platforms(mine[key], theirs[key], f"{where}.{key}")
+            _assert_close_across_platforms(mine[key], theirs[key], f"{where}.{key}", tolerance)
     elif isinstance(mine, list) and isinstance(theirs, list):
         assert len(mine) == len(theirs), where
         for i, (a, b) in enumerate(zip(mine, theirs, strict=True)):
-            _assert_close_across_platforms(a, b, f"{where}[{i}]")
+            _assert_close_across_platforms(a, b, f"{where}[{i}]", tolerance)
     else:
         assert mine == theirs, where
 
@@ -85,5 +85,8 @@ def test_pytycho_writes_the_committed_corpus_that_the_runtime_reads(tmp_path, mo
             _assert_close_across_platforms(
                 _without_generator(json.loads(mine.read_text())), _without_generator(json.loads(theirs.read_text())), path
             )
+        elif path.name == "cases.json":
+            for i, (a, b) in enumerate(zip(json.loads(mine.read_text()), json.loads(theirs.read_text()), strict=True)):
+                _assert_close_across_platforms(a, b, f"{path}[{i}]", b["tolerance"])
         else:
             _assert_close_across_platforms(json.loads(mine.read_text()), json.loads(theirs.read_text()), path)

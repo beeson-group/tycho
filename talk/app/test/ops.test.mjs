@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -366,6 +366,56 @@ test('migrateTalkFolder keeps customized template files by hash and warns about 
   assert.equal(readFileSync(join(dst, 'package.json'), 'utf8'), '{"name":"custom-talk"}\n');
   assert.match(run.stderr, /warning: theme\/beeson\.css is shadowed/);
   assert.match(run.stderr, /warning: theme\/backdrops\/custom\.js is shadowed/);
+});
+
+function skillLink(dir) {
+  mkdirSync(join(dir, '.agents', 'skills', 'x'), { recursive: true });
+  mkdirSync(join(dir, '.claude'), { recursive: true });
+  writeFileSync(join(dir, '.agents', 'skills', 'x', 'SKILL.md'), '# x\n');
+  symlinkSync('../.agents/skills', join(dir, '.claude', 'skills'));
+}
+
+const trackedLinks = (dir) => git(dir, 'ls-files', '-s').split('\n').filter((entry) => entry.startsWith('120000 '));
+
+test('migrateTalkFolder removes the .claude/skills link of the template', (t) => {
+  const root = scratch(t, 'migrate-link');
+  const template = join(root, 'template');
+  const src = join(root, 'talk');
+  const dst = join(root, 'migrated');
+  skillLink(template);
+  skillLink(src);
+  writeFileSync(join(src, 'index.html'), '<!doctype html><title>Linked Talk</title>\n');
+  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
+  git(src, 'add', '-A');
+  git(src, 'commit', '--quiet', '-m', 'talk');
+
+  const result = migrateTalkFolder({ sourceDir: src, destDir: dst, commit: true, templateRoot: template, env: gitEnv });
+  assert.ok(result.removed.includes('.claude/skills'), JSON.stringify(result.kept));
+  assert.ok(result.commitSha);
+  assert.equal(existsSync(join(dst, '.claude')), false);
+  assert.deepEqual(trackedLinks(dst), []);
+});
+
+test('a symbolic link of the talk fails the migration, which commits nothing', (t) => {
+  const root = scratch(t, 'migrate-own-link');
+  const src = join(root, 'talk');
+  const dst = join(root, 'migrated');
+  legacyTalk(src);
+  skillLink(src);
+  symlinkSync('../../shared/orbit.png', join(src, 'figures', 'orbit.png'));
+  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
+  git(src, 'add', '-A');
+  git(src, 'commit', '--quiet', '-m', 'talk');
+
+  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stderr);
+  const parsed = JSON.parse(run.stdout);
+  assert.deepEqual(parsed.links, ['figures/orbit.png']);
+  assert.equal(parsed.commitSha, null);
+  assert.match(run.stderr, /error: figures\/orbit\.png is a symbolic link/);
+  assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
+  assert.equal(existsSync(join(dst, '.claude')), false);
+  assert.notEqual(git(dst, 'status', '--porcelain'), '');
 });
 
 test('the mirrors carry the Convex snapshot past the size cap of media, and fail when the database cannot be snapshot', (t) => {

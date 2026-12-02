@@ -23,8 +23,8 @@ function fileBlobSha1(abs) {
 
 function walkFiles(root, rel, out) {
   const abs = join(root, rel);
-  if (!existsSync(abs)) return;
-  const stat = lstatSync(abs);
+  const stat = lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat) return;
   if (!stat.isDirectory()) {
     out.add(rel.split(sep).join('/'));
     return;
@@ -201,15 +201,19 @@ export function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-be
   ensureIgnore(dst);
 
   let commitSha = null;
-  if (commit && fromGit) {
+  let links = [];
+  if (fromGit) {
     const git = gitOf(dst, gitEnv);
     git('add', '-A');
-    if (git('status', '--porcelain')) {
+    links = git('ls-files', '-s', '-z').split('\0').filter((entry) => entry.startsWith('120000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1));
+    if (commit && !links.length && git('status', '--porcelain')) {
       git('commit', '--quiet', '-m', `Migrate talk to content-only project pinned to theme ${themeVersion}`);
       commitSha = git('rev-parse', 'HEAD');
+    } else {
+      git('reset', '--quiet');
     }
   }
-  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, commitSha };
+  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, links, commitSha };
 }
 
 function parseFlags(argv) {
@@ -251,6 +255,10 @@ if (invokedDirectly()) {
     for (const rel of result.shadowed) {
       console.error(`warning: ${rel} is shadowed by the pinned theme overlay of the server; move it to styles/, figures/, or media/ and update index.html`);
     }
+    for (const rel of result.links) {
+      console.error(`error: ${rel} is a symbolic link, which the web app refuses to pull. Nothing was committed: replace the link with the file it points to, then commit.`);
+    }
+    if (result.links.length) process.exitCode = 1;
     console.log(JSON.stringify(result, null, 2));
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));

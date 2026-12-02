@@ -70,7 +70,7 @@ export class FigureWatcher {
     this.tools = options.tools ?? findTools();
     this.isolated = options.isolated === true;
     this.reader = this.isolated ? insideReader(dir) : undefined;
-    this.compiler = this.tools.latex && this.tools.dvisvgm && (!this.isolated || options.compile || canConfine()) ? 'found' : 'missing';
+    this.compiler = !(this.tools.latex && this.tools.dvisvgm) ? 'missing' : this.isolated && !options.compile && !canConfine() ? 'unsupported' : 'found';
     this.evaluate();
   }
 
@@ -186,7 +186,7 @@ export class FigureWatcher {
         if (figure.state === 'current') {
           delete this.errors[name];
           this.tried.delete(name);
-        } else if (figure.state !== 'no source' && this.compiler !== 'missing' && tried?.key !== this.key(figure, tried?.inputs ?? [], listing)) this.stale.add(name);
+        } else if (figure.state !== 'no source' && this.compiler === 'found' && tried?.key !== this.key(figure, tried?.inputs ?? [], listing)) this.stale.add(name);
       }
     });
     this.pump();

@@ -1,4 +1,4 @@
-import { constants, copyFileSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, type Stats } from 'node:fs';
+import { closeSync, constants, copyFileSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type Stats } from 'node:fs';
 import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
@@ -64,6 +64,27 @@ export function renameRetriedSync(from: string, to: string, tries = 21): void {
       if (attempt + 1 >= tries || !RETRY.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
       Atomics.wait(wait, 0, 0, 10 * (attempt + 1));
     }
+  }
+}
+
+const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+
+export function readOwnFile(file: string): string {
+  const fd = openSync(file, constants.O_RDONLY | NO_FOLLOW);
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${file} is not a file`), { code: 'EISDIR' });
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function appendOwnFile(file: string, data: string): void {
+  const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | NO_FOLLOW, 0o644);
+  try {
+    writeSync(fd, data);
+  } finally {
+    closeSync(fd);
   }
 }
 

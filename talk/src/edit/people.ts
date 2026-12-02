@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import type { Authority } from '../session/authority.ts';
 import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type Role, type WriteError } from '../session/protocol.ts';
-import { renameRetried, renameRetriedSync } from './disk.ts';
+import { readOwnFile, renameRetried, renameRetriedSync } from './disk.ts';
 
 const HOLD = Number(process.env.SLIDES_POLL_HOLD_MS) || 25_000;
 const GAP = 100;
@@ -45,7 +45,7 @@ const newId = () => randomBytes(16).toString('base64url');
 
 function readPeople(file: string): PersonRecord[] {
   try {
-    const value = JSON.parse(readFileSync(file, 'utf8'));
+    const value = JSON.parse(readOwnFile(file));
     if (!Array.isArray(value)) return [];
     return value.filter(
       (r) => r && isPersonId(r.person) && cleanPersonName(r.name) && Number.isInteger(r.color) && r.color >= 0 && r.color < COLORS.length && Number.isFinite(r.first) && Number.isFinite(r.last),

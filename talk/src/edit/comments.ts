@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkAnchors, checkOf, moveAnchors, slideAnchorAt, startTagAt, type Anchored, type Check, type Kept, type Moved } from '../session/anchor.ts';
@@ -20,7 +20,7 @@ import {
   type CommentsEvent,
 } from '../session/protocol.ts';
 import { slidesOf, type Slide } from '../session/slides.ts';
-import { renameRetriedSync, setAsideSync } from './disk.ts';
+import { readOwnFile, renameRetriedSync, setAsideSync } from './disk.ts';
 import { RELAY_BODY } from './relay.ts';
 
 export type CommentsOptions = {
@@ -445,7 +445,7 @@ export class Comments {
   private load(): { sum: string } | null {
     let data: unknown;
     try {
-      data = JSON.parse(readFileSync(this.file, 'utf8'));
+      data = JSON.parse(readOwnFile(this.file));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       return this.unreadable();

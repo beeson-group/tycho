@@ -35,7 +35,7 @@ export type FigureState = {
   errors: Record<string, FigureError[]>;
   compiled: Record<string, number>;
   uncompiled: number;
-  compiler: 'found' | 'missing';
+  compiler: 'found' | 'missing' | 'unsupported';
 };
 
 export type HelloAnswer = {

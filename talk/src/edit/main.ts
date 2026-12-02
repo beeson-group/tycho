@@ -16,6 +16,7 @@ export { changes } from '../editor/merge.ts';
 export { tokenize } from '../editor/tokens.ts';
 export { cleanName, start } from './command.ts';
 export { openProject, readProjectMeta } from './project.ts';
+export { externalUrlsOf } from './single.ts';
 export type { Caller, CloseOptions, ProjectKind, ProjectLimits, ProjectMeta, ProjectOptions, ProjectSession } from './project.ts';
 export { personIdOf } from './people.ts';
 export { decode, Disk } from './disk.ts';

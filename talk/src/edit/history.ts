@@ -1,11 +1,11 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, statSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { Authority } from '../session/authority.ts';
 import { apply, applyEach, byWords, diff, unsliced } from '../session/patch.ts';
 import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo } from '../session/protocol.ts';
 import { slideChanges, slidesOf, type Slide } from '../session/slides.ts';
-import { AUTHOR, setAsideSync, renameRetriedSync } from './disk.ts';
+import { appendOwnFile, AUTHOR, readOwnFile, setAsideSync, renameRetriedSync } from './disk.ts';
 
 export type HistoryOptions = {
   quiet?: number;
@@ -436,7 +436,7 @@ export class History {
     const aside = this.asides.find((a) => a.id === id);
     if (!aside) return null;
     try {
-      return readFileSync(join(this.asideDir, asideName(aside)), 'utf8');
+      return readOwnFile(join(this.asideDir, asideName(aside)));
     } catch {
       return null;
     }
@@ -572,7 +572,7 @@ export class History {
     }
     const data = `${JSON.stringify(line)}\n`;
     try {
-      appendFileSync(this.file, data);
+      appendOwnFile(this.file, data);
       this.bytes += Buffer.byteLength(data);
     } catch (e) {
       this.log(`could not write ${this.file}: ${(e as Error).message}`);
@@ -628,7 +628,7 @@ export class History {
   private load(): string[] | null {
     let content: string;
     try {
-      content = readFileSync(this.file, 'utf8');
+      content = readOwnFile(this.file);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;
@@ -670,7 +670,7 @@ export class History {
     }
     if (good > content.length) {
       try {
-        appendFileSync(this.file, '\n');
+        appendOwnFile(this.file, '\n');
       } catch {
         this.broken = true;
       }
@@ -716,7 +716,8 @@ export class History {
       if (!m) continue;
       this.asides.push({ id: m[2], time: Number(m[1]), author: m[3] });
       try {
-        this.asideSizes.set(m[2], statSync(join(this.asideDir, name)).size);
+        const info = lstatSync(join(this.asideDir, name));
+        if (info.isFile()) this.asideSizes.set(m[2], info.size);
       } catch {}
     }
     this.asides.sort((a, b) => a.time - b.time);

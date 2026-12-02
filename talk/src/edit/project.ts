@@ -1,20 +1,21 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
-import { Disk, readText, renameRetried } from './disk.ts';
+import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
+import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { History, type HistoryOptions } from './history.ts';
-import { error, fileInside, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
 import { RELAY_BODY } from './relay.ts';
-import { Single, singleOf, SingleTooLarge } from './single.ts';
+import { externalOf, Single, singleOf, SingleTooLarge } from './single.ts';
 import { deriveTex, TexWriter } from './tex.ts';
 import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
 
@@ -25,7 +26,7 @@ const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
-const SHOWN_FOLDERS = new Set(['theme', 'brand', 'styles', 'media']);
+const SHOWN_FOLDERS = new Set(['theme', 'brand', 'styles', 'media', 'demo']);
 const SHOWN_FIGURES = /\.(js|svg|png|jpe?g|webp|avif|gif|pdf|json|csv)$/i;
 const MANAGED_EXCLUDED = ['project.json'];
 const MB = 1024 * 1024;
@@ -129,7 +130,7 @@ export function cleanStem(raw: string, fallback: string): string {
 
 export function readProjectMeta(root: string): ProjectMeta | null {
   try {
-    const raw = JSON.parse(readFileSync(join(root, 'project.json'), 'utf8'));
+    const raw = JSON.parse(readOwnFile(join(root, 'project.json')));
     if (!raw || typeof raw !== 'object') return null;
     const kind: ProjectKind = raw.kind === 'poster' ? 'poster' : 'talk';
     const themeVersion = typeof raw.themeVersion === 'string' && raw.themeVersion.trim() ? raw.themeVersion.trim() : '';
@@ -251,7 +252,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   };
   const ZIP_PIECE = 2 * 1024 * 1024;
   const sessionDir = join(root, '.session');
-  if (managed && (isLink(sessionDir) || isLink(join(root, 'index.html')))) throw new Error('index.html or .session is a link, which a managed project does not follow');
+  if (managed && [sessionDir, join(sessionDir, 'aside'), join(root, 'index.html')].some(isLink)) throw new Error('index.html, .session, or .session/aside is a link, which a managed project does not follow');
   mkdirSync(sessionDir, { recursive: true });
   try {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
@@ -349,7 +350,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const zipsFull = (bytes: number) => {
     let held = building;
     for (const z of zips.values()) held += z.zip.held;
-    return held > 0 && held + bytes > limits.zipHeld;
+    return held + bytes > limits.zipHeld;
   };
 
   const clientFor = (token: unknown, caller?: Caller): string | null => {
@@ -393,7 +394,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (!zip || zipsFull(zip.held)) return error(503, 'The edit command is busy with other downloads of the talk folder. Try again in a minute.');
       const id = randomBytes(8).toString('hex');
       zips.set(client, { id, zip, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
-      return json(200, { id, size: zip.size, name: `${zipName}.zip` });
+      return json(200, { id, size: zip.size, name: `${zipName}.zip`, external: await externalOf(root, deck.html, overlays) });
     }
     if (route === 'single') {
       if (request.method !== 'POST') return error(405, 'POST');
@@ -507,7 +508,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (route === 'preview') {
       const box = boxOf(body.box);
       if (typeof body.name !== 'string' || !FIGURE_NAME.test(body.name) || typeof body.source !== 'string' || !box) return error(400, 'name, source, or box is not valid');
-      if (figures.state().compiler === 'missing') return error(503, 'latex or dvisvgm is not found on the host machine');
+      const compiler = figures.state().compiler;
+      if (compiler === 'missing') return error(503, 'latex or dvisvgm is not found on the host machine');
+      if (compiler === 'unsupported') return error(503, UNCONFINED);
       return json(200, await figures.preview(client, body.name, body.source, box));
     }
     const textBody = route === 'data' ? body.text : body.source;
@@ -607,8 +610,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     return oneAtATime(async () => {
       let file = join(root, name);
+      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `${name} is not a file of the talk folder`);
       const real = await realpath(file).catch(() => null);
-      if (real !== null && !real.startsWith(root + sep)) return error(403, `${name} is a link out of the talk folder`);
+      if (real !== null && (!real.startsWith(root + sep) || relative(root, real).split(sep).some(hiddenSegment))) return error(403, `${name} is a link out of the talk folder`);
       file = real ?? file;
       const current = await readFile(file, 'utf8').catch((e) => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
@@ -841,6 +845,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (managed && caller?.role === 'show' && !shownToShowLink(segments)) return error(404, 'not found');
     const file = await fileInside(root, segments, overlays);
     if (!file) return error(404, 'not found');
+    if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToShowLink(relative(root, file).split(sep))) return error(404, 'not found');
     return serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
   }
 

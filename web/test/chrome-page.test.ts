@@ -224,12 +224,17 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         const chev = s.parentElement.querySelector(':scope > .i-chevronRight');
         return { label: s.getAttribute('aria-label'), appearance: getComputedStyle(s).appearance, chevron: chev !== null, turn: getComputedStyle(chev).transform };
       }))()`);
-    expect(selects.map((s) => s.label)).toEqual(['frame', 'frame', 'Playback speed', 'Size', 'Frame rate', 'Loops']);
+    expect(selects.map((s) => s.label)).toEqual(['frame', 'Camera', 'frame', 'Camera', 'Playback speed', 'Size', 'Frame rate', 'Loops']);
     for (const s of selects) expect([s.label, s.appearance, s.chevron, s.turn]).toEqual([s.label, 'none', true, 'none']);
     // headless Chrome does not open the picker of a select, hence the test reads that Chrome kept the rules of an open select
     const rules = await chrome.evaluate<string[]>(`[...v.shadowRoot.adoptedStyleSheets, ...v.shadowRoot.styleSheets]
       .flatMap((sheet) => [...sheet.cssRules]).map((r) => r.selectorText ?? '').filter((t) => t.includes(':open'))`);
-    expect(rules).toEqual(['.sel:has(select:open) > .chev', '.handle .caret:has(select:open)', '.handle .caret:has(select:open) svg']);
+    expect(rules).toEqual([
+      '.sel:has(select:open) > .chev',
+      '.handle .caret:has(select:open)',
+      '.handle .caret:has(select:open) svg',
+      '.pheader .cam:has(select:open) .chev',
+    ]);
   }, 30000);
 
   it('keep the text of a compact select in a panel header clear of its chevron', async () => {

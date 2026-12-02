@@ -18,7 +18,7 @@ import {
   type LayerEnv,
 } from './layers.js';
 import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
-import { checkState, displayFrame, referenceMember, layerVisible, oneSet, type PanelScope } from './resolve.js';
+import { cameraName, checkState, displayFrame, referenceMember, layerVisible, oneSet, shownCamera, type PanelScope } from './resolve.js';
 import { INDEX_CHANNEL } from '../scene.js';
 import { SetCache } from './sets.js';
 import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './types.js';
@@ -82,7 +82,9 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
       }
     }
     const result: PanelResult = { frame: display, layers };
-    if (declared.camera?.kind === '2d' && declared.camera.keyframes !== undefined) result.camera = cameraAt(env, declared, sets, reference);
+    // a camera that was chosen with the camera switch does not have keyframes (rule `camera-switch`)
+    if (declared.camera?.kind === '2d' && declared.camera.keyframes !== undefined && shownCamera(declared, panel!) === cameraName(declared.camera))
+      result.camera = cameraAt(env, declared, sets, reference);
     panels[pid] = result;
   }
   return { panels };

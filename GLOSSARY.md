@@ -18,6 +18,12 @@ Avoid "canvas" and "whiteboard".
 
 The part of a family that is told apart by a symmetry or a resonance, such as the northern and the southern halo orbits, or the periapsis and the apoapsis branch of a Broucke family.
 
+## Camera switch
+
+The control in the header of a panel that names the camera of the panel and lists the cameras that the panel can show, i.e. a 3d camera and the planes xy, xz, and yz of the display frame. The camera that is chosen is kept in the state of the page for this shown panel. A declared panel can leave the camera switch out.
+
+Avoid "view switch", "projection switch", and "2d/3d toggle".
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.

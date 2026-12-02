@@ -11,6 +11,8 @@ from ._complex import conformal_exp, eval_rational_s, eval_rational_z, impulse_i
 from .container import Container
 
 INDEX = "@index"
+# the names of the cameras of the camera switch (rule `camera-switch`)
+CAMERA_NAMES = ("3d", "xy", "xz", "yz")
 
 
 class EvaluationError(ValueError):
@@ -552,6 +554,11 @@ class _Evaluator:
                     raise EvaluationError(f"points-2d: input {iid!r} has invalid max_points {max_p!r}")
                 if not _fits_input(spec, spec["default"]):
                     raise EvaluationError(f"points-2d: input {iid!r} default does not fit point bounds")
+        # every declared panel is checked, also one that the state does not show
+        for pid, panel in document["panels"].items() if isinstance(document["panels"], Mapping) else ():
+            switch = panel.get("camera_switch", True) if isinstance(panel, Mapping) else True
+            if not isinstance(switch, bool):
+                raise EvaluationError(f"camera-switch: the camera_switch of panel {pid!r} is {switch!r}, not true or false")
         self._sets: dict[str, SetData] = {}
 
     def set_data(self, sid: str) -> SetData:
@@ -604,6 +611,16 @@ class _Evaluator:
             if not isinstance(shown, Mapping) or "panel" not in shown:
                 raise EvaluationError(f"state: shown panel {sid!r} does not name a declared panel")
             held(shown.get("inputs"), f"shown panel {sid!r}")
+            declared = self.doc["panels"].get(shown["panel"]) if isinstance(shown["panel"], str) else None
+            switch = declared.get("camera_switch", True) if isinstance(declared, Mapping) else True
+            if "camera" not in shown:
+                continue
+            if shown["camera"] not in CAMERA_NAMES:
+                raise EvaluationError(f"state: the camera of shown panel {sid!r} is {shown['camera']!r}, not 3d, xy, xz, or yz")
+            if not switch:
+                raise EvaluationError(
+                    f"state: shown panel {sid!r} has the camera {shown['camera']!r}, but its declared panel leaves the camera switch out"
+                )
 
         shown = _leaves(state["layout"])
         if sorted(shown) != sorted(state["panels"]):
@@ -826,7 +843,9 @@ class _Panel:
                 layers.append({"kind": kind})
         out: dict[str, Any] = {"frame": frame, "layers": layers}
         camera = self.declared.get("camera") or {"kind": "2d"}
-        if isinstance(camera, Mapping) and camera.get("kind", "2d") == "2d" and "keyframes" in camera:
+        keyed = isinstance(camera, Mapping) and camera.get("kind", "2d") == "2d" and "keyframes" in camera
+        # a camera that was chosen with the camera switch does not have keyframes (rule `camera-switch`)
+        if keyed and self.shown.get("camera", camera.get("plane", "xy")) == camera.get("plane", "xy"):
             out["camera"] = self.camera(camera)
         return out
 

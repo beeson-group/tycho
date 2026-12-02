@@ -32,12 +32,16 @@ with the larger ``vz`` is kept.
 Mirror images: the southern halo, butterfly, and dragonfly branches are reflected in the xy plane.
 The families of L5 are reflected in the xz plane with time reversed.
 A branch is computed from its partner when their JPL members match under reflection within the mirror tolerances.
+Every orbit of the families reflected in the xy plane is its own mirror image in the xz plane, with time reversed.
+A southern branch is also computed from its partner when its JPL members match the partner reflected in the xz plane within ``MIRROR``.
+Its JPL members are then the northern orbits, as in JPL's answer for the southern L1 halo family of Saturn-Titan.
 The added members and end reasons of a mirrored branch are those of its partner.
 
-Bifurcations: the bifurcations of every branch, and the families born at each, are computed from all its members with
-``bifurcations.py``, whose docstring describes how. They are written into the entry of the branch in the meta, as ``bifurcations``.
+Bifurcations: the bifurcations and collisions of every branch, and the families born at each bifurcation, are computed from all its
+members with ``bifurcations.py``, whose docstring describes how.
+They are written into the entry of the branch in the meta, as ``bifurcations``.
 The place ``at`` of a bifurcation is a fractional index among all members of the branch.
-The script runs the integrations in a pool of processes. For the whole catalog, they take about 9 minutes on a laptop with 18 cores.
+The script runs the integrations in a pool of processes. For the whole catalog, they take about 25 minutes on a laptop with 18 cores.
 
 Layout: every stored branch has a key ``<system>/<family>[/L<n>][/<branch>]``. Its members are stored in the order of continuation
 in the arrays ``<key>/state`` (float64, n by 6, in the nondimensional rotating frame), ``<key>/period``, ``<key>/jacobi``, and
@@ -430,11 +434,18 @@ def find_bifurcations(branches: dict[str, dict], systems: dict[str, dict], map: 
             source = branches[branch.get("mirror_of", key)]
             rows = source["rows"]
             state = mirror(rows[:, :6], branch["mirror"]) if "mirror_of" in branch else rows[:, :6]
-            members[key] = {"state": state, "period": rows[:, 7], "jacobi": rows[:, 6], "stability": rows[:, 8], "pieces": source["pieces"]}
+            members[key] = {
+                "state": state,
+                "period": rows[:, 7],
+                "jacobi": rows[:, 6],
+                "stability": rows[:, 8],
+                "pieces": source["pieces"],
+                "planar": branch["family"] in PLANAR_FAMILIES,
+            }
             if "mirror_of" in branch:
                 mirrors[key] = branch["mirror_of"]
         of_system = bifurcations.find(members, system["mass_ratio"], mirrors, map)
-        print(f"{system['id']:32} {sum(len(b) for b in of_system.values()):6d} bifurcations", flush=True)
+        print(f"{system['id']:32} {sum(len(b) for b in of_system.values()):6d} bifurcations and collisions", flush=True)
         found.update(of_system)
     return found
 
@@ -474,7 +485,10 @@ def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
             continue
         states, stability = mirror_difference(branch, partner, plane)
         print(f"{branch['key']:32} mirror of {partner['key']}: {states:.2e} in the state, {stability:.2e} in the stability", flush=True)
-        if states <= MIRROR and stability <= MIRROR_STABILITY:
+        copy = plane == "z" and mirror_difference(branch, partner, "y")[0] <= MIRROR
+        if copy:
+            print(f"{branch['key']:32} holds the orbits of {partner['key']}, and it is computed as their mirror image", flush=True)
+        if copy or (states <= MIRROR and stability <= MIRROR_STABILITY):
             branch.update(mirror_of=partner["key"], mirror=plane, mirror_difference=[states, stability])
 
     for branch in branches.values():

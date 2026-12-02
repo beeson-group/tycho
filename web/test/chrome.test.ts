@@ -554,7 +554,10 @@ describe('the chrome under a DOM stand-in', () => {
       ]);
       for (const s of byTag(root, 'select')) {
         const holder = s.parentNode!;
-        expect(holder.classList.contains('sel') || holder.classList.contains('caret'), s.getAttribute('aria-label') ?? '').toBe(true);
+        expect(
+          ['sel', 'caret', 'cam'].some((c) => holder.classList.contains(c)),
+          s.getAttribute('aria-label') ?? '',
+        ).toBe(true);
         expect(byClass(holder, 'i-chevronRight')).toHaveLength(1);
       }
       expect([disclose.textContent, disclose.getAttribute('aria-expanded'), disclose.getAttribute('aria-controls'), bar.id, bar.hidden]).toEqual([

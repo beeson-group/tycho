@@ -332,6 +332,14 @@ The `reveal` of a `trajectories` layer selects the part of each trajectory that 
 The rules for declared panels and layers follow.
 
 - `panel`. A reader rejects a declared panel that lacks `frame`, `reference`, or `layers`, a reference that lacks `sets` or `member`, a display frame that is not declared, a camera `plane` other than `xy`, `xz`, or `yz`, a `reveal` other than `none`, `grow`, or `trail`, and a trail whose fraction is missing or outside `(0, 1]`.
+- `camera-switch`. With the camera switch in the header of a shown panel, the person at the page chooses the camera of this shown panel.
+  The choices are `3d`, a `3d` camera, and `xy`, `xz`, and `yz`, a `2d` camera of this plane of the display frame.
+  The choice is kept in the state, as the `camera` of the shown panel (section 2.8).
+  The name of a declared camera is `3d` for a `3d` camera, and its plane for a `2d` camera.
+  A shown panel shows its declared camera when its `camera` is absent or is the name of the declared camera.
+  With any other `camera`, the shown panel shows a camera of the chosen name that does not have keyframes, hence rule `camera-keyframes` does not give it a window.
+  A declared panel with `"camera_switch": false` leaves the switch out, e.g. for data that have only two dimensions, and each of its shown panels shows the declared camera.
+  A reader rejects a `camera_switch` that is not a boolean, also on a declared panel that the state does not show.
 - `polyline`. A polyline is a sequence of points joined by straight segments.
   The polyline between the fractions along `u_a <= u_b` on one trajectory, in one revolution, consists of the point at `u_a` (interpolated by rule `segment`), every stored sample `i` with `u_a < u_i < u_b`, and the point at `u_b`.
   When `u_a = u_b`, the polyline is the point at `u_a` alone.
@@ -451,10 +459,10 @@ A shown panel is a panel on the page, and each shown panel shows one declared pa
 The state is
 
 ```json
-{"inputs": {id: value}, "clock": {"channel": name}, "panels": {shown id: {"panel": declared id, "inputs": {id: value}}}, "layout": node}
+{"inputs": {id: value}, "clock": {"channel": name}, "panels": {shown id: {"panel": declared id, "inputs": {id: value}, "camera": name}}, "layout": node}
 ```
 
-where `inputs` holds the values of the shared inputs, `clock` names the clock channel, `panels` maps each shown panel to its declared panel and its values of the per-panel inputs, and `layout` is a tree of nodes whose leaves are the shown panels.
+where `inputs` holds the values of the shared inputs, `clock` names the clock channel, `panels` maps each shown panel to its declared panel, its values of the per-panel inputs, and the camera that was chosen for it (rule `camera-switch`), and `layout` is a tree of nodes whose leaves are the shown panels.
 The layout order is the order of the leaves of this tree, the side `a` of a split before its side `b`.
 The starting state is carried in `scene.tys` as `initial`.
 
@@ -462,12 +470,14 @@ A reader that restores a stored state keys it on a hash of `scene.tys`, so that 
 It drops a shown panel whose declared panel the scene does not declare or whose id is not an identifier (rule `identifier`), together with the panel's layout leaf.
 It also drops a shown panel that the layout does not hold, a layout leaf that does not refer to a shown panel, and a repeated leaf.
 It drops a value that does not fit its input or does not belong to any input, a panel's value of a shared input, and a shared value of a per-panel input.
+It drops a `camera` that is not one of `3d`, `xy`, `xz`, and `yz`, and the `camera` of a shown panel whose declared panel leaves the camera switch out.
 It replaces a split ratio outside `(0, 1)` by one half, and drops invalid keyframes of a split.
 The reader falls back to `initial` when the repaired state does not have any shown panel, when the clock channel is unknown, or when the stored data is not a state at all.
 
 The rule for the state follows.
 
 - `state`. A state is valid when every shown panel names a declared panel, the layout holds every shown panel of the state once and does not repeat any, the clock channel is one of `clock.channels`, and every value fits its input (section 2.5).
+  The `camera` of a shown panel, when it is given, is one of `3d`, `xy`, `xz`, and `yz`, and it is given only for a declared panel that offers the camera switch (rule `camera-switch`).
   Input ids that the scene does not declare are ignored.
   The checks of a reader and its evaluator take a valid state, and they reject any other state under rule `state`, rule `clock`, or rule `input`.
 
@@ -644,7 +654,7 @@ All positions have three components and are float64.
 ]}}}
 ```
 
-A shown panel whose camera has keyframes (rule `camera-keyframes`) also has the key `camera`, `{"center": [a, b], "width": w, "height": h}`, the window at the frame index, with `height` `null` unless the keyframes give it, or `null` when the camera does not have a window then.
+A shown panel that shows a declared `2d` camera with keyframes (rules `camera-keyframes` and `camera-switch`) also has the key `camera`, `{"center": [a, b], "width": w, "height": h}`, the window at the frame index, with `height` `null` unless the keyframes give it, or `null` when the camera does not have a window then.
 A label layer (rule `label`) gives `{"kind": "label", "position": [x, y, z]}`, the position of its anchor in the display frame or `null`.
 A points layer (rule `points`) gives `{"kind": "points", "set": id, "members": [{"index": 3, "points": [[x, y, z], ...]}]}`, the given samples of each member, with `set` `null` and `members` empty when its set query does not match any set.
 A morph layer (rule `morph`) gives `{"kind": "morph", "alpha": alpha, "items": [...]}` with each visible line as `{"kind": "line", "points": [[x, y, 0], ...]}` and each visible region as `{"kind": "region", "grid": [nu, nv], "points": [[x, y, 0], ...]}`.
@@ -686,7 +696,7 @@ The features of version 0.6 are the following.
 - `controls.action` is the `action` control (rule `action-control`).
 
 Several keys are not features, since a reader that ignores one of them still draws every trajectory, only at another scale, from another side, at another pace, or at another opacity.
-They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin and the opacity of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.
+They are the `aspect` of a `2d` camera, the `fit` of a `trajectories` layer, the `stretch` and the `auto_rotate` of a `3d` camera, the `seconds` and the `end` of the clock, the keyframed values of opacity, of a marker's size, and of a split's ratio, the parts of rule `timeline-parts`, the `steps` (rule `steps`), the markers, glows, dashes, fills, and threshold colors of a `trajectories` layer, the color of the marker of a `points` layer, the box of an axes layer, the margin, the opacity, and the `camera_switch` of a declared panel, the image of a body, the font and the gutter of the theme, the `color` and `show_range` keys of controls, the `roc_status` readout part, and the overlays.
 
 The following features do not exist yet.
 They are reserved here so that they can be listed in `requires` once they exist.

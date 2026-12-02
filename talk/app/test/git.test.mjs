@@ -354,6 +354,88 @@ test('links to GitHub are checked against the account, and only the git routes c
   assert.deepEqual(await srv.store.listScheduledBackups(), []);
 });
 
+test('a project keeps its history on a relink, and a branch with unrelated history is refused with a pointer to a new project', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-unrelated-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [first, other, empty] = ['first.git', 'other.git', 'empty.git'].map((name) => join(root, name));
+  for (const bare of [first, other, empty]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const talk = join(root, 'talk');
+  execFileSync('git', ['init', '-q', '-b', 'main', talk]);
+  writeFileSync(join(talk, 'index.html'), '<!doctype html>\n<html><body><div class="reveal"><div class="slides"><section><h2>Other talk</h2></section></div></div></body></html>\n');
+  git(talk, 'add', '-A');
+  git(talk, 'commit', '-q', '-m', 'Other talk');
+  git(talk, 'push', '-q', other, 'main');
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const status = async (base) => (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: alice.cookie } })).json();
+  const refused = async (res) => {
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /unrelated.*new project/);
+  };
+
+  const project = await newProject(srv, alice, 'Relinked');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: first })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+  await refused(await post(srv, alice.cookie, `${base}/git/link`, { repo: other }));
+  assert.equal(git(dir, 'remote', 'get-url', 'origin'), first);
+  const kept = await status(base);
+  assert.deepEqual([kept.githubRepo, kept.status.ahead, kept.status.behind], [first, 0, 0]);
+
+  const unlinked = await newProject(srv, alice, 'Linked late');
+  const unlinkedBase = `/api/projects/${unlinked.id}`;
+  assert.equal((await (await post(srv, alice.cookie, `${unlinkedBase}/git/commit`, { message: 'Local only' })).json()).commit.committed, true);
+  await refused(await post(srv, alice.cookie, `${unlinkedBase}/git/link`, { repo: other }));
+  assert.equal(git(srv.pool.projectDir(unlinked.id), 'remote'), '');
+  assert.equal((await status(unlinkedBase)).githubRepo, null);
+
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: empty })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Relinked', sync: true })).json()).pushed, true);
+  assert.match(execFileSync('git', ['--git-dir', empty, 'log', '--format=%s', 'main'], { encoding: 'utf8' }), /^Init$/m);
+
+  git(talk, 'push', '-q', '-f', empty, 'main');
+  await refused(await post(srv, alice.cookie, `${base}/git/pull`));
+  await refused(await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Sync', sync: true }));
+});
+
+test('a link or unlink that cannot be saved keeps the earlier link working', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-bind-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [bare, other] = ['remote.git', 'other.git'].map((name) => join(root, name));
+  for (const repo of [bare, other]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', repo]);
+  const { srv } = await gitServer(t, join(root, 'data'));
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const project = await newProject(srv, alice, 'Bound');
+  const base = `/api/projects/${project.id}`;
+  const dir = srv.pool.projectDir(project.id);
+  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
+  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+  const kept = async () => {
+    assert.equal(git(dir, 'remote', 'get-url', 'origin'), bare);
+    const body = await (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: alice.cookie } })).json();
+    assert.deepEqual([body.githubRepo, body.status.ahead], [bare, 0]);
+  };
+
+  const setGitBinding = srv.store.setGitBinding;
+  srv.store.setGitBinding = async () => {
+    throw new Error('the store is down');
+  };
+  t.after(() => (srv.store.setGitBinding = setGitBinding));
+  assert.notEqual((await post(srv, alice.cookie, `${base}/git/link`, { repo: other })).status, 200);
+  await kept();
+  assert.notEqual((await post(srv, alice.cookie, `${base}/git/unlink`)).status, 200);
+  await kept();
+  srv.store.setGitBinding = setGitBinding;
+
+  writeFileSync(join(dir, '.git', 'config.lock'), '');
+  const locked = await post(srv, alice.cookie, `${base}/git/unlink`);
+  rmSync(join(dir, '.git', 'config.lock'));
+  assert.notEqual(locked.status, 200);
+  await kept();
+  assert.equal((await post(srv, alice.cookie, `${base}/git/push`)).status, 200);
+});
+
 test('pulls refuse links, submodules, and reserved folders, and fetch failures are reported', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-pull-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -293,21 +293,65 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
   } else {
     await runGit(dir, ['remote', 'add', 'origin', url]);
   }
+  const head = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+    (r) => r.stdout.trim(),
+    () => '',
+  );
+  if (head && (await gitFetch(dir, config, repo, safeBranch).catch(() => false)) && !(await related(dir, head, `refs/remotes/origin/${safeBranch}`))) {
+    throw unrelatedHistory(safeBranch);
+  }
   return { repo: repo.trim(), branch: safeBranch };
 }
 
-async function dropRemoteRefs(dir: string): Promise<void> {
-  const refs = await runGit(dir, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin']).then(
+const unrelatedHistory = (branch: string) =>
+  new GitError(`the history of branch ${branch} is unrelated to the history of this project, create a new project and pull the branch into it`, 409);
+
+const related = (dir: string, a: string, b: string): Promise<boolean> =>
+  runGit(dir, ['merge-base', a, b]).then(
+    () => true,
+    () => false,
+  );
+
+const remoteRefs = (dir: string, format: string): Promise<string[]> =>
+  runGit(dir, ['for-each-ref', `--format=${format}`, 'refs/remotes/origin']).then(
     (r) => r.stdout.split(/\r?\n/).filter(Boolean),
     () => [] as string[],
   );
-  for (const ref of refs) await runGit(dir, ['update-ref', '-d', ref]).catch(() => {});
+
+async function dropRemoteRefs(dir: string): Promise<void> {
+  for (const ref of await remoteRefs(dir, '%(refname)')) await runGit(dir, ['update-ref', '-d', ref]).catch(() => {});
 }
 
 export async function unlinkGitRepo(dir: string): Promise<void> {
   if (!existsSync(join(dir, '.git'))) return;
-  await runGit(dir, ['remote', 'remove', 'origin']).catch(() => {});
+  await runGit(dir, ['remote', 'remove', 'origin']).catch((e) => {
+    if (exitCode(e) !== 2) throw e;
+  });
   await dropRemoteRefs(dir);
+}
+
+const originUrl = (dir: string): Promise<string | null> =>
+  runGit(dir, ['remote', 'get-url', 'origin']).then(
+    (r) => r.stdout.trim(),
+    () => null,
+  );
+
+export async function withRemoteRollback<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const git = existsSync(join(dir, '.git'));
+  const url = git ? await originUrl(dir) : null;
+  const refs = git ? await remoteRefs(dir, '%(refname) %(objectname)') : [];
+  try {
+    return await work();
+  } catch (e) {
+    await (async () => {
+      if (!existsSync(join(dir, '.git'))) return;
+      const now = await originUrl(dir);
+      if (now !== url) await runGit(dir, url === null ? ['remote', 'remove', 'origin'] : ['remote', now === null ? 'add' : 'set-url', 'origin', url]);
+      await dropRemoteRefs(dir);
+      for (const ref of refs) await runGit(dir, ['update-ref', ...ref.split(' ')]);
+    })().catch(() => {});
+    throw e;
+  }
 }
 
 export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<GitStatusInfo> {
@@ -719,7 +763,7 @@ export async function gitPullSafe(
         const res = await runGit(dir, ['merge-tree', '--write-tree', headSha, remoteSha], env);
         mergedTree = res.stdout.split(/\r?\n/)[0].trim();
       } catch (e) {
-        if (exitCode(e) !== 1) throw e;
+        if (exitCode(e) !== 1) throw (await related(dir, headSha, remoteSha)) ? e : unrelatedHistory(safeBranch);
       }
       if (!mergedTree) {
         const saved = await saveConflict(dir, headSha, env);

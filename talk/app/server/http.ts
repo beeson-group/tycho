@@ -40,7 +40,7 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -893,17 +893,22 @@ export async function startAppServer(
           canManage,
           async ({ project: current }) => {
             if (!repo) {
-              await unlinkGitRepo(dir);
-              await store.setGitBinding(current.id, { repo: null, branch: 'main', minutes: 0 });
+              await withRemoteRollback(dir, async () => {
+                await unlinkGitRepo(dir);
+                await store.setGitBinding(current.id, { repo: null, branch: 'main', minutes: 0 });
+              });
               writeJson(res, 200, { githubRepo: null, githubBranch: 'main', autoBackupMinutes: 0, status: await gitStatus(dir, 'main') });
               return;
             }
             const parsed = validateRepoInput(repo, config.allowLocalGitRemotes);
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
-            const linked = await linkGitRepo(dir, config, parsed.normalized, branch);
             const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : 0);
-            await store.setGitBinding(current.id, { repo: linked.repo, branch: linked.branch, minutes: autoBackupMinutes });
+            const linked = await withRemoteRollback(dir, async () => {
+              const done = await linkGitRepo(dir, config, parsed.normalized, branch);
+              await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
+              return done;
+            });
             writeJson(res, 200, { githubRepo: linked.repo, githubBranch: linked.branch, autoBackupMinutes, status: await gitStatus(dir, linked.branch) });
           },
           [403, 'owner permission required to link a repository'],

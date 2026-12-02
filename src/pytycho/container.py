@@ -45,14 +45,11 @@ DTYPES = {
 
 RAW = "raw"
 ENCODED = "shuffle-delta-deflate"
-#: The keys of an array under each encoding (rule `array-keys`).
 ARRAY_KEYS = {
     RAW: {"dtype", "shape", "encoding", "offset", "length"},
     ENCODED: {"dtype", "shape", "encoding", "chunk_rows", "chunks"},
 }
-#: The target size in raw bytes of one chunk of an encoded array, from which the writer derives the default ``chunk_rows``.
 CHUNK_BYTES = 1 << 20
-#: The zlib compression level of the writer. Any level decodes the same.
 LEVEL = 6
 
 
@@ -104,22 +101,19 @@ def stored_array(array: Any, dtype: str | None = None) -> np.ndarray:
 
 
 def _bits(stored: np.ndarray) -> np.ndarray:
-    """The bit patterns of a stored array as unsigned little-endian integers, one row per row of the array."""
     rows = stored.shape[0]
     width = int(np.prod(stored.shape[1:], dtype=np.int64))
     return stored.reshape(rows, width).view(f"<u{stored.dtype.itemsize}")
 
 
 def _encode_chunk(bits: np.ndarray) -> bytes:
-    """One chunk of a shuffle-delta-deflate array (rule `shuffle-delta-deflate`), from its rows of bit patterns."""
     delta = bits.copy()
-    np.subtract(bits[1:], bits[:-1], out=delta[1:])  # the subtraction wraps around, since the integers are unsigned
+    np.subtract(bits[1:], bits[:-1], out=delta[1:])
     shuffled = delta.reshape(-1).view(np.uint8).reshape(-1, bits.dtype.itemsize).T
     return zlib.compress(shuffled.tobytes(), LEVEL)
 
 
 def _decode_chunk(chunk: bytes | memoryview, rows: int, width: int, out: np.ndarray, where: str) -> None:
-    """Decodes one chunk of ``rows`` rows of ``width`` elements into ``out``, its rows of bit patterns (rule `shuffle-delta-deflate`)."""
     size = out.dtype.itemsize
     expected = rows * width * size
     inflater = zlib.decompressobj()
@@ -137,7 +131,7 @@ def _decode_chunk(chunk: bytes | memoryview, rows: int, width: int, out: np.ndar
         raise ContainerError(f"shuffle-delta-deflate: {where} inflates to {len(raw)} bytes, not the {expected} of its rows")
     planes = np.frombuffer(raw, np.uint8).reshape(size, rows * width)
     delta = np.ascontiguousarray(planes.T).view(out.dtype).reshape(rows, width)
-    np.cumsum(delta, axis=0, dtype=out.dtype, out=out)  # the integers are unsigned, hence the cumulative sum wraps around
+    np.cumsum(delta, axis=0, dtype=out.dtype, out=out)
 
 
 class ContainerWriter:
@@ -201,7 +195,6 @@ class ContainerWriter:
             data = b"".join(chunks)
         self._arrays[name] = record
         if stored.dtype.name != given:
-            # record the cast that the writer made, so that a reader can tell a float32 store from float32 data
             self.meta.setdefault("casts", {})[name] = given
         padded = data + b"\0" * _pad(len(data))
         self._parts.append(padded)

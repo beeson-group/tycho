@@ -1,5 +1,3 @@
-"""The data container and its rules `array-dtype` to `shuffle-delta-deflate`."""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,6 @@ from pytycho.container import CHUNK_BYTES, DTYPES, VERSION, Container, Container
 
 FIXTURES = Path(__file__).resolve().parents[1] / "spec" / "conformance" / "containers"
 
-# the extremes of every dtype, and for floats the values whose bit patterns a careless decoder changes
 SPECIAL = {
     "float32": [np.nan, -0.0, np.inf, -np.inf, 1e-45, 3.4e38],
     "float64": [np.nan, -0.0, np.inf, -np.inf, 5e-324, np.finfo(np.float64).max],
@@ -22,7 +19,6 @@ SPECIAL = {
 
 
 def values(dtype: str, shape: tuple[int, ...]) -> np.ndarray:
-    """A smooth array of ``shape`` with the dtype's extremes, or its special floats, among its values."""
     n = int(np.prod(shape))
     info = np.iinfo(dtype) if np.dtype(dtype).kind in "iu" else None
     if info is None:
@@ -109,7 +105,7 @@ def test_the_delta_wraps_and_the_shuffle_groups_bytes():
     raw = zlib.decompress(_encode_chunk(bits))
     delta = np.array([[1, 0xFFFFFFFF], [0xFFFFFFFF, 1], [0xFFFFFFFF, 1]], dtype="<u4")
     assert raw == delta.reshape(-1).view(np.uint8).reshape(-1, 4).T.tobytes()
-    assert raw[:6] == bytes([1, 0xFF, 0xFF, 1, 0xFF, 1])  # the first byte of each of the six values
+    assert raw[:6] == bytes([1, 0xFF, 0xFF, 1, 0xFF, 1])
 
 
 def test_the_writer_picks_the_smaller_encoding_and_raw_on_request():
@@ -265,11 +261,9 @@ def test_shuffle_delta_deflate_rejects_chunks_that_do_not_match_the_shape_or_run
 
 def test_shuffle_delta_deflate_rejects_the_wrong_decoded_size():
     data = _encoded(64)
-    # under a shape with one column fewer, every chunk inflates to more bytes than its rows take
     container = Container(_patched(data, "a", shape=[200, 2]))
     with pytest.raises(ContainerError, match="shuffle-delta-deflate: chunk 0 of array 'a' inflates to more than the 1024 bytes"):
         container.array("a")
-    # under a shape with one column more, every chunk inflates to fewer bytes than its rows take
     with pytest.raises(ContainerError, match="shuffle-delta-deflate: chunk 0 of array 'a' inflates to 1536 bytes, not the 2048"):
         Container(_patched(data, "a", shape=[200, 4])).array("a")
 
@@ -278,7 +272,6 @@ def test_shuffle_delta_deflate_rejects_corrupted_deflate_data_and_bytes_after_th
     data = _encoded()
     start = _payload_start(data)
     offset, length = _header(data)["arrays"]["a"]["chunks"][0]
-    # flip a byte of the deflate data, and one of the Adler-32 checksum
     for at, why in ((2, ""), (length - 1, "does not inflate: .*incorrect data check")):
         bad = bytearray(data)
         bad[start + offset + at] ^= 0x40

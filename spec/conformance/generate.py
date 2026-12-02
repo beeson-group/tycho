@@ -1,18 +1,3 @@
-"""Writes the analytic and reference scenes of the conformance corpus, and depends only on pytycho and NumPy.
-
-Run it from anywhere: ``python spec/conformance/generate.py``. The script writes ``scene.tys``,
-``data.tyd``, and ``cases.json`` into each scene directory. The ``analytic`` cases are computed here from
-closed forms written independently of ``pytycho._evaluate``. The ``reference`` cases are produced
-by ``pytycho._evaluate`` itself, for behavior that TyCHO defines and that does not come from a dynamical model.
-
-The documents of ``rotating-loop`` and ``epoch-clock`` are written as plain dicts, with the container
-writer for their data. The scenes ``two-panels``, ``edge-fraction``, ``edge-epoch``, and ``revolutions`` are
-built through the Scene API, and ``edge-fraction`` and ``revolutions`` also carry ``rejections.json``, the
-scenes that a reader must reject. The directory ``containers`` does not hold a scene. It holds the same
-arrays in ``encoded.tyd``, with the encodings that the writer picks and several chunks to an array, and in
-``raw.tyd``, all raw. A reader must decode both to the same bits.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -27,7 +12,6 @@ from pytycho.container import ContainerWriter
 
 HERE = Path(__file__).resolve().parent
 TOL = 1e-12
-# a colormap given as a list of colors, the teal of the periodic-orbit catalog
 TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
 
@@ -49,7 +33,6 @@ def write(name, document, writer, cases):
 
 
 def rotating_loop():
-    """A closed planar loop in a rotating frame whose angle channel advances by 2.5 rad per period, not by a full turn."""
     pts = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
     a = np.array([0.0, 0.5, 1.0, 1.5, 2.5])
     d, k, tilt = 0.5, 2.0, 0.25
@@ -152,8 +135,6 @@ def rotating_loop():
                 },
             }
         )
-    # on the @index clock, frame 1 has u = 1/8. the tail at 5/8 lies halfway between samples 2 and 3, in the shifted context of rule
-    # `trail-wrap`
     sh = [rz(a[i] - shift) @ P[i] for i in range(5)]
     head = 0.5 * inertial[0] + 0.5 * inertial[1]
     trajectory_trail = [0.5 * sh[2] + 0.5 * sh[3], sh[3], inertial[0], head]
@@ -205,7 +186,6 @@ def rotating_loop():
 
 
 def epoch_clock():
-    """An epoch clock over ragged trajectories, a decreasing channel, hidden and clamp, a nearest tie, tags, and a toggle."""
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("a/offsets", np.array([0, 5, 8]), dtype="uint32")
     w.add_array("a/positions", np.array([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [0, 1], [1, 1], [2, 1]], dtype=np.float64))
@@ -282,7 +262,6 @@ def epoch_clock():
         }
 
     cases = []
-    # frame 2 has v = 1. trajectory 0 runs t from 4 down to 0, thus u = 0.75 falls on sample 3. trajectory 1 starts at t = 2, hence u = -0.5
     grow = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]]
     cases.append(
         {
@@ -308,8 +287,6 @@ def epoch_clock():
             },
         }
     )
-    # frame 6 has v = 5, at which trajectory 0 reads u = -0.25. it is hidden in the first layer and clamped to its first sample in the
-    # second
     cases.append(
         {
             "name": "epoch mode, before the trajectory, hidden and clamp",
@@ -357,7 +334,6 @@ def epoch_clock():
 
 
 def two_panels():
-    """Two panels, a path up to the root and down again, an origin at a body of a third frame, and a parameter input over @index."""
     import pytycho as ty
 
     d, k, tilt = 0.5, 2.0, 0.3
@@ -381,8 +357,6 @@ def two_panels():
     orbits = scene.trajectory_set("orbits", frame=tilted, tags={"group": "moving"}, attrs={"d": d, "k": k}, dtype="float64")
     for (p, th, t), e in zip(trajectories, (0.1, 0.2, 0.4), strict=True):
         orbits.add(p, channels={"th": th, "t": t}, parameters={"e": e})
-    # fixed carries the channel th, which frame rot reads (rule `transform-channels`). it is drawn whole and never read, hence it lacks
-    # the clock channel (rule `clock-channel-carried`)
     fixed = scene.trajectory_set("fixed", frame=root, tags={"group": "fixed"}, attrs={"d": d, "k": k}, dtype="float64")
     fixed.add(fixed_p, channels={"th": fixed_th})
     frame = scene.choice("frame", ["root", "rot", "tilt", "shift"], scope="per_panel")
@@ -473,9 +447,6 @@ def two_panels():
             },
         }
     )
-    # frame 3 has q = 1/2. in p1, k = 1 selects trajectory 1, whose t gives u_i = 0, 1/4, 3/4, 1. the head thus lies
-    # halfway between samples 1 and 2, and the tail at u = 0.1 lies at weight 0.4 between samples 0 and 1.
-    # in p2, k = 2.5 is nearest to the last trajectory, 2, whose decreasing t gives u_i = 0, 1
     s1 = [in_shift(q, a) for q, a in zip(trajectories[1][0], trajectories[1][1], strict=True)]
     head1 = 0.5 * s1[1] + 0.5 * s1[2]
     t2 = trajectories[2][0]
@@ -526,7 +497,6 @@ def two_panels():
             },
         }
     )
-    # at frame 1, q = 1/6 makes the tail reading negative, and the trail is cut at the first sample (rule `trail-wrap`)
     head1 = (1.0 / 3.0) * s1[0] + (2.0 / 3.0) * s1[1]
     cases.append(
         {
@@ -581,9 +551,6 @@ def two_panels():
             },
         }
     )
-    # under rule `input-scope`, k and frame are per-panel, thus their scene values are not read and p1 falls back to the defaults,
-    # root and trajectory 0. e and group are shared, hence the values in p1 are not read, and the scene's e = 0.31 is nearest to trajectory
-    # 2
     scoped = state(p1={"e": 0.1, "group": "absent"}, p2={"frame": "rot", "k": 1}, inputs={"k": 1, "frame": "rot", "e": 0.31})
     r0 = in_root(trajectories[0][0][0], trajectories[0][1][0])
     r2 = in_root(trajectories[2][0][0], trajectories[2][1][0])
@@ -659,7 +626,6 @@ def two_panels():
 
 
 def _write_scene(name, scene, cases, rejections=None, strip_periodic=()):
-    """Writes a Scene API scene, dropping the periodic key of the named sets to test rule `periodic`'s default."""
     out = HERE / name
     out.mkdir(exist_ok=True)
     doc, data = scene.to_document(), scene.to_container()
@@ -675,7 +641,6 @@ def _write_scene(name, scene, cases, rejections=None, strip_periodic=()):
 
 
 def edge_fraction():
-    """The rules that a plausible wrong implementation would still pass in the other scenes, tested in fraction mode."""
     import pytycho as ty
 
     scene = ty.Scene(title="edge cases, fraction mode")
@@ -725,7 +690,6 @@ def edge_fraction():
             "tolerance": TOL,
             "expected": {
                 "panels": {
-                    # frame 1 has u = 0.25 and the tail at -0.5. the wrapped part thus runs from 0.5 to 1, and its closing sample is dropped
                     "open": {
                         "frame": "p",
                         "layers": [
@@ -899,7 +863,6 @@ def edge_fraction():
         },
     ]
     doc, data = _write_scene("edge-fraction", scene, cases, rejections, strip_periodic=("nokey",))
-    # the rejections point at the extra panels below, i.e. a nonmonotone channel, an unaligned offsets panel, and a plain channel
     w = ty.ContainerWriter(generator=doc["generator"])
     c = ty.Container(data)
     for name in c.names:
@@ -912,7 +875,6 @@ def edge_fraction():
 
 
 def edge_epoch():
-    """The rules that a plausible wrong implementation would still pass in the other scenes, tested in epoch mode."""
     import pytycho as ty
 
     scene = ty.Scene(title="edge cases, epoch mode")
@@ -960,8 +922,6 @@ def edge_epoch():
             "tolerance": TOL,
             "expected": {
                 "panels": {
-                    # frame 0 has v = 2. dec reads u = (2 - 1) / (0 - 1) = -1, before the trajectory, and whole reads u = 2, after it.
-                    # drv reads u = 2, which is clamped to 1
                     "v": {
                         "frame": "p",
                         "layers": [
@@ -985,7 +945,6 @@ def edge_epoch():
                         "frame": "th",
                         "layers": [
                             {"kind": "body", "body": "b", "position": [c, s, 0.0]},
-                            # the trail runs from u = 0.5 to the clamped 1, i.e. from the blended point to the closing sample
                             {"kind": "body", "body": "b", "position": [c, s, 0.0], "trail": [[0.5 + 0.5 * c, 0.5 * s, 0.0], [c, s, 0.0]]},
                         ],
                     },
@@ -998,7 +957,6 @@ def edge_epoch():
             "state": {**initial, "clock": {"channel": "@index"}},
             "frame_index": 0,
             "tolerance": TOL,
-            # on the five-sample trajectory, v = 2 gives u = 2 / 4, and the head sits on sample 2
             "expected": {
                 "panels": {
                     "v": {
@@ -1039,8 +997,6 @@ def edge_epoch():
 
 
 def revolutions():
-    """The rotating loop over three revolutions (rule `revolutions`), a sparse context (rule `members`), and the options that are for
-    drawing only."""
     import pytycho as ty
 
     pts = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
@@ -1052,8 +1008,6 @@ def revolutions():
     b1 = scene.body("b1", frame=rot, position=[ty.attr("d"), 0.0, 0.0])
     loop = scene.trajectory_set("loop", frame=rot, attrs={"d": d}, periodic=True, dtype="float64")
     loop.add(pts, channels={"a": a})
-    # fan is not periodic and therefore has one revolution. it is drawn whole and never read, hence it is allowed with a clock of three
-    # revolutions
     fan = scene.trajectory_set("fan", frame=rot, dtype="float64")
     for j in range(5):
         fan.add(np.array([[j, 0.0], [j, 1.0]]), channels={"a": [0.0, 0.1 * (j + 1)]}, parameters={"e": 0.1 * j})
@@ -1086,7 +1040,6 @@ def revolutions():
     b = np.array([d, 0.0, 0.0])
 
     def L(j, i):
-        """Sample i of revolution j in the inertial frame, where every channel is raised by j advances."""
         return rz(a[i] + j * advance) @ P[i]
 
     def B(j, i):
@@ -1113,8 +1066,6 @@ def revolutions():
     def expected(layers):
         return {"panels": {"p1": {"frame": "inertial", "layers": layers}}}
 
-    # on @index, u_i = i / 4. frame 19 has the loop reading U = 3 * 19 / 24 = 2.375, i.e. revolution 2 at 0.375, halfway between samples 1
-    # and 2
     head = mid(L(2, 1), L(2, 2))
     body = mid(B(2, 1), B(2, 2))
     cases = [
@@ -1129,7 +1080,6 @@ def revolutions():
             "expected": expected(
                 [
                     {"kind": "trajectories", "set": "loop", "members": [{"index": 0, "line": pts_(whole)}]},
-                    # the tail reads 2.375 - 3 * 0.25 = 1.625, i.e. revolution 1 at 0.625, halfway between samples 2 and 3
                     {
                         "kind": "trajectories",
                         "set": "loop",
@@ -1148,7 +1098,6 @@ def revolutions():
                             {"index": 0, "line": pts_([L(0, i) for i in range(4)] + [L(1, i) for i in range(4)] + [L(2, 0), L(2, 1), head])}
                         ],
                     },
-                    # the tail reads 2.375 - 3 * 0.5 = 0.875, i.e. revolution 0 at 0.875, halfway between samples 3 and 4
                     {
                         "kind": "trajectories",
                         "set": "loop",
@@ -1162,7 +1111,6 @@ def revolutions():
                         "position": list(map(float, body)),
                         "trail": pts_([mid(B(1, 2), B(1, 3)), B(1, 3), B(2, 0), B(2, 1), body]),
                     },
-                    # the step is floor(5 / 2 + 0.5) = 3, which gives trajectories 0 and 3, then the last
                     {"kind": "trajectories", "set": "fan", "members": [{"index": j, "line": fan_lines[j]} for j in (0, 3, 4)]},
                     {"kind": "trajectories", "set": "fan", "members": [{"index": j, "line": fan_lines[j]} for j in range(5)]},
                     *marks,
@@ -1170,7 +1118,6 @@ def revolutions():
             ),
         },
     ]
-    # at frame 1, U = 0.125 and the trails reach below revolution 0, into revolution -1 and, for the longer one, into revolution -2
     head = mid(L(0, 0), L(0, 1))
     body = mid(B(0, 0), B(0, 1))
     cases.append(
@@ -1184,7 +1131,6 @@ def revolutions():
             "expected": expected(
                 [
                     None,
-                    # the tail reads 0.125 - 0.75 = -0.625, i.e. revolution -1 at 0.375
                     {
                         "kind": "trajectories",
                         "set": "loop",
@@ -1197,7 +1143,6 @@ def revolutions():
                         ],
                     },
                     {"kind": "trajectories", "set": "loop", "members": [{"index": 0, "line": pts_([L(0, 0), head])}]},
-                    # the tail reads 0.125 - 1.5 = -1.375, i.e. revolution -2 at 0.625
                     {
                         "kind": "trajectories",
                         "set": "loop",
@@ -1218,8 +1163,6 @@ def revolutions():
             ),
         }
     )
-    # frame 16 has U = 2, i.e. revolution 2 at 0, which is the first sample of revolution 2. the tail at 1.25 sits on sample 1 of
-    # revolution 1
     cases.append(
         {
             "name": "revolutions: a reading on a revolution joint is the first sample of the higher revolution",
@@ -1310,8 +1253,6 @@ def revolutions():
 
 
 def read_from_reference():
-    """A grid of a pulsating frame drawn in the reference trajectory's context (rule `read-from`), whose set does not carry any channel
-    (rule `clock-channel-carried`)."""
     import pytycho as ty
 
     e, mu = 0.5, 0.25
@@ -1330,16 +1271,13 @@ def read_from_reference():
     rot = scene.frame("rotating", parent=pulsating, scale=ty.channel("rho"), label="rotating", axes=("xi", "eta", "z"))
     inertial = scene.frame("inertial", parent=rot, rotation=ty.rotation("z", ty.channel("f")), label="inertial", axes=("X", "Y", "Z"))
     m1 = scene.body("m1", frame=pulsating, position=[-ty.attr("mu"), 0.0, 0.0])
-    # the axis titles hold subscripts, as a frame may (rule `timeline-parts`)
     axes_m1 = (["X", ty.sub("1")], ["Y", ty.sub("1")], ["Z", ty.sub("1")])
     scene.frame("inertial-m1", parent=inertial, origin=m1, label="inertial, centered on the primary", axes=axes_m1)
-    # mu is carried by the reference trajectory's set alone, and the frame inertial-m1 reads it through the origin at the body m1
     orbit = scene.trajectory_set("orbit", frame=rot, tags={"family": "a"}, attrs={"mu": mu}, periodic=True, dtype="float64")
     orbit.add(orbit_rot, channels={"f": f, "rho": rho})
     grid = scene.trajectory_set("grid", frame=pulsating, dtype="float64")
     for line in grid_lines:
         grid.add(line)
-    # the ring carries the clock channel f, hence a layer may take a reading on it, and its values are its own
     ring_set = scene.trajectory_set("ring", frame=pulsating, dtype="float64")
     ring_set.add(ring, channels={"f": [0.0, 0.5, 1.0, 1.5, 2.0]})
     frame = scene.choice("frame", ["pulsating", "rotating", "inertial", "inertial-m1"], default="inertial", scope="per_panel")
@@ -1360,7 +1298,6 @@ def read_from_reference():
     scene.show("p1", panel="v")
 
     def to(display, k, p):
-        """A point of the pulsating frame in the display frame, in the context of sample k of the orbit."""
         p = np.array([p[0], p[1], 0.0])
         if display == "pulsating":
             return p
@@ -1371,12 +1308,9 @@ def read_from_reference():
         return rz(f[k]) @ (rho[k] * (p - np.array([-mu, 0.0, 0.0])))
 
     def orbit_at(display, k):
-        """Sample k of the orbit, stored in the rotating frame, in the display frame in its own context."""
         return to(display, k, orbit_rot[k] / rho[k])
 
     def reading(u):
-        """The segment k and the weight w of the reading u on the orbit, whose sample readings are f / (2 pi) on f (rules `sample-fraction`
-        and `segment`)."""
         ui = (f - f[0]) / (f[-1] - f[0])
         k = min(int(np.searchsorted(ui, u, side="right")) - 1, 3)
         return k, (u - ui[k]) / (ui[k + 1] - ui[k])
@@ -1400,11 +1334,9 @@ def read_from_reference():
     for display, i in (("inertial", 1), ("rotating", 3), ("inertial-m1", 6), ("pulsating", 5)):
         u = i / 8
         grid_out = [{"index": j, "line": pts_([blend(display, u, q) for q in line])} for j, line in enumerate(grid_lines)]
-        # the ring's own readings are 0, 0.25, 0.5, 0.75, and 1 on f, where the orbit's differ
         rk = min(int(u * 4), 3)
         rw = (u - rk / 4) / 0.25
         ring_head = (1.0 - rw) * blend(display, u, ring[rk]) + rw * blend(display, u, ring[rk + 1])
-        # a grown line ends at the head, which is not repeated when the reading falls on a sample
         ring_line = [blend(display, u, ring[j]) for j in range(rk + 1)] + ([ring_head] if rw > 0 else [])
         k, w = reading(u)
         orbit_head = (1.0 - w) * orbit_at(display, k) + w * orbit_at(display, k + 1)
@@ -1497,7 +1429,6 @@ def read_from_reference():
             "rule": "read-from",
             "scene": with_layer(0, read_from="sample"),
         },
-        # the reveal, before-after, and trail checks come before the check of the context
         {
             "name": "panel: a reveal that is neither none, grow, nor trail, on a layer whose context is neither own nor reference "
             "trajectory",
@@ -1521,18 +1452,14 @@ def read_from_reference():
 
 
 def _segment(ui, u):
-    """The segment k and the weight w of the reading u on the sample readings ui (rule `segment`)."""
     k = min(int(np.searchsorted(ui, u, side="right")) - 1, len(ui) - 2)
     return k, (u - ui[k]) / (ui[k + 1] - ui[k])
 
 
 def read_from_reference_revolutions():
-    """A grid and a grown ring in the reference trajectory's context over two revolutions (rules `read-from` and `revolutions`), driven by
-    a time channel on a rotating edge."""
     import pytycho as ty
 
     loop_pts = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
-    # the advance of the time channel t over one period is 2.5, hence revolution 1 is turned by 2.5 rad more than revolution 0
     t, advance = np.array([0.0, 0.5, 1.0, 1.5, 2.5]), 2.5
     grid_lines = [np.array([[-0.5, -1.0], [-0.5, 1.0]]), np.array([[-1.0, 0.5], [1.0, 0.5]])]
     ring = np.array([[0.4, 0.0], [0.0, 0.4], [-0.4, 0.0], [0.0, -0.4], [0.4, 0.0]])
@@ -1543,7 +1470,6 @@ def read_from_reference_revolutions():
     scene.frame("inertial", parent=rot, rotation=ty.rotation("z", ty.channel("t")), label="inertial", axes=("X", "Y", "Z"), unit="DU")
     loop = scene.trajectory_set("loop", frame=rot, periodic=True, dtype="float64")
     loop.add(loop_pts, channels={"t": t})
-    # the grid is drawn whole and never read, hence it is not periodic and does not store any channel
     grid = scene.trajectory_set("grid", frame=rot, dtype="float64")
     for line in grid_lines:
         grid.add(line)
@@ -1567,8 +1493,6 @@ def read_from_reference_revolutions():
     ui, ring_ui = t / advance, (ring_t - ring_t[0]) / (ring_t[-1] - ring_t[0])
 
     def reference_map(display, i):
-        """The map from the rotating frame into the display frame at frame i, blended at the reference trajectory's reading in its
-        revolution."""
         if display == "rot":
             return np.eye(3)
         revolution = min(int(2 * i / 8), 1)
@@ -1592,8 +1516,6 @@ def read_from_reference_revolutions():
         revolution = min(int(2 * i / 8), 1)
         k, w = _segment(ring_ui, 2 * i / 8 - revolution)
         head = (1.0 - w) * ring[k] + w * ring[k + 1]
-        # with the reading in revolution 1, revolution 0 is grown whole, and its closing sample is kept once, as the first sample of
-        # revolution 1
         ring_line = [ring[s] for s in range(4)] * revolution + [ring[s] for s in range(k + 1)] + [head]
         cases.append(
             {
@@ -1648,8 +1570,6 @@ def read_from_reference_revolutions():
 
 
 def read_from_reference_epoch():
-    """A grid and a grown ring in the reference trajectory's context under an epoch clock that runs past both ends of the reference
-    trajectory (rules `read-from` and `before-after`)."""
     import pytycho as ty
 
     drv_pts = np.array([[1.0, 0.0], [0.8, 0.3], [0.6, 0.0]])
@@ -1666,7 +1586,6 @@ def read_from_reference_epoch():
     grid = scene.trajectory_set("grid", frame=rot, dtype="float64")
     for line in grid_lines:
         grid.add(line)
-    # the clock channel t is stored on the ring, and the angle th only on the reference trajectory
     ring_set = scene.trajectory_set("ring", frame=rot, dtype="float64")
     ring_set.add(ring, channels={"t": ring_t})
     scene.clock("epoch", channels=["t", "@index"], frame_count=8, range=[-1.0, 3.0])
@@ -1690,9 +1609,6 @@ def read_from_reference_epoch():
         return {"inputs": {}, "clock": {"channel": channel}, "panels": {"p1": {"panel": "v"}}, "layout": {"kind": "panel", "id": "p1"}}
 
     cases = []
-    # the value is v = -1 + 4 q, at which the reference trajectory's reading is v / 2, clamped to [0, 1], and the ring's reading is (v -
-    # 0.25) / 1.5,
-    # hidden below 0
     for i, where in ((0, "below"), (3, "inside"), (7, "above")):
         v = -1.0 + 4.0 * i / 8
         k, w = _segment(t / 2.0, min(max(v / 2.0, 0.0), 1.0))
@@ -1751,7 +1667,6 @@ def read_from_reference_epoch():
 
 
 def _arrow_doc(w, clock, trajectory_sets, layers, panels=("rot", "inertial")):
-    """A scene document of arrow layers, drawn in the rotating frame and in an inertial frame that turns by the channel th."""
     return {
         "format": "tycho-scene",
         "version": "0.5",
@@ -1780,8 +1695,6 @@ def _arrow_doc(w, clock, trajectory_sets, layers, panels=("rot", "inertial")):
 
 
 def _arrow(P, V, th, k, w, scale, frame):
-    """The base and the tip of rule `arrow` between samples k and k + 1 at weight w. In the inertial frame, each sample turns by its angle
-    th."""
     R = [rz(a) if frame == "inertial" else np.eye(3) for a in th]
     base = (1.0 - w) * R[k] @ P[k] + w * R[k + 1] @ P[k + 1]
     tip = (1.0 - w) * R[k] @ (P[k] + scale * V[k]) + w * R[k + 1] @ (P[k + 1] + scale * V[k + 1])
@@ -1789,8 +1702,6 @@ def _arrow(P, V, th, k, w, scale, frame):
 
 
 def arrows():
-    """Arrow layers under an epoch clock: an arrow on a trajectory, sticks shown in windows of the clock value, and a query matching no
-    set."""
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     vel_p = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
     vel_v = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
@@ -1801,7 +1712,6 @@ def arrows():
     w.add_array("vel/th", vel_th)
     w.add_array("vel/vx", vel_v[:, 0])
     w.add_array("vel/vy", vel_v[:, 1])
-    # each stick is a trajectory of two samples with one position and one vector, shown while t lies in its window
     sticks = [((2.0, 0.0, 0.0), (0.0, 1.0, 0.5), (0.5, 1.0), (0.2, 0.4)), ((0.0, 2.0, 0.0), (1.0, 0.0, 0.5), (1.5, 2.0), (0.6, 1.0))]
     w.add_array("sticks/offsets", np.array([0, 2, 4]), dtype="uint32")
     w.add_array("sticks/positions", np.array([p for p, _, _, _ in sticks for _ in range(2)]))
@@ -1904,11 +1814,8 @@ def arrows():
 
 
 def arrows_revolutions():
-    """An arrow on a periodic loop over two revolutions of a fraction clock, whose vector channels are not raised by the revolution (rules
-    `arrow` and `revolutions`)."""
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     P = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]])
-    # vx advances by 4 over the loop, which would be added to it in revolution 1 if the vector were raised
     V = np.array([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [2.0, 1.0, 0.0], [3.0, 1.0, 0.0], [4.0, 1.0, 0.0]])
     th = np.array([0.0, 0.5, 1.0, 1.5, 2.0])
     w.add_array("loop/offsets", np.array([0, 5]), dtype="uint32")
@@ -1956,7 +1863,6 @@ def arrows_revolutions():
         {
             "name": "revolutions: an arrow layer on a set that is not periodic, under two revolutions",
             "rule": "revolutions",
-            # the reference keeps the periodic set loop, hence only the check of the arrow layer can fail
             "scene": {
                 "trajectory_sets": {"open": {**doc["trajectory_sets"]["loop"], "periodic": False}},
                 "panels": {
@@ -1976,12 +1882,9 @@ def arrows_revolutions():
 
 
 def inset_boxes():
-    """Inset box layers under an epoch clock, from a magnified frame whose origin and scale are reference trajectory channels (rules
-    `inset-box` and `origin`)."""
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     P = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.5, 0.0]])
     t = np.array([0.0, 1.0, 2.0])
-    # the frame zoom is magnified k times about the middle (mx, my), and the frame inertial turns by th
     mx, my, k, th = np.array([0.5, 0.0, -0.5]), np.array([0.0, 0.25, 0.5]), np.array([2.0, 4.0, 10.0]), np.array([0.0, 0.5, 1.5])
     w.add_array("drv/offsets", np.array([0, 3]), dtype="uint32")
     w.add_array("drv/positions", P[:, :2])
@@ -2037,7 +1940,6 @@ def inset_boxes():
     )
 
     def mapped(frame, i):
-        """The images of the origin and the unit points of zoom in frame, in the context of sample i (rule `transform`)."""
         R = rz(th[i]) if frame == "inertial" else np.eye(3)
         o = np.array([mx[i], my[i], 0.0])
         return R @ o, [R @ e / k[i] for e in np.eye(3)]
@@ -2152,9 +2054,6 @@ def inset_boxes():
 
 
 def timeline():
-    """Clock keyframes with every ease, a jump and a hold, a layer clock on another channel, points revealed by two clocks and colored by
-    a channel, labels at a point, at a point of a turning frame, at members and on the screen, and two cameras with keyframes, one
-    following the midpoint of two members and a member under a layer clock, and one of a free aspect with heights (section 2.11)."""
     import pytycho as ty
 
     scene = ty.Scene(title="the timeline")
@@ -2166,7 +2065,6 @@ def timeline():
         a.add(np.column_stack([t, np.full(9, y)]), channels={"t": t, "tau": 10.0 - t})
     pts = scene.trajectory_set("pts", frame=root, dtype="float64")
     pts.add(np.column_stack([np.arange(5.0), np.full(5, -1.0)]), channels={"t": np.arange(1.0, 6.0)})
-    # one loop of 10 s in 20 steps, hence frame index i is at s = i / 2
     clock_keys = [(1, 0), (3, 2, "smooth"), (5, 2), (5, 3), (7, 4, "in-out"), (8, 6, "hold"), (9, 8, "out")]
     scene.clock("epoch", channels=["t"], frame_count=20, seconds=10.0, keyframes=clock_keys)
     tau = ty.layer_clock("tau", keyframes=[(0, 10), (10, 0, "in")])
@@ -2217,8 +2115,6 @@ def timeline():
         return x * x * (3.0 - 2.0 * x)
 
     cases = []
-    # s = 2: the clock is halfway along a smooth segment from 0 to 2, hence t = 1. tau runs 10 - 10 x^3 with x = 0.2, i.e. 9.92,
-    # and t = 0.08 on the tau clock. the reference trajectory reads t = 1 exactly, where the frame spin is turned by 1 rad
     e = smooth(0.5)
     mid = (1.5, 1.0)
     cases.append(
@@ -2264,8 +2160,6 @@ def timeline():
                             "height": None,
                         },
                     },
-                    # the free camera eases smoothly from a window of 2 by 1 to one of 8 by 4 over the loop, at x = 0.2,
-                    # and the zoom is geometric
                     "p2": {
                         "frame": "root",
                         "camera": {
@@ -2278,9 +2172,6 @@ def timeline():
             },
         }
     )
-    # s = 5: the clock jumps from 2 to 3. the camera blends the follow keyframe at 3 s, the midpoint of the heads at t = 3 plus the offset,
-    # into the follow keyframe at 6 s, the head of member 0 under the tau clock at tau = 10 - 10 / 8 = 8.75, i.e. t = 1.25, by in-out at x
-    # = 2/3
     y = 2.0 - 2.0 * (2.0 / 3.0)
     e = 1.0 - y * y * y / 2.0
     c1, c2 = (3.5, 1.0), (1.25, 0.0)
@@ -2319,7 +2210,6 @@ def timeline():
             },
         }
     )
-    # s = 0: before the first clock keyframe t = 0, before the first points sample, which is hidden, and before the first camera keyframe
     cases.append(
         {
             "name": "keyframes, camera-keyframes, points: at s = 0, before the first keyframes, and a points member hidden before "
@@ -2350,7 +2240,6 @@ def timeline():
             },
         }
     )
-    # s = 9.5: after the last clock keyframe t = 8, every points sample, and the window of the last camera keyframe
     cases.append(
         {
             "name": "keyframes, camera-keyframes, points: at s = 9.5, after the last keyframes",
@@ -2463,26 +2352,24 @@ def timeline():
 
 
 def containers():
-    """The same panels written twice, with the encodings the writer picks and all raw, for a reader to decode bit for bit."""
     rng = np.random.default_rng(78)
     t = np.linspace(0.0, 2.0 * np.pi, 401)
     special = np.array([np.nan, -0.0, np.inf, -np.inf, 5e-324, np.finfo(np.float64).max])
     orbit = np.stack([np.cos(t), np.sin(t)], axis=1)
     orbit[50:56, 0] = special
-    orbit[200, 1] = np.frombuffer(np.array([0x7FF8DEADBEEF0001], "<u8").tobytes(), "<f8")[0]  # a NaN with a payload
+    orbit[200, 1] = np.frombuffer(np.array([0x7FF8DEADBEEF0001], "<u8").tobytes(), "<f8")[0]
     arrays = [
-        # a chunk_rows of None selects the writer's default, which gives one chunk to each panel below that passes None
-        ("float64/orbit", orbit, None, 64),  # 401 rows make six chunks of 64 and one of 17
-        ("float32/orbit", orbit.astype(np.float32), None, 401),  # one chunk of all 401 rows
-        ("float32/still", np.full((6, 4), 1.5, np.float32), None, 10),  # its 6 rows are fewer than one chunk of 10
-        ("uint32/offsets", np.array([0, 170, 401]), "uint32", None),  # too short to gain from an encoding, thus written raw
-        ("uint32/fall", np.arange(4_000_000_000, 0, -40_000_000), "uint32", 7),  # its deltas wrap
+        ("float64/orbit", orbit, None, 64),
+        ("float32/orbit", orbit.astype(np.float32), None, 401),
+        ("float32/still", np.full((6, 4), 1.5, np.float32), None, 10),
+        ("uint32/offsets", np.array([0, 170, 401]), "uint32", None),
+        ("uint32/fall", np.arange(4_000_000_000, 0, -40_000_000), "uint32", 7),
         ("int32/steps", np.repeat(np.arange(-20, 20), 3).reshape(-1, 3) * 1000, "int32", 9),
         ("uint16/ramp", np.arange(100) * 655, "uint16", 30),
         ("int16/wave", np.round(np.sin(np.arange(600) / 200.0) * 32000).reshape(200, 3), "int16", 64),
         ("uint8/bytes", np.arange(200) % 256, "uint8", 64),
         ("int8/wave", np.round(np.sin(np.arange(800) / 200.0) * 127).reshape(400, 2), "int8", 150),
-        ("uint8/noise", rng.integers(0, 256, 64), "uint8", None),  # noise does not compress, and the writer keeps it raw
+        ("uint8/noise", rng.integers(0, 256, 64), "uint8", None),
         ("float64/cube", np.linspace(-1.0, 1.0, 60).reshape(5, 3, 4), None, 2),
         ("int16/empty", np.zeros((0, 3)), "int16", None),
     ]
@@ -2502,7 +2389,6 @@ def containers():
 
 
 def complex_domains():
-    """Schema 0.6 morph, surface, number, and points_2d cases computed independently from closed forms."""
     import cmath
     import math
 
@@ -2537,7 +2423,6 @@ def complex_domains():
                     pytycho.morph_line([0.0, pytycho.nyquist(-1)], [0.0, pytycho.nyquist(1)], samples=3),
                     pytycho.morph_line([-1.0, 0.0], [1.0, 0.0], samples=3, visible=show_extra),
                     pytycho.morph_region([-1.0, 0.0], [0.0, 1.0], samples=[2, 2]),
-                    # a line near the origin, where the map is summed as a series
                     pytycho.morph_line([1e-5, 0.0], [2e-5, 1e-5], samples=2),
                 ],
             ),
@@ -2700,7 +2585,6 @@ def complex_domains():
         }
 
     cases = [
-        # 1. exp(-a t), T = 1.5, alpha = 0 (exact identity h_0(s) = s)
         analytic_case(
             "exp(-a t) morph alpha=0 and rational s/z",
             {"T": 1.5, "poles": [[-0.7, 0.0]], "zeros": [], "gain": 1.0, "extra": True},
@@ -2708,7 +2592,6 @@ def complex_domains():
             lambda T: ([[0.0, 0.0], [1.0, 0.0]], [[-math.exp(-0.7 * T), 0.0], [1.0, 0.0]]),
             lambda T: [complex(math.exp(-0.7 * T), 0.0)],
         ),
-        # 2. u(t), alpha = 0.5, extra hidden
         analytic_case(
             "u(t) step morph alpha=0.5 extra hidden",
             {"T": 1.2, "poles": [[0.0, 0.0]], "zeros": [], "gain": 1.0, "extra": False},
@@ -2716,7 +2599,6 @@ def complex_domains():
             lambda _T: ([[0.0, 0.0], [1.0, 0.0]], [[-1.0, 0.0], [1.0, 0.0]]),
             lambda _T: [1.0 + 0j],
         ),
-        # 3. t -> T z / (z - 1)^2, alpha = 1.0
         analytic_case(
             "ramp t double pole morph alpha=1",
             {"T": 1.5, "poles": [[0.0, 0.0], [0.0, 0.0]], "zeros": [], "gain": 1.0},
@@ -2724,7 +2606,6 @@ def complex_domains():
             lambda T: ([[0.0, 0.0], [T, 0.0], [0.0, 0.0]], [[1.0, 0.0], [-2.0, 0.0], [1.0, 0.0]]),
             lambda _T: [1.0 + 0j, 1.0 + 0j],
         ),
-        # 4. t^2 / 2 -> T^2 z (z + 1) / (2 (z - 1)^3)
         analytic_case(
             "quadratic t^2/2 triple pole log scale",
             {"T": 1.4, "poles": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], "zeros": [], "gain": 1.0, "scale": "log"},
@@ -2735,7 +2616,6 @@ def complex_domains():
             ),
             lambda _T: [1.0 + 0j, 1.0 + 0j, 1.0 + 0j],
         ),
-        # 5. cos(a t) -> z (z - cos(a T)) / (z^2 - 2 cos(a T) z + 1)
         analytic_case(
             "cos(a t) marginal pair with zero at origin",
             {"T": 0.8, "poles": [[0.0, 1.2], [0.0, -1.2]], "zeros": [[0.0, 0.0]], "gain": 1.0},
@@ -2746,7 +2626,6 @@ def complex_domains():
             ),
             lambda T: [cmath.exp(1.2j * T), cmath.exp(-1.2j * T)],
         ),
-        # 6. sin(a t) -> z sin(a T) / (z^2 - 2 cos(a T) z + 1)
         analytic_case(
             "sin(a t) marginal pair",
             {"T": 0.8, "poles": [[0.0, 1.2], [0.0, -1.2]], "zeros": [], "gain": 1.2},
@@ -2757,7 +2636,6 @@ def complex_domains():
             ),
             lambda T: [cmath.exp(1.2j * T), cmath.exp(-1.2j * T)],
         ),
-        # 7. e^{-a t} sin(b t)
         analytic_case(
             "e^(-a t) sin(b t) damped pair",
             {"T": 0.9, "poles": [[-0.4, 1.1], [-0.4, -1.1]], "zeros": [], "gain": 1.1},
@@ -2768,7 +2646,6 @@ def complex_domains():
             ),
             lambda T: [cmath.exp((-0.4 + 1.1j) * T), cmath.exp((-0.4 - 1.1j) * T)],
         ),
-        # 8. e^{-a t} cos(b t)
         analytic_case(
             "e^(-a t) cos(b t) damped pair with real zero",
             {"T": 0.9, "poles": [[-0.4, 1.1], [-0.4, -1.1]], "zeros": [[-0.4, 0.0]], "gain": 1.0},
@@ -2779,7 +2656,6 @@ def complex_domains():
             ),
             lambda T: [cmath.exp((-0.4 + 1.1j) * T), cmath.exp((-0.4 - 1.1j) * T)],
         ),
-        # 9. unpaired complex pole -> z / (z - e^{p T})
         analytic_case(
             "unpaired complex pole",
             {"T": 0.75, "poles": [[-0.5, 1.2]], "zeros": [], "gain": 1.0},
@@ -2790,7 +2666,6 @@ def complex_domains():
             ),
             lambda T: [cmath.exp((-0.5 + 1.2j) * T)],
         ),
-        # 10. biproper m = n = 1: 2 (s + 0.2)/(s + 0.8) = 2 - 1.2/(s + 0.8) -> (0.8 z - 2 e^{-0.8 T})/(z - e^{-0.8 T})
         analytic_case(
             "biproper single pole and single zero",
             {"T": 1.0, "poles": [[-0.8, 0.0]], "zeros": [[-0.2, 0.0]], "gain": 2.0},
@@ -2801,7 +2676,6 @@ def complex_domains():
             ),
             lambda T: [complex(math.exp(-0.8 * T), 0.0)],
         ),
-        # 11. unstable RHP pole sigma = +0.3 -> converges = False
         analytic_case(
             "unstable pole converges=false",
             {"T": 1.0, "poles": [[0.3, 0.0]], "zeros": [], "gain": 1.0},
@@ -2812,7 +2686,6 @@ def complex_domains():
     ]
 
     def with_surface(source, change):
-        """The panels of the scene with ``change`` applied to its first surface layer of this source kind."""
         layers = copy.deepcopy(doc["panels"]["main"]["layers"])
         change(next(layer for layer in layers if layer["kind"] == "surface" and layer["source"]["kind"] == source))
         return {"panels": {"main": {"layers": layers}}}

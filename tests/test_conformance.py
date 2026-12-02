@@ -1,5 +1,3 @@
-"""Every case of the conformance corpus, ``spec/conformance/*/cases.json``, through the NumPy evaluator."""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +19,6 @@ def _cases():
 
 
 def merge(base, patch):
-    """A deep merge of ``patch`` into a copy of ``base``, where dicts are merged, a null deletes its key, and other values replace."""
     if not isinstance(base, dict) or not isinstance(patch, dict):
         return patch
     out = dict(base)
@@ -40,7 +37,6 @@ def _rejections():
 
 
 def compare(actual, expected, tol, where="$"):
-    """Compares numbers within ``tol`` and the rest for equality, skipping a null layer, a missing panel, and a panel's missing layers."""
     if isinstance(expected, bool) or expected is None or isinstance(expected, str):
         assert actual == expected, f"{where}: {actual!r} != {expected!r}"
     elif isinstance(expected, (int, float)):

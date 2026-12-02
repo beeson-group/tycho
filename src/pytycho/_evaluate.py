@@ -1,17 +1,3 @@
-"""The NumPy evaluator of a TyCHO scene, section 3 of ``spec/tycho-scene.md``.
-
-The evaluator is the reference for the behavior that TyCHO defines, i.e. the edge equation of the frame tree, the
-clock reading, the blend between two stored samples, the trail, and the revolutions of a periodic trajectory. It does not hold
-the frame formula of any dynamical model. Every frame is instead the generic edge ``p_child = s * R * (p_parent - o)``
-of rule `transform`. The scale ``s`` and the angle of the rotation ``R`` are each a number, a trajectory set attribute, or a per-sample
-channel, and the origin ``o`` is three numbers, attributes, or channels, or the position of a body (rule `origin`). The TypeScript
-evaluator in ``web/`` is the second implementation, and both must reproduce every case of the conformance corpus in
-``spec/conformance/``. Every computation runs in float64.
-
-:meth:`pytycho.TrajectorySet.thin` also uses :class:`FrameTree` to measure arclength in frames other than
-the frame of the trajectory set.
-"""
-
 from __future__ import annotations
 
 import math
@@ -28,19 +14,10 @@ INDEX = "@index"
 
 
 class EvaluationError(ValueError):
-    """A scene, a state, or a data container that the evaluator cannot evaluate."""
-
-
-# contexts and scalars
+    pass
 
 
 class Context:
-    """The context of rule `context-number` for ``n`` points at once, made of one trajectory set, one trajectory, and one sample per point.
-
-    ``attrs`` are the trajectory set's attributes. ``channel(name)`` returns the channel's value at each
-    point's sample, already raised by the channel's advance times the revolution of rule `revolutions`.
-    """
-
     __slots__ = ("_channel", "attrs", "n")
 
     def __init__(self, attrs: Mapping[str, float], channel: Callable[[str], np.ndarray | None], n: int) -> None:
@@ -71,7 +48,6 @@ def _number(value: Any, what: str) -> float:
 
 
 def scalar(spec: Any, ctx: Context) -> float | np.ndarray:
-    """The value of a number, an attribute, or a channel (section 2.2) in ``ctx``."""
     if isinstance(spec, Mapping) and "attr" in spec:
         return _number(spec.get("factor", 1.0), "a factor") * ctx.attr(spec["attr"]) + _number(spec.get("offset", 0.0), "an offset")
     if isinstance(spec, Mapping) and "channel" in spec:
@@ -82,8 +58,6 @@ def scalar(spec: Any, ctx: Context) -> float | np.ndarray:
 
 
 def _point(spec: Any, ctx: Context, *, channels: bool = False) -> np.ndarray:
-    """Three scalars as an ``(n, 3)`` array, with a channel allowed only under ``channels``, i.e. in an origin (rules `origin` and
-    `body`)."""
     if not isinstance(spec, list) or len(spec) != 3:
         raise EvaluationError(f"origin: an origin or a position is three scalars, not {spec!r}")
     out = np.empty((ctx.n, 3))
@@ -94,13 +68,7 @@ def _point(spec: Any, ctx: Context, *, channels: bool = False) -> np.ndarray:
     return out
 
 
-# the frame tree
-
-
 class FrameTree:
-    """The frames and bodies of a scene document, and the transforms between frames (rules `transform` to `frame-path` and
-    `body-origin-cycle`)."""
-
     def __init__(self, frames: Mapping[str, Any], bodies: Mapping[str, Any] | None = None) -> None:
         self.frames = frames
         self.bodies = bodies or {}
@@ -120,11 +88,9 @@ class FrameTree:
             ):
                 raise EvaluationError(f"origin: the scale of frame {fid!r} is zero")
         for fid in frames:
-            # rule `body-origin-cycle` is checked at load, whatever is drawn
             self.requirements(fid, self.root)
 
     def ancestors(self, fid: str) -> list[str]:
-        """The frame ``fid`` and its ancestors, up to the root."""
         chain = [fid]
         while "parent" in self._frame(chain[-1]):
             parent = self._frame(chain[-1])["parent"]
@@ -140,17 +106,11 @@ class FrameTree:
             raise EvaluationError(f"frame: frame {fid!r} is not declared") from None
 
     def path(self, src: str, dst: str) -> tuple[list[str], list[str]]:
-        """The edges from ``src`` to ``dst`` (rule `frame-path`), each identified by its child frame.
-
-        The first list holds the edges applied inversely, from ``src`` up to the lowest common
-        ancestor. The second holds those applied forward, from below this ancestor down to ``dst``.
-        """
         up, down = self.ancestors(src), self.ancestors(dst)
         common = next(f for f in up if f in down)
         return up[: up.index(common)], list(reversed(down[: down.index(common)]))
 
     def transform(self, points: np.ndarray, src: str, dst: str, ctx: Context, _stack: tuple[str, ...] = ()) -> np.ndarray:
-        """Takes ``(n, 3)`` points from frame ``src`` to frame ``dst``, each point in its context."""
         p = np.array(points, dtype=np.float64, copy=True).reshape(ctx.n, 3)
         up, down = self.path(src, dst)
         for fid in up:
@@ -168,7 +128,6 @@ class FrameTree:
         return p
 
     def body_position(self, body: str, frame: str, ctx: Context, _stack: tuple[str, ...] = ()) -> np.ndarray:
-        """The position of the body in ``frame`` at every point of ``ctx``, as an ``(n, 3)`` array."""
         try:
             spec = self.bodies[body]
         except KeyError:
@@ -198,11 +157,6 @@ class FrameTree:
         return o, axis, angle, s
 
     def requirements(self, src: str, dst: str, _stack: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
-        """The channels and attributes that a context must carry to take a point from ``src`` to ``dst`` (rule `transform-channels`).
-
-        For an origin at a body, the result also holds the attributes of the body's position and the requirements of
-        the path from the body's frame to the edge's parent frame. Raises when an origin depends on itself (rule `body-origin-cycle`).
-        """
         channels: set[str] = set()
         attrs: set[str] = set()
         up, down = self.path(src, dst)
@@ -223,7 +177,6 @@ class FrameTree:
         return channels, attrs
 
     def body_requirements(self, body: str, frame: str, _stack: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
-        """The channels and attributes needed for the body's position in ``frame``."""
         spec = self.bodies.get(body)
         if spec is None:
             raise EvaluationError(f"body: body {body!r} is not declared")
@@ -247,8 +200,6 @@ def _collect(spec: Any, channels: set[str], attrs: set[str]) -> None:
 
 
 def _rotate(p: np.ndarray, axis: str, angle: np.ndarray, *, inverse: bool) -> np.ndarray:
-    """Returns ``R p``, or ``R^T p`` when ``inverse``, where ``R`` is the right-handed rotation by ``angle`` about ``axis`` (rule
-    `transform`)."""
     c, s = np.cos(angle), np.sin(angle)
     if inverse:
         s = -s
@@ -262,13 +213,7 @@ def _rotate(p: np.ndarray, axis: str, angle: np.ndarray, *, inverse: bool) -> np
     raise EvaluationError(f"transform: rotation axis {axis!r} is not x, y, or z")
 
 
-# trajectory data
-
-
 class Trajectory:
-    """One trajectory of a trajectory set, with its positions as an ``(m, 3)`` array, its channels, and the attributes of its trajectory
-    set."""
-
     def __init__(self, positions: np.ndarray, channels: Mapping[str, np.ndarray], attrs: Mapping[str, float], periodic: bool) -> None:
         self.positions = positions
         self.channels = channels
@@ -282,16 +227,10 @@ class Trajectory:
         return self.channels.get(name)
 
     def context(self, revolution: int = 0) -> Context:
-        """The context of every sample in revolution ``revolution`` of rule `revolutions`. Revolution -1 is the shifted context of rule
-        `trail-wrap`."""
 
         return Context(self.attrs, lambda name: _raised(self.channel(name), revolution), self.m)
 
     def sample_context(self, revolution: int, sample: int, n: int) -> Context:
-        """The context of sample ``sample`` in revolution ``revolution``, repeated for ``n`` points.
-
-        A layer that reads from the reference reads its points in this context (rule `read-from`).
-        """
 
         def channel(name: str) -> np.ndarray | None:
             values = _raised(self.channel(name), revolution)
@@ -300,7 +239,6 @@ class Trajectory:
         return Context(self.attrs, channel, n)
 
     def clock_values(self, name: str) -> np.ndarray:
-        """The clock channel's values along the trajectory, checked against rule `monotone-clock-channel`."""
         if name == INDEX:
             return np.arange(self.m, dtype=np.float64)
         c = self.channel(name)
@@ -314,21 +252,17 @@ class Trajectory:
         return c
 
     def sample_readings(self, name: str) -> np.ndarray:
-        """The sample readings ``u_i`` of rule `sample-fraction` for clock channel ``name``."""
         c = self.clock_values(name)
         return (c - c[0]) / (c[-1] - c[0])
 
 
 def _raised(values: np.ndarray | None, revolution: int) -> np.ndarray | None:
-    """A channel's values raised by ``revolution`` times its advance over one period (rule `revolutions`)."""
     if values is None or revolution == 0:
         return values
     return values + revolution * (values[-1] - values[0])
 
 
 class SetData:
-    """A trajectory set of the scene document, read from the container as float64."""
-
     def __init__(self, sid: str, spec: Mapping[str, Any], container: Container) -> None:
         self.id = sid
         self.spec = spec
@@ -404,16 +338,10 @@ class SetData:
         return Trajectory(self.positions[a:b], {k: v[a:b] for k, v in self.channels.items()}, self.attrs, self.periodic)
 
 
-# readings, points, and polylines
-
-# A vertex ("sample", i, revolution) is stored sample i, and a vertex ("blend", k, w, revolution) is the point at weight w between
-# samples k and k + 1. Both are taken in the context of revolution `revolution` of rule `revolutions`, where revolution -1 is the shifted
-# context of rule `trail-wrap`.
 Vertex = tuple
 
 
 def segment(u_samples: np.ndarray, u: float) -> tuple[int, float]:
-    """The segment ``k`` and the weight ``w`` of rule `segment`, where ``k`` is the last index with ``u_k <= u``, and at most ``m - 2``."""
     m = len(u_samples)
     k = int(np.searchsorted(u_samples, u, side="right")) - 1
     k = min(max(k, 0), m - 2)
@@ -423,7 +351,6 @@ def segment(u_samples: np.ndarray, u: float) -> tuple[int, float]:
 
 
 def polyline(u_samples: np.ndarray, ua: float, ub: float, revolution: int = 0) -> list[Vertex]:
-    """The polyline of rule `polyline` between readings ``ua <= ub`` in one revolution."""
     first = ("blend", *segment(u_samples, ua), revolution)
     if ua == ub:
         return [first]
@@ -432,18 +359,15 @@ def polyline(u_samples: np.ndarray, ua: float, ub: float, revolution: int = 0) -
 
 
 def revolution_of(loop_reading: float, revolutions: int) -> tuple[int, float]:
-    """The revolution of a loop reading, and the reading within this revolution (rule `revolutions`)."""
     j = min(math.floor(loop_reading), revolutions - 1)
     return j, loop_reading - j
 
 
 def loop_polyline(u_samples: np.ndarray, ua: float, ub: float, revolutions: int) -> list[Vertex]:
-    """The polyline of rule `revolutions` between loop readings ``ua <= ub``, joined across revolutions."""
     ja, a = revolution_of(ua, revolutions)
     jb, b = revolution_of(ub, revolutions)
     if ja == jb:
         return polyline(u_samples, a, b, ja)
-    # the closing sample of a revolution and the first sample of the next revolution make one vertex. the first sample is kept
     out = polyline(u_samples, a, 1.0, ja)[:-1]
     for j in range(ja + 1, jb):
         out += polyline(u_samples, 0.0, 1.0, j)[:-1]
@@ -451,15 +375,12 @@ def loop_polyline(u_samples: np.ndarray, ua: float, ub: float, revolutions: int)
 
 
 def whole(m: int, revolutions: int, periodic: bool) -> list[Vertex]:
-    """Every sample of every revolution, joined (rule `revolutions`). A trajectory set that is not periodic has one revolution."""
     if revolutions == 1 or not periodic:
         return [("sample", i, 0) for i in range(m)]
     return [("sample", i, j) for j in range(revolutions) for i in range(m - 1)] + [("sample", m - 1, revolutions - 1)]
 
 
 def trail(u_samples: np.ndarray, loop_reading: float, revolutions: int, fraction: float, periodic: bool) -> list[Vertex]:
-    """The trail of rules `polyline`, `trail-wrap` and `revolutions`, from loop reading ``loop_reading - revolutions * fraction`` to
-    ``loop_reading``."""
     tail = loop_reading - revolutions * fraction
     if tail < 0.0 and not periodic:
         tail = 0.0
@@ -467,8 +388,6 @@ def trail(u_samples: np.ndarray, loop_reading: float, revolutions: int, fraction
 
 
 def resolve_vertices(vertices: Iterable[Vertex], table: Callable[[int], np.ndarray]) -> list[list[float]]:
-    """The positions of the vertices, read from ``table(revolution)``, which holds the samples already transformed in the context of each
-    revolution."""
     out = []
     for vertex in vertices:
         t = table(vertex[-1])
@@ -480,13 +399,10 @@ def resolve_vertices(vertices: Iterable[Vertex], table: Callable[[int], np.ndarr
     return [[float(x) for x in p] for p in out]
 
 
-# the timeline (section 2.11)
-
 EASES = ("linear", "smooth", "in", "out", "in-out", "hold")
 
 
 def ease(name: Any, x: float) -> float:
-    """The ease ``E(x)`` of rule `ease`, with every product computed from the left."""
     if name == "linear":
         return x
     if name == "smooth":
@@ -507,7 +423,6 @@ def ease(name: Any, x: float) -> float:
 
 
 def keyframe_list(value: Any, what: str) -> list[tuple[float, float, str]]:
-    """Keyframes as ``(t, v, ease)``, checked against rules `keyframes` and `ease`."""
     if isinstance(value, Mapping) and "keyframes" in value:
         value = value["keyframes"]
     if not isinstance(value, list) or not value:
@@ -528,7 +443,6 @@ def keyframe_list(value: Any, what: str) -> list[tuple[float, float, str]]:
 
 
 def keyframe_value(keyframes: list[tuple[float, float, str]], s: float) -> float:
-    """The value of keyframes at time ``s`` of the timeline (rule `keyframes`)."""
     i = -1
     for j, item in enumerate(keyframes):
         if item[0] <= s:
@@ -544,23 +458,13 @@ def keyframe_value(keyframes: list[tuple[float, float, str]], s: float) -> float
 
 
 def loop_seconds(clock: Mapping[str, Any]) -> float:
-    """The length ``L`` of one loop in seconds: the clock's seconds, or 8 seconds per revolution (sections 2.6 and 2.11)."""
     if "seconds" in clock:
         return _number(clock["seconds"], "the clock seconds")
     revolutions = clock.get("revolutions", 1)
     return 8.0 * (revolutions if isinstance(revolutions, int) and not isinstance(revolutions, bool) else 1)
 
 
-# the evaluator
-
-
 def evaluate(document: Mapping[str, Any], container: Container | bytes, state: Mapping[str, Any], frame_index: int) -> dict[str, Any]:
-    """Evaluates every panel of ``state`` at clock frame ``frame_index``.
-
-    Returns ``{"panels": {shown panel id: {"frame": id, "layers": [...]}}}`` as section 3 of
-    ``spec/tycho-scene.md`` gives it, with every position as three float64 numbers in plain
-    lists. The function is pure.
-    """
     if not isinstance(container, Container):
         container = Container(container)
     return _Evaluator(document, container).run(state, frame_index)
@@ -680,7 +584,6 @@ class _Evaluator:
         return {"panels": panels}
 
     def check_state(self, state: Mapping[str, Any]) -> None:
-        """Checks that the values fit their inputs and that the layout shows every shown panel once (section 2.8)."""
 
         def held(values: Any, where: str) -> None:
             if values is None:
@@ -710,7 +613,6 @@ class _Evaluator:
 
 
 def _leaves(node: Any) -> list[str]:
-    """The shown panel ids of a layout, in layout order (section 2.8)."""
     if not isinstance(node, Mapping):
         raise EvaluationError(f"state: the layout node {node!r} is not an object")
     if node.get("kind") == "panel":
@@ -723,9 +625,6 @@ def _leaves(node: Any) -> list[str]:
 
 
 class _Reading:
-    """The clock at one frame index (rules `sample-fraction` to `before-after`, the revolutions of rule `revolutions`, and the keyframes of
-    rule `clock-keyframes`)."""
-
     def __init__(self, clock: Mapping[str, Any], channel: str, q: float) -> None:
         self.mode = clock["mode"]
         self.channel = channel
@@ -737,7 +636,6 @@ class _Reading:
             raise EvaluationError("revolutions: the clock is in epoch mode but has revolutions")
         if isinstance(self.revolutions, bool) or not isinstance(self.revolutions, int) or self.revolutions < 1:
             raise EvaluationError(f"revolutions: the clock has revolutions {self.revolutions!r}, not an integer of at least one")
-        # the time of the timeline, s = q * L (section 2.11)
         self.s = q * loop_seconds(clock)
         if self.mode == "epoch":
             if "range" in clock and "keyframes" in clock:
@@ -755,8 +653,6 @@ class _Reading:
 
     @classmethod
     def of_layer(cls, spec: Any, scene: _Reading) -> _Reading:
-        """The clock of a layer (rule `layer-clock`), in epoch mode with its own channel, in one revolution, at the progress of the scene's
-        clock."""
         if not isinstance(spec, Mapping) or not isinstance(spec.get("channel"), str):
             raise EvaluationError(f"layer-clock: a layer's clock is a dict with a channel, not {spec!r}")
         if ("range" in spec) == ("keyframes" in spec):
@@ -776,7 +672,6 @@ class _Reading:
         return out
 
     def of(self, trajectory: Trajectory) -> float:
-        """The trajectory's reading ``u``, before any clamp."""
         if self.mode == "fraction":
             return self.q
         c = trajectory.clock_values(self.channel)
@@ -795,7 +690,6 @@ class _Panel:
             raise EvaluationError(f"state: a shown panel names {shown.get('panel')!r}, which is not a declared panel") from None
         if not isinstance(self.declared, Mapping) or not all(k in self.declared for k in ("frame", "reference", "layers")):
             raise EvaluationError(f"panel: panel {shown['panel']!r} lacks frame, reference, or layers")
-        # the reference trajectory is resolved for every panel, whether or not a layer uses it (section 2.7)
         reference = self.declared["reference"]
         if not isinstance(reference, Mapping) or "sets" not in reference or "member" not in reference:
             raise EvaluationError(f"panel: the reference of panel {shown['panel']!r} lacks sets or member")
@@ -818,10 +712,7 @@ class _Panel:
                 )
             self.reference = (data, self.members(reference["member"], data)[0])
 
-    # inputs (rule `input-scope`)
-
     def input(self, iid: str, shown: Mapping[str, Any] | None = None) -> Any:
-        """The value of an input in this shown panel, or in the shown panel ``shown`` when given (rule `input-scope`)."""
         try:
             spec = self.ev.inputs[iid]
         except KeyError:
@@ -836,8 +727,6 @@ class _Panel:
         if isinstance(spec, Mapping) and "input" in spec:
             return self.input(spec["input"], shown)
         return spec
-
-    # set queries and members (rules `set-query` and `members`)
 
     def match(self, query: Any) -> list[str]:
         sets = self.ev.doc["trajectory_sets"]
@@ -896,10 +785,7 @@ class _Panel:
             values = data.parameters[parameter]
         else:
             raise EvaluationError(f"members: trajectory set {data.id!r} lacks parameter {parameter!r} for parameter input {iid!r}")
-        # argmin takes the first of equal distances, i.e. the lowest index
         return int(np.argmin(np.abs(values - value)))
-
-    # layers
 
     def run(self) -> dict[str, Any]:
         frame = self.value(self.declared["frame"])
@@ -945,11 +831,9 @@ class _Panel:
         return out
 
     def reading_of(self, layer: Mapping[str, Any]) -> _Reading:
-        """The clock a layer takes its readings on: its own (rule `layer-clock`), or the scene's."""
         return _Reading.of_layer(layer["clock"], self.reading) if "clock" in layer else self.reading
 
     def clamped(self, trajectory: Trajectory, layer: Mapping[str, Any], reading: _Reading | None = None) -> float | None:
-        """The reading on ``trajectory``, clamped, or None when the trajectory is hidden under rule `before-after`."""
         u = (reading or self.reading).of(trajectory)
         if u < 0.0:
             if layer.get("before", "clamp") == "hidden":
@@ -971,7 +855,6 @@ class _Panel:
         head = layer.get("head", False)
         if not isinstance(head, (bool, Mapping)):
             raise EvaluationError(f"head: a trajectories layer's head is {head!r}, not a boolean or an object")
-        # a head object gives the same point as true
         head = head is True or isinstance(head, Mapping)
         for key in ("before", "after"):
             if layer.get(key, "clamp") not in ("clamp", "hidden"):
@@ -980,8 +863,6 @@ class _Panel:
         read_from = layer.get("read_from", "own")
         if read_from not in ("own", "reference"):
             raise EvaluationError(f"read-from: a trajectories layer's read_from is {read_from!r}, not own or reference")
-        # under rule `clock-channel-carried`, a reading is not taken on a trajectory drawn whole and never hidden, whose trajectory set
-        # need not carry the clock channels
         rd = self.reading_of(layer)
         hides = rd.mode == "epoch" and "hidden" in (layer.get("before"), layer.get("after"))
         reads = reveal != "none" or head or hides
@@ -1028,7 +909,6 @@ class _Panel:
         return {"kind": "trajectories", "set": data.id, "members": members}
 
     def arrow_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The base and the tip of each member's arrow at the reading (rule `arrow`)."""
         vector = layer.get("vector")
         if not isinstance(vector, list) or len(vector) not in (2, 3) or not all(isinstance(c, str) for c in vector):
             raise EvaluationError(f"arrow: an arrow layer's vector is {vector!r}, not two or three channel names")
@@ -1060,7 +940,6 @@ class _Panel:
             if u is None:
                 members.append({"index": i, "base": None, "tip": None})
                 continue
-            # the vector is read from the stored values in every revolution, since rule `revolutions` raises only the context
             v = np.zeros((trajectory.m, 3))
             for j, name in enumerate(vector):
                 v[:, j] = trajectory.channels[name]
@@ -1076,8 +955,6 @@ class _Panel:
         return {"kind": "arrow", "set": data.id, "members": members}
 
     def inset_box_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The target panel and frame of an inset box layer, and the affine map from the target frame at the reading of the
-        reference trajectory (rule `inset-box`)."""
         declared = self.ev.doc["panels"]
         pid = layer.get("panel")
         if not isinstance(pid, str) or pid not in declared:
@@ -1089,7 +966,6 @@ class _Panel:
             raise EvaluationError(f"inset-box: an inset box layer names panel {pid!r}, whose camera is not a 2d camera")
         out: dict[str, Any] = {"kind": "inset_box", "panel": pid, "shown_panel": None, "frame": None, "origin": None, "axes": None}
         shown = self.state["panels"]
-        # the first shown copy of the target panel in layout order
         target = next((sid for sid in _leaves(self.state["layout"]) if shown[sid].get("panel") == pid), None)
         if target is None:
             return out
@@ -1099,20 +975,12 @@ class _Panel:
         out["shown_panel"], out["frame"] = target, frame
         if self.reference is None:
             return out
-        # every edge is affine for a fixed context, and so is the blend of two, hence the map is given by the images of the origin and the
-        # unit points
         image = self.in_reference_context(np.vstack([np.zeros(3), np.eye(3)]), frame, self.reference_point())
         out["origin"] = [float(x) for x in image[0]]
         out["axes"] = [[float(x) for x in image[j] - image[0]] for j in (1, 2, 3)]
         return out
 
     def reference_point(self) -> tuple[Trajectory, np.ndarray, float, int, int, float]:
-        """The reference trajectory, its sample readings, its loop reading, and the revolution, segment, and weight of the point
-        at the reading.
-
-        A body layer and a layer that reads from the reference lack before and after, thus the reading is clamped (rules
-        `body-layer` and `read-from`).
-        """
         assert self.reference is not None
         data, k_member = self.reference
         trajectory = data.trajectory(k_member)
@@ -1123,8 +991,6 @@ class _Panel:
         return trajectory, u_samples, loop_reading, j, k, w
 
     def in_reference_context(self, points: np.ndarray, src: str, at: tuple[Trajectory, np.ndarray, float, int, int, float]) -> np.ndarray:
-        """Points of frame ``src`` in the display frame, in the blended context of the point ``at`` of the reference trajectory
-        (rules `body-layer` and `read-from`)."""
         trajectory, _, _, j, k, w = at
         n = len(points)
         a = self.ev.tree.transform(points, src, self.frame, trajectory.sample_context(j, k, n))
@@ -1152,12 +1018,6 @@ class _Panel:
         return out
 
     def point_at_reading(self, layer: Mapping[str, Any], data: SetData, k: int, *, read_from: str = "own") -> list[float] | None:
-        """The point at the reading of trajectory ``k`` of ``data`` under the layer's clock, with the reading clamped to [0, 1] as
-        in rule `body-layer`.
-
-        It is taken in the context of its sample in its revolution of rule `revolutions`, or, with ``read_from="reference"``, in
-        the context of the reference trajectory (rule `read-from`), where it is None without a reference trajectory.
-        """
         rd = self.reading_of(layer)
         if rd.revolutions > 1 and not data.periodic:
             raise EvaluationError(
@@ -1179,8 +1039,6 @@ class _Panel:
         return resolve_vertices([("blend", kk, w, j)], table)[0]
 
     def label_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The position of a label's anchor in the display frame (rule `label`), or None on the screen and without a set or a reference
-        trajectory."""
         at = layer.get("at")
         out: dict[str, Any] = {"kind": "label", "position": None}
         if not isinstance(at, Mapping):
@@ -1217,7 +1075,6 @@ class _Panel:
         raise EvaluationError(f"label: a label's anchor is a point, a member, or a screen place, not {dict(at)!r}")
 
     def points_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The drawn samples of every member of a points layer (rule `points`)."""
         reveal = layer.get("reveal", "none")
         if reveal not in ("none", "grow"):
             raise EvaluationError(f"points: a points layer's reveal is {reveal!r}, not none or grow")
@@ -1237,7 +1094,6 @@ class _Panel:
         members = []
         for i in self.members(layer["members"], data):
             trajectory = data.trajectory(i)
-            # each sample in its own context, in revolution 0
             p = self.ev.tree.transform(trajectory.positions, data.frame, self.frame, trajectory.context(0))
             shown = np.ones(trajectory.m, dtype=bool)
             if reveal == "grow" or hides:
@@ -1296,7 +1152,6 @@ class _Panel:
         return val
 
     def morph_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The deformed lines and regions of a morph layer at the timeline time (rule `morph`)."""
         if layer.get("map") != "conformal_exp":
             raise EvaluationError(f"morph: a morph layer's map is {layer.get('map')!r}, not conformal_exp")
         alpha = self._unit_keyframed(layer.get("alpha"), 0.0, "morph", "a morph layer's alpha")
@@ -1363,7 +1218,6 @@ class _Panel:
         return {"kind": "morph", "alpha": alpha, "items": out_items}
 
     def surface_layer(self, layer: Mapping[str, Any]) -> dict[str, Any]:
-        """The evaluated height field and coefficients of a surface layer (rule `surface`)."""
         scale_spec = layer.get("scale", "linear")
         scale_mode = self.input(scale_spec["input"]) if isinstance(scale_spec, Mapping) and "input" in scale_spec else scale_spec
         if scale_mode not in ("linear", "log"):
@@ -1472,8 +1326,6 @@ class _Panel:
         }
 
     def camera(self, camera: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The window of a 2d camera with keyframes at the time of the timeline (rule `camera-keyframes`), or None when a keyframe
-        it needs lacks a center."""
         keys = camera["keyframes"]
         layers = self.declared["layers"]
         if not isinstance(keys, list) or not keys:
@@ -1572,7 +1424,6 @@ class _Panel:
 
 
 def _fraction(layer: Mapping[str, Any]) -> float:
-    """The trail fraction ``trail.fraction`` of a layer, in ``(0, 1]`` (section 2.7)."""
     spec = layer.get("trail")
     if not isinstance(spec, Mapping) or "fraction" not in spec:
         raise EvaluationError("panel: a layer draws a trail but lacks a trail fraction")
@@ -1583,10 +1434,6 @@ def _fraction(layer: Mapping[str, Any]) -> float:
 
 
 def sparse(trajectories: int, n: int) -> list[int]:
-    """The trajectories of ``{"evenly_spaced": n}`` (rule `members`), which are every ``step``-th trajectory from the first, and the last.
-
-    The step is ``floor(trajectories / n + 0.5)``, or 1 when ``n`` is at least ``trajectories``.
-    """
     step = 1 if n >= trajectories else math.floor(trajectories / n + 0.5)
     out = list(range(0, trajectories, step))
     if out[-1] != trajectories - 1:
@@ -1595,12 +1442,10 @@ def sparse(trajectories: int, n: int) -> list[int]:
 
 
 def _every_revolution(positions: np.ndarray) -> Callable[[int], np.ndarray]:
-    """A table of positions that is the same in every revolution, as for a layer that reads from the reference (rule `read-from`)."""
     return lambda _revolution: positions
 
 
 def _by_revolution(compute: Callable[[int], np.ndarray]) -> Callable[[int], np.ndarray]:
-    """Returns ``compute`` wrapped in a cache, so that it runs once per revolution."""
     cache: dict[int, np.ndarray] = {}
 
     def get(revolution: int) -> np.ndarray:

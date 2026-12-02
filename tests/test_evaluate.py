@@ -1,5 +1,3 @@
-"""The NumPy evaluator on small hand-built scenes, with expected values from closed forms."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -72,7 +70,6 @@ def test_segment_at_an_exact_sample_and_grow():
     layers = [{"kind": "trajectories", "sets": {"set": "s"}, "members": "all", "reveal": "grow", "head": True}]
     doc, data = scene(pts, {}, frames={"root": {}}, layers=layers)
     member = evaluate(doc, data, state(), 4)["panels"]["p"]["layers"][0]["members"][0]
-    # the clock reading is q = 4/8 and the sample readings are u_i = i/4, thus the reading falls on sample 2
     assert member["line"] == [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [3.0, 0.0, 0.0]]
     assert member["head"] == [3.0, 0.0, 0.0]
 
@@ -84,8 +81,6 @@ def test_periodic_trail_wraps_in_the_shifted_context():
     layers = [{"kind": "trajectories", "sets": {"set": "s"}, "members": "all", "reveal": "trail", "trail": {"fraction": 0.5}}]
     doc, data = scene(pts, {"a": angle}, frames=frames, periodic=True, layers=layers, frame="inertial")
     line = evaluate(doc, data, state(), 1)["panels"]["p"]["layers"][0]["members"][0]["line"]
-    # the reading is u = 1/8, and the tail wraps to 1/8 - 1/2 + 1 = 5/8. the line runs from the point at 5/8,
-    # between samples 2 and 3, through samples 3 and 0 to the head
     shift = angle[-1] - angle[0]
     p_tail = 0.5 * rz(angle[2] - shift) @ pts[2] + 0.5 * rz(angle[3] - shift) @ pts[3]
     expected = [p_tail, rz(angle[3] - shift) @ pts[3], rz(angle[0]) @ pts[0], 0.5 * rz(angle[0]) @ pts[0] + 0.5 * rz(angle[1]) @ pts[1]]
@@ -119,14 +114,12 @@ def test_clock_channel_carried_a_trajectory_drawn_whole_needs_no_clock_channel()
     layers = [{"kind": "trajectories", "sets": {"set": "u"}, "members": "all"}]
     doc, data = scene(pts, {"t": [0.0, 1.0, 2.0]}, frames={"root": {}}, layers=layers, mode="epoch", frame_count=4, rng=[0.0, 4.0])
     doc["clock"]["channels"] = ["t"]
-    # the reference trajectory's trajectory set s carries t. the drawn trajectory set u does not, and is drawn whole
     doc["trajectory_sets"]["u"] = {k: v for k, v in doc["trajectory_sets"]["s"].items() if k != "channels"}
     assert len(evaluate(doc, data, state("t"), 1)["panels"]["p"]["layers"][0]["members"][0]["line"]) == 3
     for reads in ({"head": True}, {"reveal": "grow"}, {"before": "hidden"}):
         doc["panels"]["v"]["layers"] = [{**layers[0], **reads}]
         with pytest.raises(ValueError, match="clock-channel-carried"):
             evaluate(doc, data, state("t"), 1)
-    # the reference trajectory is resolved for every panel, hence its trajectory set must carry the clock channels too
     doc["panels"]["v"]["layers"] = []
     doc["panels"]["v"]["reference"] = {"sets": {"set": "u"}, "member": {"index": 0}}
     with pytest.raises(ValueError, match="clock-channel-carried"):
@@ -165,7 +158,6 @@ def test_a_parameter_input_over_index_selects_the_nearest_member_and_the_lower_o
 def test_members_evenly_spaced_steps_by_the_rounded_ratio_and_keeps_the_last_trajectory():
     from pytycho._evaluate import sparse
 
-    # 5 / 2 = 2.5 rounds half up to 3, where a round half to even would give 2
     assert sparse(5, 2) == [0, 3, 4]
     assert sparse(5, 1) == [0, 4]
     assert sparse(5, 5) == sparse(5, 9) == [0, 1, 2, 3, 4]
@@ -181,7 +173,6 @@ def test_head_a_head_object_gives_the_same_point_as_true():
         {"kind": "trajectories", "sets": {"set": "s"}, "members": "all", "head": {"color": "#f0e442", "size": 9}},
     ]
     doc, data = scene(pts, {}, frames={"root": {}}, layers=layers)
-    # with the clock reading q = 3/8 and the sample readings u_i = i/2, the reading lies at weight 0.75 between samples 0 and 1
     out = evaluate(doc, data, state(), 3)["panels"]["p"]["layers"]
     assert out[1]["members"][0]["head"] == out[0]["members"][0]["head"] == [0.75, 0.0, 0.0]
 

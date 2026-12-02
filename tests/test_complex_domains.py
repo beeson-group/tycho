@@ -1,5 +1,3 @@
-"""Tests for TyCHO 0.6 complex-domain evaluators, builders, and validations."""
-
 from __future__ import annotations
 
 import math
@@ -208,7 +206,6 @@ def test_06_builders_and_validation_errors():
 
 
 def _surface_scene(poles=((-0.5, 0.0),), zeros=None, *, source="rational_s", poles_kwargs=None, zeros_kwargs=None):
-    """A scene with one rational surface over the inputs ``poles`` and ``zeros``, and these two inputs."""
     scene = ty.Scene("surface")
     f = scene.frame("s")
     ts = scene.trajectory_set("pts", frame=f)

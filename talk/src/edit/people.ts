@@ -287,7 +287,7 @@ export class People {
   disconnectPerson(userIdOrPerson: string, by: string | null = null): Promise<void> {
     const target = personIdOf(userIdOrPerson);
     const match = (person: string) => person === target || person === userIdOrPerson;
-    const end: Ended = { by };
+    const end: Ended = { by, removed: true };
     const matched = new Set<string>();
     for (const [client, info] of this.clients) {
       if (!match(info.person)) continue;

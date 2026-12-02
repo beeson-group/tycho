@@ -7,6 +7,8 @@ import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
 import { singleOf } from '../src/edit/single.ts';
+import { install as installEnd } from '../src/session/client/end.ts';
+import { textOf } from '../src/session/client/dom.ts';
 
 const DECK = `<!doctype html>
 <html>
@@ -240,7 +242,7 @@ test('disconnectUser immediately ends active polls and revokes tokens', async (t
   const pollRes = await pollPromise;
   assert.equal(pollRes.status, 200);
   const events = JSON.parse(pollRes.body);
-  assert.deepEqual(events.ended, { by: 'Ryne' });
+  assert.deepEqual(events.ended, { by: 'Ryne', removed: true });
   assert.equal(project.activeClients(), 0);
 
   const afterRevoke = await project.handle(
@@ -249,6 +251,62 @@ test('disconnectUser immediately ends active polls and revokes tokens', async (t
     editor,
   );
   assert.equal(afterRevoke.status, 404);
+});
+
+function endedClient({ host, acked }) {
+  globalThis.document ??= { createElement: (tag) => ({ tag, className: '', textContent: '' }) };
+  const on = {};
+  const shown = [];
+  installEnd({
+    left: false,
+    host,
+    reloading: false,
+    on: (event, fn) => ((on[event] = fn), () => {}),
+    acked: () => acked,
+    snapshot: () => ({ base: 'a', mine: 'b' }),
+    port: { text: () => 'b' },
+    shell: {
+      changedSlides: () => [],
+      onSlides: () => '',
+      download: () => {},
+      dialog: (options) => {
+        const d = { title: options.title, text: '', heading: { replaceChildren: (...p) => (d.title = textOf(p)) }, el: { remove() {} }, open: async () => 'close' };
+        d.text = { replaceChildren: (...p) => (d.said = textOf(p)) };
+        shown.push(d);
+        return d;
+      },
+    },
+  });
+  return (ended) => (on.ended(ended), shown.map((d) => ({ title: d.title, text: d.said })));
+}
+
+test('a person whose access is removed is told so, and not that the session ended', () => {
+  assert.deepEqual(endedClient({ host: true, acked: true })({ by: 'Ryne', removed: true }), [
+    { title: 'Ryne removed your access to this deck', text: 'Your changes up to now are kept in it.' },
+  ]);
+  assert.deepEqual(endedClient({ host: false, acked: false })({ by: null, removed: true }), [
+    { title: 'Your access to this deck was removed', text: 'Your changes up to now are kept in it. Your last changes did not reach it.' },
+  ]);
+  assert.equal(endedClient({ host: true, acked: true })({ by: null })[0].title, 'The session has ended');
+});
+
+test('a managed client stays in its session after the end, so nothing asks to save a deck kept on the server', async (t) => {
+  const had = { location: globalThis.location, window: globalThis.window };
+  globalThis.location ??= { href: 'http://127.0.0.1/p/1/index.html?edit&session' };
+  globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+  t.after(() => Object.assign(globalThis, had));
+  const { Client } = await import('../src/session/client/client.ts');
+  const run = (managed, ended) => {
+    const calls = [];
+    const port = { onChange() {}, onSave() {}, onReload() {}, setStatus: (s) => calls.push(`status ${s}`), end: () => calls.push('end') };
+    const client = new Client({ app: {}, port });
+    client.managed = managed;
+    client.end(ended);
+    return calls;
+  };
+  assert.deepEqual(run(true, { by: 'Ryne', removed: true }), ['status Your access to this deck was removed']);
+  assert.deepEqual(run(true, { by: null }), ['status The session has ended']);
+  assert.deepEqual(run(false, { by: null }), ['status null', 'end']);
 });
 
 const OVERLAY_JS = 'window.Beeson = {};\n';

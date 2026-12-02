@@ -32,6 +32,24 @@ export function install(client: Client): void {
     const base = client.snapshot()?.base;
     const slides = acked || base === undefined ? [] : client.shell.changedSlides(base, text);
     const host = client.host;
+    if (ended.removed) {
+      const title = ended.by ? `${ended.by} removed your access to this deck` : 'Your access to this deck was removed';
+      const dialog = client.shell.dialog({
+        title,
+        text: '',
+        buttons: [
+          { label: 'Download a copy', value: 'download' },
+          { label: 'Close', value: 'close', primary: true },
+        ],
+        onButton: (value) => {
+          if (value === 'download') client.shell.download(text);
+        },
+      });
+      if (ended.by) dialog.heading.replaceChildren(bdi(ended.by), ' removed your access to this deck');
+      dialog.text.replaceChildren(acked ? 'Your changes up to now are kept in it.' : `Your changes up to now are kept in it. Your ${slides.length ? `changes${client.shell.onSlides(slides)}` : 'last changes'} did not reach it.`);
+      void dialog.open('close').then(() => dialog.el.remove());
+      return;
+    }
     const who = ended.by && !host ? ended.by : null;
     const deck = host ? ['index.html'] : who ? [bdi(who), "'s deck"] : ["the host's deck"];
     const lines: (string | Node)[] = ['Your changes up to now are in ', ...deck, '.'];

@@ -63,7 +63,7 @@ export type OpPost = OpRequest & { token: Token };
 export type RefusalReason = 'stale' | 'conflict' | 'invalid' | 'unknown';
 export type OpAnswer = { ok: true; v: Version } | { ok: false; reason: RefusalReason; v: Version };
 
-export type Ended = { by: string | null };
+export type Ended = { by: string | null; removed?: true };
 
 export type WriteError = { message: string; unwritten: number; file?: 'tex.js' };
 

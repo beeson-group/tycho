@@ -761,8 +761,11 @@ export class Client {
     this.emit('ended', ended);
     for (const w of this.ackWaiters.splice(0)) w.fail(new Error('The session has ended'));
     this.askBeforeUnload(false);
-    this.port.setStatus(null);
-    this.port.end();
+    if (this.managed) this.port.setStatus(ended.removed ? 'Your access to this deck was removed' : 'The session has ended');
+    else {
+      this.port.setStatus(null);
+      this.port.end();
+    }
   }
 
   private check(): void {

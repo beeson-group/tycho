@@ -96,6 +96,7 @@ test('auth gating, invites, allowlist, zero-project onboarding, and CLI bearer t
 
   const reuseInvite = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'second-stranger', inviteToken } });
   assert.equal(reuseInvite.status, 403);
+  assert.equal(reuseInvite.data.error, 'this invite link no longer works, ask for a new one');
 
   const dash = await jsonReq(base, '/api/projects', { cookie: guestCookie });
   assert.equal(dash.status, 200);
@@ -213,6 +214,12 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: false } });
   const showOff = await jsonReq(base, `/s/${showToken}/index.html`);
   assert.equal(showOff.status, 404);
+  assert.match(showOff.headers.get('content-type'), /^text\/html/);
+  assert.match(showOff.data, /This show link no longer works/);
+  const showOffRoot = await jsonReq(base, `/s/${showToken}/`);
+  assert.match(showOffRoot.data, /This show link no longer works/);
+  const showOffAsset = await jsonReq(base, `/s/${showToken}/theme/beeson.css`);
+  assert.deepEqual([showOffAsset.status, showOffAsset.data.error], [404, 'show link not found']);
 
   const allAdmin = await jsonReq(base, '/api/admin/projects', { cookie: ryneCookie });
   assert.equal(allAdmin.status, 200);
@@ -946,6 +953,14 @@ test('both stores revoke a missing invite as a no-op, and keep the email and ava
   await files.revokeInvite('f1', 'inv_missing');
   const again = (await files.authenticateOAuth({ ...login, sessionTokenHash: 'f2' })).user;
   assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
+});
+
+test('the Convex store refuses a used-up invite with its own message', async () => {
+  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  const db = fakeDb({ invites: [{ _id: 'invites1', token: 'used', maxUses: 1, usedCount: 1, revoked: false }] });
+  const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
+  await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });
+  await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
 });
 
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {

@@ -65,7 +65,7 @@ export const authenticateOAuth = mutation({
       }
     }
     if (!admin && !args.isOrgMember && !allowedEntry && !matchedInvite) {
-      throw new Error('membership in the lab organization or an invite is required');
+      throw new Error(args.inviteToken ? 'this invite link no longer works, ask for a new one' : 'membership in the lab organization or an invite is required');
     }
     if (matchedInvite) {
       await ctx.db.patch(matchedInvite._id, { usedCount: matchedInvite.usedCount + 1 });

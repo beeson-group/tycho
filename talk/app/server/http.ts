@@ -69,6 +69,19 @@ function writeJson(res: ServerResponse, status: number, data: unknown, extraHead
   res.end(body);
 }
 
+const DEAD_SHOW = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Show link not found</title>
+<body style="margin: 0; padding: 16px; font-family: system-ui, sans-serif; text-align: center">
+<h1>This show link no longer works</h1>
+<p>It was turned off or replaced by a new one. Ask the speaker for the current link.</p>
+</body>
+</html>
+`;
+
 async function sendResponse(req: IncomingMessage, res: ServerResponse, response: Response): Promise<void> {
   if (res.headersSent) return;
   const headers = { ...response.headers };
@@ -130,7 +143,7 @@ function statusFromError(message: string): number {
   if (/sign in|unauthorized/i.test(message)) return 401;
   if (/shutting down/i.test(message)) return 503;
   if (/changed during/i.test(message)) return 409;
-  if (/permission|disabled|denied|membership|cannot disable|already owner|browser session/i.test(message)) return 403;
+  if (/permission|disabled|denied|membership|invite link no longer works|cannot disable|already owner|browser session/i.test(message)) return 403;
   if (/not found/i.test(message)) return 404;
   if (/too large/i.test(message)) return 413;
   return 400;
@@ -917,14 +930,15 @@ export async function startAppServer(
       res.end();
       return;
     }
+    const gone = (): Promise<void> => sendResponse(req, res, /^\/(index\.html)?$/.test(match[2]) ? { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: DEAD_SHOW } : error(404, 'show link not found'));
     const project = await store.getByShowToken(showToken);
     if (!project) {
-      await sendResponse(req, res, error(404, 'show link not found'));
+      await gone();
       return;
     }
     await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
       const again = await store.getByShowToken(showToken);
-      if (again?.id !== project.id) return sendResponse(req, res, error(404, 'show link not found'));
+      if (again?.id !== project.id) return gone();
       if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';

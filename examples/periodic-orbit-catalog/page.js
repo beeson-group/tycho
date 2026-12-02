@@ -67,10 +67,16 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const ZOOM_DRAG = Math.LN2 / 100;
 
 /**
- * The name of each type of bifurcation that the page marks. The period-doubling, -tripling, and -quadrupling bifurcations that
- * examples/periodic-orbit-catalog/bifurcations.py also stores are not marked.
+ * The name of each type of bifurcation that the page marks, and what starts at a period-multiplying one. A `hollow` type is marked by a
+ * hollow circle, and only while its switch in the settings is on.
  */
-const BIFURCATION = { tangent: 'Tangent bifurcation', fold: 'Simple fold bifurcation' };
+const BIFURCATION = {
+  tangent: { name: 'Tangent bifurcation' },
+  fold: { name: 'Simple fold bifurcation' },
+  doubling: { name: 'Period-doubling bifurcation', born: 'a family with twice this period starts here' },
+  tripling: { name: 'Period-tripling bifurcation', born: 'a family with three times this period starts here', hollow: true },
+  quadrupling: { name: 'Period-quadrupling bifurcation', born: 'a family with four times this period starts here', hollow: true },
+};
 
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
@@ -150,11 +156,12 @@ function nameOf(record, joint = ', ') {
     .join(joint);
 }
 
-/** The tooltip of a bifurcation: its type, and the families born there. */
+/** The tooltip of a bifurcation: its type, the families born there, and what starts there. */
 function bifurcationTip(bifurcation) {
+  const { name, born } = BIFURCATION[bifurcation.type];
   const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
   const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
-  return `${BIFURCATION[bifurcation.type]}${names.length ? ` into ${list}, drawn dashed` : ''}.`;
+  return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${born ? `: ${born}` : ''}.`;
 }
 
 const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
@@ -170,6 +177,8 @@ const view = {
   // the part of each axis of the parameter panel that is shown, as fractions of the axis. [0, 1] is the whole axis
   window: { x: [0, 1], y: [0, 1] },
   sort: { key: 'member', down: false },
+  // whether the period-tripling and -quadrupling bifurcations are marked
+  tripling: false,
   theme: darkScheme.matches ? 'dark' : 'light',
 };
 
@@ -663,6 +672,15 @@ function buildSettings() {
     PREVIEWS.map((n) => [n, String(n)]),
     view.count,
   );
+  const tripling = el('input', {
+    type: 'checkbox',
+    name: 'tripling',
+    checked: view.tripling,
+    onchange: () => {
+      view.tripling = tripling.checked;
+      drawChart();
+    },
+  });
   const switched = (id) => {
     view.dimensional = id === 'km';
     syncChoice();
@@ -680,6 +698,12 @@ function buildSettings() {
     segmented('units', 'Units', units, 'du', switched),
     color.field,
     count.field,
+    el(
+      'div',
+      { class: 'field switch', 'data-field': 'tripling' },
+      el('span', { class: 'name' }, el('span', { text: 'Bifurcations' })),
+      el('label', { class: 'check' }, tripling, el('span', { text: 'Period-tripling and -quadrupling' })),
+    ),
   );
   // the settings are opened over the page, so that nothing below them moves
   const toggle = el(
@@ -1277,7 +1301,7 @@ function drawChart() {
   g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
   g.clip();
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
-  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION);
+  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
   // the ghost of a branch that is the mirror image of another born at the same bifurcation is left out where it has the same values,
   // i.e. where neither axis is a component that its mirror changes in sign
   const into = new Set(bifurcations.flatMap((b) => b.into));
@@ -1378,7 +1402,8 @@ function drawChart() {
       const [x0, y0] = at(i);
       const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
       const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-      return { x, y, tip: bifurcationTip(b), shown: x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom };
+      const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
+      return { x, y, tip: bifurcationTip(b), hollow: BIFURCATION[b.type].hollow === true, shown };
     }),
   );
 }
@@ -1400,8 +1425,9 @@ function placeMarks(marks) {
     nodes.push(node);
   }
   for (const node of nodes.slice(marks.length)) node.remove();
-  marks.forEach(({ x, y, tip, shown }, k) => {
+  marks.forEach(({ x, y, tip, hollow, shown }, k) => {
     nodes[k].hidden = !shown;
+    nodes[k].classList.toggle('hollow', hollow);
     nodes[k].style.left = `${x}px`;
     nodes[k].style.top = `${y}px`;
     nodes[k].dataset.tip = tip;

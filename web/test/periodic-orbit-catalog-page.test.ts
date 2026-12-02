@@ -593,8 +593,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           const box = ui.chart.getBoundingClientRect();
           const marks = [...document.querySelectorAll('#chart .mark')];
-          // the tangent bifurcations and the folds are marked, and the period-multiplying bifurcations are not
-          const marked = stored.filter((b) => b.type === 'tangent' || b.type === 'fold');
+          // the tangent bifurcations, the folds, and the period-doublings are marked, and the period-triplings and -quadruplings are not
+          const marked = stored.filter((b) => ['tangent', 'fold', 'doubling'].includes(b.type));
           // the center of every marker lies on the line between the points of the two members around its bifurcation
           const off = marks.map((m, k) => {
             const at = marked[k].at;
@@ -618,10 +618,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             tip: halo.dataset.tip,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.stored).toContain('doubling');
+        expect(seen.stored).toContain('tripling');
         expect(seen.tips).toHaveLength(seen.marked);
         expect(seen.marked).toBeGreaterThan(1);
-        for (const text of seen.tips) expect(text).toMatch(/^Tangent bifurcation/);
+        for (const text of seen.tips) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
         expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
         expect(seen.fold).toBe('Simple fold bifurcation.');
@@ -640,6 +640,95 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect((await tip()).hidden).toBe(true);
         await run(`scrollTo(0, 0); await set(control('family'), 'halo'); await set(control('libr'), '1');`);
         expect(await errors()).toEqual([]);
+      });
+
+      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their switch is on', async () => {
+        interface Marker {
+          tip: string;
+          hollow: boolean;
+          round: string;
+          turned: boolean;
+          width: number;
+          size: number;
+        }
+        const seen = await run<{ off: Marker[]; on: Marker[]; ghosts: string[][]; calls: number; matched: string }>(`
+          const { ui, slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-y'), 'stability');
+          await set(control('chart-x'), 'jacobi');
+          // the shape of each marker that is shown, and the size of its button
+          const read = () =>
+            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden).map((m) => {
+              const shape = getComputedStyle(m, '::before');
+              return {
+                tip: m.dataset.tip,
+                hollow: m.classList.contains('hollow'),
+                round: shape.borderRadius,
+                turned: shape.transform !== 'none',
+                width: parseFloat(shape.width) + 2 * parseFloat(shape.borderLeftWidth),
+                size: m.getBoundingClientRect().width,
+              };
+            });
+          const out = { off: read(), ghosts: [] };
+          // the sample has no family born at a period-multiplying bifurcation, hence one is put between two members here
+          const stored = slot.record.bifurcations;
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          const tripling = control('tripling');
+          __calls.length = 0;
+          tripling.click();
+          await settle();
+          out.calls = __calls.length;
+          out.on = read();
+          out.ghosts.push([...ui.ghosts]);
+          tripling.click();
+          await settle();
+          slot.record.bifurcations = [...stored, { at: 12.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          await set(control('chart-x'), 'jacobi');
+          out.ghosts.push([...ui.ghosts]);
+          out.matched = read().at(-1).tip;
+          slot.record.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
+        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
+        expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
+        expect(seen.on.map((m) => m.tip)).toEqual([
+          doubling,
+          tripling,
+          quadrupling,
+          ...tangents,
+          'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+        ]);
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        // the switch redraws the parameter panel alone, and draws the ghost of the family born at a period-tripling
+        expect(seen.calls).toBe(0);
+        expect(seen.ghosts).toEqual([
+          ['earth-moon/halo/L1/N'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+          ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
+        ]);
+        const diamond = seen.on[0]!;
+        expect(diamond).toMatchObject({ hollow: false, round: '0px', turned: true });
+        for (const m of seen.on) {
+          const hollow = /^Period-(tripling|quadrupling)/.test(m.tip);
+          expect(m.hollow).toBe(hollow);
+          if (hollow) {
+            expect(m).toMatchObject({ round: '50%', turned: false });
+            expect(m.width).toBeCloseTo(7, 0);
+          }
+          expect(m.size).toBe(diamond.size);
+        }
+        expect(diamond.size).toBe(phone ? 42 : 18);
       });
 
       it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
@@ -1303,7 +1392,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
-      it('opens the units, the coloring, and the number of orbits over the page from the cog, without moving the page', async () => {
+      it('opens the units, the coloring, the number of orbits, and the marked bifurcations over the page from the cog, without moving the page', async () => {
         const seen = await run<{
           closed: boolean;
           open: boolean;
@@ -1350,8 +1439,43 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits'],
+          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations'],
         });
+      });
+
+      it('marks the period-triplings and -quadruplings from a switch in the settings, which fits beside its label and moves nothing', async () => {
+        const seen = await run<{ checked: boolean[]; moved: string[][]; inside: boolean; wraps: boolean; height: number; label: string }>(`
+          scrollTo(0, 0);
+          const toggle = control('settings');
+          toggle.click();
+          await settle();
+          const panel = document.querySelector('#settings');
+          const tripling = control('tripling');
+          const row = tripling.closest('label');
+          const before = places();
+          const out = { checked: [tripling.checked], moved: [] };
+          for (let k = 0; k < 2; k++) {
+            row.click();
+            await settle();
+            out.checked.push(tripling.checked);
+            out.moved.push(moved(before));
+          }
+          const [r, p] = [row.getBoundingClientRect(), panel.getBoundingClientRect()];
+          out.inside = r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom && p.left >= 0 && p.right <= innerWidth;
+          const text = row.querySelector('span');
+          out.wraps = row.scrollWidth > row.clientWidth || text.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(text).lineHeight);
+          out.height = r.height;
+          out.label = row.textContent;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.checked).toEqual([false, true, false]);
+        expect(seen.moved).toEqual([[], []]);
+        expect(seen.inside).toBe(true);
+        expect(seen.wraps).toBe(false);
+        expect(seen.height).toBeGreaterThanOrEqual(phone ? 42 : 30);
+        expect(seen.label).toBe('Period-tripling and -quadrupling');
       });
 
       it('closes the filters at first, and opens them from their title, with the count beside it only while they are open', async () => {

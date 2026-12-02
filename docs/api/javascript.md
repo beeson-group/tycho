@@ -110,7 +110,7 @@ The element is a `TychoViewerElement`, with the methods and properties below.
 | `play()`, `pause()` | starts and stops the clock, and does not do anything before a scene loads |
 | `playing` | whether the clock is set to run, which stays true while the clock waits for the element to be shown |
 | `reset()` | returns to the initial state of the scene, removes the sketches of every [board](#the-board), and discards the stored state |
-| `fitAll()` | returns every panel with camera keyframes to its keyframes (rule `camera-keyframes`), and fits the camera of every other panel to what the panel draws, panning and zooming it until its content fills it |
+| `fitAll()` | returns every panel with camera keyframes to its keyframes (rule `camera-keyframes`), shows every member in each parameter panel, and fits the camera of every other panel to what the panel draws, panning and zooming it until its content fills it |
 | `exportVideo(options)` | records a video of the current state, as described below |
 | `seek(t)` | shows time `t` of the timeline, in seconds, paused (rule `timeline` of the spec) |
 | `steps` | the steps of the scene, `{id, at, label}` in order of time, i.e. its named times for a presentation (rule `steps`) |
@@ -192,11 +192,11 @@ The event bubbles out of a shadow root, as `tycho-step` does.
 
 The TypeScript type of the detail is exported as `InputDetail`.
 
-The controls are the sliders, the tabs and the menus of the choices, the toggles, the pole-zero pad, the colorbars, the keys that move a slider, and the Reset scene button.
+The controls are the sliders, the tabs and the menus of the choices, the toggles, the pole-zero pad, the colorbars, the parameter panels, the keys that move a slider, and the Reset scene button.
 The event is fired once for each input whose value changed, when `state` already has the new value.
 A control that leaves the value as it is, e.g. a click on the tab that is selected, does not fire the event.
 The Reset scene button fires the event for each input whose value it changed, in the panels that are shown before and after the reset.
-During a drag on a colorbar, the event is fired at most once per animation frame.
+During a drag on a colorbar or in a parameter panel, the event is fired at most once per animation frame.
 A slider of the top bar fires the event at each `input` event of the browser, and the pole-zero pad at each move of the pointer.
 
 The method `setInput(id, value, panel)` sets the value of an input as a control does, and the event is not fired for this value.
@@ -561,9 +561,10 @@ A call with the text of the scene shown is the cheapest, since the scene is then
 Two scenes are compared as their JSON text, in which the order of the keys counts.
 A page that gives the scene as an object hence builds it with its keys in the same order at each call.
 
-Without options, each panel is fitted to what it draws, as after `load`.
+Without options, each panel is fitted to what it draws, as after `load`, and a parameter panel shows every member.
 With `{keepView: true}`, the camera of each panel stays where it is.
 The views that a panel keeps for the other cameras of its camera switch stay as well.
+A parameter panel then keeps the part of each axis that it shows, unless the axis has another parameter than before.
 A panel that shows another declared panel or another camera than before is fitted even then.
 The scene, the state, and the views are those of the new scene once the promise resolves, and the picture is drawn in the next animation frame.
 

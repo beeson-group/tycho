@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ import pytest
 
 import pytycho as ty
 from pytycho._evaluate import evaluate
+from pytycho.scene import Input
 from test_conformance import compare  # tests/ is on sys.path in pytest's prepend import mode
 
 CORPUS = Path(__file__).resolve().parents[1] / "spec" / "conformance"
@@ -660,6 +662,9 @@ def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
             write("s")
     with pytest.raises(ValueError, match="the board is the id of a declared panel, and 'w' is not one of"):
         scene.write_html(out, board="w", runtime="")
+    charted = parameter_panel_scene()
+    with pytest.raises(ValueError, match=r"^a board needs a 2d camera, and the panel 'chart' is a parameter panel$"):
+        ty.build_html(charted.to_document(), charted.to_container(), runtime="", board="chart")
 
 
 @pytest.mark.parametrize("attributes", [{"theme": "sepia"}, {"scene": "a.tys"}, {"data": "a.tyd"}, {"onload x": "container"}])
@@ -1084,3 +1089,226 @@ def test_an_arrow_layer_fails_at_the_call_and_at_the_write():
         "transform-channels: panel 'v'",
     ):
         assert expected in str(e.value)
+
+
+def parameter_panel_scene() -> ty.Scene:
+    """The corpus scene ``parameter-panel`` through the Scene API."""
+    scene = ty.Scene()
+    frame = scene.frame("F")
+    columns = {
+        "fam-a": {"period": [1.0, 2.0, 4.0, 8.0], "ecc": [0.125, 0.25, 0.375, 0.5], "energy": [-1.5, -0.5, 0.5, 1.5]},
+        "fam-b": {"period": [3.0, 5.0, 7.0], "ecc": [0.1875, 0.3125, 0.4375], "energy": [-2.0, -1.0, 0.5]},
+        "lone": {"period": [1.0, 2.0]},
+    }
+    tags = {"fam-a": {"family": "a", "kind": "family"}, "fam-b": {"family": "b", "kind": "family"}, "lone": {"kind": "lone"}}
+    for sid, values in columns.items():
+        ts = scene.trajectory_set(sid, frame=frame, tags=tags[sid], dtype="float64")
+        for i in range(len(values["period"])):
+            ts.add(np.array([[float(i), 0.0], [float(i), 1.0]]), parameters={name: column[i] for name, column in values.items()})
+    e = scene.parameter("e", parameter="ecc", default=0.3125)
+    k = scene.parameter("k", parameter="@index", default=1)
+    family = scene.choice("family", ["a", "b"])
+    xaxis = scene.choice("xaxis", ["period", "energy", "@index"])
+    yaxis = scene.choice("yaxis", ["ecc", "energy"], scope="per_panel")
+    scene.clock("fraction", channels=["@index"], frame_count=4)
+    chosen = ty.by_tags(family=family)
+    scene.panel("orbits", frame=frame, reference=ty.reference(chosen, e), layers=[ty.trajectories(chosen)])
+    scene.parameter_panel(
+        "chart",
+        x="period",
+        y="ecc",
+        log=["period"],
+        label="Family",
+        layers=[
+            ty.parameter_layer(chosen, input=e, color={"parameter": "ecc", "colormap": "viridis"}),
+            ty.parameter_layer("fam-b", color="#aa3300", line=False),
+        ],
+    )
+    scene.parameter_panel(
+        "axes",
+        x=xaxis,
+        y=yaxis,
+        log=["period", "ecc"],
+        layers=[
+            ty.parameter_layer(ty.by_tags(kind="family"), input=e),
+            ty.parameter_layer(ty.by_tags(kind="none")),
+            ty.parameter_layer("fam-a", input=k),
+        ],
+    )
+    scene.layout(ty.split("row", 0.5, "orbits", "chart"))
+    return scene
+
+
+def test_a_parameter_panel_through_the_api_gives_the_corpus_answers():
+    scene = parameter_panel_scene()
+    document, data = scene.to_document(), scene.to_container()
+    corpus = json.loads((CORPUS / "parameter-panel" / "scene.tys").read_text())
+    assert document["requires"] == ["panels.parameters"]
+    assert {pid: document["panels"][pid] for pid in ("chart", "axes")} == {pid: corpus["panels"][pid] for pid in ("chart", "axes")}
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
+    cases = json.loads((CORPUS / "parameter-panel" / "cases.json").read_text())
+    assert cases
+    for case in cases:
+        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+
+
+def test_the_schema_refuses_a_color_of_a_parameter_layer_that_is_not_over_a_parameter():
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text()))
+    document = parameter_panel_scene().to_document()
+    layer = document["panels"]["chart"]["layers"][0]
+    for color in ("#aa3300", {"parameter": "ecc", "colormap": "viridis", "range": [0.0, 1.0], "truncate": [1.0, 0.0]}):
+        layer["color"] = color
+        validator.validate(document)
+    for color in ({"channel": "t", "colormap": "viridis"}, {"channel": "t", "thresholds": [0.0], "colors": ["#000000", "#ffffff"]}):
+        layer["color"] = color
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(document)
+
+
+def test_a_scene_without_a_parameter_panel_does_not_require_the_feature():
+    assert "panels.parameters" not in rotating_loop().to_document().get("requires", [])
+
+
+def test_a_parameter_panel_fails_at_the_call():
+    scene = parameter_panel_scene()
+    layer = ty.parameter_layer("fam-a")
+    calls: tuple[tuple[dict[str, Any], str], ...] = (
+        ({"x": 3}, "parameter-panel: the x axis of parameter panel 'p' is 3, not the name of a parameter or a choice input"),
+        ({"y": ""}, "parameter-panel: the y axis of parameter panel 'p' is '', not the name of a parameter or a choice input"),
+        (
+            {"x": Input("e", "parameter")},
+            "parameter-panel: the x axis of parameter panel 'p' names 'e', which is a parameter, not a choice",
+        ),
+        ({"log": "period"}, "parameter-panel: the log of parameter panel 'p' is 'period', not a list of names of parameters"),
+        ({"log": [1]}, "parameter-panel: the log of parameter panel 'p' is"),
+        ({"layers": [{"input": "e"}]}, "parameter-panel: a layer of a parameter panel is"),
+        (
+            {"layers": [{"kind": "trajectories", "sets": {"set": "fam-a"}}]},
+            "parameter-panel: a layer of a parameter panel has unknown keys",
+        ),
+        ({"label": 3}, "a panel label"),
+    )
+    for kwargs, message in calls:
+        with pytest.raises(ty.SceneError, match=re.escape(message)):
+            scene.parameter_panel("p", **{"x": "period", "y": "ecc", "layers": [layer], **kwargs})
+    with pytest.raises(ty.SceneError, match="identifier: panel 'chart' is declared twice"):
+        scene.parameter_panel("chart", x="period", y="ecc", layers=[layer])
+    layers: tuple[tuple[dict[str, Any], str], ...] = (
+        ({"color": "red"}, "a parameter layer's color"),
+        (
+            {"color": {"colormap": "viridis", "channel": "t"}},
+            "parameter-panel: a parameter layer's color is a #rrggbb color or a colormap over a parameter",
+        ),
+        (
+            {"color": ty.threshold_color("t", [0.0], ["#000000", "#ffffff"])},
+            "parameter-panel: a parameter layer's color is a #rrggbb color",
+        ),
+        ({"line": "no"}, "parameter-panel: a parameter layer's line is 'no', not a boolean"),
+        ({"input": Input("family", "choice")}, "a parameter layer's input names 'family', which is a choice, not a parameter"),
+    )
+    for kwargs, message in layers:
+        with pytest.raises(ty.SceneError, match=re.escape(message)):
+            ty.parameter_layer("fam-a", **kwargs)
+    with pytest.raises(ty.SceneError, match="set-query"):
+        ty.parameter_layer(3)
+
+
+def test_a_parameter_panel_fails_at_the_write():
+    def broken(declare) -> str:
+        scene = parameter_panel_scene()
+        declare(scene)
+        with pytest.raises(ty.SceneError) as failure:
+            scene.to_document()
+        return str(failure.value)
+
+    def panel(**kwargs):
+        return lambda scene: scene.parameter_panel("p", **{"x": "period", "y": "ecc", "layers": [ty.parameter_layer("fam-a")], **kwargs})
+
+    assert "parameter-panel: the x axis of parameter panel 'p' names 'nothing', which is not an input" in broken(
+        panel(x={"input": "nothing"})
+    )
+    assert "parameter-panel: the y axis of parameter panel 'p' names 'e', which is a parameter, not a choice" in broken(
+        panel(y={"input": "e"})
+    )
+    # the set lone carries the period alone
+    lacks = broken(panel(layers=[ty.parameter_layer("lone")]))
+    assert "parameter-panel: panel 'p': trajectory set 'lone' lacks parameter 'ecc' for the y axis" in lacks
+    # every value of a choice over an axis is checked, and so is every value of a choice in a set query
+    lacks = broken(lambda scene: scene.parameter_panel("p", x=Input("xaxis", "choice"), y="period", layers=[ty.parameter_layer("lone")]))
+    assert "parameter-panel: panel 'p' with {'xaxis': 'energy'}: trajectory set 'lone' lacks parameter 'energy' for the x axis" in lacks
+    assert "{'xaxis': '@index'}" not in lacks
+    assert "set-query: a layer of parameter panel 'p' names 'gone', which is not a trajectory set" in broken(
+        panel(layers=[ty.parameter_layer("gone")])
+    )
+    assert "parameter-panel: a layer of parameter panel 'p' names 'gone', which is not an input" in broken(
+        panel(layers=[ty.parameter_layer("fam-a", input="gone")])
+    )
+    assert "parameter-panel: a layer of parameter panel 'p' names 'family', which is a choice, not a parameter" in broken(
+        panel(layers=[ty.parameter_layer("fam-a", input="family")])
+    )
+
+    def per_panel(scene):
+        own = scene.parameter("own", parameter="ecc", scope="per_panel")
+        scene.parameter_panel("p", x="period", y="ecc", layers=[ty.parameter_layer("fam-a", input=own)])
+
+    assert "parameter-panel: a layer of parameter panel 'p' names 'own', which is not a shared input" in broken(per_panel)
+    assert "parameter-panel: panel 'p': trajectory set 'lone' lacks parameter 'ecc' for input 'e'" in broken(
+        panel(y="period", layers=[ty.parameter_layer("lone", input="e")])
+    )
+    positive = "parameter-panel: panel 'p': parameter 'energy' of trajectory set 'fam-a' is not positive on every member"
+    assert f"{positive}, and the y axis is logarithmic" in broken(panel(y="energy", log=["energy"]))
+    assert "parameter-panel: panel 'p': parameter '@index' of trajectory set 'fam-a' is not positive on every member" in broken(
+        panel(x="@index", log=["@index"])
+    )
+    lacks = broken(panel(layers=[ty.parameter_layer("fam-a", color={"colormap": "viridis", "parameter": "gone"})]))
+    assert re.search(
+        r"^  parameter-panel: panel 'p': trajectory set 'fam-a' lacks parameter 'gone' for a layer's color$", lacks, re.MULTILINE
+    ), lacks
+    assert "panel: a colormap of panel 'p' names 'gone', which is not an input" in broken(
+        panel(layers=[ty.parameter_layer("fam-a", color={"colormap": {"input": "gone", "map": {"a": "viridis"}}, "parameter": "ecc"})])
+    )
+
+    def camera(scene):
+        panel()(scene)
+        scene.show("q", panel="p", camera="xy")
+
+    assert "state: shown panel 'q' has the camera 'xy', but its declared panel 'p' leaves the camera switch out" in broken(camera)
+
+
+def test_an_inset_box_does_not_name_a_parameter_panel():
+    scene = parameter_panel_scene()
+    scene._panels["orbits"]["layers"].append(ty.inset_box("chart"))
+    with pytest.raises(
+        ty.SceneError, match="inset-box: an inset box layer of panel 'orbits' names panel 'chart', which is a parameter panel"
+    ):
+        scene.to_document()
+
+
+def test_a_caption_readout_is_checked_through_the_first_panel_that_is_not_a_parameter_panel():
+    scene = parameter_panel_scene()
+    scene.layout(ty.split("row", 0.5, "chart", "orbits"))
+    scene.readout("caption", "e = ", {"parameter": "ecc"})
+    scene.readout("panel", "T = ", {"parameter": "period"})
+    scene.to_document()
+    scene.readout("caption", {"parameter": "gone"})
+    with pytest.raises(
+        ty.SceneError, match=re.escape("the caption readout through panel 'orbits' with {'family': 'a'} names parameter 'gone'")
+    ):
+        scene.to_document()
+
+
+def test_a_parameter_panel_alone_is_a_scene():
+    scene = parameter_panel_scene()
+    del scene._panels["orbits"], scene._panels["axes"]
+    scene.layout("chart")
+    scene.slider("e", label="e", domain="fam-a")
+    scene.readout("caption", "e = ", {"parameter": "ecc"})
+    document = scene.to_document()
+    assert list(document["initial"]["panels"]) == ["chart"]
+    evaluate(document, scene.to_container(), document["initial"], 0)
+    # a parameter panel does not have a reference trajectory, hence a part over it is not read, and it is not checked (section 2.9)
+    scene.readout("caption", {"parameter": "gone"})
+    scene.readout("panel", {"channel": "gone"})
+    assert len(scene.to_document()["readouts"]) == 3

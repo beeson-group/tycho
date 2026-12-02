@@ -73,11 +73,21 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     # the sparse subset holds every trajectory of a trajectory set of three, and the white trail has the head
     assert len(layers[0]["members"]) == len(layers[1]["members"]) == 3
     assert layers[4]["members"][0]["head"] is not None
-    # each frame is a declared panel with the colormap of the frame, hence Add panel offers the five frames
-    assert sorted(doc["panels"]) == sorted(build.PANELS)
+    # each frame is a declared panel with the colormap of the frame, hence Add panel offers the five frames and the parameter panel
+    assert sorted(doc["panels"]) == sorted([*build.PANELS, "members"])
+    # the parameter panel plots the closure error against the eccentricity, and marks the member that the slider shows
+    chart = out["panels"]["members"]
+    assert chart["x"] == {"parameter": "eccentricity", "log": False}
+    assert chart["y"] == {"parameter": "closure_error", "log": True}
+    (plotted,) = chart["layers"][0]["sets"]
+    assert plotted["set"] == "family-11-periapsis"
+    assert plotted["x"] == container.array("family-11-periapsis/parameters/eccentricity").tolist()
+    assert plotted["current"] == out["panels"]["inertial"]["layers"][4]["members"][0]["index"]
+    assert doc["requires"] == ["panels.parameters"]
     assert doc["panels"]["inertial-m2"]["layers"][0]["color"]["colormap"] == "cividis"
-    # the orbits are planar, hence the panels leave the camera switch out
-    assert all(panel["camera_switch"] is False for panel in doc["panels"].values())
+    # the orbits are planar, hence the panels leave the camera switch out, and a parameter panel does not have one
+    assert all(panel["camera_switch"] is False for panel in doc["panels"].values() if panel.get("kind") != "parameters")
+    assert "camera_switch" not in doc["panels"]["members"]
     # the pulsation scale rho and the time channel come from the input, with one value per stored sample
     rho = container.array("family-7-periapsis/channels/rho")
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape

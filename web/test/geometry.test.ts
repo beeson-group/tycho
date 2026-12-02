@@ -5,7 +5,7 @@ import { bound, clockRevolutions, revolutionOf, layerClock, progress } from '../
 import { evaluate } from '../src/evaluate/index';
 import { arrowLayer, bodyLayer, hasHead, layerEnv, point, type LayerEnv } from '../src/evaluate/layers';
 import { referenceMember, layerVisible, oneSet, type PanelScope } from '../src/evaluate/resolve';
-import type { ArrowLayerResult, BodyLayerResult, TrajectoriesLayerResult, Vec3 } from '../src/evaluate/types';
+import type { ArrowLayerResult, BodyLayerResult, PanelResult, TrajectoriesLayerResult, Vec3 } from '../src/evaluate/types';
 import {
   channelAtReading,
   GeometryCache,
@@ -19,7 +19,7 @@ import {
   type TrajectoryGeometry,
 } from '../src/runtime/geometry';
 import { referenceMatrix, planPanel } from '../src/runtime/renderer';
-import type { Layer, Scene, State, TrajectoriesLayer } from '../src/scene';
+import { isParameterPanel, type Layer, type Scene, type State, type TrajectoriesLayer } from '../src/scene';
 import type * as THREE from 'three';
 import { corpusNames, loadCorpus } from './corpus';
 
@@ -190,9 +190,10 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
               if (result === null) break;
               const q = progress(scene.clock.frame_count, i);
               for (const [pid, panel] of Object.entries(state.panels)) {
+                if (isParameterPanel(scene.panels[panel!.panel]!)) continue;
                 const scope: PanelScope = { scene, state, panel: panel! };
                 const defs = scene.panels[panel!.panel]!.layers.filter((l) => layerVisible(scope, l));
-                const res = result.panels[pid]!;
+                const res = result.panels[pid] as PanelResult;
                 const plan = planPanel(scene, geo, state, pid);
                 const env: LayerEnv = { scope, frames: geo.frames, clock: scene.clock, channel: state.clock.channel, q, display: res.frame };
                 defs.forEach((def, li) => {
@@ -284,8 +285,9 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
               for (const [pid, panel] of Object.entries(state.panels)) {
                 const scope: PanelScope = { scene, state, panel: panel! };
                 const view = scene.panels[panel!.panel]!;
+                if (isParameterPanel(view)) continue;
                 const defs = view.layers.filter((l) => layerVisible(scope, l));
-                const res = result.panels[pid]!;
+                const res = result.panels[pid] as PanelResult;
                 const referenceId = oneSet(scope, view.reference.sets);
                 const reference = referenceId === null ? null : { set: geo.sets.get(referenceId), trajectory: 0 };
                 if (reference) reference.trajectory = referenceMember(scope, view.reference.member, reference.set);

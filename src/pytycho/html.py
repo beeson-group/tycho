@@ -66,10 +66,12 @@ def _viewer(scene_b64: str, data_b64: str, attributes: str) -> str:
 
 
 def _check_board(document: dict[str, Any] | str, board: Any) -> None:
-    """Raises :class:`ValueError` unless ``board`` is the id of a declared panel of the scene whose camera is not a 3d camera."""
+    """Raises :class:`ValueError` unless ``board`` is the id of a declared panel of the scene that has a camera other than a 3d camera."""
     panels = (json.loads(document) if isinstance(document, str) else document).get("panels", {})
     if not isinstance(board, str) or board not in panels:
         raise ValueError(f"the board is the id of a declared panel, and {board!r} is not one of {sorted(panels)}")
+    if panels[board].get("kind") == "parameters":
+        raise ValueError(f"a board needs a 2d camera, and the panel {board!r} is a parameter panel")
     if (panels[board].get("camera") or {}).get("kind") == "3d":
         raise ValueError(f"a board needs a 2d camera, and the panel {board!r} has a 3d camera")
 

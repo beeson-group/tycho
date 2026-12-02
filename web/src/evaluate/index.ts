@@ -5,7 +5,7 @@
  */
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
-import type { Panel, Scene, State, TrajectoriesLayer } from '../scene.js';
+import { isParameterPanel, type Panel, type Scene, type State, type TrajectoriesLayer } from '../scene.js';
 import { clockRevolutions, progress } from './clock.js';
 import { Frames } from './frames.js';
 import {
@@ -22,6 +22,7 @@ import {
   type Reference,
   type LayerEnv,
 } from './layers.js';
+import { parameterPanel } from './parameters.js';
 import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
 import { cameraName, checkState, displayFrame, referenceMember, layerVisible, oneSet, shownCamera, type PanelScope } from './resolve.js';
 import { INDEX_CHANNEL } from '../scene.js';
@@ -42,10 +43,15 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   const channel = state.clock.channel;
   const q = progress(scene.clock.frame_count, frameIndex);
   // a null prototype, so that a panel id like "__proto__" is an own key of the result
-  const panels: Record<string, PanelResult> = Object.create(null) as Record<string, PanelResult>;
+  const panels: EvaluateResult['panels'] = Object.create(null) as EvaluateResult['panels'];
   for (const [pid, panel] of Object.entries(state.panels)) {
     const declared = scene.panels[panel!.panel]!;
     const scope: PanelScope = { scene, state, panel: panel! };
+    if (isParameterPanel(declared)) {
+      if ((declared.kind as unknown) !== 'parameters') fail('version', `panel kind ${JSON.stringify(declared.kind)} is not implemented`);
+      panels[pid] = parameterPanel(scope, declared, sets);
+      continue;
+    }
     const display = displayFrame(scope, declared);
     // the reference is resolved for every panel, whether or not a layer uses it (section 2.7)
     const referenceId = oneSet(scope, declared.reference.sets);

@@ -571,7 +571,8 @@ def evaluate(document: Mapping[str, Any], container: Container | bytes, state: M
 
     Returns ``{"panels": {shown panel id: {"frame": id, "layers": [...]}}}`` as section 3 of
     ``spec/tycho-scene.md`` gives it, with every position as three float64 numbers in plain
-    lists. The function is pure.
+    lists. A shown panel that shows a parameter panel gives its axes and its plotted members
+    instead. The function is pure.
     """
     if not isinstance(container, Container):
         container = Container(container)
@@ -720,7 +721,7 @@ class _Evaluator:
                 raise EvaluationError(f"state: shown panel {sid!r} does not name a declared panel")
             held(shown.get("inputs"), f"shown panel {sid!r}")
             declared = self.doc["panels"].get(shown["panel"]) if isinstance(shown["panel"], str) else None
-            switch = declared.get("camera_switch", True) if isinstance(declared, Mapping) else True
+            switch = declared.get("camera_switch", True) and declared.get("kind") != "parameters" if isinstance(declared, Mapping) else True
             if "camera" not in shown:
                 continue
             if shown["camera"] not in CAMERA_NAMES:
@@ -821,6 +822,12 @@ class _Panel:
             self.declared = ev.doc["panels"][shown["panel"]]
         except (KeyError, TypeError):
             raise EvaluationError(f"state: a shown panel names {shown.get('panel')!r}, which is not a declared panel") from None
+        self.reference: tuple[SetData, int] | None = None
+        if isinstance(self.declared, Mapping) and "kind" in self.declared:
+            # a parameter panel does not have a reference trajectory (rule `parameter-panel`)
+            if self.declared["kind"] != "parameters":
+                raise EvaluationError(f"version: panel kind {self.declared['kind']!r} is not implemented")
+            return
         if not isinstance(self.declared, Mapping) or not all(k in self.declared for k in ("frame", "reference", "layers")):
             raise EvaluationError(f"panel: panel {shown['panel']!r} lacks frame, reference, or layers")
         # the reference trajectory is resolved for every panel, whether or not a layer uses it (section 2.7)
@@ -828,7 +835,6 @@ class _Panel:
         if not isinstance(reference, Mapping) or "sets" not in reference or "member" not in reference:
             raise EvaluationError(f"panel: the reference of panel {shown['panel']!r} lacks sets or member")
         data = self.one(reference["sets"])
-        self.reference: tuple[SetData, int] | None = None
         if data is not None:
             if reference["member"] == "all" or (isinstance(reference["member"], Mapping) and "evenly_spaced" in reference["member"]):
                 raise EvaluationError(
@@ -930,6 +936,8 @@ class _Panel:
     # layers
 
     def run(self) -> dict[str, Any]:
+        if "kind" in self.declared:
+            return self.parameters()
         frame = self.value(self.declared["frame"])
         if frame not in self.ev.doc["frames"]:
             raise EvaluationError(f"panel: the panel displays {frame!r}, which is not a frame")
@@ -973,6 +981,67 @@ class _Panel:
         if keyed and self.shown.get("camera", camera.get("plane", "xy")) == camera.get("plane", "xy"):
             out["camera"] = self.camera(camera)
         return out
+
+    def parameters(self) -> dict[str, Any]:
+        """The axes of a parameter panel, and the members that are plotted in each of its layers (rule `parameter-panel`)."""
+        declared, pid = self.declared, self.shown["panel"]
+        if not all(k in declared for k in ("x", "y", "layers")) or not isinstance(declared["layers"], list):
+            raise EvaluationError(f"parameter-panel: parameter panel {pid!r} lacks x, y, or layers")
+        log = declared.get("log", [])
+        if not isinstance(log, list):
+            raise EvaluationError(f"parameter-panel: the log of parameter panel {pid!r} is {log!r}, not a list of parameters")
+        axes = {}
+        for key in ("x", "y"):
+            name = declared[key]
+            if isinstance(name, Mapping):
+                iid = name.get("input")
+                if not isinstance(iid, str) or (self.ev.inputs.get(iid) or {}).get("kind") != "choice":
+                    raise EvaluationError(
+                        f"parameter-panel: the {key} axis of parameter panel {pid!r} names {iid!r}, which is not a choice"
+                    )
+                name = self.input(iid)
+            if not isinstance(name, str):
+                raise EvaluationError(
+                    f"parameter-panel: the {key} axis of parameter panel {pid!r} is {name!r}, not the name of a parameter"
+                )
+            axes[key] = {"parameter": name, "log": name in log}
+
+        def values(data: SetData, name: str, what: str) -> np.ndarray:
+            if name == INDEX:
+                return np.arange(data.trajectories, dtype=np.float64)
+            if name not in data.parameters:
+                raise EvaluationError(f"parameter-panel: trajectory set {data.id!r} lacks parameter {name!r} for {what} of panel {pid!r}")
+            return data.parameters[name]
+
+        layers = []
+        for layer in declared["layers"]:
+            if not isinstance(layer, Mapping) or "sets" not in layer:
+                raise EvaluationError(f"parameter-panel: a layer of parameter panel {pid!r} lacks sets")
+            iid = layer.get("input")
+            spec = self.ev.inputs.get(iid) if isinstance(iid, str) else None
+            if iid is not None and (spec is None or spec.get("kind") != "parameter" or spec.get("scope", "shared") != "shared"):
+                raise EvaluationError(
+                    f"parameter-panel: a layer of parameter panel {pid!r} names {iid!r}, which is not a shared input of kind parameter"
+                )
+            sets = []
+            for sid in self.match(layer["sets"]):
+                data = self.ev.set_data(sid)
+                entry: dict[str, Any] = {"set": sid}
+                for key, axis in axes.items():
+                    column = values(data, axis["parameter"], f"the {key} axis")
+                    if axis["log"] and np.any(column <= 0.0):
+                        raise EvaluationError(
+                            f"parameter-panel: parameter {axis['parameter']!r} of trajectory set {sid!r} is not positive on every member, "
+                            f"and the {key} axis of panel {pid!r} is logarithmic"
+                        )
+                    entry[key] = column.tolist()
+                entry["current"] = None
+                if isinstance(iid, str) and spec is not None:
+                    values(data, spec["parameter"], f"input {iid!r}")
+                    entry["current"] = self.selected(iid, data)
+                sets.append(entry)
+            layers.append({"sets": sets})
+        return {"kind": "parameters", "x": axes["x"], "y": axes["y"], "layers": layers}
 
     def reading_of(self, layer: Mapping[str, Any]) -> _Reading:
         """The clock a layer takes its readings on: its own (rule `layer-clock`), or the scene's."""
@@ -1114,6 +1183,8 @@ class _Panel:
             raise EvaluationError(f"inset-box: an inset box layer names {pid!r}, which is not a declared panel")
         if pid == self.shown["panel"]:
             raise EvaluationError(f"inset-box: an inset box layer of panel {pid!r} names its own panel")
+        if "kind" in declared[pid]:
+            raise EvaluationError(f"inset-box: an inset box layer names panel {pid!r}, which is a parameter panel")
         camera = declared[pid].get("camera") or {"kind": "2d"}
         if camera.get("kind") != "2d":
             raise EvaluationError(f"inset-box: an inset box layer names panel {pid!r}, whose camera is not a 2d camera")

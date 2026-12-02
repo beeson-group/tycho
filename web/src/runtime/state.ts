@@ -6,7 +6,18 @@
  */
 import { cameraName, checkState, fits, inputDef, shownCamera } from '../evaluate/resolve.js';
 import { checkKeyframes, isShare } from '../evaluate/timeline.js';
-import { CAMERA_NAMES, ID_PATTERN, type CameraName, type Keyframes, type Layout, type ShownPanel, type Scene, type State, type InputValue } from '../scene.js';
+import {
+  CAMERA_NAMES,
+  ID_PATTERN,
+  offersCameraSwitch,
+  type CameraName,
+  type Keyframes,
+  type Layout,
+  type ShownPanel,
+  type Scene,
+  type State,
+  type InputValue,
+} from '../scene.js';
 import { panelAreas, panelIds, removePanel, splitAt, type DropZone } from './layout.js';
 
 /** Which of the snapshot, the frame index, and the playing flag changed. */
@@ -171,7 +182,7 @@ export function withCamera(scene: Scene, state: State, id: string, name: CameraN
   if (!Object.hasOwn(state.panels, id) || !CAMERA_NAMES.includes(name)) return state;
   const { camera, ...rest } = state.panels[id]!;
   const declared = scene.panels[rest.panel];
-  if (declared === undefined || declared.camera_switch === false || shownCamera(declared, { ...rest, camera }) === name) return state;
+  if (declared === undefined || !offersCameraSwitch(declared) || shownCamera(declared, { ...rest, camera }) === name) return state;
   return withPanel(state, id, name === cameraName(declared.camera) ? rest : { ...rest, camera: name });
 }
 
@@ -360,7 +371,7 @@ export function repair(scene: Scene, stored: unknown): State {
     if (!ID_PATTERN.test(pid) || !isObject(p) || typeof p.panel !== 'string' || !Object.hasOwn(scene.panels, p.panel)) continue;
     panels[pid] = { panel: p.panel, inputs: keepValues(scene, p.inputs, 'per_panel') };
     const camera = CAMERA_NAMES.find((name) => name === p.camera);
-    if (camera !== undefined && scene.panels[p.panel]!.camera_switch !== false) panels[pid].camera = camera;
+    if (camera !== undefined && offersCameraSwitch(scene.panels[p.panel]!)) panels[pid].camera = camera;
   }
   const layout = cleanLayout(stored.layout, (id) => Object.hasOwn(panels, id), new Set());
   if (layout === undefined || layout === null) return initial();

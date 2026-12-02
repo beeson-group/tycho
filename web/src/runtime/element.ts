@@ -59,10 +59,13 @@ import { fail, TychoError } from '../errors.js';
 import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
   CAMERA_NAMES,
+  isParameterPanel,
+  offersCameraSwitch,
   type CameraName,
   type Choice,
   type Control,
   type Layout,
+  type ParameterPanel,
   type ShownPanel,
   type Readout,
   type Scene,
@@ -111,6 +114,7 @@ import {
   sliderStops,
   barEnds,
   barValue,
+  captionPanel,
   widestText,
   type ColorbarLink,
   type FrameReport,
@@ -119,6 +123,7 @@ import {
 import { GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
+import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
 import {
@@ -266,6 +271,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panel { position: absolute; overflow: hidden; }
 /* a press on the body of a panel is a gesture of the camera or of the board, and must not start a selection in the labels over it */
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
+.pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.pbody > canvas.plot:focus-visible { outline-offset: -2px; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   padding: 3px 3px 3px 6px; background: var(--header); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
@@ -538,6 +545,10 @@ interface PanelDom {
   widgets: Widget[];
   /** The declared panel that the shown panel showed when its DOM was built. */
   panel: string;
+  /** The plot of a parameter panel (rule `parameter-panel`), which is drawn in place of the drawing of a camera, or null for any other panel. */
+  plot: ParameterPlot | null;
+  /** Why the plot cannot be drawn, or the empty string. */
+  plotError: string;
 }
 
 interface MenuEntry {
@@ -865,7 +876,8 @@ export class TychoViewerElement extends Base {
   private get pencilPanel(): string | null {
     const id = this.boardPanel;
     const panels = this.scene?.panels;
-    return id === null || panels === undefined || !Object.hasOwn(panels, id) || panels[id]!.camera?.kind === '3d' ? null : id;
+    if (id === null || panels === undefined || !Object.hasOwn(panels, id)) return null;
+    return isParameterPanel(panels[id]!) || panels[id]!.camera?.kind === '3d' ? null : id;
   }
   /**
    * What a twin made by `exportVideo` shows, or null for a viewer on the page. A twin is hidden, is drawn only by the export, and
@@ -914,6 +926,8 @@ export class TychoViewerElement extends Base {
   private stopAt: { x: number; index: number } | null = null;
 
   private readonly panelDom = new Map<string, PanelDom>();
+  /** The part of the axes that each parameter panel showed before its plot is built again with `keepView`, by shown panel. */
+  private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
   private readonly gutterDom = new Map<string, HTMLDivElement>();
   private gutters: Gutter[] = [];
   private sceneWidgets: Widget[] = [];
@@ -1218,6 +1232,10 @@ export class TychoViewerElement extends Base {
     }
     const store = this.store!;
     this.renderer?.setScene(scene, this.geometry, keepView);
+    for (const [pid, dom] of this.panelDom) {
+      if (!keepView) dom.plot?.reset();
+      else if (rebuilt && dom.plot !== null) this.plotViews.set(pid, { panel: dom.panel, view: dom.plot.view });
+    }
     if (rebuilt) {
       this.closeMenu(false);
       this.endDrag?.();
@@ -1399,6 +1417,8 @@ export class TychoViewerElement extends Base {
     this.theme = hostTheme(sceneTheme(this.scene), this.getAttribute('theme'), (name) => this.hostProperty(name));
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.renderer?.setTheme(this.theme);
+    // the plot of a parameter panel is drawn in the colors of the theme
+    for (const dom of this.panelDom.values()) if (dom.plot !== null) dom.barsFor = null;
     if (this.store !== null && this.panelDom.size > 0) this.syncWidgets();
     this.invalidate();
   }
@@ -1553,12 +1573,16 @@ export class TychoViewerElement extends Base {
 
   // the board, i.e. sketches and pulls on the panels of a 2d camera. The page `docs/api/javascript.md` describes each member.
 
-  /** The declared panel that a key shows and the two axes of its plane, which are null under a 3d camera, or null when no panel has the key. */
+  /**
+   * The declared panel that a key shows and the two axes of its plane, which are null under a 3d camera and in a parameter panel, or null
+   * when no panel has the key.
+   */
   private shownPanel(pid: string): { declared: string; axes: [number, number] | null } | null {
     const panels = this.store?.state.panels;
     if (panels === undefined || !Object.hasOwn(panels, pid)) return null;
     const shown = panels[pid]!;
     const declared = this.scene?.panels[shown.panel];
+    if (declared !== undefined && isParameterPanel(declared)) return { declared: shown.panel, axes: null };
     const camera = declared === undefined ? 'xy' : shownCamera(declared, shown);
     return { declared: shown.panel, axes: camera === '3d' ? null : planeAxes({ plane: camera }) };
   }
@@ -1801,18 +1825,20 @@ export class TychoViewerElement extends Base {
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
     for (const [pid, dom] of this.panelDom) {
-      setText(dom.error, errors.get(pid) ?? '');
       // a panel panned or zoomed off its camera keyframes offers to follow them again
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
       if (dom.barsFor !== st) {
-        this.syncBars(pid, dom);
+        if (dom.plot === null) this.syncBars(pid, dom);
+        else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
+      setText(dom.error, errors.get(pid) ?? dom.plotError);
+      dom.plot?.draw(ratio);
     }
-    const first = this.firstPanel();
-    for (const r of this.captions) fillReadout(r, first === null ? [] : this.pieces(first, r.parts, q));
+    const first = captionPanel(scene, st);
+    for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
       setRange(this.playback.scrub, store.frame);
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
@@ -2099,11 +2125,13 @@ export class TychoViewerElement extends Base {
   /** Returns every panel with camera keyframes to its keyframes, and fits every other panel's camera to what it draws. */
   fitAll(): void {
     this.renderer?.refitAll();
+    for (const dom of this.panelDom.values()) dom.plot?.reset();
     this.invalidate();
   }
 
   private fitPanel(pid: string): void {
     this.renderer?.refit(pid);
+    this.panelDom.get(pid)?.plot?.reset();
     this.invalidate();
   }
 
@@ -2613,12 +2641,20 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
-  /** The per-panel choice that the frame handle of a panel shows, i.e. the one that the frame of a declared panel reads, or else the first. */
+  /**
+   * The per-panel choice that the frame handle of a panel shows, i.e. the one that the frame of a declared panel reads, or else the first.
+   * The choice of an axis of a parameter panel is left out, since the header of that panel shows it.
+   */
   private templateChoice(): { id: string; def: Choice; label: string } | null {
     const scene = this.scene!;
-    const choices = Object.entries(scene.inputs ?? {}).filter(([, v]) => v?.kind === 'choice' && v.scope === 'per_panel') as [string, Choice][];
+    const declared = Object.values(scene.panels).map((v) => v!);
+    const axes = new Set(declared.flatMap((v) => (isParameterPanel(v) ? [v.x, v.y] : [])).map((a) => (typeof a === 'string' ? '' : a.input)));
+    const choices = Object.entries(scene.inputs ?? {}).filter(([id, v]) => v?.kind === 'choice' && v.scope === 'per_panel' && !axes.has(id)) as [
+      string,
+      Choice,
+    ][];
     if (choices.length === 0) return null;
-    const framed = new Set(Object.values(scene.panels).map((v) => (typeof v!.frame === 'string' ? '' : v!.frame.input)));
+    const framed = new Set(declared.map((v) => (isParameterPanel(v) || typeof v.frame === 'string' ? '' : v.frame.input)));
     const [id, def] = choices.find(([c]) => framed.has(c)) ?? choices[0]!;
     const tabs = (scene.controls ?? []).find((c) => c.kind === 'tabs' && c.input === id) as Extract<Control, { kind: 'tabs' | 'toggle' }> | undefined;
     return { id, def, label: tabs?.label ?? id };
@@ -2847,6 +2883,11 @@ export class TychoViewerElement extends Base {
         showInRange(w, tSec);
       }
       const declared = scene.panels[panel.panel]!;
+      dom.close.hidden = Object.keys(st.panels).length < 2;
+      if (isParameterPanel(declared)) {
+        setText(dom.handleLabel, declared.label ?? panel.panel);
+        continue;
+      }
       const frame = typeof declared.frame === 'string' ? declared.frame : String(this.panelValue(scope, declared.frame.input));
       const f = Object.hasOwn(scene.frames, frame) ? scene.frames[frame] : undefined;
       const frameLabel = f?.label ?? frame;
@@ -2871,7 +2912,6 @@ export class TychoViewerElement extends Base {
         setText(dom.handleLabel, frameLabel);
         dom.meta.hidden = true;
       }
-      dom.close.hidden = Object.keys(st.panels).length < 2;
       const camera = shownCamera(declared, panel);
       if (dom.camera !== null) {
         dom.camera.select.value = camera;
@@ -2901,16 +2941,20 @@ export class TychoViewerElement extends Base {
       if (dom !== undefined) this.removePanelDom(pid);
       this.createPanelDom(pid, st.panels[pid]!);
     }
+    this.plotViews.clear();
     // a camera that the camera switch chose drops the board of its panel, and a 3d camera does not have a board
     this.syncPencils();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
     const scene = this.scene!;
+    const declared = scene.panels[panel.panel]!;
+    const plotted = isParameterPanel(declared) ? declared : null;
     const host = el('div', 'panel');
     host.dataset.id = pid;
     const body = el('div', 'pbody');
-    const readouts = (scene.readouts ?? []).filter((r) => r.place === 'panel').map((r) => buildReadout(r.parts, 'stack'));
+    // a panel readout reads through the reference of its panel, which a parameter panel does not have
+    const readouts = plotted !== null ? [] : (scene.readouts ?? []).filter((r) => r.place === 'panel').map((r) => buildReadout(r.parts, 'stack'));
     this.reserveReadouts(readouts);
     const preadout = el('div', 'preadout');
     preadout.append(...readouts.map((r) => r.root));
@@ -2929,6 +2973,7 @@ export class TychoViewerElement extends Base {
     follow.addEventListener('click', () => this.fitPanel(pid));
     // the keys of a 3d camera act on the panel under the pointer
     const hint = buildHint();
+    hint.hidden = plotted !== null;
     body.append(preadout, error, bars, drop, follow, hint);
     body.addEventListener('pointerenter', () => (this.hovered = pid));
     body.addEventListener('pointerleave', () => {
@@ -2939,7 +2984,7 @@ export class TychoViewerElement extends Base {
     });
     const header = el('div', 'pheader');
     const title = el('span', 't');
-    const choice = this.choice;
+    const choice = plotted !== null ? null : this.choice;
     const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
     handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
     if (choice !== null && handle.select !== null) {
@@ -2953,11 +2998,21 @@ export class TychoViewerElement extends Base {
       select.addEventListener('change', () => this.byControl(() => this.store!.update((s) => withInput(scene, s, choice.id, select.value, pid))));
     }
     const meta = el('span', 'm');
+    // the handle names a parameter panel, whose header does not have a title or a frame beside it
+    title.hidden = meta.hidden = plotted !== null;
     const pc = el('span', 'pc mini');
     const widgets: Widget[] = [];
+    // the menus of the axes of a parameter panel whose parameter a choice gives
+    const axes = plotted === null ? [] : ([plotted.x, plotted.y] as const).map((a) => (typeof a === 'string' ? null : a.input));
+    axes.forEach((id, k) => {
+      if (id === null || inputDef(scene, id)?.kind !== 'choice') return;
+      const w = this.axisMenu(pid, id, k === 0 ? 'x' : 'y', k === 0 ? 'Horizontal axis' : 'Vertical axis');
+      widgets.push(w);
+      pc.appendChild(w.el);
+    });
     for (const c of scene.controls ?? []) {
       if (c.kind === 'playback' || c.kind === 'action' || inputDef(scene, c.input)?.scope !== 'per_panel') continue;
-      if (choice !== null && c.kind === 'tabs' && c.input === choice.id) continue;
+      if ((choice !== null && c.kind === 'tabs' && c.input === choice.id) || axes.includes(c.input)) continue;
       const w = this.makeWidget(c, pid);
       if (w) {
         widgets.push(w);
@@ -2967,11 +3022,25 @@ export class TychoViewerElement extends Base {
     const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
     pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
-    const home = iconButton('house', 'Reset view', 'Reset view: fit to what this panel draws (F resets every panel)');
+    const home = iconButton(
+      'house',
+      'Reset view',
+      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+    );
     home.addEventListener('click', () => this.fitPanel(pid));
+    let plot: ParameterPlot | null = null;
+    if (plotted !== null) {
+      const kept = this.plotViews.get(pid);
+      plot = new ParameterPlot(
+        { pick: (input, value) => this.byControl(() => this.store!.update((s) => withInput(scene, s, input, value))), invalidate: () => this.invalidate() },
+        home,
+        kept?.panel === panel.panel ? kept.view : undefined,
+      );
+      body.prepend(plot.canvas);
+    }
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
-    const camera = scene.panels[panel.panel]?.camera_switch === false ? null : buildCameraSwitch();
+    const camera = offersCameraSwitch(declared) ? buildCameraSwitch() : null;
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
     const tools = el('span', 'tools');
     tools.append(...(camera === null ? [] : [camera.root]), ...(pencil === null ? [] : [pencil]), home, close);
@@ -3002,15 +3071,60 @@ export class TychoViewerElement extends Base {
       barsFor: null,
       widgets,
       panel: panel.panel,
+      plot,
+      plotError: '',
     });
-    this.renderer?.bind(pid, body);
-    this.board.attach(pid, body);
+    // the camera and the board belong to the drawing of a camera, which a parameter panel does not have
+    if (plot === null) {
+      this.renderer?.bind(pid, body);
+      this.board.attach(pid, body);
+    }
     this.observeOverlay(this.panelDom.get(pid)!);
+  }
+
+  /** The menu of an axis of a parameter panel, with the label `name` before it, over the choice `id` that gives the parameter of the axis. */
+  private axisMenu(pid: string, id: string, name: string, label: string): Widget {
+    const scene = this.scene!;
+    const def = inputDef(scene, id) as Choice;
+    const select = el('select');
+    select.setAttribute('aria-label', label);
+    select.title = label;
+    def.values.forEach((value, i) => {
+      const o = el('option', undefined, def.labels?.[i] ?? value);
+      o.value = value;
+      select.appendChild(o);
+    });
+    select.addEventListener('change', () => this.byControl(() => this.store!.update((s) => withInput(scene, s, id, select.value, pid))));
+    const field = el('label', 'field');
+    field.append(el('span', 'k', name), withChevron(select));
+    field.addEventListener('pointerdown', stop);
+    return { el: field, sync: (scope) => void (select.value = String(this.panelValue(scope, id))) };
+  }
+
+  /** Resolves what the plot of a parameter panel shows in the state, and gives it to the plot. A panel that cannot be resolved shows why. */
+  private syncPlot(pid: string, dom: PanelDom): void {
+    const scene = this.scene!;
+    const state = this.store!.state;
+    const panel = state.panels[pid];
+    if (dom.plot === null || panel === undefined || this.theme === null) return;
+    const declared = scene.panels[panel.panel]!;
+    if (!isParameterPanel(declared)) return;
+    let data: PlotData | null = null;
+    dom.plotError = '';
+    try {
+      data = plotData({ scene, state, panel }, declared, this.geometry!.sets, this.theme);
+    } catch (e) {
+      if (!(e instanceof TychoError)) throw e;
+      dom.plotError = e.message;
+    }
+    dom.plot.set(data, this.theme);
   }
 
   private observeOverlay(dom: PanelDom): void {
     this.overlayObserver?.observe(dom.header);
     this.overlayObserver?.observe(dom.bars);
+    // the plot of a parameter panel is drawn at the size of its body
+    if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
   }
 
   /**
@@ -3026,6 +3140,7 @@ export class TychoViewerElement extends Base {
     bars.classList.toggle('tight', bars.clientHeight < BAR_ROOM);
     let height = 0;
     for (const c of bars.children) height = Math.max(height, (c as HTMLElement).offsetHeight);
+    if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header);
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
     this.renderer?.setClearance(pid, { header, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
@@ -3034,10 +3149,11 @@ export class TychoViewerElement extends Base {
   private removePanelDom(pid: string): void {
     const dom = this.panelDom.get(pid);
     if (!dom) return;
-    this.renderer?.bind(pid, null);
-    this.board.detach(pid);
-    this.overlayObserver?.unobserve(dom.header);
-    this.overlayObserver?.unobserve(dom.bars);
+    if (dom.plot === null) {
+      this.renderer?.bind(pid, null);
+      this.board.detach(pid);
+    }
+    for (const part of [dom.header, dom.bars, dom.body]) this.overlayObserver?.unobserve(part);
     dom.host.remove();
     this.panelDom.delete(pid);
   }
@@ -3117,7 +3233,7 @@ export class TychoViewerElement extends Base {
         d.band.style.bottom = `${(100 * b.band[0]).toFixed(2)}%`;
         d.band.style.height = `${(100 * (b.band[1] - b.band[0])).toFixed(2)}%`;
       }
-      d.link = declared === undefined ? null : colorbarLink(scene, declared, b.label);
+      d.link = declared === undefined || isParameterPanel(declared) ? null : colorbarLink(scene, declared, b.label);
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
       // the marker of a bar that sets an input sits at the value of the input, as the thumb of a range input
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));

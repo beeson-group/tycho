@@ -97,6 +97,15 @@ describe('slider stops (section 2.9)', () => {
     const none = { ...scope, state: withInput(s, s.initial, 'fam', 'none') };
     expect(sliderStops(none, new SetCache(s, data()), control)).toEqual([]);
   });
+  it('are kept while the values of the matched trajectory sets stay, so that a move of the slider does not sort them again', () => {
+    const s = scene();
+    const scope = { scene: s, state: s.initial, panel: s.initial.panels.p1! };
+    const control = s.controls![0] as Extract<NonNullable<Scene['controls']>[number], { kind: 'slider' }>;
+    const sets = new SetCache(s, data());
+    const stops = sliderStops(scope, sets, control);
+    expect(sliderStops(scope, sets, control)).toBe(stops);
+    expect(sliderStops(scope, new SetCache(s, data()), control)).not.toBe(stops);
+  });
   it('stop at every member number of the matched trajectory sets for a parameter input on @index', () => {
     const s = scene();
     s.inputs!.k = { kind: 'parameter', parameter: '@index', default: 0 };

@@ -3149,6 +3149,223 @@ def complex_domains():
     print(f"complex-domains: {len(cases)} analytic cases, {len(rejections)} rejections")
 
 
+def parameter_panel():
+    """Parameter panels, with axes given by name and by choice, a set query that matches several sets, and the current member of each
+    layer (rule `parameter-panel`)."""
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    # every value is a binary fraction, hence the tie of the default of the input e between two members is exact
+    parameters = {
+        "fam-a": {"period": [1.0, 2.0, 4.0, 8.0], "ecc": [0.125, 0.25, 0.375, 0.5], "energy": [-1.5, -0.5, 0.5, 1.5]},
+        "fam-b": {"period": [3.0, 5.0, 7.0], "ecc": [0.1875, 0.3125, 0.4375], "energy": [-2.0, -1.0, 0.5]},
+        "lone": {"period": [1.0, 2.0]},
+    }
+    tags = {"fam-a": {"family": "a", "kind": "family"}, "fam-b": {"family": "b", "kind": "family"}, "lone": {"kind": "lone"}}
+    sets = {}
+    for sid, values in parameters.items():
+        n = len(values["period"])
+        w.add_array(f"{sid}/offsets", 2 * np.arange(n + 1), dtype="uint32")
+        w.add_array(f"{sid}/positions", np.array([[float(i), float(j)] for i in range(n) for j in range(2)]))
+        for name, column in values.items():
+            w.add_array(f"{sid}/{name}", np.array(column))
+        sets[sid] = {
+            "frame": "F",
+            "tags": tags[sid],
+            "trajectories": n,
+            "offsets": f"{sid}/offsets",
+            "positions": f"{sid}/positions",
+            "parameters": {name: {"array": f"{sid}/{name}"} for name in values},
+        }
+    chosen = {"tags": {"family": {"input": "family"}}}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["panels.parameters"],
+        "generator": w.generator,
+        "frames": {"F": {}},
+        "trajectory_sets": sets,
+        "inputs": {
+            "e": {"kind": "parameter", "parameter": "ecc", "default": 0.3125},
+            "k": {"kind": "parameter", "parameter": "@index", "default": 1},
+            "family": {"kind": "choice", "values": ["a", "b"], "default": "a"},
+            "xaxis": {"kind": "choice", "values": ["period", "energy", "@index"], "default": "period"},
+            "yaxis": {"kind": "choice", "values": ["ecc", "energy"], "default": "ecc", "scope": "per_panel"},
+        },
+        "clock": {"mode": "fraction", "channels": ["@index"], "frame_count": 4},
+        "panels": {
+            "orbits": {
+                "frame": "F",
+                "reference": {"sets": chosen, "member": {"input": "e"}},
+                "layers": [{"kind": "trajectories", "sets": chosen, "members": "all"}],
+            },
+            "chart": {
+                "kind": "parameters",
+                "label": "Family",
+                "x": "period",
+                "y": "ecc",
+                "log": ["period"],
+                "layers": [
+                    {"sets": chosen, "input": "e", "color": {"parameter": "ecc", "colormap": "viridis"}},
+                    {"sets": {"set": "fam-b"}, "color": "#aa3300", "line": False},
+                ],
+            },
+            "axes": {
+                "kind": "parameters",
+                "x": {"input": "xaxis"},
+                "y": {"input": "yaxis"},
+                "log": ["period", "ecc"],
+                "layers": [
+                    {"sets": {"tags": {"kind": "family"}}, "input": "e"},
+                    {"sets": {"tags": {"kind": "none"}}},
+                    {"sets": {"set": "fam-a"}, "input": "k"},
+                ],
+            },
+        },
+    }
+
+    def leaf(pid):
+        return {"kind": "panel", "id": pid}
+
+    def row(a, b):
+        return {"kind": "split", "dir": "row", "ratio": 0.5, "a": a, "b": b}
+
+    def state(panels, layout, inputs=None):
+        return {"inputs": inputs or {}, "clock": {"channel": "@index"}, "panels": panels, "layout": layout}
+
+    doc["initial"] = state({"orbits": {"panel": "orbits"}, "chart": {"panel": "chart"}}, row(leaf("orbits"), leaf("chart")))
+
+    def column(sid, name):
+        return [float(i) for i in range(len(parameters[sid]["period"]))] if name == "@index" else parameters[sid][name]
+
+    def plotted(sid, x, y, current):
+        return {"set": sid, "x": column(sid, x), "y": column(sid, y), "current": current}
+
+    def chart(sid, current):
+        return {
+            "kind": "parameters",
+            "x": {"parameter": "period", "log": True},
+            "y": {"parameter": "ecc", "log": False},
+            "layers": [{"sets": [plotted(sid, "period", "ecc", current)]}, {"sets": [plotted("fam-b", "period", "ecc", None)]}],
+        }
+
+    def axes(x, y, current_k, log_x=False, log_y=False):
+        return {
+            "kind": "parameters",
+            "x": {"parameter": x, "log": log_x},
+            "y": {"parameter": y, "log": log_y},
+            "layers": [
+                {"sets": [plotted("fam-a", x, y, 1), plotted("fam-b", x, y, 1)]},
+                {"sets": []},
+                {"sets": [plotted("fam-a", x, y, current_k)]},
+            ],
+        }
+
+    def case(name, st, expected):
+        return {"name": name, "source": "analytic", "state": st, "frame_index": 0, "tolerance": TOL, "expected": {"panels": expected}}
+
+    shown = {"orbits": {"panel": "orbits"}, "chart": {"panel": "chart"}}
+    both = row(leaf("orbits"), leaf("chart"))
+    cases = [
+        case(
+            "parameter-panel: the members of the set that a choice picks, and the lower member of a tie as the current member",
+            doc["initial"],
+            {"chart": chart("fam-a", 1)},
+        ),
+        case(
+            "parameter-panel: another value of the choice and of the input of the layer",
+            state(shown, both, {"family": "b", "e": 0.4}),
+            {"chart": chart("fam-b", 2)},
+        ),
+        case(
+            "parameter-panel: a value of the input beyond the last member",
+            state(shown, both, {"e": 100.0}),
+            {"chart": chart("fam-a", 3)},
+        ),
+        case(
+            "parameter-panel: axes by a shared and a per-panel choice, a query that matches two sets, a query without a match, and @index",
+            state(
+                {"p1": {"panel": "axes", "inputs": {"yaxis": "energy"}}, "p2": {"panel": "axes"}},
+                row(leaf("p1"), leaf("p2")),
+                {"xaxis": "@index"},
+            ),
+            {"p1": axes("@index", "energy", 1), "p2": axes("@index", "ecc", 1, log_y=True)},
+        ),
+        case(
+            "parameter-panel: two logarithmic axes, and an input over @index between two members",
+            state({"axes": {"panel": "axes"}}, leaf("axes"), {"k": 2.6}),
+            {"axes": axes("period", "ecc", 3, log_x=True, log_y=True)},
+        ),
+    ]
+
+    def with_chart(patch):
+        return {"panels": {"chart": patch}}
+
+    rejections = [
+        {
+            "name": "parameter-panel: a matched set lacks the parameter of an axis",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": {"set": "lone"}}]}),
+        },
+        {
+            "name": "parameter-panel: a matched set lacks the parameter of the input of a layer",
+            "rule": "parameter-panel",
+            "scene": with_chart({"y": "period", "layers": [{"sets": {"set": "lone"}, "input": "e"}]}),
+        },
+        {
+            "name": "parameter-panel: a parameter with a logarithmic axis has a value that is not positive",
+            "rule": "parameter-panel",
+            "scene": with_chart({"x": "energy", "log": ["energy"]}),
+        },
+        {
+            "name": "parameter-panel: a parameter with a logarithmic axis is not positive for the axis that a state chooses",
+            "rule": "parameter-panel",
+            "scene": {"panels": {"axes": {"log": ["energy"]}}},
+            "state": state({"axes": {"panel": "axes", "inputs": {"yaxis": "energy"}}}, leaf("axes")),
+        },
+        {
+            "name": "parameter-panel: the input of a layer is not of kind parameter",
+            "rule": "parameter-panel",
+            "scene": with_chart({"layers": [{"sets": chosen, "input": "family"}]}),
+        },
+        {
+            "name": "parameter-panel: the input of a layer is not shared",
+            "rule": "parameter-panel",
+            "scene": {"inputs": {"e": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "parameter-panel: an axis refers to an input that is not of kind choice",
+            "rule": "parameter-panel",
+            "scene": with_chart({"x": {"input": "e"}}),
+        },
+        {
+            "name": "parameter-panel: a parameter panel lacks an axis",
+            "rule": "parameter-panel",
+            "scene": with_chart({"y": None}),
+        },
+        {
+            "name": "state: a camera of a shown parameter panel, which leaves the camera switch out",
+            "rule": "state",
+            "state": state({"chart": {"panel": "chart", "camera": "xy"}}, leaf("chart")),
+        },
+        {
+            "name": "version: a declared panel of an unknown kind",
+            "rule": "version",
+            "scene": with_chart({"kind": "plot"}),
+        },
+        {
+            "name": "inset-box: an inset box layer names a parameter panel",
+            "rule": "inset-box",
+            "scene": {"panels": {"orbits": {"layers": [{"kind": "inset_box", "panel": "chart"}]}}},
+        },
+    ]
+    out = HERE / "parameter-panel"
+    out.mkdir(exist_ok=True)
+    (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
+    w.write(out / "data.tyd")
+    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"parameter-panel: {len(cases)} cases, {len(rejections)} rejections")
+
+
 if __name__ == "__main__":
     rotating_loop()
     epoch_clock()
@@ -3165,3 +3382,4 @@ if __name__ == "__main__":
     timeline()
     containers()
     complex_domains()
+    parameter_panel()

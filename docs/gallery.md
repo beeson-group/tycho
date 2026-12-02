@@ -1,6 +1,6 @@
 # Gallery
 
-Each page here but the periodic orbit catalog and the Riemann zeta function is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
+Each page here but the periodic orbit catalog is the unchanged output of {meth}`Scene.write_html <pytycho.Scene.write_html>`, i.e. one HTML file with the scene, the data, and the runtime inside.
 The page is built for each release, attached as a file to its [GitHub Release](https://github.com/beeson-group/tycho/releases), and copied into this site when the site is built.
 The page thus always matches the release whose runtime wrote it.
 
@@ -116,38 +116,6 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 ```
 :::
 
-:::{grid-item-card} The Riemann zeta function, summed from a finite number of terms
-
-This page shows the plane of `s = σ + jω` morph into its image under the Riemann zeta function over a 14-second timeline.
-The grid lines of constant `σ` and constant `ω`, the critical strip `0 < σ < 1`, and the half plane `σ > 1`, in which the series of the zeta function converges, are deformed together, while the camera zooms from the plane to its image.
-The image of the critical line `σ = 1/2`, drawn in cyan, passes the origin at each zero on the line, e.g. at `ω = 14.1347`.
-The series diverges for `σ ≤ 1`, hence the page sums 40 terms of its alternating version with the weights of Borwein's algorithm, which is accurate for `σ ≥ 1/2` while `|ω|` stays below about 40.
-
-The page is the viewer inside a short page of its own, which shows this truncation order beside an info icon that explains it.
-The controls of the page are the following.
-
-- The playback bar plays the timeline, and its step buttons go to the plane, the morph, and the image.
-- The Replay button plays the morph again.
-
-The image of each sample of the grid is computed once, when the page opens, hence a frame costs the same as for the map from the s-plane to the z-plane.
-
-```{only} zeta_page and zeta_poster
-<a href="examples/zeta.html"><img class="tycho-poster" src="examples/zeta.png" alt="A still of the Riemann zeta function page"></a>
-```
-
-```{only} zeta_page
-[Open the Riemann zeta function page](site:examples/zeta.html).
-The interactive page has a size of {{ zeta_size }}, about {{ zeta_transfer }} to download in compressed form, and it opens separately.
-```
-
-```{only} not zeta_page
-The page is not part of this build of the documentation.
-It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it directly from `examples/zeta/build.py` without extra input files.
-```
-```{card-footer}
-[`examples/zeta/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/zeta/build.py)
-```
-:::
 
 :::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN
 
@@ -179,33 +147,4 @@ It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/re
 ```
 :::
 
-:::{grid-item-card} A board on the Earth–Moon rotating frame
-
-The page shows the plane of the rotating frame of the Earth–Moon circular restricted three-body problem in nondimensional units, with the primary, the secondary, and the five libration points.
-Its panel is a [board](api/javascript.md#the-board), i.e. a panel with a 2d camera on which the person at the page draws with a mouse, a finger, or a pen.
-The page is written with `write_html(path, board="plane")`, hence the header of the panel holds a pencil button.
-
-- While the pencil is pressed, a drag draws a sketch, e.g. the shape of an orbit about a libration point or of a transfer to the Moon.
-- A smooth curve is fitted to each stroke, and the circles beside the curve are its control points, which can be dragged to bend the curve.
-- What a reload of the page and the Reset scene button do with the sketches is described under [Sketches over a reload](api/javascript.md#sketches-over-a-reload).
-
-A script in a host page reads the sketches from the viewer, e.g. as the first guess of a trajectory optimizer.
-
-```{only} board_page and board_poster
-<a href="examples/board.html"><img class="tycho-poster" src="examples/board.png" alt="A still of the board page"></a>
-```
-
-```{only} board_page
-[Open the board page](site:examples/board.html).
-The interactive page has a size of {{ board_size }}, about {{ board_transfer }} to download in compressed form, and it opens separately.
-```
-
-```{only} not board_page
-The page is not part of this build of the documentation.
-It is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and you can also build it directly from `examples/board/build.py` without extra input files.
-```
-```{card-footer}
-[`examples/board/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/board/build.py)
-```
-:::
 ::::

@@ -558,8 +558,9 @@ A call with the text of the scene shown is the cheapest, since the scene is then
 Two scenes are compared as their JSON text, in which the order of the keys counts.
 A page that gives the scene as an object hence builds it with its keys in the same order at each call.
 
-Without options, each panel is fitted to what it draws, as after `load`.
+Without options, each panel is fitted to what it draws, as after `load`, and a parameter panel shows every member.
 With `{keepView: true}`, the camera of each panel stays where it is.
+A parameter panel then keeps the part of each axis that it shows, unless the axis has another parameter than before.
 A panel that shows another declared panel or another camera than before is fitted even then.
 The scene, the state, and the views are those of the new scene once the promise resolves, and the picture is drawn in the next animation frame.
 

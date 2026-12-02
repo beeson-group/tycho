@@ -119,7 +119,7 @@ import {
 import { GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
-import { ParameterPlot, plotData, type PlotData } from './parameters.js';
+import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
 import { inputChanges, repair, storageKey, Store, withAdd, withChannel, withDrop, withLayout, withoutPanel, withInput, type DropPayload } from './state.js';
@@ -848,6 +848,8 @@ export class TychoViewerElement extends Base {
   private stopAt: { x: number; index: number } | null = null;
 
   private readonly panelDom = new Map<string, PanelDom>();
+  /** The part of the axes that each parameter panel showed before its plot is built again with `keepView`, by shown panel. */
+  private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
   private readonly gutterDom = new Map<string, HTMLDivElement>();
   private gutters: Gutter[] = [];
   private sceneWidgets: Widget[] = [];
@@ -1152,6 +1154,10 @@ export class TychoViewerElement extends Base {
     }
     const store = this.store!;
     this.renderer?.setScene(scene, this.geometry, keepView);
+    for (const [pid, dom] of this.panelDom) {
+      if (!keepView) dom.plot?.reset();
+      else if (rebuilt && dom.plot !== null) this.plotViews.set(pid, { panel: dom.panel, view: dom.plot.view });
+    }
     if (rebuilt) {
       this.closeMenu(false);
       this.endDrag?.();
@@ -2840,6 +2846,7 @@ export class TychoViewerElement extends Base {
       if (dom !== undefined) this.removePanelDom(pid);
       this.createPanelDom(pid, st.panels[pid]!);
     }
+    this.plotViews.clear();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
@@ -2926,9 +2933,11 @@ export class TychoViewerElement extends Base {
     home.addEventListener('click', () => this.fitPanel(pid));
     let plot: ParameterPlot | null = null;
     if (plotted !== null) {
+      const kept = this.plotViews.get(pid);
       plot = new ParameterPlot(
         { pick: (input, value) => this.byControl(() => this.store!.update((s) => withInput(scene, s, input, value))), invalidate: () => this.invalidate() },
         home,
+        kept?.panel === panel.panel ? kept.view : undefined,
       );
       body.prepend(plot.canvas);
     }

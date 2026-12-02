@@ -290,6 +290,12 @@ export function steppedValue(data: PlotData, by: number): { input: string; value
   return null;
 }
 
+/** The part of the axes that a plot shows, with the parameter of each axis, with which a plot that is built in its place starts. */
+export interface PlotView {
+  window: PlotWindow;
+  shown: { x?: string; y?: string };
+}
+
 /** What a plot asks of the viewer that shows it. */
 export interface PlotHost {
   /** Writes `value` into the shared input `input`, as a control of the viewer does. */
@@ -312,6 +318,8 @@ export class ParameterPlot {
   private data: PlotData | null = null;
   private theme: Theme | null = null;
   private window: PlotWindow = { x: [0, 1], y: [0, 1] };
+  /** The parameter of each axis of which `window` shows a part. */
+  private shown: PlotView['shown'] = {};
   private size = { w: 0, h: 0, header: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
@@ -324,7 +332,9 @@ export class ParameterPlot {
   constructor(
     private readonly host: PlotHost,
     private readonly home: HTMLButtonElement,
+    view?: PlotView,
   ) {
+    if (view !== undefined) [this.window, this.shown] = [view.window, view.shown];
     const c = this.canvas;
     c.className = 'plot';
     c.tabIndex = 0;
@@ -335,7 +345,10 @@ export class ParameterPlot {
 
   /** Gives the plot what it draws from the next draw on, or null for a panel that cannot be drawn. A new parameter on an axis is shown whole. */
   set(data: PlotData | null, theme: Theme): void {
-    for (const key of ['x', 'y'] as const) if (data?.[key].parameter !== this.data?.[key].parameter) this.window[key] = [0, 1];
+    for (const key of ['x', 'y'] as const) {
+      if (data?.[key].parameter !== this.shown[key]) this.window[key] = [0, 1];
+      this.shown[key] = data?.[key].parameter;
+    }
     this.data = data;
     this.theme = theme;
     this.stale = true;
@@ -346,6 +359,10 @@ export class ParameterPlot {
     if (width === this.size.w && height === this.size.h && header === this.size.header) return;
     this.size = { w: width, h: height, header };
     this.stale = true;
+  }
+
+  get view(): PlotView {
+    return { window: this.window, shown: this.shown };
   }
 
   /** Shows the whole of both axes. */

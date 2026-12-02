@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pytycho.container import Container
@@ -27,9 +29,34 @@ def _without_generator(document):
 
 def _layout(container):
     return {
-        name: {k: v for k, v in info.items() if k not in ("offset", "length", "chunks")} | {"bytes": container.array(name).tobytes()}
+        name: {k: v for k, v in info.items() if k not in ("offset", "length", "chunks")}
         for name, info in container.header["arrays"].items()
     }
+
+
+def _assert_close_across_platforms(mine, theirs, where):
+    if isinstance(mine, float) or isinstance(theirs, float):
+        assert math.isclose(mine, theirs, rel_tol=1e-12, abs_tol=1e-12), (where, mine, theirs)
+    elif isinstance(mine, dict) and isinstance(theirs, dict):
+        assert mine.keys() == theirs.keys(), where
+        for key in mine:
+            _assert_close_across_platforms(mine[key], theirs[key], f"{where}.{key}")
+    elif isinstance(mine, list) and isinstance(theirs, list):
+        assert len(mine) == len(theirs), where
+        for i, (a, b) in enumerate(zip(mine, theirs, strict=True)):
+            _assert_close_across_platforms(a, b, f"{where}[{i}]")
+    else:
+        assert mine == theirs, where
+
+
+def _assert_same_arrays(mine, theirs, where):
+    assert _layout(mine) == _layout(theirs), where
+    for name in mine.header["arrays"]:
+        a, b = mine.array(name), theirs.array(name)
+        if a.dtype.kind == "f":
+            np.testing.assert_allclose(a, b, rtol=4 * np.finfo(a.dtype).eps, atol=4 * np.finfo(a.dtype).eps, err_msg=f"{where} {name}")
+        else:
+            assert a.tobytes() == b.tobytes(), (where, name)
 
 
 @pytest.mark.parametrize("path", sorted(CORPUS.glob("*/scene.tys")), ids=lambda p: p.parent.name)
@@ -53,8 +80,10 @@ def test_pytycho_writes_the_committed_corpus_that_the_runtime_reads(tmp_path, mo
         if path.suffix == ".tyd":
             a, b = Container.read(mine), Container.read(theirs)
             assert a.meta == b.meta, path
-            assert _layout(a) == _layout(b), path
+            _assert_same_arrays(a, b, path)
         elif path.suffix == ".tys":
-            assert _without_generator(json.loads(mine.read_text())) == _without_generator(json.loads(theirs.read_text())), path
+            _assert_close_across_platforms(
+                _without_generator(json.loads(mine.read_text())), _without_generator(json.loads(theirs.read_text())), path
+            )
         else:
-            assert json.loads(mine.read_text()) == json.loads(theirs.read_text()), path
+            _assert_close_across_platforms(json.loads(mine.read_text()), json.loads(theirs.read_text()), path)

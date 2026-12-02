@@ -122,8 +122,12 @@ The critical line `σ = 1/2`, drawn in cyan, passes the origin at each zero of t
 The series diverges for `σ ≤ 1`, hence the page sums 40 terms of its alternating version with the weights of Borwein's algorithm, which is accurate while `|ω|` stays below about 40.
 
 The page is the viewer inside a short page of its own, which shows this truncation order beside an info icon that explains it.
-The playback bar plays and steps through the three steps of the timeline, and the Replay button plays the morph again.
-The page computes the image of each sample of the grid once, when it opens, hence a frame costs the same as for the map from the s-plane to the z-plane.
+The controls of the page are the following.
+
+- The playback bar plays the timeline, and its step buttons go to the plane, the morph, and the image.
+- The Replay button plays the morph again.
+
+The image of each sample of the grid is computed once, when the page opens, hence a frame costs the same as for the map from the s-plane to the z-plane.
 
 ```{only} zeta_page and zeta_poster
 <a href="examples/zeta.html"><img class="tycho-poster" src="examples/zeta.png" alt="A still of the Riemann zeta function page"></a>

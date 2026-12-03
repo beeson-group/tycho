@@ -6,6 +6,8 @@ const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back:hover { background: var(--ed-hover); }
 .beeson-edit-titlebar .lead button.beeson-session-back:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-titlebar .lead button.beeson-session-back svg { flex: none; color: var(--ed-muted); }
+.beeson-edit-titlebar .lead button.beeson-session-back .logo { display: block; width: 18px; height: 18px; border-radius: 50%; }
+.beeson-edit-titlebar .lead button.beeson-session-back:has(.logo) { padding: 0 4px; }
 .beeson-edit-titlebar.narrow .lead button.beeson-session-back { padding: 0 2px; }
 .beeson-edit-titlebar.narrow .lead button.beeson-session-back .name { display: none; }
 `;
@@ -35,7 +37,11 @@ export function install(client: Client): void {
   back.title = 'Back to the talks';
   back.setAttribute('aria-label', 'Back to the talks');
   back.hidden = true;
-  back.append(client.shell.icon('chevron-left', 16), make('span', 'name', 'Talks'));
+  const logo = make('img', 'logo');
+  logo.alt = '';
+  logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 16), make('span', 'name', 'Talks')), { once: true });
+  logo.src = new URL('brand/logo.png', document.baseURI).href;
+  back.append(logo);
   back.addEventListener('click', () => post({ type: 'slides:back' }));
   client.shell.lead.prepend(back);
   for (const item of ITEMS) {

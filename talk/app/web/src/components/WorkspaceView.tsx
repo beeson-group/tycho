@@ -525,8 +525,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
 
   const titlebar = (
     <header className="titlebar">
-      <button type="button" className="back" onClick={onBack} title="Back to the talks">
-        Talks
+      <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
+        <img src="/brand/favicon-192x192.png" alt="" />
       </button>
       {project && <strong>{project.title}</strong>}
     </header>

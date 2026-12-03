@@ -126,6 +126,33 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await second.waitFor(SIGNED_IN, 10000);
 });
 
+test('the Share button of a deck on an origin of its own opens the Share dialog of the app, whenever the deck finishes booting', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  assert.notEqual(deck, new URL(running.url).origin);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Isolated' }) }).then((r) => r.json()).then((d) => d.project.id)`);
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const inDeck = async (expression) => {
+    const { frameTree } = await page.send('Page.getFrameTree', {});
+    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === deck);
+    if (!frame) return undefined;
+    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'share-test' });
+    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
+  };
+  const end = Date.now() + 60_000;
+  while (!(await inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])')`))) {
+    assert.ok(Date.now() < end, 'the Share button of the deck to appear');
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  await inDeck(`document.querySelector('.beeson-session-share').click()`);
+  await page.waitFor(`[...document.querySelectorAll('.modal h2')].some((h) => h.textContent === 'Share project')`, 5000);
+});
+
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });

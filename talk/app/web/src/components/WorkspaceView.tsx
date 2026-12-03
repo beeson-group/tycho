@@ -435,7 +435,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             src={frameSrc}
             title={project?.title ?? 'Slides editor'}
             allow="fullscreen; clipboard-read; clipboard-write"
-            onLoad={() => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:parent' }, deckOrigin)}
           />
         ) : (
           <div className="editor-frame" />

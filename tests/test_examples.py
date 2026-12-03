@@ -104,7 +104,7 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
 
 
 @pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
-def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_without_titles(tmp_path):
+def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_camera_switches_and_without_titles(tmp_path):
     jsonschema = pytest.importorskip("jsonschema")
     build = _example("broucke")
     page = build.build(BROUCKE_INPUT, tmp_path, 1, True, preview=True, runtime="")
@@ -117,6 +117,7 @@ def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_witho
     assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
     assert all(frame["axes"] == ["", "", ""] for frame in doc["frames"].values())
     assert sorted(doc["panels"]) == sorted(build.PANELS)
+    assert ["camera_switch" in panel for panel in doc["panels"].values()] == [False] * len(build.PANELS)
 
 
 def _lines(out, panel: str, layer: int) -> list[int]:

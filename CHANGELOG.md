@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Changed
+
+- Each panel of the Broucke preview, `broucke-preview.html`, offers the camera switch in its header, as the panel of the manifolds preview does. The panels of the Broucke page still leave it out.
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

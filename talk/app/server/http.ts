@@ -68,7 +68,6 @@ export type RunningAppServer = {
 
 const JSON_MAX = 16 * 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
-const PROJECT_COOKIE_TTL_MS = 60 * 60 * 1000;
 type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -1371,8 +1370,8 @@ export async function startAppServer(
       }
       res.writeHead(302, {
         Location: `${base}/index.html${rawQueryWithout(url.search, 'ticket')}`,
-        'Set-Cookie': cookieHeader(projectCookieName(projectId), ticketFor(access, claims.sid, 'project', PROJECT_COOKIE_TTL_MS), {
-          maxAge: Math.floor(PROJECT_COOKIE_TTL_MS / 1000),
+        'Set-Cookie': cookieHeader(projectCookieName(projectId), ticketFor(access, claims.sid, 'project', config.projectCookieTtlMs), {
+          maxAge: Math.floor(config.projectCookieTtlMs / 1000),
           secure,
           path: cookiePath,
         }),

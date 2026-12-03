@@ -412,6 +412,11 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       tellDeck();
     } else if (data.type === 'slides:back') onBack();
     else if (data.type === 'slides:share') void openShare();
+    else if (data.type === 'slides:renew')
+      void api.createProjectTicket(projectId).then(
+        ({ ticket }) => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:ticket', ticket }, deckOrigin),
+        () => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:ticket', ticket: null }, deckOrigin),
+      );
     else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
   };
 

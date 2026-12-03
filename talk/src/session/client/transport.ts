@@ -21,6 +21,7 @@ export class Transport {
   private readonly base: URL;
   private readonly onEnded: (ended: Ended) => void;
   private failed: OpPost | null = null;
+  renew: (() => Promise<boolean>) | null = null;
 
   constructor(page: string, onEnded: (ended: Ended) => void = () => {}) {
     this.base = new URL('.session/', page);
@@ -80,7 +81,7 @@ export class Transport {
     return this.send(this.url(route), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, POST_WAIT);
   }
 
-  private async send<T>(url: string, init: RequestInit, wait: number): Promise<T> {
+  private async send<T>(url: string, init: RequestInit, wait: number, renewed = false): Promise<T> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), wait);
     let response: Response;
@@ -89,6 +90,10 @@ export class Transport {
     } catch (e) {
       clearTimeout(timer);
       throw new Failure(0, e instanceof Error ? e.message : String(e));
+    }
+    if (response.status === 401 && !renewed && this.renew) {
+      clearTimeout(timer);
+      if (await this.renew()) return this.send(url, init, wait, true);
     }
     try {
       const text = await response.text();

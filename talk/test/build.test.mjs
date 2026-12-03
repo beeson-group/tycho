@@ -130,9 +130,9 @@ test('theme/edit.mjs is under 292 kB and starts nothing when it is imported', ()
   assert.equal(out.trim(), 'function function function');
 });
 
-test('theme/session.js is under 288 kB', () => {
+test('theme/session.js is under 292 kB', () => {
   const size = statSync(resolve('theme/session.js')).size;
-  assert.ok(size < 288 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 292 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
 });
 
 test('theme/session-history.js is under 44 kB', () => {

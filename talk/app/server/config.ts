@@ -41,6 +41,7 @@ export type ServerConfig = {
   projectWarnBytes: number;
   historyMaxBytes: number;
   commentThreadsMax: number;
+  projectCookieTtlMs: number;
 };
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -140,5 +141,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.SLIDES_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
     historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.SLIDES_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
     commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.SLIDES_COMMENT_THREADS_MAX, 2000),
+    projectCookieTtlMs: overrides.projectCookieTtlMs ?? 60 * 60 * 1000,
   };
 }

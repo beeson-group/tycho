@@ -12,6 +12,8 @@ const CSS = `
 .beeson-edit-titlebar.narrow .lead button.beeson-session-back .name { display: none; }
 `;
 
+const RENEW_WAIT = 15_000;
+
 type Item = { id: string; label: string; order: number; group?: string; submenu?: string };
 
 const ITEMS: Item[] = [
@@ -53,8 +55,32 @@ export function install(client: Client): void {
       run: () => post({ type: 'slides:command', id: item.id }),
     });
   }
+  let renewing: Promise<boolean> | null = null;
+  let answer: (ticket: unknown) => void = () => {};
+  const cookie = (ticket: unknown): Promise<boolean> => {
+    if (typeof ticket !== 'string' || !ticket) return Promise.resolve(false);
+    const url = new URL('.auth', location.href);
+    url.searchParams.set('ticket', ticket);
+    return fetch(url.href, { cache: 'no-store', redirect: 'manual' }).then(
+      () => true,
+      () => false,
+    );
+  };
+  client.transport.renew = () =>
+    (renewing ??= new Promise<unknown>((done) => {
+      answer = done;
+      setTimeout(() => done(null), RENEW_WAIT);
+      post({ type: 'slides:renew' });
+    })
+      .then(cookie)
+      .finally(() => {
+        renewing = null;
+        answer = () => {};
+      }));
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window.parent || ev.data?.type !== 'slides:app') return;
+    if (ev.source !== window.parent) return;
+    if (ev.data?.type === 'slides:ticket') return answer(ev.data.ticket);
+    if (ev.data?.type !== 'slides:app') return;
     const { title, shown } = ev.data as { title?: unknown; shown?: unknown };
     state.title = typeof title === 'string' ? title : '';
     state.shown = strings(shown);

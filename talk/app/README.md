@@ -37,9 +37,19 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-back
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
-## Offline copies
+## Offline editing
 
-A project saved for offline use is kept in the browser, in a cache of the signed-in account. Since a session cannot be checked while the browser is offline, these copies can be read by anyone with the same browser profile. They are deleted at a sign-out, at the sign-in of another account, when the project is refused by the server, and when four newer projects are saved. At a sign-out in one tab, the other open tabs of the app are sent to the sign-in page.
+The app keeps only its own page in the browser, and nothing of a project or of an account. Offline, it says that it cannot reach the server. At a sign-out in one tab, the other open tabs of the app are sent to the sign-in page.
+
+To edit a project offline, download it with the CLI described below while you are online:
+
+```sh
+node app/cli/slides.mjs open my-talk
+```
+
+Besides the text files of the project, `slides open` writes `tex.js`, and `theme/` and `brand/` of the theme version of the project. Both folders are listed in the `.gitignore` of the folder, and `slides sync` leaves them out. Offline, run `node theme/edit.mjs` in the folder, and edit and present the deck as in any talk folder. Back online, run `slides sync` in the folder.
+
+At each sync, a copy of each text file is kept in `.slides-sync/base/`. A file changed only in the folder is uploaded, and a file changed only in the app is downloaded. A file changed in both is merged line by line against this copy, and every byte outside the changed lines is kept. When the two changed different lines, the merge is uploaded. When they changed the same lines in a project linked to a GitHub repository, you are asked for the name of a new branch, by default the last word of your name and `/offline`, e.g. `vestini/offline`. Your files are committed onto this branch from the commit of the project at the last sync, and pushed. The folder then takes the files of the app. Merge the branch on GitHub, then press Pull in the Git drawer of the app. Without a terminal, pass the name with `slides sync --branch NAME`, and until then the files are left as they are. In a project without a repository, your files are set aside in `.slides-sync/conflicts/`, and you copy your edits into the deck by hand.
 
 ## Migrating existing talks
 

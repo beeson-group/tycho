@@ -114,6 +114,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
     execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir, '--preview'], { cwd: root, stdio: 'pipe' });
     page = `file://${join(dir, 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
@@ -2298,4 +2299,21 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
     });
   }
+
+  it('shows the preview in the dark theme on a system set to light, and the page in the light theme', async () => {
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    const themes: string[] = [];
+    try {
+      for (const url of [page.replace('.html', '-preview.html'), page]) {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        await chrome.send('Page.navigate', { url });
+        await chrome.evaluate(READY);
+        themes.push(await run<string>(`return document.documentElement.dataset.theme + ' ' + document.querySelector('tycho-viewer').getAttribute('theme');`));
+      }
+    } finally {
+      await chrome.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+    expect(themes).toEqual(['dark dark', 'light light']);
+    expect(await errors()).toEqual([]);
+  }, 60_000);
 });

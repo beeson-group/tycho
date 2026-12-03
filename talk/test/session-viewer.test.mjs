@@ -162,5 +162,9 @@ test('a viewer finds Restore this version and Tag this version off as view only 
   const buttons = (scope) => page.evaluate(`[...document.querySelectorAll('${scope} button')].filter((b) => /^(Restore|Tag) this version$/.test(b.textContent)).map((b) => [b.textContent, b.disabled, b.title])`);
   assert.deepEqual(await buttons('.beeson-session-history'), [['Tag this version', true, 'View only']]);
   assert.deepEqual(await buttons('.beeson-session-preview .bar'), [['Restore this version', true, 'View only'], ['Tag this version', true, 'View only']]);
+  const colors = await page.evaluate(`[...document.querySelectorAll('.beeson-session-preview .bar button')].filter((b) => !b.classList.contains('slide')).map((b) => [b.disabled, getComputedStyle(b).color])`);
+  const off = new Set(colors.filter(([disabled]) => disabled).map(([, color]) => color));
+  const on = new Set(colors.filter(([disabled]) => !disabled).map(([, color]) => color));
+  assert.ok(on.size && off.size && [...off].every((color) => !on.has(color)), `a button that is off is drawn as off: ${JSON.stringify(colors)}`);
   clean(page);
 });

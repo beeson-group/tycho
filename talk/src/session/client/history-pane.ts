@@ -29,6 +29,7 @@ html.beeson-editor body > .beeson-session-history[hidden] { display: none; }
 }
 .beeson-session-history .show-list { display: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); white-space: nowrap; }
 .beeson-session-history button, .beeson-session-preview button { font: inherit; color: inherit; }
+.beeson-session-history button:disabled, .beeson-session-preview button:disabled { color: var(--ed-faint); }
 .beeson-session-history :is(button, input):focus-visible, .beeson-session-preview :is(button, input):focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-session-history .head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 14px; }
 .beeson-session-history h2 { flex: 1; min-width: 0; margin: 0; font: 600 13px/1.3 var(--ed-font); }

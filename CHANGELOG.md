@@ -9,6 +9,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - The preview of the periodic orbit catalog, `periodic-orbit-catalog-preview.html`, is shown in the dark theme only, as the other previews are, also on a system set to light.
+- The slide of the periodic orbit catalog is built without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#180). The warning was a false alarm of Apple's Accelerate library, and the camera of the slide is unchanged.
 
 ## [0.4.1] - 2026-12-02
 

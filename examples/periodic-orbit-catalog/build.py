@@ -261,7 +261,7 @@ def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float)
     right = np.cross([0.0, 0.0, 1.0], normal)
     right /= np.linalg.norm(right)
     up = np.cross(normal, right)
-    across, upward = points @ right, points @ up
+    across, upward = (points * right).sum(1), (points * up).sum(1)
     middle = points.mean(0)
     center = middle + right * ((across.min() + across.max()) / 2 - middle @ right) + up * ((upward.min() + upward.max()) / 2 - middle @ up)
     width = 1.12 * max(np.ptp(across), np.ptp(upward) * aspect)

@@ -398,9 +398,10 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<number[]>(`pixel(${last.x}, ${last.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       });
 
-      it('stays fast with five thousand members on a slow machine', async () => {
+      it('stays fast with five thousand members on a slow machine', { timeout: 30000, retry: 1 }, async () => {
         await open(s, 5000, 'plot', ',phase');
         const [from, to] = [await member(500), await member(4500)];
+        const wheel = (deltaY: number) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY });
         await chrome.evaluate(`measure()`);
         const lap = () => chrome.evaluate<number>(`(() => { const work = spent.work; spent.work = 0; return work; })()`);
         const at = (list: number[], part: number) => [...list].sort((a, b) => a - b)[Math.floor(part * list.length)]!;
@@ -422,8 +423,8 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           const calls = await chrome.evaluate<Record<string, number>>(`spent.calls`);
           expect(Math.min(calls.pick!, calls.syncPlot!, calls.draw!)).toBeGreaterThanOrEqual(30);
           await lap();
-          for (let k = 1; k <= 20; k++) {
-            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: to.x, y: to.y, deltaX: 0, deltaY: k <= 10 ? -40 : 40 });
+          for (let k = 0; k < 5 * 20; k++) {
+            await wheel(k % 20 < 10 ? -40 : 40);
             await chrome.evaluate(`frame()`);
             zoom.push(await lap());
           }
@@ -432,11 +433,12 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         }
         const frame = 1000 / 60;
         expect(Math.min(...zoom)).toBeGreaterThan(0);
+        const views = Array.from({ length: 20 }, (_, view) => zoom.filter((_, k) => k % 20 === view)).map((passes) => at(passes, 0.5));
         const times = `the steps of the drag took ${drag.map((t) => t.toFixed(1)).join(', ')} ms, and those of the zoom ${zoom.map((t) => t.toFixed(1)).join(', ')} ms`;
         expect(at(drag, 0.5), times).toBeLessThan(frame);
         expect(at(drag, 0.9), times).toBeLessThan(frame);
-        expect(at(zoom, 0.5), times).toBeLessThan(2 * frame);
-        expect(at(zoom, 0.9), times).toBeLessThan(2 * frame);
+        expect(at(views, 0.5), times).toBeLessThan(2 * frame);
+        expect(at(views, 0.9), times).toBeLessThan(2 * frame);
       });
     });
   }

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from pytycho.container import Container
+from pytycho.scene import _offers_camera_switch
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -99,7 +100,7 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
 
 
 @pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
-def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_without_titles(tmp_path):
+def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_camera_switches_and_without_titles(tmp_path):
     jsonschema = pytest.importorskip("jsonschema")
     build = _example("broucke")
     page = build.build(BROUCKE_INPUT, tmp_path, 1, True, preview=True, runtime="")
@@ -112,6 +113,7 @@ def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_witho
     assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
     assert all(frame["axes"] == ["", "", ""] for frame in doc["frames"].values())
     assert sorted(doc["panels"]) == sorted(build.PANELS)
+    assert [_offers_camera_switch(panel) for panel in doc["panels"].values()] == [True] * len(build.PANELS)
 
 
 @pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")

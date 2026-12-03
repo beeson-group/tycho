@@ -632,7 +632,18 @@ export async function gitHead(dir: string): Promise<string | null> {
 export async function gitOfflineBranch(
   dir: string,
   config: ServerConfig,
-  options: { repo: string; linkedBranch: string; branch: string; start: string; files: { path: string; bytes: Buffer }[]; authorName: string; authorEmail: string },
+  options: {
+    repo: string;
+    linkedBranch: string;
+    branch: string;
+    start: string;
+    files: { path: string; bytes: Buffer }[];
+    authorName: string;
+    authorEmail: string;
+    primaryUserId?: string | null;
+    members?: Member[];
+    session?: ProjectSession;
+  },
 ): Promise<{ branch: string; sha: string; start: string }> {
   const branch = await validateBranchName(options.branch);
   if (branch === options.linkedBranch) throw new GitError(`the offline edits go on a new branch, not on ${branch}, which the app pulls`, 400);
@@ -647,6 +658,12 @@ export async function gitOfflineBranch(
   if (!known) throw new GitError('the commit that the offline copy started from is not in the history of the project', 409);
   for (const f of options.files) {
     if (editablePath(f.path) !== f.path) throw new GitError(`refusing the path ${JSON.stringify(f.path)}`, 422);
+  }
+  await gitCommit(dir, { ...options, message: `Save the edits of the app before the offline edits of ${options.authorName}` });
+  try {
+    await gitPush(dir, config, options.repo, options.linkedBranch);
+  } catch {
+    throw new GitError(`the edits of the app could not be pushed to ${options.linkedBranch} of ${options.repo} first. Press Pull and Push in the Git drawer of the app, then run slides sync again`, 412);
   }
   const scratch = join(dir, '.git', `slides-offline-${randomBytes(6).toString('hex')}`);
   const env = { GIT_INDEX_FILE: `${scratch}.index` };

@@ -691,6 +691,10 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         result.branchError = e.message;
+        if (e.status === 412) {
+          result.deferred = pending.map((p) => p.rel);
+          return result;
+        }
       }
     }
     for (const { rel, mine, theirs, there } of pending) {
@@ -1124,10 +1128,12 @@ async function main() {
     else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
     const branch = res.offlineBranch;
-    if (res.deferred) {
+    if (res.deferred && res.branchError) {
+      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. No branch was made, since ${res.branchError}. The files were left as they are.`);
+    } else if (res.deferred) {
       console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run slides sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
     } else if (branch) {
-      console.log(`Your offline edits are on branch ${branch.branch} of ${branch.repo}. Merge it into ${branch.into} there, then press Pull in the Git drawer of the app to bring it in.`);
+      console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Pull in the Git drawer of the app.`);
     } else if (res.conflicts.length && res.branchError) {
       console.error(`No branch was made, since ${res.branchError}. Your offline edits were set aside as listed above.`);
     } else if (res.conflicts.length && res.repo === null) {

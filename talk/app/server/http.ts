@@ -1095,7 +1095,8 @@ export async function startAppServer(
         }
         const body = JSON.parse((await readBody(req, config.uploadMaxBytes)).toString('utf8') || '{}');
         const files = (Array.isArray(body?.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
-        await withGit(canEdit, async ({ project: current }) => {
+        const members = await membersOf();
+        await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('the project is not linked to a GitHub repository', 400);
           const made = await gitOfflineBranch(dir, config, {
             repo: current.githubRepo,
@@ -1105,6 +1106,9 @@ export async function startAppServer(
             files,
             authorName: auth.user.name || auth.user.login,
             authorEmail: userGitEmail(auth.user),
+            primaryUserId: auth.user.id,
+            members,
+            session,
           });
           writeJson(res, 200, { repo: current.githubRepo, ...made });
         });

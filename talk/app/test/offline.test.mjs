@@ -170,7 +170,8 @@ test('conflicting offline edits of a linked project go onto a branch made from t
   assert.equal(git(remote, 'show', 'vestini/offline:index.html'), mine.trim());
   assert.equal(git(remote, 'show', 'vestini/offline:preamble.tex'), '\\newcommand{\\R}{\\mathbb{R}}');
   assert.equal(git(remote, 'log', '-1', '--format=%an', 'vestini/offline'), 'Claudio Vestini');
-  assert.equal(git(remote, 'rev-parse', 'main'), start);
+  assert.equal(git(remote, 'rev-parse', 'main^'), start);
+  assert.match(git(remote, 'show', 'main:index.html'), /Edited in the app\./);
 
   writeFileSync(deck, mine.replace('Edited offline.', 'Edited offline again.'));
   edit(session, '<p>Edited in the app.</p>', '<p>Edited in the app again.</p>');
@@ -179,6 +180,59 @@ test('conflicting offline edits of a linked project go onto a branch made from t
   assert.match(taken.branchError, /vestini\/offline/);
   assert.deepEqual(taken.conflicts.map((c) => c.path), ['index.html']);
   assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
+});
+
+test('a conflict resolved in a merge of the offline branch reaches the deck at the next Pull, without a conflict branch', async () => {
+  const { project, session, dir, remote } = await makeProject(true);
+  const served = srv.pool.projectDir(project.id);
+  const deck = join(dir, 'index.html');
+  edit(session, '<p>Start editing here.</p>', '<p>Edited in the app.</p>');
+  const mine = readFileSync(deck, 'utf8').replace('<p>Start editing here.</p>', '<p>Edited offline.</p>');
+  writeFileSync(deck, mine);
+  const synced = await syncProjectCommand(dir, env, { branch: 'vestini/offline' });
+  assert.equal(synced.offlineBranch.branch, 'vestini/offline');
+  assert.match(git(remote, 'show', 'main:index.html'), /Edited in the app\./);
+  assert.match(git(remote, 'log', '-1', '--format=%an', 'main'), /Claudio Vestini/);
+
+  const clone = join(root, `clone-${count}`);
+  execFileSync('git', ['clone', '-q', remote, clone]);
+  const as = ['-c', 'user.name=Reviewer', '-c', 'user.email=reviewer@example.com'];
+  try {
+    execFileSync('git', ['-C', clone, ...as, 'merge', '-q', '--no-ff', '--no-commit', 'origin/vestini/offline'], { stdio: 'ignore' });
+  } catch {}
+  writeFileSync(join(clone, 'index.html'), mine.replace('<p>Edited offline.</p>', '<p>Resolved.</p>'));
+  git(clone, 'add', 'index.html');
+  git(clone, ...as, 'commit', '-q', '-m', 'Merge the offline edits');
+  git(clone, 'push', '-q', 'origin', 'HEAD:main');
+
+  const { pull } = await (await send(srv.url, cookie, `/api/projects/${project.id}/git/pull`, {})).json();
+  assert.equal(pull.status, 'fast-forward', pull.message);
+  assert.equal(pull.conflictBranch, undefined);
+  assert.match(session.authority.text, /<p>Resolved\.<\/p>/);
+  assert.doesNotMatch(session.authority.text, /Edited (in the app|offline)\./);
+  assert.equal(git(served, 'branch', '--list', 'slides-conflict-*'), '');
+});
+
+test('when the edits of the app cannot be pushed first, no branch is made and the offline files are left as they are', async () => {
+  const { session, dir, remote } = await makeProject(true);
+  const clone = join(root, `clone-${count}`);
+  execFileSync('git', ['clone', '-q', remote, clone]);
+  writeFileSync(join(clone, 'notes.txt'), 'ahead\n');
+  git(clone, 'add', 'notes.txt');
+  git(clone, '-c', 'user.name=Other', '-c', 'user.email=other@example.com', 'commit', '-q', '-m', 'Ahead');
+  git(clone, 'push', '-q', 'origin', 'HEAD:main');
+  const ahead = git(remote, 'rev-parse', 'main');
+  const deck = join(dir, 'index.html');
+  edit(session, '<p>Start editing here.</p>', '<p>Edited in the app.</p>');
+  const mine = readFileSync(deck, 'utf8').replace('<p>Start editing here.</p>', '<p>Edited offline.</p>');
+  writeFileSync(deck, mine);
+  const synced = await syncProjectCommand(dir, env, { branch: 'vestini/offline' });
+  assert.equal(synced.offlineBranch, undefined);
+  assert.deepEqual(synced.deferred, ['index.html']);
+  assert.match(synced.branchError, /Pull and Push in the Git drawer/);
+  assert.equal(git(remote, 'rev-parse', 'main'), ahead);
+  assert.equal(git(remote, 'branch', '--list', 'vestini/offline'), '');
+  assert.equal(readFileSync(deck, 'utf8'), mine);
 });
 
 test('without a terminal, the sync of a linked project waits for --branch, a project without a repository sets the edits aside, and both exit with 2 until nothing is left to do', async () => {
@@ -202,7 +256,7 @@ test('without a terminal, the sync of a linked project waits for --branch, a pro
   assert.equal(existsSync(join(linked.dir, '.slides-sync', 'conflicts')), false);
   const made = await sync(linked.dir, '--branch', 'vestini/offline');
   assert.equal(made.status, 2, made.stderr);
-  assert.match(made.stdout, /on branch vestini\/offline of .*Merge it into main there, then press Pull/);
+  assert.match(made.stdout, /edits of the app were pushed to main of .*, and your offline edits to the new branch vestini\/offline\. Merge vestini\/offline into main in .*, then press Pull/);
   assert.equal(git(linked.remote, 'show', 'vestini/offline:index.html'), mine.trim());
   assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), linked.session.authority.text);
 

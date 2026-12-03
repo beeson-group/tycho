@@ -142,6 +142,7 @@ export class App {
   pairing: Pairing | null = null;
   readonly tagEdits = new Map<Element, TagEdit>();
   handle: FileSystemFileHandle | null = null;
+  title: string | null = null;
   state: State = 'starting';
   dirty = false;
   note: { text: string; warn: boolean } | null = null;

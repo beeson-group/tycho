@@ -10,6 +10,7 @@ export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'V
 
 const CSS = `
 .beeson-edit-titlebar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; column-gap: 12px; height: 28px; padding: 0 8px 0 6px; box-sizing: border-box; font: 13px/1 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
+.beeson-edit-titlebar .lead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .beeson-edit-menubar { display: flex; align-items: center; }
 .beeson-edit-menubar [role=menuitem] { height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
 .beeson-edit-menubar [role=menuitem]:first-child { font-weight: 600; }
@@ -68,7 +69,9 @@ export function install(app: App): void {
     autosave.title = 'Autosave is available where the file can be written in place, i.e. in Chrome or Edge';
   }
   right.append(which, autosave);
-  row.append(bar, doc, right);
+  const lead = make('div', 'lead');
+  lead.append(bar);
+  row.append(lead, doc, right);
 
   const titles = MENUS.map((name, i) => {
     const b = make('button', '', name);
@@ -190,7 +193,7 @@ export function install(app: App): void {
   wire(which, () => app.files.showProblems(), fail);
   wire(autosave, () => app.commands.run('file.autosave'), fail);
   app.listen('report', () => {
-    fileEl.textContent = app.handle?.name ?? fileName();
+    fileEl.textContent = app.title ?? app.handle?.name ?? fileName();
     autosave.hidden = !!app.session;
     autosave.setAttribute('aria-pressed', String(app.autosave));
     autosave.classList.toggle('on', app.autosave);

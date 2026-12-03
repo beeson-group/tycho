@@ -36,6 +36,7 @@ export type Port = {
   served(on: boolean): void;
   viewOnly(): void;
   managed(on: boolean): void;
+  title(text: string | null): void;
   end(): void;
   setStatus(text: string | null): void;
   onSave(fn: () => Promise<void> | void): void;
@@ -144,6 +145,10 @@ export function install(app: App): Port {
     },
     managed(on) {
       live = on;
+    },
+    title(text) {
+      app.title = text;
+      app.report();
     },
     begin() {
       if (active) return;

@@ -996,3 +996,42 @@ tbody td button {
     font-size: 14px;
   }
 }
+
+:root[data-preview] :is(#title, #filters, #clock, #table, #about, #divider) {
+  display: none;
+}
+
+:root[data-preview] #first {
+  min-height: 0;
+}
+
+@media (max-width: 1000px) {
+  :root[data-preview] {
+    --control: 30px;
+  }
+
+  :root[data-preview] #first {
+    height: 100dvh;
+  }
+
+  :root[data-preview] :is(#member, #chart, #menus .name) {
+    display: none;
+  }
+
+  :root[data-preview] #menus {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  :root[data-preview] #menus select {
+    padding-inline: 6px 2px;
+    font-size: 12px;
+  }
+
+  :root[data-preview] #stage {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}

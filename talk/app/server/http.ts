@@ -464,7 +464,7 @@ export async function startAppServer(
       }
       if (method === 'POST') {
         const body = await readJsonBody(req);
-        const title = String(body.title ?? '').trim() || 'Untitled Talk';
+        const title = String(body.title ?? '').trim() || 'Your Title';
         const kind: ProjectKind = body.kind === 'poster' ? 'poster' : 'talk';
         const template = body.template === 'demo' ? 'demo' : 'blank';
         const slug = `${cleanStem(title, 'talk')}-${randomBytes(3).toString('hex')}`;

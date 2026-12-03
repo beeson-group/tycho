@@ -425,7 +425,7 @@ export class FileStore implements AppStore {
     const project: ProjectRecord = {
       id: newId('prj'),
       slug: input.slug,
-      title: input.title.trim() || 'Untitled Talk',
+      title: input.title.trim() || 'Your Title',
       kind: input.kind,
       ownerId: user.id,
       themeVersion: input.themeVersion,
@@ -451,7 +451,7 @@ export class FileStore implements AppStore {
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
     const before = { ...project };
-    if (patch.title !== undefined) project.title = patch.title.trim() || 'Untitled Talk';
+    if (patch.title !== undefined) project.title = patch.title.trim() || 'Your Title';
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();

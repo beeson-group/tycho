@@ -120,7 +120,7 @@ function escapeHtml(raw: string): string {
 }
 
 export function blankDeckHtml(title: string): string {
-  const safe = escapeHtml(title.trim() || 'Untitled Talk');
+  const safe = escapeHtml(title.trim() || 'Your Title');
   return `<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
@@ -148,7 +148,7 @@ try {
 <div class="reveal">
 <div class="slides">
 <section class="title">
-  <div class="backdrop" data-backdrop="tubes"></div>
+  <div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>
   <div class="title-text">
     <h1>${safe}</h1>
     <p class="sub">Beeson Group</p>
@@ -181,7 +181,7 @@ export function initProjectFolder(
   mkdirSync(join(targetDir, 'figures'), { recursive: true });
   if (options.template === 'demo' && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
-    const titled = raw.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Untitled Talk')}</title>`);
+    const titled = raw.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
     for (const file of ['preamble.tex', 'references.bib', 'tex.js']) {
       const src = join(options.repoRoot, file);

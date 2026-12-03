@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { projectFolder, writeProjectFile } from '../server/files.ts';
+import { blankDeckHtml, projectFolder, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import { revokeInvite } from '../convex/admin.ts';
@@ -17,6 +17,17 @@ import { listForProject } from '../convex/exports.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const LOGO_BACKDROP = '<div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>';
+const LEGACY_BACKDROP = '<div class="backdrop" data-scene="tubes"></div>';
+
+test('the title slide of a blank talk has the transfer of the Beeson logo as its backdrop, as in the demo deck', () => {
+  const demo = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
+  assert.ok(demo.includes(LOGO_BACKDROP));
+  const blank = blankDeckHtml('Orbits');
+  assert.ok(blank.includes(`<section class="title">\n  ${LOGO_BACKDROP}`));
+  assert.doesNotMatch(blank, /tubes/);
+  assert.match(blankDeckHtml('  '), /<h1>Your Title<\/h1>/);
+});
 
 async function jsonReq(baseUrl, path, { method = 'GET', cookie, bearer, body, origin = baseUrl, app = true, headers: extra = {} } = {}) {
   const headers = { ...extra };
@@ -290,10 +301,7 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
   assert.equal(dup.status, 201);
   assert.ok(existsSync(join(running.pool.projectDir(dup.data.project.id), 'media', 'orbit-2.png')));
 
-  const legacyHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8').replace(
-    'data-backdrop="tubes"',
-    'data-scene="tubes"',
-  ) + '\n';
+  const legacyHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP) + '\n';
   await put(base, `/api/projects/${src.id}/files/index.html`, cookie, legacyHtml);
   const preview = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { cookie });
   assert.equal(preview.status, 200);
@@ -773,7 +781,7 @@ test('the migration leaves strings, other scripts, and inherited keys alone, and
   }
 
   const dir = running.pool.projectDir(project.id);
-  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace('data-backdrop="tubes"', 'data-scene="tubes"');
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
   await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
   const meta = readFileSync(join(dir, 'project.json'), 'utf8');
   const update = running.store.updateProject.bind(running.store);
@@ -808,7 +816,7 @@ test('the migration renames custom properties only where declared or referenced,
   const owner = await signIn(base, 'claudio');
   const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Upgraded' } })).data.project;
   const dir = running.pool.projectDir(project.id);
-  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace('data-backdrop="tubes"', 'data-scene="tubes"');
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
   await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
   await put(base, `/api/projects/${project.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
   rmSync(join(dir, 'tex.js'));

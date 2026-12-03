@@ -93,7 +93,7 @@ export const createProject = mutation({
     const now = Date.now();
     const id = await ctx.db.insert('projects', {
       slug: args.slug,
-      title: args.title.trim() || 'Untitled Talk',
+      title: args.title.trim() || 'Your Title',
       kind: args.kind,
       ownerId: user._id,
       themeVersion: args.themeVersion,
@@ -121,7 +121,7 @@ export const updateProject = mutation({
     const role = await effectiveRole(ctx.db, user, args.projectId);
     if (!canEditProject(role)) throw new Error('editor permission required');
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
-    if (args.title !== undefined) patch.title = args.title.trim() || 'Untitled Talk';
+    if (args.title !== undefined) patch.title = args.title.trim() || 'Your Title';
     if (args.themeVersion !== undefined) patch.themeVersion = args.themeVersion;
     if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;
     await ctx.db.patch(args.projectId, patch);

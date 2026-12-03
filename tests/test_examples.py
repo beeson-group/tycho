@@ -11,6 +11,7 @@ import pytest
 
 from pytycho._evaluate import evaluate
 from pytycho.container import Container
+from pytycho.scene import _offers_camera_switch
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -117,7 +118,7 @@ def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_camer
     assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
     assert all(frame["axes"] == ["", "", ""] for frame in doc["frames"].values())
     assert sorted(doc["panels"]) == sorted(build.PANELS)
-    assert ["camera_switch" in panel for panel in doc["panels"].values()] == [False] * len(build.PANELS)
+    assert [_offers_camera_switch(panel) for panel in doc["panels"].values()] == [True] * len(build.PANELS)
 
 
 def _lines(out, panel: str, layer: int) -> list[int]:

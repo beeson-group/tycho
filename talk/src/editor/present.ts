@@ -474,6 +474,7 @@ export class Presenter {
     resized.observe(shotCurrent);
     resized.observe(this.nextShot);
     resized.observe(el);
+    new MutationObserver(() => this.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
   get isOpen(): boolean {

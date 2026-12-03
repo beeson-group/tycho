@@ -481,6 +481,7 @@ function syncViewers(theme: string): void {
 }
 
 initTheme();
+if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
 if (EDITING) {
   const script = document.createElement('script');

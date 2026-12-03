@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
-import { clearProjectCache, getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 
 type Props = {
   projectId: string;
@@ -45,7 +44,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const slidesRequest = useRef(0);
   const deckOrigin = new URL(config.deckOrigin ?? window.location.origin).origin;
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const [savingOffline, setSavingOffline] = useState(false);
   const [fileVersion, setFileVersion] = useState('');
   const [fileLoading, setFileLoading] = useState(false);
   const [slidesLoading, setSlidesLoading] = useState(false);
@@ -54,7 +52,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [upgradeAvailable, setUpgradeAvailable] = useState(false);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [sizeWarning, setSizeWarning] = useState(false);
-  const [offline, setOffline] = useState(() => getOfflineProjectIds().has(projectId));
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -270,17 +267,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       await api.runUpgrade(projectId, currentThemeVersion);
       setShowUpgrade(false);
       setFrameSrc(null);
-      await clearProjectCache(projectId);
       await loadMeta();
       setFrameKey((k) => k + 1);
       setStatusNote(`Upgraded theme to ${currentThemeVersion}`);
-      if (offline) {
-        const answer = await saveProjectOffline(projectId, config);
-        if (!answer.ok) {
-          setOffline(getOfflineProjectIds().has(projectId));
-          setError(answer.error ?? 'The upgraded project could not be saved for offline use');
-        }
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Theme upgrade failed');
     }
@@ -367,17 +356,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setExportJobs(res.jobs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export is not available yet');
-    }
-  };
-
-  const toggleOffline = async () => {
-    setSavingOffline(true);
-    try {
-      const answer = offline ? await removeProjectOffline(projectId) : await saveProjectOffline(projectId, config);
-      if (!answer.ok) setError(answer.error ?? 'The project could not be saved for offline use');
-    } finally {
-      setOffline(getOfflineProjectIds().has(projectId));
-      setSavingOffline(false);
     }
   };
 
@@ -532,9 +510,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             Upgrade theme
           </button>
         )}
-        <button type="button" className="btn sm" disabled={savingOffline} onClick={() => void toggleOffline()} title={offline ? 'Remove the offline copy of this project' : 'Keep this project in this browser for offline use'}>
-          {savingOffline ? 'Saving…' : offline ? 'Offline ready' : 'Save for offline'}
-        </button>
         <button type="button" className="btn primary sm" onClick={openShare}>
           Share
         </button>

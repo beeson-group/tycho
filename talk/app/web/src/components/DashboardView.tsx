@@ -1,10 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, copyText, type AppConfig, type PendingInvite, type Project, type User } from '../api.ts';
-import { getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
+import { api, copyText, type PendingInvite, type Project, type User } from '../api.ts';
 
 type Props = {
   user: User;
-  config: AppConfig;
   mode: 'dark' | 'light';
   onToggleMode: () => void;
   onOpenProject: (id: string) => void;
@@ -19,13 +17,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function DashboardView({ user, config, mode, onToggleMode, onOpenProject, onOpenAdmin, onLogout }: Props) {
+export function DashboardView({ user, mode, onToggleMode, onOpenProject, onOpenAdmin, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
-  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineProjectIds());
-  const [savingOffline, setSavingOffline] = useState<string | null>(null);
   const [cliError, setCliError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,18 +92,6 @@ export function DashboardView({ user, config, mode, onToggleMode, onOpenProject,
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete project');
-    }
-  };
-
-  const toggleOffline = async (projectId: string) => {
-    setSavingOffline(projectId);
-    setError('');
-    try {
-      const answer = offlineIds.has(projectId) ? await removeProjectOffline(projectId) : await saveProjectOffline(projectId, config);
-      if (!answer.ok) setError(answer.error ?? 'The project could not be saved for offline use');
-    } finally {
-      setOfflineIds(getOfflineProjectIds());
-      setSavingOffline(null);
     }
   };
 
@@ -215,7 +199,6 @@ export function DashboardView({ user, config, mode, onToggleMode, onOpenProject,
         <div className="grid">
           {projects.map((p) => {
             const upgradeable = currentThemeVersion && p.themeVersion !== currentThemeVersion;
-            const offline = offlineIds.has(p.id);
             const large = p.sizeBytes >= warnBytes;
             return (
               <article className="project-tile" key={p.id}>
@@ -225,7 +208,6 @@ export function DashboardView({ user, config, mode, onToggleMode, onOpenProject,
                   <span className="chip">{p.kind}</span>
                   <span className="chip">theme {p.themeVersion}</span>
                   {upgradeable && <span className="chip accent">Upgrade available</span>}
-                  {offline && <span className="chip violet">Offline ready</span>}
                   {large && <span className="chip warn">{formatBytes(p.sizeBytes)}</span>}
                 </div>
                 <div className="muted" style={{ fontSize: 12 }}>
@@ -238,9 +220,6 @@ export function DashboardView({ user, config, mode, onToggleMode, onOpenProject,
                   <a className="btn sm" href={`/p/${encodeURIComponent(p.id)}/index.html`} target="_blank" rel="noreferrer">
                     Present
                   </a>
-                  <button type="button" className="btn sm" disabled={savingOffline !== null} onClick={() => void toggleOffline(p.id)}>
-                    {savingOffline === p.id ? 'Saving…' : offline ? 'Remove offline' : 'Save for offline'}
-                  </button>
                   <button type="button" className="btn sm" onClick={() => duplicate(p)}>
                     Duplicate
                   </button>

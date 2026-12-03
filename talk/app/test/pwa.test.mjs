@@ -72,7 +72,7 @@ test('built PWA shell, manifest icons, service worker, config, and SPA routes ar
   }
 
   const swText = await (await fetch(`${running.url}/sw.js`)).text();
-  assert.match(swText, /PREFETCH_PROJECT/);
+  assert.doesNotMatch(swText, /PREFETCH_PROJECT|SET_USER/);
 
   const config = await (await fetch(`${running.url}/api/config`)).json();
   assert.equal(config.deckOrigin, null);
@@ -102,7 +102,6 @@ const pageSignIn = (page, login) =>
   page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: '${login}', name: '${login}', isOrgMember: true }) }).then((r) => r.status)`);
 const SIGNED_IN = `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Sign out')`;
 const SIGNED_OUT = `!!document.querySelector('.login-box')`;
-const USER_CACHES = `caches.keys().then((keys) => keys.filter((k) => k.startsWith('beeson-slides-user-')).length)`;
 
 test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign-in brings them back', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
@@ -185,23 +184,6 @@ test('a tab that is still loading is not reloaded when another tab announces its
   assert.equal(await second.evaluate(`sessionStorage.getItem('loads')`), '1');
   await second.evaluate('window.releaseMe()');
   await second.waitFor(SIGNED_IN);
-});
-
-test('a boot that finds no signed-in account clears the offline caches of the last one', { timeout: 120_000 }, async (t) => {
-  const running = await boot(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  await page.goto(`${running.url}/`);
-  assert.equal(await pageSignIn(page, 'claudio'), 200);
-  await page.goto(`${running.url}/`);
-  await page.waitFor(SIGNED_IN);
-  await page.waitFor(`${USER_CACHES}.then((n) => n > 0)`);
-
-  assert.equal(await page.evaluate(`fetch('/api/auth/logout', { method: 'POST', headers: { 'x-slides-app': '1' } }).then((r) => r.status)`), 200);
-  await page.goto(`${running.url}/`);
-  await page.waitFor(SIGNED_OUT);
-  await page.waitFor(`${USER_CACHES}.then((n) => n === 0)`, 10000);
 });
 
 test('file reads carry a version, and writes with a stale version are refused instead of overwriting', async (t) => {
@@ -426,25 +408,22 @@ function serviceWorker(routes) {
     fetched,
     routes,
     dispatch,
-    message: async (data) => {
-      const answers = [];
-      await dispatch('message', { data, origin: ORIGIN, ports: [{ postMessage: (v) => answers.push(v) }] });
-      return JSON.parse(JSON.stringify(answers[0]));
-    },
     get: (path) => dispatch('fetch', { request: new Request(`${ORIGIN}${path}`) }),
   };
 }
 
-test('the service worker keeps public shell and config apart from account caches, and clears them on sign-out', async () => {
+test('the service worker keeps the public shell and the config, removes the account caches of an older worker, and caches nothing of an account', async () => {
   const sw = serviceWorker({
     '/': { body: '<html></html>', headers: { 'Content-Type': 'text/html' } },
     '/index.html': { body: '<html></html>', headers: { 'Content-Type': 'text/html' } },
     '/manifest.webmanifest': { body: '{}' },
     '/api/config': { body: '{"deckOrigin":null}' },
     '/api/projects': { body: '{"projects":[1]}' },
-    '/api/auth/me': { body: '{"user":{"id":"u"}}' },
+    '/api/projects/p1': { body: '{}' },
+    '/p/p1/theme/beeson.css': { body: 'css' },
   });
   sw.store.set('beeson-slides-projects-v1', new FakeCache());
+  sw.store.set('beeson-slides-user-aaaaaaaaaaaaaaaa-v2', new FakeCache());
   sw.store.set('someone-elses-cache', new FakeCache());
   await sw.dispatch('install');
   await sw.dispatch('activate');
@@ -455,169 +434,8 @@ test('the service worker keeps public shell and config apart from account caches
   const offlineConfig = await sw.get('/api/config');
   assert.equal(await offlineConfig.response.text(), '{"deckOrigin":null}');
 
-  assert.equal((await sw.get('/api/auth/me')).responded, false);
-  assert.equal((await sw.get('/s/token/index.html')).responded, false);
-  assert.equal((await sw.get('/p/x/.session/events')).responded, false);
-
-  assert.deepEqual(await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' }), { ok: true });
-  await sw.get('/api/projects');
-  const first = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
-  assert.ok(await first.match('/api/projects'));
-
-  delete sw.routes['/api/projects'];
-  assert.equal(await (await sw.get('/api/projects')).response.text(), '{"projects":[1]}');
-
-  sw.routes['/api/projects'] = { status: 401, body: '{}' };
-  await sw.get('/api/projects');
-  assert.equal(await first.match('/api/projects'), undefined);
-
-  await sw.message({ type: 'SET_USER', key: 'bbbbbbbbbbbbbbbb' });
-  assert.ok(!sw.store.has('beeson-slides-user-aaaaaaaaaaaaaaaa-v2'));
-  assert.ok(sw.store.has('beeson-slides-user-bbbbbbbbbbbbbbbb-v2'));
-  await sw.message({ type: 'CLEAR_USER_CACHES' });
-  assert.deepEqual([...sw.store.keys()].filter((k) => k.startsWith('beeson-slides-user-')), []);
-});
-
-test('offline prefetch takes only paths of its project, skips no-store answers, answers after caching, and keeps four projects', async () => {
-  const routes = {};
-  for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) {
-    routes[`/p/${id}/theme/beeson.css`] = { body: 'css' };
-    routes[`/p/${id}/index.html`] = { body: 'deck', headers: { 'Cache-Control': 'no-store' } };
-  }
-  routes['/p/p2/theme/beeson.css'] = { body: 'css' };
-  const sw = serviceWorker(routes);
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
-
-  const answer = await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/beeson.css', '/p/p1/index.html', 'https://evil.test/p/p1/x.js', '//evil.test/x', '/p/p2/theme/beeson.css', '/api/admin/users'] });
-  assert.deepEqual(answer, { ok: true, count: 1 });
-  assert.ok(await cache.match('/p/p1/theme/beeson.css'));
-  assert.equal(await cache.match('/p/p1/index.html'), undefined);
-  assert.ok(!sw.fetched.some((u) => u.includes('evil') || u.includes('/p/p2/') || u.includes('/api/admin')));
-
-  const broken = await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/missing.png'] });
-  assert.equal(broken.ok, false);
-
-  for (const id of ['p2', 'p3', 'p4', 'p5']) await sw.message({ type: 'PREFETCH_PROJECT', projectId: id, urls: [`/p/${id}/theme/beeson.css`] });
-  assert.equal(await cache.match('/p/p1/theme/beeson.css'), undefined);
-  assert.ok(await cache.match('/p/p5/theme/beeson.css'));
-
-  delete sw.routes['/p/p5/theme/beeson.css'];
-  assert.equal(await (await sw.get('/p/p5/theme/beeson.css')).response.text(), 'css');
-  await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p5' });
-  assert.equal(await cache.match('/p/p5/theme/beeson.css'), undefined);
-
-  sw.routes['/p/p5/theme/beeson.css'] = { body: 'css' };
-  sw.routes['/p/p5/figures/cr3bp.js'] = { body: 'js' };
-  await sw.get('/p/p5/theme/beeson.css');
-  await sw.get('/p/p5/figures/cr3bp.js');
-  assert.ok(await cache.match('/p/p5/figures/cr3bp.js'));
-  sw.routes['/p/p5/theme/beeson.css'] = { status: 403, body: '{}' };
-  await sw.get('/p/p5/theme/beeson.css');
-  assert.equal(await cache.match('/p/p5/theme/beeson.css'), undefined);
-  assert.equal(await cache.match('/p/p5/figures/cr3bp.js'), undefined);
-});
-
-test('an asset answered before a denial of its project is not cached after the denial', async () => {
-  let release;
-  const routes = { '/p/p1/theme/beeson.css': { body: 'css' }, '/p/p1/slow.js': { body: 'js', gate: new Promise((r) => (release = r)) } };
-  const sw = serviceWorker(routes);
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
-  await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/beeson.css'] });
-
-  const pending = sw.get('/p/p1/slow.js');
-  await new Promise((r) => setTimeout(r, 0));
-  sw.routes['/p/p1/theme/beeson.css'] = { status: 403, body: '{}' };
-  await sw.get('/p/p1/theme/beeson.css');
-  release();
-  assert.equal(await (await pending).response.text(), 'js');
-  assert.equal(await cache.match('/p/p1/slow.js'), undefined);
-
-  delete sw.routes['/p/p1/slow.js'];
-  assert.ok((await sw.get('/p/p1/slow.js')).response instanceof Error);
-});
-
-test('an asset answered before the cache of its project is cleared is not cached after the clear, and does not replace the asset saved after it', async () => {
-  const sw = serviceWorker({ '/p/p1/theme/editor.js': { body: 'old theme' } });
-  const tick = () => new Promise((r) => setTimeout(r, 0));
-  const hold = () => {
-    let release;
-    sw.routes['/p/p1/theme/editor.js'] = { body: 'old theme', gate: new Promise((r) => (release = r)) };
-    const pending = sw.get('/p/p1/theme/editor.js');
-    return async () => {
-      release();
-      assert.equal(await (await pending).response.text(), 'old theme');
-    };
-  };
-  const saveNew = async () => {
-    sw.routes['/p/p1/theme/editor.js'] = { body: 'new theme' };
-    assert.equal((await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js'] })).ok, true);
-  };
-  const cached = async () => (await sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2').match('/p/p1/theme/editor.js'))?.text();
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  await sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js'] });
-
-  let release = hold();
-  await tick();
-  assert.deepEqual(await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p1' }), { ok: true });
-  await release();
-  assert.equal(await cached(), undefined);
-
-  release = hold();
-  await tick();
-  await sw.message({ type: 'CLEAR_PROJECT', projectId: 'p1' });
-  await saveNew();
-  await release();
-  assert.equal(await cached(), 'new theme');
-
-  await sw.message({ type: 'CLEAR_USER_CACHES' });
-  release = hold();
-  await tick();
-  await sw.message({ type: 'EVICT_PROJECT', projectId: 'p1' });
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  await saveNew();
-  await release();
-  assert.equal(await cached(), 'new theme');
-});
-
-test('a denial or a 404 of the metadata of a project, and a denial met by a prefetch, evict its saved files and its place in the saved list', async () => {
-  const noStore = { 'Cache-Control': 'no-store' };
-  const sw = serviceWorker({ '/p/p1/media/secret.png': { body: 'secret' } });
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  const cache = sw.store.get('beeson-slides-user-aaaaaaaaaaaaaaaa-v2');
-  const saved = async () => (await cache.match('/__beeson-saved-projects')).json();
-  const save = (...files) => sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: files.map((f) => `/p/p1/media/${f}`) });
-
-  for (const status of [403, 404]) {
-    assert.deepEqual(await save('secret.png'), { ok: true, count: 1 });
-    sw.routes['/api/projects/p1'] = { status, body: '{}', headers: noStore };
-    assert.equal((await sw.get('/api/projects/p1')).response.status, status);
-    assert.equal(await cache.match('/p/p1/media/secret.png'), undefined, `after a ${status}`);
-    assert.deepEqual(await saved(), []);
-  }
-
-  sw.routes['/p/p1/media/b.png'] = { status: 403, body: '{}', headers: noStore };
-  assert.equal((await save('secret.png', 'b.png')).ok, false);
-  assert.equal(await cache.match('/p/p1/media/secret.png'), undefined);
-  assert.deepEqual(await saved(), []);
-  assert.equal((await save('b.png')).ok, false);
-
-  sw.routes['/p/p1/media/gone.png'] = { status: 404, body: '{}', headers: noStore };
-  assert.equal((await save('secret.png', 'gone.png')).ok, false);
-});
-
-test('a prefetch skips a 404 of a theme file that the pinned release does not ship, and fails on a 5xx or a network error of it', async () => {
-  const noStore = { 'Cache-Control': 'no-store' };
-  const sw = serviceWorker({ '/p/p1/theme/editor.js': { body: 'js' }, '/p/p1/theme/session.js': { status: 404, body: '{}', headers: noStore } });
-  await sw.message({ type: 'SET_USER', key: 'aaaaaaaaaaaaaaaa' });
-  const save = () => sw.message({ type: 'PREFETCH_PROJECT', projectId: 'p1', urls: ['/p/p1/theme/editor.js', '/p/p1/theme/session.js'] });
-
-  assert.deepEqual(await save(), { ok: true, count: 1 });
-  sw.routes['/p/p1/theme/session.js'] = { status: 503, body: '{}', headers: noStore };
-  assert.equal((await save()).ok, false);
-  delete sw.routes['/p/p1/theme/session.js'];
-  assert.equal((await save()).ok, false);
+  for (const path of ['/api/auth/me', '/api/projects', '/api/projects/p1', '/p/p1/theme/beeson.css', '/s/token/index.html', '/p/x/.session/events']) assert.equal((await sw.get(path)).responded, false, path);
+  assert.deepEqual([...sw.store.keys()].sort(), ['beeson-slides-shell-v2', 'someone-elses-cache']);
 });
 
 test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {

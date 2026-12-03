@@ -4,7 +4,6 @@ import { AdminView } from './components/AdminView.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
-import { bindAccountCache, clearAccountCaches } from './offline.ts';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('beeson-slides-account') : null;
 
@@ -38,7 +37,6 @@ export function App() {
   }, []);
 
   const leave = () => {
-    void clearAccountCaches();
     accounts?.postMessage(null);
     setUser(null);
   };
@@ -58,7 +56,6 @@ export function App() {
   const userId = user === undefined ? undefined : (user?.id ?? null);
   useEffect(() => {
     if (userId) {
-      void bindAccountCache(userId);
       accounts?.postMessage(userId);
     }
     if (!accounts) return;
@@ -130,7 +127,6 @@ export function App() {
   return (
     <DashboardView
       user={user}
-      config={config}
       mode={mode}
       onToggleMode={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}
       onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)}

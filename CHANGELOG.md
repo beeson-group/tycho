@@ -6,6 +6,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- `<tycho-viewer kiosk="replay">` opens paused on the last frame of the timeline, and keeps one replay button below the panels, which plays the timeline from its start (#190). The s-to-z preview is such a kiosk, so that it opens on its final state.
+- The viewer fires `tycho-drawn` once the first frame of a scene is drawn, e.g. for a page that fades a preview in only once it shows a picture (#190).
+
 ### Changed
 
 - Each panel of the Broucke preview, `broucke-preview.html`, offers the camera switch in its header, as the panel of the manifolds preview does. The panels of the Broucke page still leave it out.

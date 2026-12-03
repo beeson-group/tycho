@@ -51,7 +51,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `data` | A URL of `data.tyd`, or a CSS selector of such a block |
 | `theme` | `dark` or `light`, a built-in palette in place of the theme of the scene |
 | `autoplay` | Plays once the scene is loaded and the element is visible |
-| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
+| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the Add panel group, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel group, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video button, and cancels an export started from it. `exportVideo` still works |
@@ -99,6 +99,7 @@ The viewer fires the events below, which bubble out of a shadow root.
 
 | Event | Detail |
 |---|---|
+| `tycho-drawn` | `null`, once the first frame of a scene is drawn |
 | `tycho-step` | `{id, index, at}`, i.e. the id, the index, and the time in seconds of the step that playback reached |
 | `tycho-fps` | a [FrameReport](javascript-reference.md#framereport), or `null` once a second has passed without a draw |
 | `tycho-input` | an [InputDetail](javascript-reference.md#inputdetail) |

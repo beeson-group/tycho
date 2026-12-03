@@ -6,10 +6,10 @@ import { pathToFileURL } from 'node:url';
 import { chromeArgs, closeChrome } from './chrome.mjs';
 
 const [page, out, size = '1920x1080', at = 'middle'] = process.argv.slice(2);
-const [width, height] = size.split('x').map(Number);
-if (page === undefined || out === undefined || !(width > 0 && height > 0) || !(at === 'middle' || Number(at) >= 0)) {
+const [width, height, scale = 1] = size.split(/[x@]/).map(Number);
+if (page === undefined || out === undefined || !(width > 0 && height > 0 && scale > 0) || !(at === 'middle' || Number(at) >= 0)) {
   console.error(
-    'usage: node web/scripts/poster.mjs <page.html> <poster.png> [WIDTHxHEIGHT, by default 1920x1080] [SECONDS, by default the middle of the loop]',
+    'usage: node web/scripts/poster.mjs <page.html> <poster.png> [WIDTHxHEIGHT or WIDTHxHEIGHT@SCALE, by default 1920x1080 at 1] [SECONDS, by default the middle of the loop]',
   );
   process.exit(2);
 }
@@ -65,7 +65,7 @@ try {
       ws.send(JSON.stringify({ id, method, params }));
     });
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
   await send('Page.navigate', { url: pathToFileURL(resolve(page)).href });
   await load;
   const seek = `(async () => {

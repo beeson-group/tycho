@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Changed
+
+- `web/scripts/poster.mjs` takes a device scale after the size, as in `1022x574@2`. The release takes the still of each preview, `<name>-preview.png`, at the size of the stage of claudiovestini.com at twice the density, 2044 by 1148 pixels, so that it matches the live preview on a desktop.
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

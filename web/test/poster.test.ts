@@ -91,6 +91,16 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 720]);
   }, 90000);
 
+  it('is taken at the device scale given after the size', async () => {
+    const out = join(dir, 'scaled.png');
+    await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, 'minimal.html'), out, '1022x574@2'], {
+      env: { ...process.env, CHROME: chromePath! },
+      timeout: 80000,
+    });
+    const png = readFileSync(out);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([2044, 1148]);
+  }, 90000);
+
   it('is taken at the time given after the size', async () => {
     const { stdout } = await promisify(execFile)(
       process.execPath,

@@ -8,7 +8,7 @@ import { personIdOf } from '../../src/edit/people.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectPool } from './pool.ts';
-import { forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
+import { editablePath, forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
 import type { ScheduledBackup, UserRecord } from './store.ts';
 import { themeVersionOf } from './themes.ts';
 
@@ -629,8 +629,6 @@ export async function gitHead(dir: string): Promise<string | null> {
   );
 }
 
-const OFFLINE_PATH = /^(?:index\.html|preamble\.tex|references\.bib|(?:figures|media)(?:\/[^/\\\0]+)+)$/;
-
 export async function gitOfflineBranch(
   dir: string,
   config: ServerConfig,
@@ -648,7 +646,7 @@ export async function gitOfflineBranch(
     ));
   if (!known) throw new GitError('the commit that the offline copy started from is not in the history of the project', 409);
   for (const f of options.files) {
-    if (!OFFLINE_PATH.test(f.path) || f.path.split('/').some((p) => p.startsWith('.'))) throw new GitError(`refusing the path ${JSON.stringify(f.path)}`, 422);
+    if (editablePath(f.path) !== f.path) throw new GitError(`refusing the path ${JSON.stringify(f.path)}`, 422);
   }
   const scratch = join(dir, '.git', `slides-offline-${randomBytes(6).toString('hex')}`);
   const env = { GIT_INDEX_FILE: `${scratch}.index` };

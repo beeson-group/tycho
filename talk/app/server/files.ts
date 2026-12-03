@@ -16,8 +16,6 @@ export type ProjectFileEntry = {
 
 type Failure = { ok: false; status: number; error: string };
 
-const EDITABLE_ROOT = new Set(['index.html', 'preamble.tex', 'references.bib']);
-const EDITABLE_DIRS = new Set(['figures', 'media']);
 const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.txt', '.json', '.svg', '.sty', '.cls', '.md']);
 const RESERVED = new Set(['.session', '.git', '.slides-sync']);
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -263,13 +261,10 @@ function readSourceDeck(sourceDir: string): Buffer {
   }
 }
 
-function editablePath(relPath: string): string | null {
+export function editablePath(relPath: string): string | null {
   const rel = normalizeRelPath(relPath);
-  if (!rel) return null;
-  const parts = rel.split('/');
-  if (!parts.every(servedSegment)) return null;
-  if (parts.length === 1) return EDITABLE_ROOT.has(parts[0]) ? rel : null;
-  return EDITABLE_DIRS.has(parts[0]) ? rel : null;
+  if (!rel || rel === 'project.json') return null;
+  return rel.split('/').every(servedSegment) ? rel : null;
 }
 
 function kindOf(relPath: string): ProjectFileEntry['kind'] {
@@ -288,7 +283,7 @@ export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]
     const entries = await readdir(join(realRoot, ...rel), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!servedSegment(entry.name) || entry.isSymbolicLink()) continue;
-      if (rel.length === 0 && !EDITABLE_ROOT.has(entry.name) && !EDITABLE_DIRS.has(entry.name)) continue;
+      if (rel.length === 0 && entry.name === 'project.json') continue;
       const next = [...rel, entry.name];
       const info = await lstat(join(realRoot, ...next)).catch(() => null);
       if (!info || info.isSymbolicLink()) continue;

@@ -10,6 +10,8 @@ const CLI_PATH = fileURLToPath(import.meta.url);
 const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
 const SYNC_DIRS = new Set(['figures', 'media']);
 const THEME_DIRS = new Set(['theme', 'brand']);
+const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
+const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', 'REFERENCE.md']);
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const MERGE_MAX_EDITS = 4000;
@@ -275,11 +277,21 @@ function plainSegments(rel) {
   return parts;
 }
 
+const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || part.toLowerCase() === 'node_modules';
+
 export function safeRel(rel) {
   const parts = plainSegments(rel);
-  if (parts.some((p) => p.startsWith('.'))) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
-  if (parts.length === 1 ? !ROOT_FILES.has(rel) : !SYNC_DIRS.has(parts[0])) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
+  if (parts.some(hidden)) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
+  if (OWNED_FILES.has(rel) || (parts.length > 1 && OWNED_DIRS.has(parts[0]))) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
   return rel;
+}
+
+function synced(rel) {
+  try {
+    return safeRel(rel) === rel;
+  } catch {
+    return false;
+  }
 }
 
 function contained(root, rel, create = false) {
@@ -478,7 +490,7 @@ export function locked(root, work) {
   });
 }
 
-function collectLocal(root, files) {
+function collectLocal(root, files, remote) {
   const found = new Map();
   const add = (rel, info) => {
     const known = files[rel];
@@ -489,22 +501,20 @@ function collectLocal(root, files) {
     const bytes = readContained(root, rel);
     if (bytes) found.set(rel, { sha: sha256(bytes), size: info.size, mtimeMs: info.mtimeMs });
   };
-  for (const rel of ROOT_FILES) {
-    const { abs, exists } = contained(root, rel);
-    if (exists) add(rel, lstatSync(abs));
-  }
-  const walk = (rel) => {
-    const folder = containedFolder(root, rel);
-    if (!folder) return;
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
-      const next = `${rel}/${entry.name}`;
-      if (entry.isSymbolicLink()) throw new Error(`refusing the symlink ${next}`);
-      if (entry.isDirectory()) walk(next);
-      else if (entry.isFile()) add(next, lstatSync(join(folder, entry.name)));
+  const visit = (rel) => {
+    let info;
+    try {
+      info = lstatSync(join(root, ...rel.split('/')));
+    } catch (e) {
+      if (e.code === 'ENOENT') return;
+      throw e;
     }
+    if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
+    if (info.isDirectory()) {
+      for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`);
+    } else if (info.isFile() && synced(rel)) add(rel, info);
   };
-  for (const rel of SYNC_DIRS) walk(rel);
+  for (const top of new Set([...ROOT_FILES, ...SYNC_DIRS, ...Object.keys(files), ...remote.keys()].map((rel) => rel.split('/')[0]))) visit(top);
   return found;
 }
 
@@ -527,7 +537,7 @@ async function syncLocked(root, origin, token, agent, choose = null) {
       remote.set(safeRel(file.path), file);
     } catch {}
   }
-  const local = collectLocal(root, files);
+  const local = collectLocal(root, files, remote);
   const offline = new Map();
   const pending = [];
   const download = async (rel) => {
@@ -1127,8 +1137,7 @@ async function main() {
     await once();
     let timer = null;
     const watcher = watch(dir, { recursive: true }, (_kind, name) => {
-      const first = String(name ?? '').split(/[\\/]/)[0];
-      if (!ROOT_FILES.has(first) && !SYNC_DIRS.has(first)) return;
+      if (!synced(String(name ?? '').replace(/\\/g, '/'))) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void once(), 120);
     });

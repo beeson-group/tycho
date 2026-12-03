@@ -15,6 +15,8 @@ const CLI = join(REPO_ROOT, 'app', 'cli', 'slides.mjs');
 const send = (base, cookie, path, body) =>
   fetch(`${base}${path}`, { method: 'POST', headers: { Cookie: cookie, Origin: base, 'x-slides-app': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+const get = async (base, cookie, path) => (await fetch(`${base}${path}`, { headers: { Cookie: cookie } })).json();
+
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 
 let root;
@@ -39,8 +41,8 @@ after(async () => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
-async function makeProject(linked) {
-  const created = await send(srv.url, cookie, '/api/projects', { title: `Offline Talk ${++count}`, template: 'blank' });
+async function makeProject(linked, template = 'blank') {
+  const created = await send(srv.url, cookie, '/api/projects', { title: `Offline Talk ${++count}`, template });
   const { project } = await created.json();
   let remote = null;
   if (linked) {
@@ -51,8 +53,8 @@ async function makeProject(linked) {
   }
   const session = await srv.pool.get(project.id, project.slug, project.themeVersion);
   const dir = join(root, `local-${count}`);
-  await openProjectCommand(project.slug, dir, env);
-  return { project, session, dir, remote };
+  const opened = await openProjectCommand(project.slug, dir, env);
+  return { project, session, dir, remote, opened };
 }
 
 const edit = (session, from, to) => {
@@ -94,6 +96,28 @@ test('slides open writes the theme and the brand of the pinned version, which sy
   const synced = await syncProjectCommand(dir, env);
   assert.deepEqual([synced.uploaded, synced.conflicts], [[], []]);
   assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'theme')), false);
+});
+
+test('slides open writes every file that a commit of the project holds, and the Files drawer lists the same files', async () => {
+  const { project, dir, remote, opened } = await makeProject(true, 'demo');
+  const served = srv.pool.projectDir(project.id);
+  const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));
+  assert.ok(committed.includes('demo/figure-dark.png') && committed.includes('demo/broucke-sample.js'));
+  assert.deepEqual((await get(srv.url, cookie, `/api/projects/${project.id}/files`)).files.map((f) => f.path), committed);
+  const large = opened.skipped.map((s) => s.path);
+  assert.deepEqual(large, ['demo/clip-dark.mp4', 'demo/clip-light.mp4']);
+  for (const rel of committed.filter((r) => !large.includes(r))) assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(served, rel))), rel);
+
+  const quiet = await syncProjectCommand(dir, env);
+  assert.deepEqual([quiet.uploaded, quiet.downloaded, quiet.conflicts], [[], [], []]);
+  writeFileSync(join(dir, 'demo', 'figures.py'), 'print("offline")\n');
+  writeFileSync(join(served, 'demo', 'tori.py'), 'print("app")\n');
+  const synced = await syncProjectCommand(dir, env);
+  assert.deepEqual([synced.uploaded, synced.downloaded, synced.conflicts], [['demo/figures.py'], ['demo/tori.py'], []]);
+  assert.equal(readFileSync(join(served, 'demo', 'figures.py'), 'utf8'), 'print("offline")\n');
+  assert.equal(readFileSync(join(dir, 'demo', 'tori.py'), 'utf8'), 'print("app")\n');
+  const again = await syncProjectCommand(dir, env);
+  assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
 });
 
 test('a deck changed offline and in the app is merged three ways and uploaded with both edits', async () => {

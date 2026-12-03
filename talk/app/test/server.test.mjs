@@ -223,6 +223,14 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   const showOffAsset = await jsonReq(base, `/s/${showToken}/theme/beeson.css`);
   assert.deepEqual([showOffAsset.status, showOffAsset.data.error], [404, 'show link not found']);
 
+  const showAgain = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.notEqual(showAgain.data.showLinkToken, showToken);
+  assert.equal((await jsonReq(base, `/s/${showToken}/index.html`)).status, 404);
+  assert.equal((await jsonReq(base, `/s/${showAgain.data.showLinkToken}/index.html`)).status, 200);
+  const showStill = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.equal(showStill.data.showLinkToken, showAgain.data.showLinkToken);
+  await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: false } });
+
   const allAdmin = await jsonReq(base, '/api/admin/projects', { cookie: ryneCookie });
   assert.equal(allAdmin.status, 200);
   assert.equal(allAdmin.data.projects.length, 2);

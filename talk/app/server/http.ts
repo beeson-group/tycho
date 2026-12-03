@@ -615,7 +615,7 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         const enabled = body.enabled !== false;
         const rotate = body.rotate === true;
-        const token = rotate || (!project.showLinkToken && enabled) ? randomBytes(18).toString('base64url') : undefined;
+        const token = rotate || (enabled && !(project.showLinkEnabled && project.showLinkToken)) ? randomBytes(18).toString('base64url') : undefined;
         const result = await store.setShowLink(auth.tokenHash, project.id, enabled, token);
         writeJson(res, 200, {
           ...result,

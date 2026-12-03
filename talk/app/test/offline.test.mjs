@@ -122,6 +122,18 @@ test('slides open writes every file that a commit of the project holds, and the 
   assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
 });
 
+test('slides open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
+  const create = async (title) => (await (await send(srv.url, cookie, '/api/projects', { title, template: 'blank' })).json()).project;
+  const sol = await create('Sol full test');
+  const twins = [await create('Twin Talk'), await create('Twin Talk')];
+  const opened = async (ref) => (await openProjectCommand(ref, join(root, `by-${++count}`), env)).project.id;
+  assert.equal(await opened(sol.slug), sol.id);
+  assert.equal(await opened('sol FULL test'), sol.id);
+  assert.equal(await opened('sol-full-test'), sol.id);
+  await assert.rejects(opened('twin talk'), (e) => twins.every((p) => e.message.includes(p.slug)) && /several/.test(e.message));
+  await assert.rejects(opened('no such talk'), (e) => /not found/.test(e.message) && [sol, ...twins].every((p) => e.message.includes(p.slug)));
+});
+
 test('a deck changed offline and in the app is merged three ways and uploaded with both edits', async () => {
   const { session, dir } = await makeProject(false);
   const deck = join(dir, 'index.html');

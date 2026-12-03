@@ -898,12 +898,20 @@ export async function listProjectsCommand(env = process.env, server = null, allo
   return data.projects || [];
 }
 
+function findProject(projects, ref) {
+  const exact = projects.find((p) => p.id === ref || p.slug === ref);
+  if (exact) return exact;
+  const lower = String(ref).toLowerCase();
+  const found = projects.filter((p) => String(p.title ?? '').toLowerCase() === lower || String(p.slug ?? '').replace(/-[0-9a-f]{6}$/, '') === lower);
+  if (found.length === 1) return found[0];
+  const listed = (found.length ? found : projects).map((p) => `\n  ${p.slug}\t${p.title}`).join('');
+  throw new Error(found.length ? `${ref} matches several projects, open one by its slug:${listed}` : `project not found: ${ref}${projects.length ? `, open one of these by its slug:${listed}` : ''}`);
+}
+
 export async function openProjectCommand(projectRef, targetDir, env = process.env, options = {}) {
   const origin = serverOf(options.server, env, options.allowInsecureHttp);
   const token = credentialFor(origin, env);
-  const dash = await apiJson(origin, token, '/api/projects');
-  const project = (dash.projects || []).find((p) => p.id === projectRef || p.slug === projectRef);
-  if (!project) throw new Error(`project not found: ${projectRef}`);
+  const project = findProject((await apiJson(origin, token, '/api/projects')).projects || [], projectRef);
   if (!targetDir && (typeof project.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(project.slug) || project.slug === '.' || project.slug === '..')) {
     throw new Error(`refusing unsafe project slug ${JSON.stringify(project.slug)}`);
   }
@@ -1072,7 +1080,8 @@ const USAGE = `Usage: slides <command>
 
   login --server <url> [--token-stdin]   sign in with a personal token (or SLIDES_CLI_TOKEN, or the prompt)
   list [--server <url>]                  list your projects
-  open <project> [dir] [--force]         download a project, its theme, its docs, and the agent hooks
+  open <project> [dir] [--force]         download a project, named by its slug or its title, with its theme,
+                                         its docs, and the agent hooks
   sync [dir] [--branch <name>]           upload and download the changed files once, and put offline
                                          edits that conflict with the app on this branch of the repository
   watch [dir]                            sync on every change

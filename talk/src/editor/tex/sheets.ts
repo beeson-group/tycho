@@ -29,7 +29,7 @@ dialog.beeson-edit-dialog.beeson-edit-tex { width: min(920px, calc(100vw - 32px)
 .beeson-edit-tex .defs .sample { margin-left: auto; color: var(--ed-text); }
 .beeson-edit-tex .entries { flex: 1; min-height: 0; overflow: auto; }
 .beeson-edit-tex .entries button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 5px; background: none; color: var(--ed-text); font: inherit; text-align: left; }
-.beeson-edit-tex .entries button.on { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-edit-tex .entries button.on { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-tex .entries code { margin-left: 6px; color: inherit; opacity: 0.7; }
 .beeson-edit-tex .entries .skipped { padding: 5px 8px; color: var(--ed-muted); }
 .beeson-edit-tex p.preview { margin: 0; min-height: 1.45em; color: var(--ed-text); }

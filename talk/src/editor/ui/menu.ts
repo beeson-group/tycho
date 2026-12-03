@@ -41,7 +41,7 @@ const CSS = `
 .beeson-edit-menu .item .label > .beeson-icon { margin: -2px 8px -2px 0; vertical-align: -4px; }
 .beeson-edit-menu .item .keys { padding-left: 24px; color: var(--ed-muted); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .beeson-edit-menu .item .arrow { display: flex; justify-content: flex-end; color: var(--ed-muted); }
-.beeson-edit-menu .item.hi { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-edit-menu .item.hi { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-menu .item.hi .keys, .beeson-edit-menu .item.hi .arrow { color: inherit; }
 .beeson-edit-menu .item[aria-disabled="true"] { color: var(--ed-faint); }
 .beeson-edit-menu .item[aria-disabled="true"] .keys { color: var(--ed-faint); }

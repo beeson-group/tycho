@@ -24,7 +24,7 @@ dialog.beeson-edit-dialog code { font: 12px/1.45 ui-monospace, Menlo, Consolas, 
 dialog.beeson-edit-dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 dialog.beeson-edit-dialog .row button { font: inherit; min-width: 72px; padding: 4px 14px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); cursor: default; white-space: nowrap; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }
 dialog.beeson-edit-dialog .row button:hover { filter: brightness(0.97); }
-dialog.beeson-edit-dialog .row button.primary { border-color: transparent; background: var(--ed-select); color: var(--ed-on-select); }
+dialog.beeson-edit-dialog .row button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
 dialog.beeson-edit-dialog .row button:is(:disabled, [aria-disabled="true"]) { opacity: 0.4; }
 dialog.beeson-edit-dialog .row button[hidden] { display: none; }
 dialog.beeson-edit-dialog button:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }

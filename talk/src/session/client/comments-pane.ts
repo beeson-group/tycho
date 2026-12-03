@@ -38,7 +38,7 @@ const CSS = `
 .beeson-comments button.icon:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
 .beeson-comments :is(button.icon, button.text-button):disabled { color: var(--ed-faint); }
 .beeson-comments button.text-button, .beeson-comments .actions button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
-.beeson-comments .actions button.primary { border-color: transparent; background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-comments .actions button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
 .beeson-comments .actions button:disabled { opacity: 0.5; }
 .beeson-comments button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-comments .field { position: relative; margin-top: 8px; }
@@ -50,7 +50,7 @@ const CSS = `
 .beeson-comments .error { margin: 6px 0 0; color: var(--ed-error); }
 .beeson-comments .people { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin: 2px 0 0; padding: 4px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); list-style: none; }
 .beeson-comments .people li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border-radius: 5px; }
-.beeson-comments .people li[aria-selected="true"] { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-comments .people li[aria-selected="true"] { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-comments .people .here { margin-left: auto; font-size: 11px; }
 `;
 
@@ -915,7 +915,7 @@ const BUTTON_CSS = `
 .beeson-edit-titlebar .right button.beeson-session-comments { position: relative; }
 .beeson-edit-titlebar .right button.beeson-session-comments::after { content: ''; position: absolute; inset: -5px -2px; }
 .beeson-edit-titlebar .right button.beeson-session-comments svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .right button.beeson-session-comments[aria-pressed="true"] svg { color: var(--ed-select); }
+.beeson-edit-titlebar .right button.beeson-session-comments[aria-pressed="true"] svg { color: var(--ed-text); }
 .beeson-session-comments .count { min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ed-select); color: var(--ed-on-select); font: 600 10px/14px var(--ed-font); text-align: center; }
 .beeson-session-comments .count:empty:not(.dot) { display: none; }
 .beeson-session-comments .count.dot { min-width: 8px; height: 8px; padding: 0; background: var(--ed-focus); }

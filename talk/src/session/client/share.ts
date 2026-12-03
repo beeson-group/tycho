@@ -9,8 +9,8 @@ const QR_SIZE = 160;
 const QUIET = 4;
 
 const CSS = `
-.beeson-edit-titlebar .right button.beeson-session-share { position: relative; background: var(--ed-select); color: var(--ed-on-select); font-weight: 600; }
-.beeson-edit-titlebar .right button.beeson-session-share:hover { background: var(--ed-select); filter: brightness(1.08); }
+.beeson-edit-titlebar .right button.beeson-session-share { position: relative; background: var(--ed-ink); color: var(--ed-on-ink); font-weight: 600; }
+.beeson-edit-titlebar .right button.beeson-session-share:hover { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
 .beeson-edit-titlebar .right button.beeson-session-share::after { content: ''; position: absolute; inset: -5px -2px; }
 dialog.beeson-session-share-dialog label { display: block; margin: 0 0 4px; color: var(--ed-text); }
 dialog.beeson-session-share-dialog .field { display: flex; gap: 8px; margin: 0 0 4px; }

@@ -193,6 +193,35 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.menu [role^=menuitem]')].some((b) => b.textContent === 'Keep offline')`), false);
 });
 
+test('a menu of the app highlights one item, the one under the pointer or the one chosen with the keys', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Lit' }) })`);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`!!document.querySelector('.tile .more')`, 5000);
+  const center = (sel) => page.evaluate(`(() => { const r = ${sel}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const mouse = (type, { x, y }) => page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  const lit = `[...document.querySelectorAll('.menu [role^=menuitem]')].filter((b) => getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.textContent.trim())`;
+  const more = await center(`document.querySelector('.tile .more')`);
+  await mouse('mouseMoved', more);
+  await mouse('mousePressed', more);
+  await mouse('mouseReleased', more);
+  await page.waitFor(`!!document.querySelector('.menu [role^=menuitem]')`);
+  assert.deepEqual(await page.evaluate(lit), []);
+  const second = await center(`document.querySelectorAll('.menu [role^=menuitem]')[1]`);
+  await mouse('mouseMoved', second);
+  const name = await page.evaluate(`document.querySelectorAll('.menu [role^=menuitem]')[1].textContent.trim()`);
+  await page.waitFor(`JSON.stringify(${lit}) === ${JSON.stringify(JSON.stringify([name]))}`, 2000);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const third = await page.evaluate(`document.querySelectorAll('.menu [role^=menuitem]:not([aria-disabled=true])')[2]?.textContent.trim()`);
+  assert.deepEqual(await page.evaluate(lit), [third]);
+});
+
 test('Keep Offline in the File menu says when the talk is saved for offline use', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });

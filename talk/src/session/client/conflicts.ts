@@ -14,7 +14,7 @@ dialog.beeson-session-conflicts li { overflow-wrap: anywhere; }
 dialog.beeson-session-conflicts .conflict-item { margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ed-control-line); border-radius: 6px; }
 dialog.beeson-session-conflicts .conflict-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog.beeson-session-conflicts .conflict-picks button { min-height: 28px; padding: 0 10px; font: inherit; font-size: 12px; border: 1px solid var(--ed-control-line); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); cursor: pointer; }
-dialog.beeson-session-conflicts .conflict-picks button[aria-pressed="true"] { background: var(--ed-select); color: var(--ed-on-select); border-color: var(--ed-select); font-weight: 600; }
+dialog.beeson-session-conflicts .conflict-picks button[aria-pressed="true"] { background: var(--ed-highlight); color: var(--ed-text); border-color: var(--ed-highlight); font-weight: 600; }
 dialog.beeson-session-conflicts .conflict-diff { font-size: 12px; color: var(--ed-muted); display: grid; gap: 2px; }
 `;
 

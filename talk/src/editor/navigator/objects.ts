@@ -55,7 +55,7 @@ html.beeson-editor body > .beeson-edit-objects[hidden] { display: none; }
 .beeson-edit-objects .row { position: relative; display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 2px 0 4px; border-radius: 5px; cursor: default; touch-action: none; white-space: nowrap; }
 .beeson-edit-objects .row[aria-level="2"] { padding-left: 22px; }
 .beeson-edit-objects .row:hover:not([aria-selected="true"]) { background: var(--ed-hover); }
-.beeson-edit-objects .row[aria-selected="true"] { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-edit-objects .row[aria-selected="true"] { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-objects .row:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-objects .row.dragged { opacity: 0.4; }
 .beeson-edit-objects .twist { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--ed-muted); }
@@ -66,8 +66,8 @@ html.beeson-editor body > .beeson-edit-objects[hidden] { display: none; }
 .beeson-edit-objects .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-edit-objects .lock { flex: none; display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ed-faint); }
 .beeson-edit-objects .lock[aria-pressed="true"] { color: var(--ed-text); }
-.beeson-edit-objects .row[aria-selected="true"] .lock { color: color-mix(in srgb, var(--ed-on-select) 60%, transparent); }
-.beeson-edit-objects .row[aria-selected="true"] .lock[aria-pressed="true"] { color: var(--ed-on-select); }
+.beeson-edit-objects .row[aria-selected="true"] .lock { color: color-mix(in srgb, var(--ed-text) 60%, transparent); }
+.beeson-edit-objects .row[aria-selected="true"] .lock[aria-pressed="true"] { color: var(--ed-text); }
 .beeson-edit-objects .lock:hover { background: var(--ed-pressed); }
 .beeson-edit-objects .drop { position: absolute; left: 6px; right: 6px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--ed-select); pointer-events: none; }
 .beeson-edit-objects .drop[hidden], .beeson-edit-objects .empty[hidden] { display: none; }

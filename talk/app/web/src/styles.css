@@ -14,18 +14,21 @@
 
 :root {
   color-scheme: light;
-  --bg: #ececec;
-  --panel: #f6f6f6;
-  --canvas: #e1e1e3;
+  --bg: #f7f7f8;
+  --panel: #fff;
+  --canvas: #ededef;
   --text: #1d1d1f;
   --muted: #636368;
   --faint: #a9a9ae;
-  --line: #d4d4d6;
+  --line: #e2e2e4;
   --select: #8a2be2;
   --on-select: #fff;
+  --highlight: #e2e2e5;
+  --ink: #1d1d1f;
+  --on-ink: #fff;
   --guide: #e0651f;
   --error: #d70015;
-  --menu: rgba(248, 248, 248, 0.94);
+  --menu: rgba(255, 255, 255, 0.97);
   --menu-line: rgba(0, 0, 0, 0.14);
   --control: #fff;
   --control-line: #c6c6ca;
@@ -52,6 +55,9 @@
     --faint: #5e5e63;
     --line: #3b3b3e;
     --select: #9d47d8;
+    --highlight: #48484c;
+    --ink: #f2f2f4;
+    --on-ink: #1d1d1f;
     --guide: #f08050;
     --error: #ff6961;
     --menu: rgba(44, 44, 46, 0.94);
@@ -132,19 +138,19 @@ textarea {
 }
 
 .btn.primary {
-  border-color: var(--select);
-  background: var(--select);
-  color: var(--on-select);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 600;
 }
 
 .btn.primary:hover {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--ink) 85%, var(--panel));
 }
 
 .btn.primary:disabled {
   opacity: 0.5;
-  color: var(--on-select);
+  color: var(--on-ink);
 }
 
 .btn.plain {
@@ -378,13 +384,15 @@ textarea.field {
   left: 7px;
 }
 
-.menu [role="menuitem"]:hover,
-.menu [role="menuitem"]:focus-visible,
-.menu [role="menuitemcheckbox"]:hover,
-.menu [role="menuitemcheckbox"]:focus-visible {
+.menu:focus {
   outline: none;
-  background: var(--select);
-  color: var(--on-select);
+}
+
+.menu [role="menuitem"]:focus,
+.menu [role="menuitemcheckbox"]:focus {
+  outline: none;
+  background: var(--highlight);
+  color: var(--text);
 }
 
 .menu [role="separator"] {
@@ -538,8 +546,8 @@ textarea.field {
 }
 
 .side .item[aria-current="page"] {
-  background: var(--select);
-  color: var(--on-select);
+  background: var(--highlight);
+  color: var(--text);
 }
 
 .side .item .count {
@@ -910,8 +918,8 @@ textarea.field {
 }
 
 .files .tree button[aria-current="true"] {
-  background: var(--select);
-  color: var(--on-select);
+  background: var(--highlight);
+  color: var(--text);
 }
 
 .files img {

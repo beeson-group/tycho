@@ -96,7 +96,7 @@ const CSS = `
 .beeson-step-tabs[hidden], html.beeson-previewing .beeson-step-tabs { display: none; }
 .beeson-step-tabs button { min-width: 24px; height: 26px; padding: 0 10px; border: 1px solid var(--ed-line); border-radius: 6px; background: var(--ed-panel); color: var(--ed-text); font: inherit; white-space: nowrap; cursor: default; }
 .beeson-step-tabs button:hover { background: var(--ed-bg); }
-.beeson-step-tabs button[aria-pressed="true"] { border-color: var(--ed-select); background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-step-tabs button[aria-pressed="true"] { border-color: var(--ed-highlight); background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-step-tabs button.add { min-width: 26px; padding: 0 8px; font-size: 15px; }
 .beeson-step-tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 `;

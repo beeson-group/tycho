@@ -64,7 +64,8 @@ export function Menu({ anchor, items, onClose, label }: MenuProps) {
     const below = a.bottom + 4;
     const top = below + h > innerHeight - 8 && a.top - h - 4 > 8 ? a.top - h - 4 : below;
     setPlace({ top, left });
-    box.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus();
+    const first = anchor.matches(':focus-visible') ? box.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') : null;
+    (first ?? box).focus();
   }, [anchor]);
   useEffect(() => {
     anchor.setAttribute('aria-expanded', 'true');
@@ -95,11 +96,12 @@ export function Menu({ anchor, items, onClose, label }: MenuProps) {
     ev.preventDefault();
     const all = [...(ref.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') ?? [])];
     const at = all.indexOf(document.activeElement as HTMLElement);
-    const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? all.length - 1 : (at + (ev.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+    const step = ev.key === 'ArrowDown' ? 1 : -1;
+    const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? all.length - 1 : at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length;
     all[next]?.focus();
   };
   return (
-    <div ref={ref} className="menu" role="menu" aria-label={label} style={place ?? { top: -9999, left: -9999 }} onKeyDown={move}>
+    <div ref={ref} className="menu" role="menu" aria-label={label} tabIndex={-1} style={place ?? { top: -9999, left: -9999 }} onKeyDown={move} onPointerLeave={() => ref.current?.focus()}>
       {items.map((item, i) =>
         item === null ? (
           <div key={i} role="separator" />
@@ -111,6 +113,10 @@ export function Menu({ anchor, items, onClose, label }: MenuProps) {
             aria-checked={item.checked}
             aria-disabled={item.disabled || undefined}
             tabIndex={-1}
+            onPointerMove={(ev) => {
+              const to = item.disabled ? ref.current : ev.currentTarget;
+              if (to && to !== document.activeElement) to.focus();
+            }}
             onClick={() => {
               if (item.disabled) return;
               close.current();

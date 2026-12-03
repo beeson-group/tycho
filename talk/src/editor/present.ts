@@ -1,3 +1,4 @@
+import { counting } from '../counting.ts';
 import { addRestoreSteps, applySteps } from '../steps.ts';
 import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
@@ -827,11 +828,15 @@ export class Presenter {
   private render(push = true): void {
     const slide = this.slide();
     const n = stepsOfSlide(slide);
-    const total = this.list.length;
-    this.parts.currentLabel.replaceChildren(make('b', '', `Current: Slide ${this.at + 1} of ${total}`), make('span', '', n ? `Step ${this.step} of ${n}` : ''));
-    const nextLabel = this.step < n ? `Next: Step ${this.step + 1} of ${n}` : this.at + 1 < total ? `Next: Slide ${this.at + 2} of ${total}` : 'Next: End of the show';
+    const { appendix, uncounted } = counting(this.app.slides().querySelectorAll(':scope > section'));
+    const counted = this.list.filter((s) => !uncounted.has(s));
+    const kind = (s: Element) => ['Title', 'Section', 'Closing'].find((k) => s.classList.contains(k.toLowerCase())) ?? 'Unnumbered';
+    const name = (s: Element) => (appendix.has(s) ? `Slide A${appendix.get(s)}` : uncounted.has(s) ? `${kind(s)} slide` : `Slide ${counted.indexOf(s) + 1} of ${counted.length}`);
+    const later = this.list[this.at + 1];
+    this.parts.currentLabel.replaceChildren(make('b', '', `Current: ${name(slide)}`), make('span', '', n ? `Step ${this.step} of ${n}` : ''));
+    const nextLabel = this.step < n ? `Next: Step ${this.step + 1} of ${n}` : later ? `Next: ${name(later)}` : 'Next: End of the show';
     this.parts.nextLabel.replaceChildren(make('b', '', nextLabel));
-    this.parts.count.textContent = `${this.at + 1} / ${total}`;
+    this.parts.count.textContent = appendix.has(slide) ? `A${appendix.get(slide)}` : uncounted.has(slide) ? '' : `${counted.indexOf(slide) + 1} / ${counted.length}`;
     (this.parts.back as HTMLButtonElement).disabled = this.at === 0 && this.step === 0;
     const aside = slide.querySelector(':scope > aside.notes');
     const text = this.parts.text;

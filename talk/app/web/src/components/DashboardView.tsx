@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, copyText, type PendingInvite, type Project, type User } from '../api.ts';
+import { api, type PendingInvite, type Project, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
 import { ago, Dialog, Menu, Segmented, Toast, useMenu } from './ui.tsx';
 
@@ -10,8 +10,6 @@ type Props = {
   onOpenProject: (id: string) => void;
   onLogout: () => void;
 };
-
-type Token = { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number };
 
 const ROLE_NAMES = { owner: 'an owner', editor: 'an editor', viewer: 'a viewer' } as const;
 
@@ -33,11 +31,6 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   const [newKind, setNewKind] = useState<'talk' | 'poster'>('talk');
   const [newTemplate, setNewTemplate] = useState<'blank' | 'demo'>('blank');
   const [creating, setCreating] = useState(false);
-  const [showCli, setShowCli] = useState(false);
-  const [cliTokens, setCliTokens] = useState<Token[]>([]);
-  const [cliName, setCliName] = useState('');
-  const [cliError, setCliError] = useState('');
-  const [createdToken, setCreatedToken] = useState('');
   const [menuFor, setMenuFor] = useState<Project | null>(null);
   const tileMenu = useMenu();
 
@@ -104,44 +97,6 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     }
   };
 
-  const loadTokens = async () => {
-    const { tokens } = await api.listCliTokens();
-    setCliTokens(tokens);
-  };
-
-  const openCli = async () => {
-    setShowCli(true);
-    setCreatedToken('');
-    setCliError('');
-    try {
-      await loadTokens();
-    } catch (err) {
-      setCliError(err instanceof Error ? err.message : 'The tokens could not be loaded');
-    }
-  };
-
-  const createToken = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      const res = await api.createCliToken(cliName.trim() || 'Laptop');
-      setCreatedToken(res.token);
-      setCliName('');
-      await loadTokens();
-    } catch (err) {
-      setCliError(err instanceof Error ? err.message : 'The token could not be created');
-    }
-  };
-
-  const revokeToken = async (id: string) => {
-    setCliError('');
-    try {
-      await api.revokeCliToken(id);
-      await loadTokens();
-    } catch (err) {
-      setCliError(err instanceof Error ? err.message : 'The token could not be revoked');
-    }
-  };
-
   const mine = projects.filter((p) => p.ownerId === user.id);
   const shared = projects.filter((p) => p.ownerId !== user.id);
   const shown = section === 'mine' ? mine : section === 'shared' ? shared : projects;
@@ -169,7 +124,6 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
       counts={{ all: projects.length, mine: mine.length, shared: shared.length }}
       onGo={onGo}
       onLogout={onLogout}
-      onTokens={() => void openCli()}
       tools={
         <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
           New talk
@@ -213,9 +167,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
             const extra = notes(p);
             return (
               <article className="tile" key={p.id}>
-                <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}`} onClick={() => onOpenProject(p.id)} aria-label={`Open ${p.title}`}>
-                  <strong>{p.title}</strong>
-                </button>
+                <Thumb project={p} onOpen={() => onOpenProject(p.id)} />
                 <div className="cap">
                   <span className="title" title={p.title}>
                     {p.title}
@@ -249,8 +201,10 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
       {showNew && (
         <Dialog title="New talk" onClose={() => setShowNew(false)} onSubmit={create}>
           <input className="field" name="title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Your Title" aria-label="Title" />
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="choices">
+            <span className="muted">Start from</span>
             <Segmented label="Start from" value={newTemplate} options={[['blank', 'Blank'], ['demo', 'Template']]} onChange={setNewTemplate} />
+            <span className="muted">Kind</span>
             <Segmented label="Kind" value={newKind} options={[['talk', 'Talk'], ['poster', 'Poster']]} onChange={setNewKind} />
           </div>
           <div className="end">
@@ -264,53 +218,37 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
         </Dialog>
       )}
 
-      {showCli && (
-        <Dialog title="CLI tokens" onClose={() => setShowCli(false)} onSubmit={createToken}>
-          <p className="muted">
-            A token signs in the <code className="mono">slides</code> command on a laptop, with <code className="mono">slides login</code>.
-          </p>
-          <div className="row">
-            <input className="field" value={cliName} onChange={(e) => setCliName(e.target.value)} placeholder="Laptop" aria-label="Token name" />
-            <button type="submit" className="btn">
-              Create
-            </button>
-          </div>
-          {createdToken && (
-            <div className="stack">
-              <p className="muted">Copy the token now. It is not shown again.</p>
-              <div className="row">
-                <input className="field mono" readOnly value={createdToken} aria-label="New token" />
-                <button type="button" className="btn" onClick={() => void copyText(createdToken).catch((err: Error) => setCliError(err.message))}>
-                  Copy
-                </button>
-              </div>
-            </div>
-          )}
-          {cliError && <p className="error">{cliError}</p>}
-          {cliTokens.length > 0 && (
-            <div className="list">
-              {cliTokens.map((t) => (
-                <div key={t.id}>
-                  <span className="grow">{t.name}</span>
-                  <span className="muted">{t.revoked ? 'Revoked' : t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}</span>
-                  {!t.revoked && (
-                    <button type="button" className="btn plain danger" onClick={() => void revokeToken(t.id)}>
-                      Revoke
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="end">
-            <button type="button" className="btn" onClick={() => setShowCli(false)}>
-              Done
-            </button>
-          </div>
-        </Dialog>
-      )}
-
       {error ? <Toast text={error} error onDone={() => setError('')} /> : note ? <Toast text={note} onDone={() => setNote('')} /> : null}
     </Shell>
+  );
+}
+
+function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void }) {
+  const [shown, setShown] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      setWaiting(false);
+      setAttempt((n) => n + 1);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  const mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  return (
+    <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}${shown ? ' drawn' : ''}`} onClick={onOpen} aria-label={`Open ${p.title}`}>
+      <img
+        src={`/api/projects/${encodeURIComponent(p.id)}/thumb?mode=${mode}&at=${p.updatedAt}.${attempt}`}
+        alt=""
+        hidden={!shown}
+        onLoad={() => setShown(true)}
+        onError={() => {
+          setShown(false);
+          if (attempt < 20) setWaiting(true);
+        }}
+      />
+      {!shown && <strong>{p.title}</strong>}
+    </button>
   );
 }

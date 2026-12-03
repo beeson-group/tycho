@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from '../../scripts/slide-problems.mjs';
 import { deriveTex } from '../../src/edit/tex.ts';
@@ -167,6 +167,7 @@ function stageProject(root: string, html: string, tex: string | null, overlays: 
 }
 
 const CLOSE_WAIT_MS = 10_000;
+const THUMB = { talk: { width: 640, height: 360 }, poster: { width: 432, height: 600 } };
 const CACHE_BYTES = 32 * 1024 * 1024;
 const STEP_GUARD = 500;
 const MODES = ['dark', 'light'] as const;
@@ -319,6 +320,32 @@ export class WarmVerifier {
       } catch {}
     }
     await this.shutdownBrowser();
+  }
+
+  async thumbnail(root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Promise<Buffer> {
+    const html = readFileSync(join(root, 'index.html'), 'utf8');
+    const derived = deriveTex(root, html);
+    const tex = derived.sources && !derived.unread.length ? derived.text : null;
+    const resolved = resolveTheme(this.config, themeVersion);
+    await this.acquire();
+    let staged: { deck: string; cleanup: () => void } | null = null;
+    let page: PageHandle | null = null;
+    try {
+      staged = stageProject(root, html, tex, resolved.overlays);
+      page = await (await this.getBrowser()).newPage(poster ? THUMB.poster : THUMB.talk);
+      await page.goto(deckUrl(staged.deck, `theme=${mode}&still`));
+      await page.waitFor(deckSettled, 60_000);
+      await page.evaluate(`document.querySelectorAll('.theme-switch, .slide-number, .progress, .scrub').forEach((e) => (e.style.visibility = 'hidden'))`);
+      const { data } = (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 })) as { data: string };
+      return Buffer.from(data, 'base64');
+    } finally {
+      try {
+        if (page) await page.close().catch(() => {});
+        staged?.cleanup();
+      } finally {
+        this.release();
+      }
+    }
   }
 
   async check(options: {
@@ -489,5 +516,50 @@ export class WarmVerifier {
         this.release();
       }
     }
+  }
+}
+
+export class Thumbs {
+  private readonly dir: string;
+  private readonly render: (root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean) => Promise<Buffer>;
+  private readonly log: (message: string) => void;
+  private readonly busy = new Set<string>();
+  private readonly failed = new Map<string, string>();
+
+  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}) {
+    this.dir = dir;
+    this.render = render;
+    this.log = log;
+  }
+
+  get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Buffer | null {
+    const deck = statSync(join(root, 'index.html'), { throwIfNoEntry: false });
+    if (!deck) return null;
+    const stamp = `${themeVersion}:${deck.mtimeMs}:${deck.size}`;
+    const name = `${basename(projectId)}-${mode}`;
+    const file = join(this.dir, `${name}.jpg`);
+    try {
+      if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return readFileSync(file);
+    } catch {}
+    if (!this.busy.has(name) && this.failed.get(name) !== stamp) {
+      this.busy.add(name);
+      this.render(root, themeVersion, mode, poster)
+        .then((image) => {
+          mkdirSync(this.dir, { recursive: true });
+          writeFileSync(`${file}.tmp`, image);
+          renameSync(`${file}.tmp`, file);
+          writeFileSync(`${file}.stamp`, stamp);
+        })
+        .catch((e) => {
+          this.failed.set(name, stamp);
+          this.log(`the thumbnail of ${projectId} was not drawn: ${(e as Error).message}`);
+        })
+        .finally(() => this.busy.delete(name));
+    }
+    return null;
+  }
+
+  remove(projectId: string): void {
+    for (const mode of ['dark', 'light']) for (const end of ['.jpg', '.jpg.stamp']) rmSync(join(this.dir, `${basename(projectId)}-${mode}${end}`), { force: true });
   }
 }

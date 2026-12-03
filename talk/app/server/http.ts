@@ -46,7 +46,7 @@ import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
-import { WarmVerifier } from './verify.ts';
+import { Thumbs, WarmVerifier } from './verify.ts';
 
 export type RunningAppServer = {
   server: Server;
@@ -314,6 +314,7 @@ export async function startAppServer(
 
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
+  const thumbs = new Thumbs(join(config.dataDir, 'thumbs'), (root, themeVersion, mode, poster) => verifier.thumbnail(root, themeVersion, mode, poster), log);
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
   pool.onEdit((projectId) => {
@@ -553,6 +554,7 @@ export async function startAppServer(
         if (method === 'DELETE') {
           await store.deleteProject(auth.tokenHash, project.id);
           await pool.remove(project.id);
+          thumbs.remove(project.id);
           writeJson(res, 200, { ok: true });
           return;
         }
@@ -678,6 +680,18 @@ export async function startAppServer(
         const sizeBytes = await projectSizeBytes(dir);
         const git = project.githubRepo ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
         writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
+        return;
+      }
+
+      if (sub === 'thumb' && method === 'GET') {
+        const image = closing ? null : thumbs.get(project.id, dir, project.themeVersion, url.searchParams.get('mode') === 'light' ? 'light' : 'dark', project.kind === 'poster');
+        if (!image) {
+          res.writeHead(204, { 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(image.length), 'Cache-Control': 'no-store' });
+        res.end(image);
         return;
       }
 

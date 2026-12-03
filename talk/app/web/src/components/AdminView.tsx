@@ -109,7 +109,7 @@ export function AdminView({ user, onGo, onOpenProject, onLogout }: Props) {
                       ))}
                     </select>
                   </td>
-                  <td className="mono">{p.themeVersion}</td>
+                  <td className="mono" data-label="Theme">{p.themeVersion}</td>
                   <td>
                     <button type="button" className="btn plain" onClick={() => onOpenProject(p.id)}>
                       Open

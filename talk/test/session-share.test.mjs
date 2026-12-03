@@ -119,7 +119,7 @@ test('Change Name is seen on the other page, also for one word and an emoji, and
     await key(ann, 'Enter');
   };
 
-  for (const [name, initials] of [['Cher', 'CH'], ['👩‍🚀 Ada Byron', '👩‍🚀B'], ['Ann Smith', 'AS']]) {
+  for (const [name, initials] of [['Cher', 'CH'], ['👩‍🚀 Ada Byron', '👩‍🚀B'], ['sol-presenter', 'SP'], ['Ann Smith', 'AS']]) {
     await rename(name);
     await ann.waitFor(`!document.querySelector('dialog.beeson-session-rename') && ${C}.name === ${JSON.stringify(name)}`);
     await front(ben);

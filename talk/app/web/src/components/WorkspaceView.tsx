@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
 import { Dialog, Segmented, Toast } from './ui.tsx';
 
+const SERVER_FILES = new Set(['project.json', 'tex.js']);
+
 type Props = {
   projectId: string;
   config: AppConfig;
@@ -236,9 +238,21 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
-  const revoke = async (userId: string) => {
+  const gitChanges = gitInfo?.files.filter((f) => !SERVER_FILES.has(f.path)) ?? [];
+
+  const pending = showShare && members.some((m) => m.status === 'pending');
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      api.listMembers(projectId).then((res) => setMembers(res.members), () => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [pending, projectId]);
+
+  const revoke = async (m: Member) => {
+    if (!window.confirm(`Remove ${m.name || m.login} from this talk?`)) return;
     try {
-      await api.revokeMember(projectId, userId);
+      await api.revokeMember(projectId, m.userId);
       const res = await api.listMembers(projectId);
       setMembers(res.members);
     } catch (err) {
@@ -652,7 +666,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         <Dialog title="Git and GitHub" wide onClose={closeDrawer}>
           <p className="muted">
             On <span className="mono">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
-            {gitInfo?.dirty ? `, ${gitInfo.files.length} changed ${gitInfo.files.length === 1 ? 'file' : 'files'}` : ', nothing to commit'}
+            {gitChanges.length ? `, ${gitChanges.length} changed ${gitChanges.length === 1 ? 'file' : 'files'}` : gitInfo?.initialized && !gitInfo.dirty ? ', nothing to commit' : ''}
             {gitInfo && gitInfo.ahead > 0 ? `, ${gitInfo.ahead} to push` : ''}
             {gitInfo && gitInfo.behind > 0 ? `, ${gitInfo.behind} to pull` : ''}.
           </p>
@@ -684,7 +698,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
               )}
             </div>
           )}
-          {gitInfo && gitInfo.files.length > 0 && (
+          {gitChanges.length > 0 && (
             <>
               <div className="row">
                 <h4 style={{ flex: 1 }}>Changes</h4>
@@ -693,7 +707,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                 </button>
               </div>
               <div className="list">
-                {gitInfo.files.map((f) => (
+                {gitChanges.map((f) => (
                   <div key={f.path}>
                     <span className="grow mono">{f.path}</span>
                     <span className="muted">{f.status}</span>
@@ -768,7 +782,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                 </span>
                 <span className="muted">{m.status === 'pending' ? 'Invited' : m.role[0]!.toUpperCase() + m.role.slice(1)}</span>
                 {canManage && m.role !== 'owner' && (
-                  <button type="button" className="btn plain danger" onClick={() => void revoke(m.userId)}>
+                  <button type="button" className="btn plain danger" onClick={() => void revoke(m)}>
                     Remove
                   </button>
                 )}

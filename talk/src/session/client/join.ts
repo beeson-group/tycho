@@ -44,7 +44,7 @@ export function initials(name: string): string {
     }
     return segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s);
   };
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = name.trim().split(/[\s._-]+/).filter(Boolean);
   if (!words.length) return '';
   if (words.length === 1) return graphemes(words[0]).slice(0, 2).join('').toUpperCase();
   return (graphemes(words[0])[0] + graphemes(words[words.length - 1])[0]).toUpperCase();

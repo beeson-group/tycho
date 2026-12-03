@@ -20,6 +20,7 @@ import { fileOf, fitView, register, trajectoriesFor, type View } from './traject
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
+import { counting } from './counting.ts';
 import { forDeck, get, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
@@ -50,11 +51,11 @@ function numberPages(slides: Set<Element>): void {
 }
 
 function markUncounted(scope: ParentNode): void {
-  let appendix = 0;
-  for (const slide of scope.querySelectorAll<HTMLElement>('.reveal .slides > section')) {
-    if (appendix && slide.dataset.visibility !== 'hidden') slide.dataset.appendix = String(appendix++);
-    if ((appendix || slide.matches('.title, .section, .closing')) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
-    if (!appendix && slide.classList.contains('closing')) appendix = 1;
+  const slides = [...scope.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+  const { appendix, uncounted } = counting(slides);
+  for (const slide of slides) {
+    if (appendix.has(slide)) slide.dataset.appendix = String(appendix.get(slide));
+    if (uncounted.has(slide) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
   }
 }
 

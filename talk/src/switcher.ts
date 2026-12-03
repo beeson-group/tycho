@@ -8,12 +8,15 @@ let pinned = false;
 let button: HTMLButtonElement | null = null;
 let flip: unknown = null;
 let undo: (() => void) | null = null;
+let wanted: Theme | null = null;
 
 const isTheme = (v: unknown): v is Theme => v === 'dark' || v === 'light';
 
 export function get(): Theme {
   return root.dataset.theme === 'light' ? 'light' : 'dark';
 }
+
+const latest = (): Theme => wanted ?? get();
 
 function apply(theme: Theme): void {
   root.dataset.theme = theme;
@@ -48,13 +51,16 @@ function ghosts(x: number, y: number): { lift: () => void; undo: () => void } | 
   const layer = document.createElement('div');
   layer.className = 'flip-ghost';
   Object.assign(layer.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  let undone = false;
   return {
     lift() {
+      if (undone) return;
       for (const o of live) o.ghost(layer, box);
       document.body.append(layer);
       unname();
     },
     undo() {
+      undone = true;
       unname();
       deck.style.removeProperty('view-transition-name');
       for (const o of live) o.unghost();
@@ -64,10 +70,11 @@ function ghosts(x: number, y: number): { lift: () => void; undo: () => void } | 
 }
 
 export function set(theme: Theme, at?: { x: number; y: number }): void {
-  if (!isTheme(theme) || theme === get()) return;
+  if (!isTheme(theme) || theme === latest()) return;
   store(theme);
-  const doc = document as Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
-  if (!doc.startViewTransition || Orbits.reduced()) { apply(theme); return; }
+  const doc = document as Document & { startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  if (!doc.startViewTransition || Orbits.reduced()) { cut(theme); return; }
+  wanted = theme;
   undo?.();
   undo = null;
   const b = button?.getBoundingClientRect();
@@ -79,18 +86,25 @@ export function set(theme: Theme, at?: { x: number; y: number }): void {
   root.classList.toggle('to-light', theme === 'light');
   const layers = ghosts(x, y);
   undo = layers?.undo ?? null;
-  const tr = doc.startViewTransition(() => { layers?.lift(); apply(theme); });
+  const tr = doc.startViewTransition(() => { layers?.lift(); apply(wanted ?? theme); });
   flip = tr;
+  tr.ready.catch(() => {});
   tr.finished.finally(() => {
     if (flip !== tr) return;
+    wanted = null;
     root.classList.remove('to-dark', 'to-light');
     undo?.();
     undo = null;
   }).catch(() => {});
 }
 
+function cut(theme: Theme): void {
+  if (wanted) wanted = theme;
+  apply(theme);
+}
+
 export function toggle(at?: { x: number; y: number }): void {
-  set(get() === 'dark' ? 'light' : 'dark', at);
+  set(latest() === 'dark' ? 'light' : 'dark', at);
 }
 
 export function initTheme(): void {
@@ -103,6 +117,9 @@ export function initTheme(): void {
       if (isTheme(saved)) theme = saved;
     } catch {
     }
+    addEventListener('storage', (ev) => {
+      if (ev.key === KEY && isTheme(ev.newValue) && ev.newValue !== latest()) cut(ev.newValue);
+    });
   }
   root.dataset.theme = theme;
 }

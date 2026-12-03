@@ -1,0 +1,348 @@
+import { v } from 'convex/values';
+import type { DocumentByName } from 'convex/server';
+import { assertInternal, canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser, type DataModel, type DbReader } from './lib.ts';
+
+export const listDashboard = query({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const memberships = await ctx.db
+      .query('memberships')
+      .withIndex('by_user', (q) => q.eq('userId', user._id))
+      .collect();
+    const owned = await ctx.db
+      .query('projects')
+      .withIndex('by_owner', (q) => q.eq('ownerId', user._id))
+      .collect();
+    const byId = new Map<string, { project: (typeof owned)[number]; role: 'admin' | 'owner' | 'editor' | 'viewer' }>();
+    for (const project of owned) {
+      if (!project.archived) byId.set(project._id, { project, role: 'owner' });
+    }
+    const pendingInvites = [];
+    for (const m of memberships) {
+      const project = await ctx.db.get(m.projectId);
+      if (!project || project.archived) continue;
+      if (m.status === 'pending') {
+        const inviter = await ctx.db.get(m.invitedBy);
+        pendingInvites.push({
+          projectId: project._id,
+          slug: project.slug,
+          title: project.title,
+          kind: project.kind,
+          role: m.role,
+          invitedBy: inviter?.name ?? 'Lab member',
+          createdAt: m.createdAt,
+        });
+      } else if (!byId.has(project._id)) {
+        byId.set(project._id, { project, role: m.role });
+      }
+    }
+    const projects = [...byId.values()]
+      .sort((a, b) => b.project.updatedAt - a.project.updatedAt)
+      .map(({ project, role }) => ({ ...project, id: project._id, role }));
+    return { projects, pendingInvites };
+  },
+});
+
+export const getAccess = query({
+  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!role) return null;
+    const project = await ctx.db.get(args.projectId);
+    return project ? { project: { ...project, id: project._id }, role, user } : null;
+  },
+});
+
+export const getAccessForUser = query({
+  args: { secret: v.string(), userId: v.id('users'), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const user = await ctx.db.get(args.userId);
+    if (!user || user.status !== 'active') return null;
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!role) return null;
+    const project = await ctx.db.get(args.projectId);
+    return project ? { project: { ...project, id: project._id }, role, user } : null;
+  },
+});
+
+export const getByShowToken = query({
+  args: { showToken: v.string() },
+  handler: async (ctx, args) => {
+    const project = await ctx.db
+      .query('projects')
+      .withIndex('by_show_token', (q) => q.eq('showLinkToken', args.showToken))
+      .first();
+    if (!project || project.archived || !project.showLinkEnabled) return null;
+    return { id: project._id, slug: project.slug, title: project.title, kind: project.kind, themeVersion: project.themeVersion, showLinkEnabled: project.showLinkEnabled };
+  },
+});
+
+export const createProject = mutation({
+  args: {
+    tokenHash: v.string(),
+    slug: v.string(),
+    title: v.string(),
+    kind: v.union(v.literal('talk'), v.literal('poster')),
+    themeVersion: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const now = Date.now();
+    const id = await ctx.db.insert('projects', {
+      slug: args.slug,
+      title: args.title.trim() || 'Your Title',
+      kind: args.kind,
+      ownerId: user._id,
+      themeVersion: args.themeVersion,
+      showLinkEnabled: false,
+      sizeBytes: 0,
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const project = await ctx.db.get(id);
+    return project ? { ...project, id } : null;
+  },
+});
+
+export const updateProject = mutation({
+  args: {
+    tokenHash: v.string(),
+    projectId: v.id('projects'),
+    title: v.optional(v.string()),
+    themeVersion: v.optional(v.string()),
+    sizeBytes: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!canEditProject(role)) throw new Error('editor permission required');
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+    if (args.title !== undefined) patch.title = args.title.trim() || 'Your Title';
+    if (args.themeVersion !== undefined) patch.themeVersion = args.themeVersion;
+    if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;
+    await ctx.db.patch(args.projectId, patch);
+    const updated = await ctx.db.get(args.projectId);
+    return updated ? { ...updated, id: updated._id } : null;
+  },
+});
+
+export const deleteProject = mutation({
+  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!canManageProject(role)) throw new Error('owner permission required');
+    await ctx.db.patch(args.projectId, { archived: true, showLinkEnabled: false, updatedAt: Date.now() });
+    return { ok: true };
+  },
+});
+
+export const setGitBinding = mutation({
+  args: { secret: v.string(), projectId: v.id('projects'), repo: v.string(), branch: v.string(), minutes: v.number() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.archived) throw new Error('project not found');
+    if (!(Number.isFinite(args.minutes) && args.minutes >= 0)) throw new Error('autoBackupMinutes must be a number of minutes');
+    await ctx.db.patch(args.projectId, {
+      githubRepo: args.repo || undefined,
+      githubBranch: args.branch || undefined,
+      autoBackupMinutes: args.repo ? Math.floor(args.minutes) : 0,
+      updatedAt: Date.now(),
+    });
+    return { ok: true };
+  },
+});
+
+export const touchProject = mutation({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (project && !project.archived) await ctx.db.patch(args.projectId, { updatedAt: Date.now() });
+    return { ok: true };
+  },
+});
+
+async function scheduleOf(db: DbReader, p: DocumentByName<DataModel, 'projects'>) {
+  if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) return null;
+  const memberships = await db
+    .query('memberships')
+    .withIndex('by_project', (q) => q.eq('projectId', p._id))
+    .collect();
+  const ids = [p.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)];
+  const members = [];
+  for (const id of ids) {
+    const u = await db.get(id);
+    if (u) members.push({ userId: String(u._id), login: u.login, name: u.name });
+  }
+  return { projectId: String(p._id), slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members };
+}
+
+export const listScheduledBackups = query({
+  args: { secret: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const out = [];
+    for (const p of await ctx.db.query('projects').collect()) {
+      const schedule = await scheduleOf(ctx.db, p);
+      if (schedule) out.push(schedule);
+    }
+    return out;
+  },
+});
+
+export const scheduledBackup = query({
+  args: { secret: v.string(), projectId: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const id = ctx.db.normalizeId('projects', args.projectId);
+    const p = id ? await ctx.db.get(id) : null;
+    return p ? scheduleOf(ctx.db, p) : null;
+  },
+});
+
+export const rollbackProjectCreation = mutation({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const memberships = await ctx.db
+      .query('memberships')
+      .withIndex('by_project', (q) => q.eq('projectId', args.projectId))
+      .collect();
+    for (const m of memberships) await ctx.db.delete(m._id);
+    if (await ctx.db.get(args.projectId)) await ctx.db.delete(args.projectId);
+    return { ok: true };
+  },
+});
+
+export const shareProject = mutation({
+  args: {
+    tokenHash: v.string(),
+    projectId: v.id('projects'),
+    targetLogin: v.string(),
+    role: v.union(v.literal('editor'), v.literal('viewer')),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const callerRole = await effectiveRole(ctx.db, user, args.projectId);
+    if (!canManageProject(callerRole)) throw new Error('owner permission required');
+    const matches = (
+      await ctx.db
+        .query('users')
+        .withIndex('by_login', (q) => q.eq('login', args.targetLogin.trim().toLowerCase()))
+        .collect()
+    ).filter((u) => u.status === 'active');
+    if (matches.length > 1) throw new Error('several active accounts use this login, an admin has to disable the stale ones first');
+    const target = matches[0];
+    if (!target) throw new Error('member not found');
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.ownerId === target._id) throw new Error('user is already owner');
+    const existing = await ctx.db
+      .query('memberships')
+      .withIndex('by_project_user', (q) => q.eq('projectId', args.projectId).eq('userId', target._id))
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, { role: args.role });
+      return { status: existing.status, targetUserId: target._id };
+    }
+    await ctx.db.insert('memberships', {
+      projectId: args.projectId,
+      userId: target._id,
+      role: args.role,
+      status: 'pending',
+      invitedBy: user._id,
+      createdAt: Date.now(),
+    });
+    return { status: 'pending', targetUserId: target._id };
+  },
+});
+
+export const respondInvite = mutation({
+  args: {
+    tokenHash: v.string(),
+    projectId: v.id('projects'),
+    action: v.union(v.literal('accept'), v.literal('decline')),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const membership = await ctx.db
+      .query('memberships')
+      .withIndex('by_project_user', (q) => q.eq('projectId', args.projectId).eq('userId', user._id))
+      .first();
+    if (!membership || membership.status !== 'pending') throw new Error('pending invite not found');
+    if (args.action === 'decline') {
+      await ctx.db.delete(membership._id);
+      return { status: 'declined' };
+    }
+    await ctx.db.patch(membership._id, { status: 'accepted', acceptedAt: Date.now() });
+    return { status: 'accepted' };
+  },
+});
+
+export const revokeMember = mutation({
+  args: { tokenHash: v.string(), projectId: v.id('projects'), targetUserId: v.id('users') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const callerRole = await effectiveRole(ctx.db, user, args.projectId);
+    if (!canManageProject(callerRole)) throw new Error('owner permission required');
+    const membership = await ctx.db
+      .query('memberships')
+      .withIndex('by_project_user', (q) => q.eq('projectId', args.projectId).eq('userId', args.targetUserId))
+      .first();
+    if (membership) await ctx.db.delete(membership._id);
+    return { ok: true, revokedBy: user.name };
+  },
+});
+
+export const listMembers = query({
+  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!role) throw new Error('access denied');
+    const project = await ctx.db.get(args.projectId);
+    if (!project) return [];
+    const owner = await ctx.db.get(project.ownerId);
+    const list = owner
+      ? [{ userId: owner._id, login: owner.login, name: owner.name, avatarUrl: owner.avatarUrl, role: 'owner', status: 'accepted' }]
+      : [];
+    const memberships = await ctx.db
+      .query('memberships')
+      .withIndex('by_project', (q) => q.eq('projectId', args.projectId))
+      .collect();
+    for (const m of memberships) {
+      const member = await ctx.db.get(m.userId);
+      if (!member) continue;
+      list.push({ userId: member._id, login: member.login, name: member.name, avatarUrl: member.avatarUrl, role: m.role, status: m.status });
+    }
+    return list;
+  },
+});
+
+export const setShowLink = mutation({
+  args: {
+    tokenHash: v.string(),
+    projectId: v.id('projects'),
+    enabled: v.boolean(),
+    token: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const role = await effectiveRole(ctx.db, user, args.projectId);
+    if (!canManageProject(role)) throw new Error('owner permission required');
+    const project = await ctx.db.get(args.projectId);
+    if (!project) throw new Error('project not found');
+    const nextToken = args.token ?? project.showLinkToken;
+    await ctx.db.patch(args.projectId, {
+      showLinkEnabled: args.enabled,
+      ...(nextToken ? { showLinkToken: nextToken } : {}),
+      updatedAt: Date.now(),
+    });
+    return { showLinkEnabled: args.enabled, showLinkToken: nextToken ?? null };
+  },
+});

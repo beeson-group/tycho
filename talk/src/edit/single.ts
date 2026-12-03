@@ -2,7 +2,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { decodeAttr, tokenize, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
-import { fileInside, MIME, segmentsOf } from './http.ts';
+import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
 const AT = 'http://talk.invalid/t/';
@@ -22,6 +22,78 @@ const mimeOf = (name: string) => (MIME[extname(name).toLowerCase()] ?? 'applicat
 const base64Length = (size: number) => 4 * Math.ceil(size / 3);
 const ONE_MAX = 384 * 1024 * 1024;
 const LARGE = ' (over 384 MB)';
+const EXTERNAL = /^\s*(?:(?:https?|ftp|wss?):|(?:[a-z][a-z0-9+.-]*:)?\/\/)/i;
+const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi;
+const URL_ATTRS = new Set(['src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
+const URL_LISTS = /^(srcset|imagesrcset|data-background(-image|-video)?)$/;
+const CSS_ATTRS = /^(style|data-background(-gradient)?)$/;
+const FETCHED = /^(pre(load|fetch|render|connect)|modulepreload|dns-prefetch)$/i;
+const HREFS = new Set(['base', 'image', 'use', 'feimage']);
+const SRCSET: Record<string, string> = { img: 'srcset', source: 'srcset', link: 'imagesrcset' };
+const CSS_MAX = 16 * 1024 * 1024;
+
+const isExternal = (url: string) => EXTERNAL.test(url) && !/^\s*(data|blob):/i.test(url);
+
+export function cssExternalUrls(css: string): string[] {
+  const out = new Set<string>();
+  for (const m of css.matchAll(CSS_URL)) {
+    const url = (m[1] ?? m[2] ?? m[3]).trim();
+    if (isExternal(url)) out.add(url);
+  }
+  for (const url of importsOf(css)) if (isExternal(url)) out.add(url);
+  return [...out];
+}
+
+const importsOf = (css: string) => [...css.matchAll(CSS_IMPORT)].map((m) => m[1]);
+
+export function externalUrlsOf(html: string): string[] {
+  const out = new Set<string>();
+  const add = (url: string) => isExternal(url) && out.add(url.trim());
+  let inStyle = false;
+  for (const t of tokenize(html)) {
+    if (t.type === 'text' && inStyle) for (const url of cssExternalUrls(html.slice(t.start, t.end))) out.add(url);
+    inStyle = t.type === 'start' && t.name === 'style';
+    if (t.type !== 'start') continue;
+    const rel = t.attrs.find((a) => a.name === 'rel')?.value ?? '';
+    const linked = HREFS.has(t.name) || (t.name === 'link' && decodeAttr(rel).trim().split(/\s+/).some((r) => LINKED.test(r) || FETCHED.test(r)));
+    for (const a of t.attrs) {
+      if (a.value === null) continue;
+      const value = decodeAttr(a.value);
+      if (URL_ATTRS.has(a.name) || (/^(xlink:)?href$/.test(a.name) && linked)) add(value);
+      else if (URL_LISTS.test(a.name)) for (const candidate of value.split(',')) add(candidate.trim().split(/\s+/)[0] ?? '');
+      if (CSS_ATTRS.test(a.name)) for (const url of cssExternalUrls(value)) out.add(url);
+    }
+  }
+  return [...out];
+}
+
+export async function externalOf(root: string, html: string, overlays?: Overlays): Promise<string[]> {
+  const out = new Set(externalUrlsOf(html));
+  const read = new Set<string>();
+  const follow = async (value: string, base = AT) => {
+    let url: URL;
+    try {
+      url = new URL(value.trim(), base);
+    } catch {
+      return;
+    }
+    const segments = url.href.startsWith(AT) ? segmentsOf(url.pathname.slice(new URL(AT).pathname.length)) : null;
+    if (!segments) return;
+    const file = await fileInside(root, segments, overlays);
+    const info = file && !read.has(file) && (await stat(file).catch(() => null));
+    if (!file || !info || info.size > CSS_MAX) return;
+    read.add(file);
+    const css = await readFile(file, 'utf8').catch(() => '');
+    for (const found of cssExternalUrls(css)) out.add(found);
+    for (const imported of importsOf(css)) if (!isExternal(imported)) await follow(imported, url.href);
+  };
+  for (const t of tokenize(html)) {
+    if (t.type !== 'start' || t.name !== 'link' || !/(^|\s)stylesheet(\s|$)/i.test(decodeAttr(t.attrs.find((a) => a.name === 'rel')?.value ?? ''))) continue;
+    const href = t.attrs.find((a) => a.name === 'href')?.value;
+    if (href) await follow(decodeAttr(href));
+  }
+  return [...out];
+}
 
 async function readAt(found: Found, from: number, to: number): Promise<Buffer> {
   const out = Buffer.allocUnsafe(to - from);
@@ -79,11 +151,27 @@ export class Single {
   }
 }
 
-export type Built = { single: Single; missing: string[] };
+export type Built = { single: Single; missing: string[]; external: string[] };
 
-export async function singleOf(root: string, html: string, tex: string | null, limit: number): Promise<Built> {
+export const singleOf = (...args: Parameters<typeof build>) =>
+  build(...args).catch((e) => {
+    if (e instanceof Busy) return null;
+    throw e;
+  });
+
+async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true): Promise<Built> {
   const tokens = tokenize(html);
   const missing: string[] = [];
+  const external: string[] = [];
+  const outside = (value: string) => {
+    const url = decodeAttr(value).trim();
+    if (isExternal(url) && !external.includes(url)) external.push(url);
+  };
+  const admitted = (size: number, held = 0) => {
+    if (total + base64Length(size) > limit) throw new SingleTooLarge(total + base64Length(size) + html.length);
+    if (held && !admit(base64Length(held))) throw new Busy();
+  };
+  const sizeOf = async (file: string) => (await stat(file).catch(() => null))?.size ?? null;
   const edits: { start: number; end: number; parts: (string | Buffer | Found)[] }[] = [];
   const files = new Map<string, string | Buffer | Found>();
   let total = 0;
@@ -98,31 +186,46 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     if (!url.href.startsWith(AT)) return undefined;
     const segments = segmentsOf(url.pathname.slice(new URL(AT).pathname.length));
     if (!segments) return null;
-    const file = await fileInside(root, segments);
+    const file = await fileInside(root, segments, overlays);
     return file ? { name: segments.join('/'), file } : null;
   };
   const foundOf = async (name: string, file: string): Promise<Found | null | false> => {
     const info = await stat(file).catch(() => null);
     if (!info) return null;
     if (info.size > ONE_MAX) return false;
+    admitted(info.size);
     total += base64Length(info.size);
     return { name, file, size: info.size, time: info.mtime.getTime() };
   };
   const text = (bytes: Buffer): Buffer => {
+    admitted(bytes.length);
     total += base64Length(bytes.length);
     return bytes;
   };
   const styleOf = async (name: string, file: string): Promise<Buffer | null> => {
+    const cssSize = await sizeOf(file);
+    if (cssSize === null) return null;
+    admitted(cssSize, cssSize);
     const css = await readFile(file, 'utf8').catch(() => null);
     if (css === null) return null;
+    for (const url of cssExternalUrls(css)) outside(url);
+    let grown = 0;
     const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : '';
     const urls = new Map<string, string>();
     for (const m of css.matchAll(CSS_URL)) {
       const value = m[1] ?? m[2] ?? m[3];
       if (urls.has(value)) continue;
       const at = await locate(value, dir);
-      if (at === undefined) continue;
-      const bytes = at && (await readFile(at.file).catch(() => null));
+      if (at === undefined) {
+        outside(value);
+        continue;
+      }
+      const size = at && (await sizeOf(at.file));
+      if (size) {
+        grown += size;
+        admitted(cssSize + base64Length(grown), 2 * size);
+      }
+      const bytes = at && size !== null && (await readFile(at.file).catch(() => null));
       if (!at || !bytes) missing.push(`${name}: ${value}`);
       else urls.set(value, `url("data:${mimeOf(at.name)};base64,${bytes.toString('base64')}")`);
     }
@@ -130,7 +233,10 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   };
   const dataOf = async (tag: string, value: string, style: boolean): Promise<(string | Buffer | Found)[] | null> => {
     const at = await locate(value);
-    if (at === undefined) return null;
+    if (at === undefined) {
+      outside(value);
+      return null;
+    }
     if (at && at.name === 'tex.js' && tex !== null) return ['data:text/javascript;base64,', text(Buffer.from(tex, 'utf8'))];
     if (at && style) {
       const css = await styleOf(at.name, at.file);
@@ -148,6 +254,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     if (wrap) {
       const info = await stat(file).catch(() => null);
       if (info && info.size + OPEN.length + CLOSE.length > ONE_MAX) missing.push(`${key}${LARGE}`);
+      if (info) admitted(info.size + OPEN.length + CLOSE.length, info.size + OPEN.length + CLOSE.length);
       const content = info && info.size + OPEN.length + CLOSE.length <= ONE_MAX && (await readFile(file).catch(() => null));
       if (content) files.set(key, text(Buffer.concat([Buffer.from(OPEN), content, Buffer.from(CLOSE)])));
       return;
@@ -158,6 +265,7 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   };
   const attr = (attrs: Attr[], name: string) => attrs.find((a) => a.name === name)?.value ?? null;
 
+  if (!admit(Buffer.byteLength(html) + BLOCK)) throw new Busy();
   let head = -1;
   for (const t of tokens) {
     if (t.type !== 'start') continue;
@@ -167,6 +275,14 @@ export async function singleOf(root: string, html: string, tex: string | null, l
     for (const a of t.attrs) {
       if (a.value === null) continue;
       const value = decodeAttr(a.value);
+      if (SRCSET[t.name] === a.name && value.trim() !== '') {
+        const parts: (string | Buffer | Found)[] = [`${a.name}="`];
+        for (const candidate of a.value.split(',')) {
+          const [url = '', ...rest] = candidate.trim().split(/\s+/);
+          parts.push(parts.length > 1 ? ', ' : '', ...((url && (await dataOf(t.name, url, false))) || [url]), ` ${rest.join(' ')}`);
+        }
+        edits.push({ start: a.start, end: a.end, parts: [...parts, '"'] });
+      }
       if (names.includes(a.name) && value.trim() !== '') {
         const parts = await dataOf(t.name, a.value, style);
         if (parts) edits.push({ start: a.start, end: a.end, parts: [`${a.name}="`, ...parts, '"'] });
@@ -174,7 +290,12 @@ export async function singleOf(root: string, html: string, tex: string | null, l
           const at = await locate(a.value);
           if (at && MATHJAX.test(at.name)) {
             const dir = at.name.slice(0, at.name.lastIndexOf('/'));
-            for (const name of await walk(join(root, ...dir.split('/')))) if (`${dir}/${name}` !== at.name) await keep(`${dir}/${name}`, join(root, ...dir.split('/'), ...name.split('/')));
+            const folder = await dirInside(root, dir.split('/'), overlays);
+            for (const name of folder ? await walk(folder) : []) {
+              if (`${dir}/${name}` === at.name) continue;
+              const file = await fileInside(root, `${dir}/${name}`.split('/'), overlays);
+              if (file) await keep(`${dir}/${name}`, file);
+            }
           }
         }
       }
@@ -239,8 +360,11 @@ export async function singleOf(root: string, html: string, tex: string | null, l
   }
   push(Buffer.from(html.slice(at), 'utf8'));
   flush();
-  return { single: new Single(parts, size, parts.reduce((n, p) => n + (p.bytes?.length ?? 0), 0)), missing };
+  for (const url of await externalOf(root, html, overlays)) if (!external.includes(url)) external.push(url);
+  return { single: new Single(parts, size, parts.reduce((n, p) => n + (p.bytes?.length ?? 0), 0)), missing, external };
 }
+
+class Busy extends Error {}
 
 export class SingleTooLarge extends Error {
   readonly bytes: number;

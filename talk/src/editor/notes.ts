@@ -131,6 +131,7 @@ export function install(app: App): void {
     if (!slide || !app.pairing?.texts.length || !shown()) return null;
     let aside = slide.querySelector<HTMLElement>(':scope > aside.notes');
     if (!aside) {
+      if (app.readOnly) return null;
       aside = make('aside', 'notes');
       aside.setAttribute('contenteditable', 'true');
       aside.setAttribute('aria-label', 'Speaker notes');

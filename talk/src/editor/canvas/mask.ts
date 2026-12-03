@@ -34,8 +34,8 @@ dialog.beeson-mask-bar button.mode { width: 30px; padding: 0; display: grid; pla
 dialog.beeson-mask-bar button.mode:disabled { opacity: 0.4; }
 dialog.beeson-mask-bar button { height: 30px; padding: 0 13px; border: 0; border-radius: 15px; background: var(--ed-pressed); color: var(--ed-text); font: 500 13px/30px var(--ed-font); white-space: nowrap; cursor: default; }
 dialog.beeson-mask-bar button[hidden] { display: none; }
-dialog.beeson-mask-bar button[aria-pressed=true] { background: color-mix(in srgb, var(--ed-select) 22%, transparent); color: var(--ed-select); }
-dialog.beeson-mask-bar button.done { background: var(--ed-select); color: var(--ed-on-select); padding: 0 16px; }
+dialog.beeson-mask-bar button[aria-pressed=true] { background: var(--ed-highlight); color: var(--ed-text); }
+dialog.beeson-mask-bar button.done { background: var(--ed-ink); color: var(--ed-on-ink); padding: 0 16px; }
 dialog.beeson-mask-bar button:focus-visible, dialog.beeson-mask-bar input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 dialog.beeson-mask-bar input[type=range] { width: 150px; accent-color: var(--ed-select); }
 dialog.beeson-mask-bar output { min-width: 42px; color: var(--ed-muted); font-variant-numeric: tabular-nums; text-align: right; }

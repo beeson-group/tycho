@@ -6,11 +6,33 @@ export type Patch = { start: number; end: number; text: string };
 
 export type Token = string;
 
-export type Person = { client: string; person: string; name: string; color: number; host: boolean };
+export type Role = 'admin' | 'owner' | 'editor' | 'viewer' | 'show';
+
+export const canEdit = (role: Role): boolean => role === 'admin' || role === 'owner' || role === 'editor';
+
+export type AgentVendor = 'anthropic' | 'openai' | 'google' | 'other';
+
+export type AgentInfo = {
+  vendor: AgentVendor;
+  model: string;
+  harness: string;
+  owner: string;
+  ownerColor: number;
+  phase: string;
+};
+
+export type VersionOrigin = {
+  kind: 'agent';
+  vendor: AgentVendor;
+  model: string;
+  harness: string;
+};
+
+export type Person = { client: string; person: string; name: string; color: number; host: boolean; role?: Role; agent?: AgentInfo };
 
 export type KnownPerson = { person: string; name: string; color: number };
 
-export type Presence = { client: string; name: string; color: number; state: unknown };
+export type Presence = { client: string; name: string; color: number; state: unknown; agent?: AgentInfo };
 
 export type AppliedOp = {
   v: Version;
@@ -31,7 +53,7 @@ export type FigureState = {
   errors: Record<string, FigureError[]>;
   compiled: Record<string, number>;
   uncompiled: number;
-  compiler: 'found' | 'missing';
+  compiler: 'found' | 'missing' | 'unsupported';
 };
 
 export type HelloAnswer = {
@@ -41,12 +63,15 @@ export type HelloAnswer = {
   name: string;
   color: number;
   host: boolean;
+  role?: Role;
+  managed?: true;
   v: Version;
   people: Person[];
   known: KnownPerson[];
   tex: number;
   figures: FigureState;
   applied?: number;
+  media?: Record<string, string>;
 } & ({ ops: AppliedOp[]; text?: undefined } | { text: string; ops?: undefined });
 
 export type NameRequest = { token: Token; name: string };
@@ -57,7 +82,7 @@ export type OpPost = OpRequest & { token: Token };
 export type RefusalReason = 'stale' | 'conflict' | 'invalid' | 'unknown';
 export type OpAnswer = { ok: true; v: Version } | { ok: false; reason: RefusalReason; v: Version };
 
-export type Ended = { by: string | null };
+export type Ended = { by: string | null; removed?: true };
 
 export type WriteError = { message: string; unwritten: number; file?: 'tex.js' };
 
@@ -75,6 +100,7 @@ export type EventsAnswer = {
   restored?: Restored;
   comments?: CommentsEvent;
   overwritten?: true;
+  media?: Record<string, string>;
 };
 
 export type Mark = { start: number; end: number; author: string };
@@ -83,6 +109,7 @@ export type VersionInfo = {
   id: string;
   time: number;
   authors: string[];
+  origin?: VersionOrigin;
   name?: string;
   slides: number[];
   removed?: { slides: number[]; elements: number };

@@ -439,7 +439,7 @@ ${P} .row.line .grip { visibility: hidden; }
 ${P} .head button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; padding: 0 7px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 500 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
 ${P} .head button:hover { background: color-mix(in srgb, var(--ed-control) 85%, var(--ed-text)); }
 ${P} .head button:disabled { color: var(--ed-faint); }
-${P} .head button.play[aria-pressed="true"] { background: var(--ed-select); border-color: var(--ed-select); color: var(--ed-on-select); }
+${P} .head button.play[aria-pressed="true"] { background: var(--ed-highlight); border-color: var(--ed-highlight); color: var(--ed-text); }
 ${P} .head button:focus-visible, ${P} .chip:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 ${P} .rows .row:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 ${P} .rows { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 10px 8px 12px; }
@@ -454,7 +454,7 @@ ${P} .rows .step > .row:only-child { border-radius: 7px; }
 ${P} .rows .step > .row + .row::before { content: ""; position: absolute; left: 49px; right: 10px; top: 0; border-top: 1px solid var(--ed-line); }
 ${P} .rows .step > .row.with::before { border-top-style: dotted; border-top-color: var(--ed-faint); }
 ${P} .rows .row:hover { background: var(--ed-hover); }
-${P} .rows .row.selected { background: var(--ed-select); color: var(--ed-on-select); }
+${P} .rows .row.selected { background: var(--ed-highlight); color: var(--ed-text); }
 ${P} .rows .row.selected::before, ${P} .rows .row.selected + .row::before { border-top-color: transparent !important; }
 ${P} .rows .row.dragging { opacity: 0.35; }
 ${P} .rows .row.locked .grip { visibility: hidden; }
@@ -470,7 +470,7 @@ ${P} .rows .list-head { position: relative; display: grid; grid-template-columns
 ${P} .rows .step > .row + .list-head::before { content: ""; position: absolute; left: 49px; right: 10px; top: 0; border-top: 1px solid var(--ed-line); }
 ${P} .rows .step > .list-head:first-child { border-radius: 7px 7px 0 0; }
 ${P} .rows .list-head:hover { background: var(--ed-hover); }
-${P} .rows .list-head.selected { background: var(--ed-select); color: var(--ed-on-select); }
+${P} .rows .list-head.selected { background: var(--ed-highlight); color: var(--ed-text); }
 ${P} .rows .list-head .chip { width: 52px; }
 ${P} .rows .row.nested { padding-left: 16px; grid-template-columns: 8px 32px minmax(0, 1fr); }
 ${P} .rows.wide .row, ${P} .rows.wide .row.nested { grid-template-columns: 8px 44px minmax(0, 1fr); }

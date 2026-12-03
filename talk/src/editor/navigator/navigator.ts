@@ -587,7 +587,7 @@ export class Navigator implements Pane {
 
   private onFileOver(ev: DragEvent): void {
     const dt = ev.dataTransfer;
-    if (this.drag || !dt || !this.app.pairing?.root || !dt.types.includes('Files')) return;
+    if (this.drag || !dt || !this.app.pairing?.root || this.app.readOnly || !dt.types.includes('Files')) return;
     if (![...dt.items].every((i) => i.kind !== 'file' || /^(image|video)\//.test(i.type))) return;
     ev.preventDefault();
     dt.dropEffect = 'copy';

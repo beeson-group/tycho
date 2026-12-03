@@ -142,11 +142,13 @@ export class App {
   pairing: Pairing | null = null;
   readonly tagEdits = new Map<Element, TagEdit>();
   handle: FileSystemFileHandle | null = null;
+  title: string | null = null;
   state: State = 'starting';
   dirty = false;
   note: { text: string; warn: boolean } | null = null;
   session: { status: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
   autosave = false;
+  readOnly = false;
   overflow = 0;
   overFigure = 0;
   line: Line = { text: '', warn: false, title: '' };

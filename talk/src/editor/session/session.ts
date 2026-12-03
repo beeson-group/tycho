@@ -2,7 +2,7 @@ import type { App } from '../app.ts';
 import type { MathLookup } from '../math.ts';
 import type { Edit } from '../merge.ts';
 import type { Pairing, Rendered } from '../render.ts';
-import type { Source } from '../source.ts';
+import type { Source, SrcEl } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
 import { apply as applyEdits, caretOf, contentRange, edits, elementRange, mapOffset, markOf, mathLookup, mergeTexts, moved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, textIn } from './host.ts';
@@ -56,6 +56,72 @@ function byLine(text: string, e: Edit): Edit[] {
     at += x.length + 1;
   });
   return out;
+}
+
+function headRegion(html: string): { start: number; end: number; content: string } | null {
+  const m = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
+  if (!m) return null;
+  return { start: m.index, end: m.index + m[0].length, content: m[1] };
+}
+
+function headPatch(beforeHtml: string, afterHtml: string): 'applied' | 'reload' {
+  const a = headRegion(beforeHtml);
+  const b = headRegion(afterHtml);
+  if (!a || !b) return 'reload';
+  const parse = (content: string) => new DOMParser().parseFromString(`<!doctype html><html><head>${content}</head><body></body></html>`, 'text/html');
+  const docA = parse(a.content);
+  const docB = parse(b.content);
+  if (docA.body.childNodes.length || docB.body.childNodes.length) return 'reload';
+  const attrsOf = (el: Element) =>
+    [...el.attributes]
+      .map((at) => `${at.name}=${at.value}`)
+      .sort()
+      .join('\n');
+  const signature = (el: Element) => {
+    if (el.localName === 'title' || el.localName === 'style') return `${el.localName}\n${attrsOf(el)}`;
+    return el.outerHTML;
+  };
+  const listA = [...docA.head.children];
+  const listB = [...docB.head.children];
+  if (listA.length !== listB.length) return 'reload';
+  const pairs: [Element, Element][] = [];
+  for (let i = 0; i < listA.length; i++) {
+    if (signature(listA[i]) !== signature(listB[i])) return 'reload';
+    pairs.push([listA[i], listB[i]]);
+  }
+  const liveStyles = [...document.head.querySelectorAll('style')];
+  const restyled: [HTMLStyleElement, string][] = [];
+  for (const [was, now] of pairs) {
+    if (now.localName !== 'style' || was.textContent === now.textContent) continue;
+    const live = liveStyles.find((el) => el.textContent === was.textContent && !restyled.some(([taken]) => taken === el));
+    if (!live) return 'reload';
+    restyled.push([live, now.textContent ?? '']);
+  }
+  for (const [live, text] of restyled) live.textContent = text;
+  for (const [was, now] of pairs) {
+    if (now.localName === 'title' && was.textContent !== now.textContent) document.title = now.textContent ?? '';
+  }
+  return 'applied';
+}
+
+function sectionHunks(source: Source, target: string): Edit[][] | null {
+  const list = edits(source.text, target);
+  if (list.length < 2) return null;
+  const sections = source.slides.children
+    .filter((c): c is SrcEl => c.kind === 'element' && c.tag === 'section')
+    .map((c) => elementRange(c))
+    .filter((r): r is { start: number; end: number } => !!r);
+  if (sections.length < 2) return null;
+  const grouped = new Map<number, Edit[]>();
+  for (const e of list) {
+    const idx = sections.findIndex((r) => e.start > r.start && e.end < r.end);
+    if (idx < 0) return null;
+    const bucket = grouped.get(idx);
+    if (bucket) bucket.push(e);
+    else grouped.set(idx, [e]);
+  }
+  if (grouped.size < 2) return null;
+  return [...grouped.entries()].sort((a, b) => b[0] - a[0]).map(([, hunks]) => hunks);
 }
 
 export function install(app: App, tracked: Tracked): Engine {
@@ -380,7 +446,7 @@ export function install(app: App, tracked: Tracked): Engine {
       let done: Done | null;
       mine = true;
       try {
-        done = applyAt(app, next, w, spot);
+        done = applyAt(app, next, w, spot, tracked.live());
       } catch (e) {
         clean = false;
         throw Object.assign(e as Error, { target: kept() });
@@ -420,9 +486,51 @@ export function install(app: App, tracked: Tracked): Engine {
     };
     composition();
     const was = app.source!.text;
-    const first = put(target, target === text ? places : []);
-    if (first === false) return reload();
-    if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
+    const headBefore = headRegion(app.source!.text);
+    const headAfter = headRegion(target);
+    if (tracked.live() && headBefore && headAfter && headBefore.content !== headAfter.content) {
+      if (headPatch(app.source!.text, target) === 'reload') return reload();
+      const head = target.slice(headAfter.start, headAfter.end);
+      const withHead = app.source!.text.slice(0, headBefore.start) + head + app.source!.text.slice(headBefore.end);
+      const shift = head.length - (headBefore.end - headBefore.start);
+      try {
+        const parsed = parseSource(withHead);
+        const repaired = pair(parsed, app.slides(), mathLookup());
+        app.source = parsed;
+        app.pairing = repaired;
+        app.typing.attach();
+        app.saved = withHead;
+        clean = true;
+      } catch {
+        return reload();
+      }
+      if (reading && reading.start >= headBefore.end) reading = { start: reading.start + shift, end: reading.end + shift, text: reading.text };
+      else if (reading && reading.end > headBefore.start) reading = null;
+      if (rest !== null) {
+        const restHead = headRegion(rest);
+        if (restHead) rest = rest.slice(0, restHead.start) + head + rest.slice(restHead.end);
+      }
+    }
+    const hunks = tracked.live() ? sectionHunks(app.source!, target) : null;
+    if (hunks) {
+      let partitionedOk = true;
+      for (const group of hunks) {
+        const r = put(applyEdits(app.source!.text, group));
+        if (r === false) {
+          partitionedOk = false;
+          break;
+        }
+        if (r === null && !around(group)) {
+          partitionedOk = false;
+          break;
+        }
+      }
+      if (!partitionedOk) return app.source!.text === was ? reload() : partial(kept());
+    } else {
+      const first = put(target, target === text ? places : []);
+      if (first === false) return reload();
+      if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
+    }
     const shown = app.source!.text;
     app.saved = shown;
     const without = reading ? shown.slice(0, reading.start) + reading.text + shown.slice(reading.end) : shown;

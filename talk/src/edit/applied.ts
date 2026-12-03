@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
-import { renameRetried, renameRetriedSync } from './disk.ts';
+import { readOwnFile, renameRetried, renameRetriedSync } from './disk.ts';
 
 export function readApplied(file: string): [string, number][] {
   try {
-    const value = JSON.parse(readFileSync(file, 'utf8'));
+    const value = JSON.parse(readOwnFile(file));
     if (!Array.isArray(value)) return [];
     return value.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length <= 64 && Number.isSafeInteger(e[1]) && e[1] >= 1);
   } catch {

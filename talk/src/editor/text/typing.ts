@@ -301,14 +301,15 @@ export function install(app: App): void {
   }
 
   function attach(): void {
-    const next = app.pairing ? app.pairing.texts.map((b) => b.live) : [];
+    const paired = app.pairing ? app.pairing.texts.map((b) => b.live) : [];
+    const next = app.readOnly ? [] : paired;
     for (const h of hosts) if (!next.includes(h)) h.removeAttribute('contenteditable');
     for (const h of next) if (h.getAttribute('contenteditable') !== 'true') h.setAttribute('contenteditable', 'true');
     hosts = next;
     for (const h of next) if (h.matches('aside.notes')) h.setAttribute('aria-label', 'Speaker notes');
     app.move.mark(app.pairing);
     markMath(app.slides());
-    document.documentElement.classList.toggle('beeson-editing', hosts.length > 0);
+    document.documentElement.classList.toggle('beeson-editing', paired.length > 0);
     app.notes.ensure();
   }
 

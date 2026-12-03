@@ -1,4 +1,4 @@
-import { constants, copyFileSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, type Stats } from 'node:fs';
+import { closeSync, constants, copyFileSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeSync, type FSWatcher, type Stats } from 'node:fs';
 import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
@@ -64,6 +64,28 @@ export function renameRetriedSync(from: string, to: string, tries = 21): void {
       if (attempt + 1 >= tries || !RETRY.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
       Atomics.wait(wait, 0, 0, 10 * (attempt + 1));
     }
+  }
+}
+
+const O_NOFOLLOW_ANY = 0x20000000;
+export const NO_FOLLOW = process.platform === 'darwin' ? O_NOFOLLOW_ANY : (constants.O_NOFOLLOW ?? 0);
+
+export function readOwnFile(file: string): string {
+  const fd = openSync(file, constants.O_RDONLY | NO_FOLLOW);
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${file} is not a file`), { code: 'EISDIR' });
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function appendOwnFile(file: string, data: string): void {
+  const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | NO_FOLLOW, 0o644);
+  try {
+    writeSync(fd, data);
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -294,6 +316,8 @@ export class Disk {
   private firstUnwritten: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
+  private watcher: FSWatcher | null = null;
+  private watchTimer: ReturnType<typeof setTimeout> | null = null;
   private busy: Promise<void> | null = null;
   private stopped = false;
   private stopping: Promise<number> | null = null;
@@ -342,6 +366,24 @@ export class Disk {
   }
 
   start(): void {
+    const base = basename(this.target);
+    try {
+      this.watcher = watch(dirname(this.target), (_ev, name) => {
+        if (this.stopped) return;
+        if (name && String(name) !== base) return;
+        if (this.watchTimer) clearTimeout(this.watchTimer);
+        this.watchTimer = setTimeout(() => {
+          this.watchTimer = null;
+          void this.exclusive(() => this.check(Infinity));
+        }, 25);
+      });
+      this.watcher.on('error', () => {
+        this.watcher?.close();
+        this.watcher = null;
+      });
+    } catch {
+      this.watcher = null;
+    }
     this.poller = setInterval(() => {
       void this.exclusive(() => this.check(Infinity));
       this.onPoll();
@@ -364,7 +406,12 @@ export class Disk {
     return (this.stopping ??= (async () => {
       this.stopped = true;
       if (this.timer) clearTimeout(this.timer);
+      if (this.watchTimer) clearTimeout(this.watchTimer);
       if (this.poller) clearInterval(this.poller);
+      if (this.watcher) {
+        this.watcher.close();
+        this.watcher = null;
+      }
       try {
         await this.drive(this.write(SETTLE_AT_STOP), true);
       } catch (e) {
@@ -378,6 +425,22 @@ export class Disk {
 
   async idle(): Promise<void> {
     while (this.busy) await this.busy;
+  }
+
+  async flush(): Promise<boolean> {
+    const target = this.authority.n;
+    if (this.stopped) return this.writtenN >= target;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    await this.exclusive(() => this.write());
+    return this.writtenN >= target;
+  }
+
+  async nudge(): Promise<void> {
+    if (this.stopped) return;
+    await this.exclusive(() => this.check(Infinity));
   }
 
   private async exclusive(task: () => Task<unknown>): Promise<void> {

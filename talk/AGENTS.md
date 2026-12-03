@@ -59,8 +59,8 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 
 ## Before you hand work over
 
-- Run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes.
-- Look at the last page of each changed slide in `slides.pdf`. `npm run check` reports words that run off a slide, but not elements that overlap each other.
+- In a talk synced with the web app, run `slides check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
+- In a standalone local talk folder, run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes, and inspect the last page of each changed slide in `slides.pdf`, since `npm run check` does not fail on elements that overlap each other.
 - NEVER assume the failure was there before your change.
 
 ## Terms
@@ -81,6 +81,16 @@ TyCHO (`https://github.com/beeson-group/tycho.git`) is the group's Python packag
 ## Changes to the template
 
 The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/slides, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
+
+## Web app rules of thumb
+
+- Keep `theme/` and `src/editor/` React-free and decoupled from the isolated `app/` workspace so deck bundles stay small and fast on slow machines.
+- Keep `app/` and the rest of this repository free of lab secrets, personal hostnames, and hardcoded user lists. Read deployment values from environment variables or Convex.
+- Keep every resource limit configurable so moving from the 8 GB Air to a 128 GB Mac Studio needs zero code changes. This covers idle project eviction timeout, export concurrency, upload size limit, project size warning, and warm browser tab pool size.
+- Preserve byte-exact saves of `index.html` and never write server metadata, presence data, or agent markers into `index.html` or into exported decks.
+- Require authenticated user identity and project role checks (Admin, Owner, Editor, Viewer, or unauthenticated Show link) on every server route and Convex mutation.
+- Keep exported Single Web Pages and Talk Folder zips self-contained with zero network fetches at show time, and load `live-show.js` only when served live by the web app.
+- Keep every dashboard view, sharing control, and editor action usable on phones across Chrome, Firefox, and Safari.
 
 <!-- shared:begin -->
 ## Issues and branches

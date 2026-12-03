@@ -1,4 +1,5 @@
 import type { Entry, Handover } from './handover.ts';
+import { canEdit, type Role } from '../protocol.ts';
 import type { Dialog } from '../../editor/ui/dialog.ts';
 import { install as activity } from './activity.ts';
 import { Client, RETRY } from './client.ts';
@@ -20,9 +21,10 @@ import { install as state } from './state.ts';
 import { withClass } from './dom.ts';
 import { timing } from './toast.ts';
 import { install as zip } from './zip.ts';
+import { install as embed } from './embed.ts';
 import { mayRetry } from './transport.ts';
 
-const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, zip, follow, dots, activity];
+const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, embed, zip, follow, dots, activity];
 
 let current: Client | null = null;
 
@@ -85,9 +87,27 @@ async function start(given: Handover): Promise<boolean> {
     return false;
   }
   const text = await response.text();
+  const managed = response.headers.get('x-slides-managed') === '1';
+  const header = response.headers.get('x-slides-role') as Role | null;
+  const role = header === 'admin' || header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
+  const readOnly = managed && role !== null && !canEdit(role);
+  if (readOnly) port.viewOnly();
   port.begin();
   app.files.open(text);
   const client = new Client(handover);
+  client.managed = managed;
+  client.role = role;
+  port.managed(managed);
+  if (readOnly) {
+    document.documentElement.classList.add('beeson-viewer');
+    const refuse = (ev: Event) => {
+      const target = ev.target instanceof Element ? ev.target : null;
+      if (target?.closest('.beeson-session-comments, dialog, input, textarea')) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    };
+    for (const type of ['beforeinput', 'cut', 'paste', 'drop']) window.addEventListener(type, refuse, true);
+  }
   current = client;
   for (const install of PARTS) install(client);
   port.figures({ state: () => client.figures, token: () => client.token, on: (fn) => void client.on('figures', fn), host: () => client.host });

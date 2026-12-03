@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ const ANN = 'AnnAnnAnnAnnAnnAnnAnn1';
 const BO = 'BoBoBoBoBoBoBoBoBoBoBo';
 
 function sessionDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'slides history-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -67,6 +67,26 @@ test('a version is closed after a quiet time, and at the latest after the longes
     history.stopSync();
     assert.equal(history.list().versions.length, 3, 'the operation after the close begins the next version');
   });
+});
+
+test('an agent turn is one version until its Stop, also across a quiet time, and its timer waits', { timeout: 60_000 }, async (t) => {
+  const { authority, history } = open(sessionDir(t), DECK, { quiet: 40, longest: 80 });
+  const origin = { kind: 'agent', vendor: 'openai', model: 'gpt-5.5', harness: 'codex' };
+  history.agentWrite('ann:turn', origin, () => replace(authority, 'One', 'Uno', ANN));
+  const real = globalThis.setTimeout;
+  let timers = 0;
+  globalThis.setTimeout = (...args) => (timers++, real(...args));
+  try {
+    await new Promise((done) => real(done, 200));
+  } finally {
+    globalThis.setTimeout = real;
+  }
+  history.agentWrite('ann:turn', origin, () => replace(authority, 'Two', 'Deux', ANN));
+  const closed = history.closeAgentTurn('ann:turn');
+  const agents = history.list().versions.filter((v) => v.origin?.kind === 'agent');
+  assert.deepEqual(agents.map((v) => [v.id, v.slides]), [[closed?.id, [1, 2]]]);
+  assert.ok(timers < 5, `${timers} timers were set in 200 ms`);
+  history.stopSync();
 });
 
 test('the text of every version is rebuilt from the file after a restart', { timeout: 60_000 }, (t) => {
@@ -243,7 +263,7 @@ test('the slides of a version are numbered as the status bar numbers them', { ti
 });
 
 test('the marks of a version hold who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slides history-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   try {
     const { authority, history } = open(dir, DECK.replace('</body>', '<section>\n  <h2>Three</h2>\n  <p>Kept</p>\n  <p>Removed by Ann</p>\n</section>\n</body>'));
     replace(authority, 'Two', 'Deux', ANN);

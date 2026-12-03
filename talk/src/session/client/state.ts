@@ -35,6 +35,7 @@ function figuresLine(state: FigureState | null, done: Compile): string | null {
 function view(client: Client, done: Compile): View {
   const retry: Action = client.retryAt === null ? null : 'retry';
   if (client.blocked) return { text: BLOCKED, icon: 'warning', warn: true, action: 'reload' };
+  if (client.reloadPending) return { text: 'Script updated in deck', icon: 'warning', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', icon: 'cloud', warn: false, action: null };
   switch (client.connection) {
     case 'joining':
@@ -61,6 +62,7 @@ function view(client: Client, done: Compile): View {
       if (figures) return { text: figures, icon: 'cloud', warn: false, action: null };
       const restored = restoredLine(client);
       if (restored) return { text: restored, icon: 'cloud', warn: false, action: null };
+      if (client.readOnly) return { text: 'View only (can comment)', icon: 'cloud', warn: false, action: null };
       return { text: client.host ? 'Saved to index.html' : 'Saved', icon: 'cloud', warn: false, action: null };
   }
 }
@@ -129,7 +131,7 @@ export function install(client: Client): void {
     } else void client.flush().catch(() => {});
   });
   action.addEventListener('click', () => {
-    if (doing === 'reload') client.loadAgain();
+    if (doing === 'reload') client.reloadNow();
     else if (doing === 'upload') retryUpload(client);
     else client.tryNow();
   });

@@ -24,7 +24,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const CSS = `
 .beeson-edit-inspector .ed-seg .u { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: underline; }
 .beeson-edit-inspector .ed-seg .s { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: line-through; }
-.beeson-edit-inspector .ed-btn.painter[aria-pressed="true"] { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-edit-inspector .ed-btn.painter[aria-pressed="true"] { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-inspector .ed-btn.case .aa { font: 14px/1 Georgia, "Times New Roman", serif; }
 .beeson-edit-inspector .ed-seg.bullets button { height: 32px; }
 .beeson-edit-inspector .ed-seg.bullets span { display: inline-flex; align-items: center; gap: 6px; }

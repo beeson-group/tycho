@@ -3,7 +3,7 @@ import { apply, diff, mergePatches } from '../patch.ts';
 import { parseVersion, type Token, type Version } from '../protocol.ts';
 import type { Side } from '../replica.ts';
 import type { Client } from './client.ts';
-import { arm, ask } from './conflicts.ts';
+import { arm, askSummary, decide, rebaseChoice } from './conflicts.ts';
 import { style } from './dom.ts';
 
 const DB = 'beeson-session';
@@ -293,13 +293,24 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
       const m = mergePatches(theirs, ours, side, copy.base, false, side);
       return { text: apply(copy.base, m.patches), conflicts: m.conflicts };
     };
-    const side: Side = into(s.mine, 'ours').conflicts.length ? await ask(client, copy.base, copy.mine, s.mine) : 'ours';
+    let onto = (text: string) => into(text, 'ours').text;
+    if (into(s.mine, 'ours').conflicts.length) {
+      if (client.managed) {
+        const out = await decide(client, copy.base, copy.mine, s.mine, () => client.snapshot()?.mine ?? s.mine);
+        if (!out) return;
+        const { choice, shown, text, again } = out;
+        onto = again || choice.custom ? (now: string) => rebaseChoice(shown, text, now, choice.side).text : (now: string) => into(now, choice.side).text;
+      } else {
+        const side = await askSummary(client, copy.base, copy.mine, s.mine, copy.mine);
+        onto = (text: string) => into(text, side).text;
+      }
+    }
     if (client.ended) return;
     for (const f of files) client.shell.media.adopt(f.path, f.blob);
     st.restored = client.shell.changedSlides(copy.base, copy.mine);
     const now = client.snapshot() ?? s;
-    const mine = into(now.mine, side).text;
-    client.rewrite((text) => into(text, side).text);
+    const mine = onto(now.mine);
+    client.rewrite(onto);
     st.stored = true;
     await run('readwrite', (store) => {
       for (const r of taken) store.delete(r.id);

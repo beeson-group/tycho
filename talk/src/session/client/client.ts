@@ -3,7 +3,7 @@ import type { Applied, Port } from '../../editor/session/port.ts';
 import { apply, diff, mergePatches } from '../patch.ts';
 import { dropped, early, keeps } from './copy.ts';
 import { NAME, store } from './join.ts';
-import { FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Taken, type Token, type Version } from '../protocol.ts';
+import { canEdit, FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Role, type Taken, type Token, type Version } from '../protocol.ts';
 import type { Side } from '../replica.ts';
 import type { Handover } from './handover.ts';
 import type { Resolved } from './presence.ts';
@@ -34,10 +34,11 @@ export type ClientEvents = {
   base: [text: string, v: Version, ops: AppliedOp[] | null];
   comments: [CommentsEvent, Version];
   overwritten: [];
+  media: [Record<string, string>];
 };
 
 export type Hooks = {
-  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[]): Side | Promise<Side> | null;
+  side?(sync: Sync, whole: Whole | null, ops: AppliedOp[], latest?: () => Whole | null, latestOps?: () => AppliedOp[]): Side | null | Promise<Side | null>;
   ready?(text: string): boolean;
   held?(text: string): string[];
   defer?(): Promise<void> | null;
@@ -60,7 +61,13 @@ export class Client {
   name = '';
   color = 0;
   host = false;
+  managed = false;
+  role: Role | null = null;
   token: Token = '';
+
+  get readOnly(): boolean {
+    return this.managed && this.role !== null && !canEdit(this.role);
+  }
   people: Person[] = [];
   known: KnownPerson[] = [];
   presence: Presence[] = [];
@@ -70,6 +77,8 @@ export class Client {
   lostAt: number | null = null;
   full = false;
   blocked = false;
+  reloadPending = false;
+  private pendingUnshown: string | null = null;
   warning: string | null = null;
   ended: Ended | null = null;
   left = false;
@@ -291,6 +300,11 @@ export class Client {
     store(NAME, a.name);
     this.color = a.color;
     this.host = a.host;
+    if (a.managed) {
+      this.managed = true;
+      this.port.managed(true);
+    }
+    if (a.role) this.role = a.role;
     this.people = a.people;
     this.known = a.known;
     this.texCount(a.tex);
@@ -298,6 +312,7 @@ export class Client {
     this.emit('me');
     this.emit('people');
     this.emit('known');
+    if (a.media) this.emit('media', a.media);
     this.emit('hello');
   }
 
@@ -310,6 +325,7 @@ export class Client {
   private onChange(): void {
     this.changes++;
     for (const fn of this.changeWaiters.splice(0)) fn();
+    if (this.readOnly) return;
     if (this.frozen) {
       this.dirty = !this.capture();
       void this.drive();
@@ -372,12 +388,12 @@ export class Client {
           sync.edit(text);
           stale = true;
         }
-        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox);
+        const side = (this.fresh || this.inbox.length) && this.hooks.side?.(sync, this.fresh, this.inbox, () => this.fresh, () => this.inbox);
         if (side) {
           this.deciding = true;
           for (const fn of this.driveWaiters.splice(0)) fn();
           const wins = await Promise.resolve(side).finally(() => (this.deciding = false));
-          if (this.ended) break;
+          if (this.ended || wins === null) break;
           const was = { text: sync.base, v: sync.version };
           const whole = this.fresh;
           const ops = this.inbox.splice(0);
@@ -391,7 +407,7 @@ export class Client {
           if (this.resync(text, v) !== null) stale = true;
         }
         if (this.inbox.length && this.merge(this.inbox.splice(0)) !== null) stale = true;
-        if (!stale) break;
+        if (!stale && !this.rewrites.length) break;
         read = sync.version;
         if (!(await this.applyMine())) break;
       }
@@ -465,8 +481,20 @@ export class Client {
     });
   }
 
-  private freeze(unshown: string | null): void {
+  reloadNow(): void {
+    if (!this.reloadPending || this.blocked) return this.loadAgain();
+    this.reloadPending = false;
+    this.freeze(this.pendingUnshown, true);
+  }
+
+  private freeze(unshown: string | null, now = false): void {
     if (this.frozen || this.ended) return;
+    if (this.managed && unshown !== null && !now) {
+      this.reloadPending = true;
+      this.pendingUnshown = unshown;
+      this.emit('state');
+      return;
+    }
     this.frozen = true;
     this.unshown = unshown;
     if (unshown === null) this.handed = null;
@@ -484,6 +512,7 @@ export class Client {
   }
 
   private capture(given?: string): boolean {
+    if (this.readOnly) return true;
     const sync = this.sync, handed = this.handed;
     if (!sync || handed === null) return true;
     const deck = given ?? this.read();
@@ -517,7 +546,8 @@ export class Client {
 
   private pump(): void {
     const sync = this.sync;
-    if (!sync || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
+    if (!sync || this.readOnly || this.sending || this.joining || this.ended || this.blocked || this.gone) return;
+    if (this.fresh || this.inbox.length) return;
     if (sync.blocked) {
       this.blocked = true;
       this.emit('state');
@@ -669,9 +699,10 @@ export class Client {
     if (answer.restored) this.emit('restored', answer.restored);
     if (answer.comments) this.emit('comments', answer.comments, answer.v);
     if (answer.overwritten) this.emit('overwritten');
+    if (answer.media) this.emit('media', answer.media);
     if (answer.ops === null) {
       this.sync!.lose();
-      this.pump();
+      void this.rejoin();
       return;
     }
     if (answer.ops.length) this.receive(answer.ops);
@@ -751,8 +782,11 @@ export class Client {
     this.emit('ended', ended);
     for (const w of this.ackWaiters.splice(0)) w.fail(new Error('The session has ended'));
     this.askBeforeUnload(false);
-    this.port.setStatus(null);
-    this.port.end();
+    if (this.managed) this.port.setStatus(ended.removed ? 'Your access to this deck was removed' : 'The session has ended');
+    else {
+      this.port.setStatus(null);
+      this.port.end();
+    }
   }
 
   private check(): void {

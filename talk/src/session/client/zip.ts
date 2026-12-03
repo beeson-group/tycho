@@ -39,7 +39,7 @@ async function fetchZip(client: Client, kind: Kind, outer: AbortSignal, progress
   const query = { token: client.token };
   const built = await fetch(client.url(kind.route, query), { method: 'POST', cache: 'no-store', signal });
   const answer = (await built.json().catch(() => null)) as (Partial<Made> & { error?: string }) | null;
-  if ((built.status === 413 || built.status === 503) && typeof answer?.error === 'string' && /^[A-Z]/.test(answer.error)) throw new Told(answer.error);
+  if ([413, 422, 503].includes(built.status) && typeof answer?.error === 'string' && /^[A-Z]/.test(answer.error)) throw new Told(answer.error);
   if (!built.ok || !answer || typeof answer.id !== 'string' || typeof answer.size !== 'number' || typeof answer.name !== 'string') throw new Error(`the zip was answered with ${built.status}`);
   const made = answer as Made;
   const at = client.url(`${kind.route}/${made.id}`, query);

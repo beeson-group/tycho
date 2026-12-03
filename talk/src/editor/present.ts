@@ -185,7 +185,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v
 const NOTE_SIZES = [14, 16, 18, 21, 24, 28, 32, 40];
 
 const CSS = `
-dialog.beeson-edit-presenter { --ed-bg: #000; --ed-canvas: #000; --ed-panel: #161618; --ed-text: #f2f2f4; --ed-muted: #a1a1a6; --ed-faint: #6c6c71; --ed-line: #2c2c2e; --ed-guide: #f08050; --ed-select: #9d47d8; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.08); --ed-pressed: rgba(255, 255, 255, 0.14); --ed-edge: rgba(255, 255, 255, 0.14); --ed-menu-line: rgba(255, 255, 255, 0.12); color-scheme: dark; box-sizing: border-box; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--ed-canvas); color: var(--ed-text); font: 13px/1.35 var(--ed-font); outline: none; overflow: hidden; }
+dialog.beeson-edit-presenter { --ed-bg: #000; --ed-canvas: #000; --ed-panel: #161618; --ed-text: #f2f2f4; --ed-muted: #a1a1a6; --ed-faint: #6c6c71; --ed-line: #2c2c2e; --ed-guide: #f08050; --ed-select: #9d47d8; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.08); --ed-pressed: rgba(255, 255, 255, 0.14); --ed-edge: rgba(255, 255, 255, 0.14); --ed-menu-line: rgba(255, 255, 255, 0.12); color-scheme: dark; box-sizing: border-box; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--ed-canvas); color: var(--ed-text); font: 13px/1.35 var(--ed-font); outline: none; overflow: hidden; }
 dialog.beeson-edit-presenter[open] { display: grid; grid-template-rows: 48px minmax(0, 1fr) 44px; }
 dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 14px; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); user-select: none; -webkit-user-select: none; }
@@ -224,8 +224,8 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-presenter .parts input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 2px; }
 .beeson-edit-presenter button.end { background: var(--ed-pressed); padding-left: 5px; }
-.beeson-edit-presenter button.primary { background: var(--ed-select); color: var(--ed-on-select); padding: 0 14px; }
-.beeson-edit-presenter button.primary:hover { background: color-mix(in srgb, var(--ed-select) 88%, #000); }
+.beeson-edit-presenter button.primary { background: var(--ed-ink); color: var(--ed-on-ink); padding: 0 14px; }
+.beeson-edit-presenter button.primary:hover { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
 .beeson-edit-presenter .title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-edit-presenter .rec { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ed-guide); }
 .beeson-edit-presenter.rehearse .rec { display: inline-block; }

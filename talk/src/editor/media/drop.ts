@@ -15,7 +15,7 @@ export type Target = { replace: HTMLImageElement | HTMLVideoElement } | { fill: 
 
 export function targetAt(app: App, x: number, y: number): Target | null {
   const slide = app.current();
-  if (!slide || !app.pairing?.root || app.region() === 'dialog') return null;
+  if (!slide || !app.pairing?.root || app.readOnly || app.region() === 'dialog') return null;
   const under = document.elementsFromPoint(x, y);
   for (const el of under) {
     if (!slide.contains(el) || el === slide || el.closest('aside.notes')) continue;

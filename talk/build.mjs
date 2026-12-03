@@ -25,6 +25,15 @@ await build({
   },
 });
 
+await build({
+  ...common,
+  entryPoints: [fileURLToPath(new URL('src/live-show.ts', root))],
+  outfile: fileURLToPath(new URL('theme/live-show.js', root)),
+  banner: {
+    js: `/*! live-show.js ${version}, live show sync for the beeson slides web app. MIT license. */`,
+  },
+});
+
 const editor = await build({
   ...common,
   absWorkingDir: fileURLToPath(root),
@@ -100,7 +109,7 @@ const engine = await build({
 });
 writeApart(engine, 'theme/editor-session.js', { allowed: 'may share no module with theme/editor.js, whose values it takes from src/editor/session/host.ts' });
 
-const sessionToEditor = { shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/qr.ts'], under: 'src/session', allowed: 'may share with theme/editor.js only src/editor/merge.ts, src/editor/tokens.ts, src/qr.ts, and src/session/ as values' };
+const sessionToEditor = { shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/media-bust.ts', 'src/qr.ts'], under: 'src/session', allowed: 'may share with theme/editor.js only src/editor/merge.ts, src/editor/tokens.ts, src/media-bust.ts, src/qr.ts, and src/session/ as values' };
 
 const session = await build({
   ...common,

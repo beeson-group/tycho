@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Fixed
+
+- The slide of the periodic orbit catalog is built without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#180). The warning was a false alarm of Apple's Accelerate library, and the camera of the slide is unchanged.
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

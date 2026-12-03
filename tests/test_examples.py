@@ -290,7 +290,7 @@ def test_s_to_z_example_builds_a_valid_scene(tmp_path):
 
     preview_path = build.build(tmp_path, write_page=True, preview=True, runtime=runtime)
     assert preview_path == tmp_path / "s-to-z-preview.html"
-    assert '<tycho-viewer kiosk="picker">' in preview_path.read_text(encoding="utf-8")
+    assert '<tycho-viewer kiosk="picker replay">' in preview_path.read_text(encoding="utf-8")
     preview_doc = json.loads((tmp_path / "s-to-z-preview.tys").read_text(encoding="utf-8"))
     jsonschema.validate(preview_doc, SCHEMA)
     assert "title" not in preview_doc

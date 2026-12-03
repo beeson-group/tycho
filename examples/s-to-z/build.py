@@ -588,7 +588,7 @@ def build(out_dir: Path, *, write_page: bool = True, slide: bool = False, previe
     html_path = out_dir / f"{stem}.html"
     if write_page:
         if preview:
-            sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker", runtime=runtime)
+            sizes = scene.write_html(html_path, title="Complex Domains: s to z", kiosk="picker replay", runtime=runtime)
         elif slide:
             sizes = scene.write_html(html_path, title="Complex Domains: s to z", minimal="slide", runtime=runtime)
         else:

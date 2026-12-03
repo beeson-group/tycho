@@ -101,7 +101,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
-const KIOSK_PARTS = ['panels', 'picker', 'gradients'] as const;
+const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay'] as const;
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -121,6 +121,9 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }
 .root.kiosk-picker > .picker { position: relative; right: auto; bottom: auto; grid-area: 1 / 2 / -1 / 3; align-self: center; margin: 10px 10px 10px 0; }
 .root.kiosk-picker > .picker[hidden] { display: flex !important; visibility: hidden; }
+.root.kiosk-replay { grid-template-rows: 1fr auto; }
+.root.kiosk-replay footer { display: flex; grid-column: 1 / -1; justify-content: flex-end; }
+.root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
@@ -748,6 +751,8 @@ export class TychoViewerElement extends Base {
   private twin: 'kiosk' | 'picture' | null = null;
   private minimal = false;
   private keepPicker = false;
+  private keepReplay = false;
+  private drawn = false;
   private keepPanels = false;
   private slideMode = false;
   private loading = false;
@@ -868,6 +873,7 @@ export class TychoViewerElement extends Base {
     this.slideMode = minTokens.includes('slide');
     const kept = (kiosk ?? '').split(/\s+/);
     this.keepPicker = kept.includes('picker');
+    this.keepReplay = this.kiosk && kept.includes('replay');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
     style.textContent = STYLE;
@@ -979,6 +985,7 @@ export class TychoViewerElement extends Base {
     this.sceneText = sceneText;
     this.geometry = new GeometryCache(scene, data);
     this.store = new Store(this.recall(), scene.clock.frame_count);
+    this.drawn = false;
     this.stopAt = null;
     this.choice = this.templateChoice();
     this.statusEl.hidden = true;
@@ -987,7 +994,7 @@ export class TychoViewerElement extends Base {
     this.buildTopBar();
     this.buildFooter();
     this.start();
-    if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
+    this.startClock();
     this.recallBoards();
   }
 
@@ -1091,7 +1098,7 @@ export class TychoViewerElement extends Base {
     }
     if (fresh) {
       this.start();
-      if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
+      this.startClock();
       return;
     }
     if (scene === old) {
@@ -1581,7 +1588,13 @@ export class TychoViewerElement extends Base {
     }
     if (this.dirty) {
       this.dirty = false;
-      if (this.draw()) this.countDraw(now);
+      if (this.draw()) {
+        this.countDraw(now);
+        if (!this.drawn) {
+          this.drawn = true;
+          this.dispatchEvent(new CustomEvent('tycho-drawn', { bubbles: true, composed: true }));
+        }
+      }
     }
     if (store.playing) this.schedule();
   }
@@ -1715,6 +1728,11 @@ export class TychoViewerElement extends Base {
   private firstPanel(): string | null {
     const walk = (n: Layout): string => (n.kind === 'panel' ? n.id : walk(n.a));
     return this.store === null ? null : walk(this.store.state.layout);
+  }
+
+  private startClock(): void {
+    if (this.keepReplay) this.seek(timelineSeconds(this.scene!.clock));
+    else if ((this.kiosk || this.hasAttribute('autoplay')) && !reducedMotion()) this.play();
   }
 
   private hasPlayback(): boolean {
@@ -1962,6 +1980,17 @@ export class TychoViewerElement extends Base {
     this.footer.replaceChildren();
     this.playback = null;
     this.stepsCap = null;
+    if (this.keepReplay) {
+      const cap = capsule('Replay', 'replay');
+      const replay = iconButton('rotateCcw', 'Replay', 'Replay from the start');
+      replay.addEventListener('click', () => {
+        this.seek(0);
+        this.play();
+      });
+      cap.append(replay);
+      this.footer.append(cap);
+      return;
+    }
     if (this.hasPlayback()) {
       const cap = capsule('Playback', 'playback');
       const play = iconButton('play', 'Play (k)', 'Play (k)', 'icon play');

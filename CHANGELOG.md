@@ -6,6 +6,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- `<tycho-viewer kiosk="replay">` opens paused on the last frame of the timeline, and keeps one replay button below the panels, which plays the timeline from its start (#190). The s-to-z preview is such a kiosk, so that it opens on its final state.
+- The viewer fires `tycho-drawn` once the first frame of a scene is drawn, e.g. for a page that fades a preview in only once it shows a picture (#190).
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

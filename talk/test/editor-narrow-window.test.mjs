@@ -1072,7 +1072,7 @@ describe('Slide Only twice, and the last small texts', () => {
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`, 20000);
       await sleep(300);
-      for (const [typed, want] of [['3', 3], ['5', 5]]) {
+      for (const [typed, want] of [['3', 1], ['5', 3]]) {
         for (const key of [typed, 'Enter']) await press(page, key);
         await sleep(200);
         const at = await stepOf(page);

@@ -1265,3 +1265,30 @@ test('rapid consecutive saves of index.html over HTTP all land in order', async 
   const disk = readFileSync(join(running.pool.projectDir(project.id), 'index.html'), 'utf8');
   assert.equal(disk, session.authority.text);
 });
+
+test('an edit in the editor moves the update time of the project on the dashboard, at most once a minute', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Touched' } })).data.project;
+  const updated = async () => (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id).updatedAt;
+  const before = await updated();
+  let writes = 0;
+  const touch = running.store.touchProject.bind(running.store);
+  running.store.touchProject = (id) => (writes++, touch(id));
+  await new Promise((done) => setTimeout(done, 5));
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  const edit = (text) => {
+    const at = session.authority.text.indexOf('</h1>');
+    session.authority.enter([{ start: at, end: at, text }], 'test');
+  };
+  edit(' once');
+  await new Promise((done) => setTimeout(done, 20));
+  const first = await updated();
+  assert.ok(first > before, `${first} > ${before}`);
+  await new Promise((done) => setTimeout(done, 5));
+  edit(' twice');
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(await updated(), first);
+  assert.equal(writes, 1);
+});

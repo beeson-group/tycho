@@ -158,6 +158,16 @@ export const setGitBinding = mutation({
   },
 });
 
+export const touchProject = mutation({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (project && !project.archived) await ctx.db.patch(args.projectId, { updatedAt: Date.now() });
+    return { ok: true };
+  },
+});
+
 async function scheduleOf(db: DbReader, p: DocumentByName<DataModel, 'projects'>) {
   if (p.archived || !p.githubRepo || !(p.autoBackupMinutes && p.autoBackupMinutes > 0)) return null;
   const memberships = await db

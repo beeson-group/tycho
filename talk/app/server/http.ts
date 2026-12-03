@@ -311,6 +311,13 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
   pool.onEvict((projectId) => verifier.evictProject(projectId));
+  const touched = new Map<string, number>();
+  pool.onEdit((projectId) => {
+    const now = Date.now();
+    if (now - (touched.get(projectId) ?? 0) < 60_000) return;
+    touched.set(projectId, now);
+    store.touchProject(projectId).catch((e) => log(`could not record the edit of ${projectId}: ${(e as Error).message}`));
+  });
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {

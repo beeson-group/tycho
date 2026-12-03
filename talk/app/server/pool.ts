@@ -24,6 +24,7 @@ export class ProjectPool {
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
   private readonly evicted = new Set<(projectId: string) => void>();
+  private readonly edited = new Set<(projectId: string) => void>();
 
   constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`)) {
     this.config = config;
@@ -137,6 +138,9 @@ export class ProjectPool {
         log: (m) => this.log(`[${projectId}] ${m}`),
         liveShow: join(this.config.repoRoot, 'theme', 'live-show.js'),
       });
+      session.authority.observe(() => {
+        for (const fn of this.edited) fn(projectId);
+      });
       this.active.set(projectId, { projectId, themeVersion, session });
       return found(session);
     });
@@ -148,6 +152,10 @@ export class ProjectPool {
 
   onEvict(fn: (projectId: string) => void): void {
     this.evicted.add(fn);
+  }
+
+  onEdit(fn: (projectId: string) => void): void {
+    this.edited.add(fn);
   }
 
   private dropped(projectId: string): void {

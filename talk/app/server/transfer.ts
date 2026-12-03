@@ -4,6 +4,7 @@ import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
+import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import { assertSafeProjectPath, ProjectPathError } from './files.ts';
@@ -24,7 +25,6 @@ const ASSET_ATTRS: Record<string, string[]> = {
   track: ['src'],
 };
 
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const TABLE = /(table(?:\[[^\]]*\])?\s*\{)([^}]+)(\})/g;
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -33,7 +33,7 @@ async function readInside(root: string, rel: string): Promise<Buffer | null> {
   try {
     const { full } = assertSafeProjectPath(root, rel);
     if (!lstatSync(full).isFile()) return null;
-    const handle = await open(full, constants.O_RDONLY | NOFOLLOW);
+    const handle = await open(full, constants.O_RDONLY | NO_FOLLOW);
     try {
       return await handle.readFile();
     } finally {
@@ -55,7 +55,7 @@ async function writeInside(root: string, rel: string, bytes: Buffer | string, ex
   const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
   const before = exclusive ? null : await readInside(root, rel);
   if (before) undo.replaced.push([rel, before]);
-  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NOFOLLOW, 0o644);
+  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NO_FOLLOW, 0o644);
   if (!before) undo.created.push(rel);
   try {
     await handle.writeFile(bytes);
@@ -88,7 +88,7 @@ async function revert(root: string, undo: Undo): Promise<void> {
     try {
       if (!(await ours(rel))) continue;
       const { full } = assertSafeProjectPath(root, rel);
-      const handle = await open(full, constants.O_WRONLY | constants.O_TRUNC | NOFOLLOW);
+      const handle = await open(full, constants.O_WRONLY | constants.O_TRUNC | NO_FOLLOW);
       try {
         await handle.writeFile(bytes);
       } finally {

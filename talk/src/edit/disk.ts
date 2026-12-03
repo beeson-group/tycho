@@ -67,7 +67,8 @@ export function renameRetriedSync(from: string, to: string, tries = 21): void {
   }
 }
 
-const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+const O_NOFOLLOW_ANY = 0x20000000;
+export const NO_FOLLOW = process.platform === 'darwin' ? O_NOFOLLOW_ANY : (constants.O_NOFOLLOW ?? 0);
 
 export function readOwnFile(file: string): string {
   const fd = openSync(file, constants.O_RDONLY | NO_FOLLOW);

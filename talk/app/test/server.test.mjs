@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { projectFolder, writeProjectFile } from '../server/files.ts';
+import { projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import { revokeInvite } from '../convex/admin.ts';
@@ -688,6 +689,29 @@ test('a project cookie is bound to the dashboard session that launched it, and a
   const unused = await ticketOf(admin.cookie);
   await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: admin.cookie });
   assert.equal((await land(deck, unused)).landed.status, 403);
+});
+
+test('a show link loads its live script when the path of the repository holds a link', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(REPO_ROOT, join(dir, 'repo'), 'junction');
+  const { running } = await bootServer(t, { repoRoot: join(dir, 'repo') });
+  const owner = await signIn(running.url, 'claudio');
+  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Linked' } })).data.project;
+  const token = (await jsonReq(running.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
+  assert.equal((await jsonReq(running.url, `/s/${token}/.session/live-show.js`)).status, 200);
+});
+
+test('a file of a project is not opened through a linked parent folder on macOS', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'real'));
+  writeFileSync(join(dir, 'real', 'index.html'), 'deck');
+  symlinkSync(join(dir, 'real'), join(dir, 'linked'), 'junction');
+  await (await open(join(dir, 'real', 'index.html'), readOnlyNoFollow)).close();
+  const linked = open(join(dir, 'linked', 'index.html'), readOnlyNoFollow);
+  if (process.platform === 'darwin') await assert.rejects(linked, { code: 'ELOOP' });
+  else await (await linked).close();
 });
 
 test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {

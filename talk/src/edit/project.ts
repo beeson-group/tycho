@@ -133,7 +133,7 @@ export function cleanStem(raw: string, fallback: string): string {
 
 export function readProjectMeta(root: string): ProjectMeta | null {
   try {
-    const raw = JSON.parse(readOwnFile(join(root, 'project.json')));
+    const raw = JSON.parse(readOwnFile(join(realpathSync.native(root), 'project.json')));
     if (!raw || typeof raw !== 'object') return null;
     const kind: ProjectKind = raw.kind === 'poster' ? 'poster' : 'talk';
     const themeVersion = typeof raw.themeVersion === 'string' && raw.themeVersion.trim() ? raw.themeVersion.trim() : '';

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
@@ -135,7 +135,7 @@ export class ProjectPool {
         history: { maxBytes: this.config.historyMaxBytes },
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
-        liveShow: join(this.config.repoRoot, 'theme', 'live-show.js'),
+        liveShow: join(realpathSync.native(this.config.repoRoot), 'theme', 'live-show.js'),
       });
       this.active.set(projectId, { projectId, themeVersion, session });
       return found(session);

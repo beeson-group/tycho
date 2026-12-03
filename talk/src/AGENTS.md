@@ -47,6 +47,7 @@ The rules below are for changes to the template in beeson-group/slides: the them
 - The moving point of a strip bundle in `src/bundle.ts` was written for the bifurcation-tracking talk of the group and ported from the normal-forms talk, not from DyLAN code.
 - Load the file of a built-in backdrop of `theme/backdrops/` only in a deck that draws it. `theme/beeson.js` is loaded by every deck, hence keep the data of a backdrop out of it.
 - `realpathSync` of Node keeps the short names of Windows, e.g. `RUNNER~1`. `realpathSync.native` and `realpath` of `fs/promises` resolve them.
+- On macOS, the edit command and the web app open the files of a project and of its session with `O_NOFOLLOW_ANY`, which refuses a link in any folder of the path, e.g. `/var` or `/tmp`. Pass them a folder resolved with `realpathSync.native`, as `openProject` does with its root.
 - On Windows, another program may hold `index.html` open for a moment. A rename over it is therefore tried again.
 - `node:zlib` has `crc32` only since Node 20.15. The CRC-32 of a zip entry is read from the trailer of gzip.
 

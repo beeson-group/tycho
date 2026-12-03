@@ -81,7 +81,7 @@ def _count(pts, extents, m, n, forced):
 def _segment_distance(p, a, b):
     ab = b - a
     denom = float(ab @ ab)
-    t = np.zeros(len(p)) if denom == 0.0 else np.clip((p - a) @ ab / denom, 0.0, 1.0)
+    t = np.zeros(len(p)) if denom == 0.0 else np.clip(((p - a) * ab).sum(1) / denom, 0.0, 1.0)
     return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
 
 

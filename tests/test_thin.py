@@ -47,3 +47,9 @@ def test_tolerance_mode_keeps_every_frame_within_tolerance():
 def test_exactly_one_mode():
     with pytest.raises(ValueError, match="and thinning takes one of the two"):
         select([[circle(10)]])
+
+
+def test_a_long_trajectory_is_thinned_by_tolerance_without_the_false_warnings_of_matmul_on_apple_silicon():
+    kept = select([[circle(4000)]], tolerance=1e-3)[0]
+    assert kept[0] == 0
+    assert kept[-1] == 3999

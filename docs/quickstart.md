@@ -45,7 +45,7 @@ The terms are defined in the [glossary](glossary.md), and the keys in the [scene
 Open `loop.html` in a browser, from disk or from a web server.
 In the left panel, the ellipse stays put in the rotating frame.
 In the right panel, the same samples are turned by their stored angles and trace another closed curve.
-Between two samples, the runtime transforms both and then interpolates linearly (rule `segment` of the [spec](spec.md)).
+Between two samples, the runtime transforms both and then interpolates linearly (rule `segment` of the [scene format](format.md)).
 
 | Action | Control |
 |---|---|
@@ -63,7 +63,7 @@ The shown panels, their layout, the input values, and the clock channel are kept
 
 A scene that breaks a rule is not written.
 Every builder checks its arguments, and `write_html`, `write`, and `to_document` check the whole scene for every value its inputs can take.
-They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule of the [spec](spec.md), e.g. `transform-channels`.
+They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule of the [scene format](format.md), e.g. `transform-channels`.
 
 ## The example
 

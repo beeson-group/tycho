@@ -6,7 +6,7 @@
   It returns the size in bytes of every stored array and of the page.
 - {meth}`Scene.write(tys_path, tyd_path) <pytycho.Scene.write>` writes the scene document `scene.tys` and the data container `data.tyd`.
   Both are serialized before either file is opened, hence a scene that fails its checks does not leave a file half written.
-  The two files are read by a page you write yourself and by {func}`pytycho.evaluate`.
+  The two files are read by a page you write yourself.
 
 {func}`pytycho.build_html` and {func}`pytycho.write_html` do the same from a document and a container already written, e.g. read back from disk.
 The first returns the page as a string, and the second writes it and returns the sizes.
@@ -14,7 +14,7 @@ The first returns the page as a string, and the second writes it and returns the
 ## What the page holds
 
 The page embeds both files base64-encoded in two `<script type="application/octet-stream">` elements, hence a string of the scene cannot close a script tag.
-Each array of the container is already compressed in three steps (rule `shuffle-delta-deflate` of the [spec](../spec.md)).
+Each array of the container is already compressed in three steps (rule `shuffle-delta-deflate` of the [scene format](../format.md)).
 
 1. The bit patterns of each column are delta-coded down the rows.
 2. The bytes of the differences are shuffled, i.e. the bytes at the same position within their element are put next to each other.

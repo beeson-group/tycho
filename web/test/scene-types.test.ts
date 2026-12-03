@@ -322,6 +322,8 @@ describe('revolutions, counts, and the options for drawing (revolutions, members
     expect(sparse(5, 2)).toEqual([0, 3, 4]);
     expect(sparse(5, 1)).toEqual([0, 4]);
     expect(sparse(5, 9)).toEqual([0, 1, 2, 3, 4]);
+    expect(sparse(5, 5)).toEqual([0, 1, 2, 3, 4]);
+    expect(sparse(1, 1)).toEqual([0]);
     expect(sparse(7, 3)).toEqual([0, 2, 4, 6]);
     expect(sparse(915, 40).length).toBe(41);
     expect(rule(() => validate(withLayer({ members: { evenly_spaced: 0 } })))).toBe('members');

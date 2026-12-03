@@ -1,4 +1,4 @@
-"""The TyCHO data container, ``data.tyd``, at format version 2 (rules `array-dtype` to `shuffle-delta-deflate` of ``spec/tycho-scene.md``).
+"""The TyCHO data container, ``data.tyd``, at format version 2 (rules `array-dtype` to `shuffle-delta-deflate` of ``docs/format.md``).
 
 Layout::
 

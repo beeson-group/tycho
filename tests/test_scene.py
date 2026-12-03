@@ -10,14 +10,34 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho._evaluate import evaluate
 from pytycho.scene import Input
-from test_conformance import compare
 
 CORPUS = Path(__file__).resolve().parents[1] / "spec" / "conformance"
 
 LOOP = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
 ANGLE = np.array([0.0, 0.5, 1.0, 1.5, 2.5])
+
+
+def arrays_by_value(document: Any, data: bytes) -> Any:
+    container = ty.container.Container(data)
+
+    def resolve(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: resolve(v) for k, v in value.items() if k not in ("generator", "version")}
+        if isinstance(value, list):
+            return [resolve(v) for v in value]
+        if isinstance(value, str) and value in container.names:
+            array = container.array(value)
+            return (str(array.dtype), array.shape, array.tobytes())
+        return value
+
+    return resolve(document)
+
+
+def assert_writes_the_corpus_scene(scene: ty.Scene, name: str) -> None:
+    corpus = CORPUS / name
+    written = arrays_by_value(scene.to_document(), scene.to_container())
+    assert written == arrays_by_value(json.loads((corpus / "scene.tys").read_text()), (corpus / "data.tyd").read_bytes())
 
 
 def rotating_loop() -> ty.Scene:
@@ -47,11 +67,8 @@ def test_document_validates_against_the_schema():
     jsonschema.Draft202012Validator(schema).validate(rotating_loop().to_document())
 
 
-def test_rotating_loop_through_the_api_gives_the_corpus_answers():
-    scene = rotating_loop()
-    document, data = scene.to_document(), scene.to_container()
-    for case in json.loads((CORPUS / "rotating-loop" / "cases.json").read_text()):
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+def test_rotating_loop_through_the_api_writes_the_corpus_scene():
+    assert_writes_the_corpus_scene(rotating_loop(), "rotating-loop")
 
 
 def test_attr_arithmetic():
@@ -196,11 +213,9 @@ def test_a_layer_read_from_the_reference_reads_the_frame_edges_on_the_reference_
     scene, orbit, grid = breathing()
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid, read_from="reference")])
     scene.show("p", panel="v")
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
     assert (doc["version"], doc["requires"]) == ("0.6", ["layers.read_from"])
     assert doc["panels"]["v"]["layers"][0]["read_from"] == "reference"
-    line = evaluate(doc, data, doc["initial"], 1)["panels"]["p"]["layers"][0]["members"][0]["line"]
-    assert np.allclose(line, [[1.5, 0.0, 0.0], [1.5, 1.5, 0.0]])
     scene, orbit, grid = breathing()
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid)])
     scene.show("p", panel="v")
@@ -330,7 +345,6 @@ def test_a_panel_leaves_the_camera_switch_out_and_a_shown_panel_starts_with_a_ch
     assert "camera_switch" not in doc["panels"]["v"]
     assert doc["panels"]["flat"]["camera_switch"] is False
     assert doc["initial"]["panels"] == {"p": {"panel": "v", "camera": "xz"}, "q": {"panel": "flat"}}
-    evaluate(doc, scene.to_container(), doc["initial"], 0)
     with pytest.raises(ty.SceneError, match=r"camera-switch: the camera_switch of panel 'w' is 'off', not True or False"):
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=cast(Any, "off"))
     with pytest.raises(ty.SceneError, match=r"state: the camera of shown panel 'r' is 'zx', not one of 3d, xy, xz, yz"):
@@ -779,7 +793,6 @@ def test_a_full_document_with_controls_readouts_theme_and_camera_validates_again
     jsonschema.Draft202012Validator(schema).validate(doc)
     assert doc["controls"][0] == {"kind": "tabs", "input": "kind", "label": "kind"}
     assert doc["readouts"][0]["parts"][5] == {"attr": "mu", "factor": -1.0, "offset": 1.0}
-    evaluate(doc, scene.to_container(), doc["initial"], 3)
 
 
 def periodic_pair(**clock_kw):
@@ -839,9 +852,7 @@ def test_members_evenly_spaced_names_a_sparse_reference():
         ty.reference("closed", {"evenly_spaced": 2})
     scene.panel("v", frame="root", reference=ty.reference("closed", 0), layers=[ty.trajectories("closed", ty.evenly_spaced(2))])
     scene.show("p", panel="v")
-    doc = scene.to_document()
-    out = evaluate(doc, scene.to_container(), doc["initial"], 0)
-    assert [m["index"] for m in out["panels"]["p"]["layers"][0]["members"]] == [0, 3, 4]
+    assert scene.to_document()["panels"]["v"]["layers"][0]["members"] == {"evenly_spaced": 2}
 
 
 def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
@@ -967,15 +978,14 @@ def arrows_scene() -> ty.Scene:
     return scene
 
 
-def test_arrows_through_the_api_give_the_corpus_answers():
+def test_arrows_through_the_api_write_the_corpus_scene():
     scene = arrows_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     assert document["requires"] == ["layers.arrows"]
     assert document["panels"]["rot"]["layers"][1] == json.loads((CORPUS / "arrows" / "scene.tys").read_text())["panels"]["rot"]["layers"][1]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    for case in json.loads((CORPUS / "arrows" / "cases.json").read_text()):
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+    assert_writes_the_corpus_scene(scene, "arrows")
 
 
 def inset_boxes_scene() -> ty.Scene:
@@ -1001,22 +1011,15 @@ def inset_boxes_scene() -> ty.Scene:
     return scene
 
 
-def test_inset_boxes_through_the_api_give_the_corpus_answers():
+def test_inset_boxes_through_the_api_write_the_frames_and_layers_of_the_corpus_scene():
     scene = inset_boxes_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     corpus = json.loads((CORPUS / "inset-boxes" / "scene.tys").read_text())
     assert document["requires"] == ["layers.inset_box", "frames.origin_channel"]
     assert document["frames"]["zoom"] == corpus["frames"]["zoom"]
     assert document["panels"]["rot"]["layers"][1] == corpus["panels"]["rot"]["layers"][1]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    compared = 0
-    for case in json.loads((CORPUS / "inset-boxes" / "cases.json").read_text()):
-        if any(panel["panel"] == "lost" for panel in case["state"]["panels"].values()):
-            continue
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
-        compared += 1
-    assert compared == 10
 
 
 def test_a_trajectories_layer_left_out_of_the_fit():
@@ -1141,18 +1144,14 @@ def parameter_panel_scene() -> ty.Scene:
     return scene
 
 
-def test_a_parameter_panel_through_the_api_gives_the_corpus_answers():
+def test_a_parameter_panel_through_the_api_writes_the_panels_of_the_corpus_scene():
     scene = parameter_panel_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     corpus = json.loads((CORPUS / "parameter-panel" / "scene.tys").read_text())
     assert document["requires"] == ["panels.parameters"]
     assert {pid: document["panels"][pid] for pid in ("chart", "axes")} == {pid: corpus["panels"][pid] for pid in ("chart", "axes")}
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    cases = json.loads((CORPUS / "parameter-panel" / "cases.json").read_text())
-    assert cases
-    for case in cases:
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
 
 
 def test_the_schema_refuses_a_color_of_a_parameter_layer_that_is_not_over_a_parameter():
@@ -1307,7 +1306,6 @@ def test_a_parameter_panel_alone_is_a_scene():
     scene.readout("caption", "e = ", {"parameter": "ecc"})
     document = scene.to_document()
     assert list(document["initial"]["panels"]) == ["chart"]
-    evaluate(document, scene.to_container(), document["initial"], 0)
     scene.readout("caption", {"parameter": "gone"})
     scene.readout("panel", {"channel": "gone"})
     assert len(scene.to_document()["readouts"]) == 3
@@ -1337,15 +1335,16 @@ def true_size(**body: Any) -> ty.Scene:
     return scene
 
 
-def test_true_size_through_the_api_gives_the_corpus_answers():
-    scene = true_size(radius=0.1, texture=PNG, rings={"inner": 0.15, "outer": 0.25, "texture": PNG}, portrait=(0.5, 0.2))
-    document, data = scene.to_document(), scene.to_container()
+def test_true_size_through_the_api_writes_the_corpus_scene():
+    corpus = ty.container.Container.read(CORPUS / "true-size" / "data.tyd")
+    texture, rings = corpus.array("b1/texture").tobytes(), corpus.array("b1/rings").tobytes()
+    scene = true_size(radius=0.1, texture=texture, rings={"inner": 1.5 * 0.1, "outer": 2.5 * 0.1, "texture": rings}, portrait=(0.5, 0.2))
+    document = scene.to_document()
     assert document["requires"] == ["bodies.radius"]
     assert document["bodies"]["b1"]["portrait"] == {"longitude": 0.5, "latitude": 0.2}
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    for case in json.loads((CORPUS / "true-size" / "cases.json").read_text()):
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+    assert_writes_the_corpus_scene(scene, "true-size")
 
 
 def test_a_texture_is_stored_from_bytes_or_a_path(tmp_path):

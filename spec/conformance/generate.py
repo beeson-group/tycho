@@ -7,10 +7,11 @@ from pathlib import Path
 import numpy as np
 
 import pytycho
-from pytycho._evaluate import evaluate
 from pytycho.container import ContainerWriter
 
-HERE = Path(__file__).resolve().parent
+CORPUS = Path(__file__).resolve().parent
+OUT = CORPUS
+RECORDED = "recorded"
 TOL = 1e-12
 TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
@@ -23,12 +24,22 @@ def rx(a):
     return np.array([[1.0, 0.0, 0.0], [0.0, np.cos(a), -np.sin(a)], [0.0, np.sin(a), np.cos(a)]])
 
 
+def write_cases(path, cases):
+    recorded = {c["name"]: c["expected"] for c in json.loads((CORPUS / path.parent.name / "cases.json").read_text())}
+    if missing := [c["name"] for c in cases if c["expected"] == RECORDED and c["name"] not in recorded]:
+        raise SystemExit(
+            f"{path.parent.name}/cases.json does not hold a recorded answer for {missing}, write it into the committed file first"
+        )
+    cases = [{**c, "expected": recorded[c["name"]]} if c["expected"] == RECORDED else c for c in cases]
+    path.write_text(json.dumps(cases, indent=1) + "\n")
+
+
 def write(name, document, writer, cases):
-    out = HERE / name
+    out = OUT / name
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(document, indent=1) + "\n")
     writer.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     print(f"{name}: {len(cases)} cases")
 
 
@@ -167,7 +178,6 @@ def rotating_loop():
             },
         }
     )
-    data = w.to_bytes()
     for frame in ("rot", "inertial", "scaled"):
         for channel in ("@index", "a"):
             for i in range(-1, 9):
@@ -179,7 +189,7 @@ def rotating_loop():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
     write("rotating-loop", doc, w, cases)
@@ -315,7 +325,6 @@ def epoch_clock():
             },
         }
     )
-    data = w.to_bytes()
     for fam in ("a", "b"):
         for show in (False, True):
             for i in range(8):
@@ -327,7 +336,7 @@ def epoch_clock():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
     write("epoch-clock", doc, w, cases)
@@ -380,7 +389,7 @@ def two_panels():
     scene.show("p1", panel="v", inputs={"frame": "shift", "k": 1})
     scene.show("p2", panel="v", inputs={"frame": "tilt", "k": 2.5})
     scene.layout(ty.split("row", 0.5, "p1", "p2"))
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
 
     o, b = np.array([d, 0.0, 0.0]), np.array([d, 2 * d, 0.0])
 
@@ -615,25 +624,25 @@ def two_panels():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
-    out = HERE / "two-panels"
+    out = OUT / "two-panels"
     out.mkdir(exist_ok=True)
     scene.write(out / "scene.tys", out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     print(f"two-panels: {len(cases)} cases")
 
 
 def _write_scene(name, scene, cases, rejections=None, strip_periodic=()):
-    out = HERE / name
+    out = OUT / name
     out.mkdir(exist_ok=True)
     doc, data = scene.to_document(), scene.to_container()
     for sid in strip_periodic:
         del doc["trajectory_sets"][sid]["periodic"]
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     if rejections is not None:
         (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"{name}: {len(cases)} cases" + (f", {len(rejections)} rejections" if rejections else ""))
@@ -871,7 +880,7 @@ def edge_fraction():
     w.add_array("bad/offsets", np.array([1, 2]), dtype="uint32")
     w.add_array("bad/one", np.array([0, 1, 3]), dtype="uint32")
     w.add_array("bad/time", np.array([0.0, 1.0, 2.0]))
-    (HERE / "edge-fraction" / "data.tyd").write_bytes(w.to_bytes())
+    (OUT / "edge-fraction" / "data.tyd").write_bytes(w.to_bytes())
 
 
 def edge_epoch():
@@ -978,7 +987,7 @@ def edge_epoch():
             },
         },
     ]
-    doc, data = _write_scene("edge-epoch", scene, cases)
+    _write_scene("edge-epoch", scene, cases)
     for channel in ("t", "@index"):
         for i in range(-1, 9):
             st = {**initial, "clock": {"channel": channel}}
@@ -989,10 +998,10 @@ def edge_epoch():
                     "state": st,
                     "frame_index": i,
                     "tolerance": TOL,
-                    "expected": evaluate(doc, data, st, i),
+                    "expected": RECORDED,
                 }
             )
-    (HERE / "edge-epoch" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "edge-epoch" / "cases.json", cases)
     print(f"edge-epoch: {len(cases)} cases with the reference ones")
 
 
@@ -1192,7 +1201,7 @@ def revolutions():
             ),
         }
     )
-    doc, data = _write_scene("revolutions", scene, cases)
+    doc, _ = _write_scene("revolutions", scene, cases)
     for fr in ("rot", "inertial"):
         for channel in ("@index", "a"):
             for i in range(-1, 25):
@@ -1204,10 +1213,10 @@ def revolutions():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "revolutions" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "revolutions" / "cases.json", cases)
 
     def with_layer(k, **changes):
         layers = copy.deepcopy(doc["panels"]["v"]["layers"])
@@ -1248,7 +1257,7 @@ def revolutions():
             "scene": {"panels": {"v": {"reference": {"member": {"index": None, "evenly_spaced": 2}}}}},
         },
     ]
-    (HERE / "revolutions" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "revolutions" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"revolutions: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
 
@@ -1401,7 +1410,7 @@ def read_from_reference():
             },
         }
     )
-    doc, data = _write_scene("read-from-reference", scene, cases)
+    doc, _ = _write_scene("read-from-reference", scene, cases)
     for display in ("pulsating", "rotating", "inertial", "inertial-m1"):
         for channel in ("f", "@index"):
             for i in range(-1, 9):
@@ -1413,10 +1422,10 @@ def read_from_reference():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "read-from-reference" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference" / "cases.json", cases)
 
     def with_layer(k, **changes):
         layers = copy.deepcopy(doc["panels"]["v"]["layers"])
@@ -1447,7 +1456,7 @@ def read_from_reference():
             "scene": {"trajectory_sets": {"orbit": {"channels": {"rho": None}}}},
         },
     ]
-    (HERE / "read-from-reference" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "read-from-reference" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"read-from-reference: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
 
@@ -1550,7 +1559,7 @@ def read_from_reference_revolutions():
                 },
             }
         )
-    doc, data = _write_scene("read-from-reference-revolutions", scene, cases)
+    _write_scene("read-from-reference-revolutions", scene, cases)
     for display in ("rot", "inertial"):
         for channel in ("t", "@index"):
             for i in range(-1, 9):
@@ -1562,10 +1571,10 @@ def read_from_reference_revolutions():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "read-from-reference-revolutions" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference-revolutions" / "cases.json", cases)
     print(f"read-from-reference-revolutions: {len(cases)} cases with the reference ones")
 
 
@@ -1648,7 +1657,7 @@ def read_from_reference_epoch():
                 },
             }
         )
-    doc, data = _write_scene("read-from-reference-epoch", scene, cases)
+    _write_scene("read-from-reference-epoch", scene, cases)
     for channel in ("t", "@index"):
         for i in range(-1, 9):
             st = state(channel)
@@ -1659,10 +1668,10 @@ def read_from_reference_epoch():
                     "state": st,
                     "frame_index": i,
                     "tolerance": TOL,
-                    "expected": evaluate(doc, data, st, i),
+                    "expected": RECORDED,
                 }
             )
-    (HERE / "read-from-reference-epoch" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference-epoch" / "cases.json", cases)
     print(f"read-from-reference-epoch: {len(cases)} cases with the reference ones")
 
 
@@ -1804,11 +1813,11 @@ def arrows():
             "scene": {"trajectory_sets": {"sticks": {"channels": {"t": None}}}},
         },
     ]
-    out = HERE / "arrows"
+    out = OUT / "arrows"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"arrows: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -1872,11 +1881,11 @@ def arrows_revolutions():
             },
         },
     ]
-    out = HERE / "arrows-revolutions"
+    out = OUT / "arrows-revolutions"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"arrows-revolutions: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -2044,11 +2053,11 @@ def inset_boxes():
             "scene": {"frames": {"zoom": {"origin": [{"channel": "@index"}, {"channel": "my"}, 0.0]}}},
         },
     ]
-    out = HERE / "inset-boxes"
+    out = OUT / "inset-boxes"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"inset-boxes: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -2308,7 +2317,7 @@ def timeline():
                 "state": state,
                 "frame_index": i,
                 "tolerance": TOL,
-                "expected": evaluate(doc, data, state, i),
+                "expected": RECORDED,
             }
         )
 
@@ -2392,11 +2401,11 @@ def timeline():
             "state": {**state, "panels": {"p1": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p1"}},
         },
     ]
-    out = HERE / "timeline"
+    out = OUT / "timeline"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"timeline: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
@@ -2408,9 +2417,11 @@ def containers():
     orbit = np.stack([np.cos(t), np.sin(t)], axis=1)
     orbit[50:56, 0] = special
     orbit[200, 1] = np.frombuffer(np.array([0x7FF8DEADBEEF0001], "<u8").tobytes(), "<f8")[0]
+    with np.errstate(over="ignore"):
+        orbit32 = orbit.astype(np.float32)
     arrays = [
         ("float64/orbit", orbit, None, 64),
-        ("float32/orbit", orbit.astype(np.float32), None, 401),
+        ("float32/orbit", orbit32, None, 401),
         ("float32/still", np.full((6, 4), 1.5, np.float32), None, 10),
         ("uint32/offsets", np.array([0, 170, 401]), "uint32", None),
         ("uint32/fall", np.arange(4_000_000_000, 0, -40_000_000), "uint32", 7),
@@ -2431,7 +2442,7 @@ def containers():
     kinds = {name: v["encoding"] for name, v in encoded.arrays.items()}
     assert kinds["uint32/offsets"] == kinds["uint8/noise"] == kinds["int16/empty"] == "raw", kinds
     assert sum(k == "shuffle-delta-deflate" for k in kinds.values()) == len(arrays) - 3, kinds
-    out = HERE / "containers"
+    out = OUT / "containers"
     out.mkdir(exist_ok=True)
     encoded.write(out / "encoded.tyd")
     raw.write(out / "raw.tyd")
@@ -2999,11 +3010,11 @@ def complex_domains():
         },
     ]
 
-    out = HERE / "complex-domains"
+    out = OUT / "complex-domains"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"complex-domains: {len(cases)} analytic cases, {len(rejections)} rejections")
 
@@ -3213,11 +3224,11 @@ def parameter_panel():
             "scene": {"panels": {"orbits": {"layers": [{"kind": "inset_box", "panel": "chart"}]}}},
         },
     ]
-    out = HERE / "parameter-panel"
+    out = OUT / "parameter-panel"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"parameter-panel: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -3362,7 +3373,6 @@ def true_size():
                 },
             }
         )
-    data = w.to_bytes()
     for frame in ("rot", "inertial", "scaled"):
         for channel in ("@index", "a"):
             for i in range(-1, 9):
@@ -3374,7 +3384,7 @@ def true_size():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
 
@@ -3430,11 +3440,11 @@ def true_size():
         },
     ]
     write("true-size", doc, w, cases)
-    (HERE / "true-size" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "true-size" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"true-size: {len(rejections)} rejections")
 
 
-if __name__ == "__main__":
+def main():
     rotating_loop()
     epoch_clock()
     two_panels()
@@ -3452,3 +3462,7 @@ if __name__ == "__main__":
     complex_domains()
     parameter_panel()
     true_size()
+
+
+if __name__ == "__main__":
+    main()

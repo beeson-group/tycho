@@ -78,18 +78,11 @@ The Python API and the JavaScript API of the viewer are documented.
 The glossary defines the words that TyCHO uses in a narrower sense than everyday English.
 :::
 
-:::{grid-item-card} Spec
-:link: spec
+:::{grid-item-card} Scene format
+:link: format
 :link-type: doc
 
-The spec gives the layout of the data container and the named rules that both evaluators follow.
-:::
-
-:::{grid-item-card} Conformance
-:link: conformance
-:link-type: doc
-
-The corpus holds test scenes with the answers that both evaluators must give.
+The scene format gives the layout of the data container and every rule that an error names.
 :::
 
 :::{grid-item-card} Agents
@@ -108,10 +101,9 @@ Thinning <guide/thinning>
 The page <guide/html>
 Gallery <gallery>
 Scene reference <reference>
+Scene format <format>
 API <api/index>
 Glossary <glossary>
-Spec <spec>
-Conformance <conformance>
 Agents <agents>
 Changelog <changelog>
 ```

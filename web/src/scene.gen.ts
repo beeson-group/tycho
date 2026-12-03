@@ -1991,7 +1991,7 @@ export type Anchor =
     };
 
 /**
- * Structure of scene.tys, version 0.6. The rules that this schema cannot express are in tycho-scene.md.
+ * Structure of scene.tys, version 0.6. The rules that this schema cannot express are on the Scene format page of the docs.
  */
 export interface Scene {
   /**

@@ -37,18 +37,18 @@ function corpusRules(): Map<string, string> {
   return found;
 }
 
-function specRules(): Set<string> {
-  const text = readFileSync(join(root, 'spec/tycho-scene.md'), 'utf8');
+function formatRules(): Set<string> {
+  const text = readFileSync(join(root, 'docs/format.md'), 'utf8');
   return new Set([...text.matchAll(/^- `([^`]+)`\./gm)].map((m) => m[1]!));
 }
 
 describe('rule names', () => {
-  const defined = specRules();
-  it('defines in spec/tycho-scene.md every rule that the runtime raises', () => {
+  const defined = formatRules();
+  it('defines in docs/format.md every rule that the runtime raises', () => {
     expect(runtimeRules().size).toBeGreaterThan(30);
     expect([...runtimeRules()].filter(([name]) => !defined.has(name)).map(([name, file]) => `${name} (${file})`)).toEqual([]);
   });
-  it('defines in spec/tycho-scene.md every rule that the conformance corpus expects', () => {
+  it('defines in docs/format.md every rule that the conformance corpus expects', () => {
     expect(corpusRules().size).toBeGreaterThan(10);
     expect([...corpusRules()].filter(([name]) => !defined.has(name)).map(([name, file]) => `${name} (${file})`)).toEqual([]);
   });

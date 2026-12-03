@@ -10,6 +10,16 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - Each panel of the Broucke preview, `broucke-preview.html`, offers the camera switch in its header, as the panel of the manifolds preview does. The panels of the Broucke page still leave it out.
 
+### Removed
+
+- `pytycho.evaluate` and `pytycho.EvaluationError` are removed, a breaking change of pytycho (#168). The runtime is the only evaluator, and its answers are tested against the conformance corpus. pytycho still checks a scene when it is written, e.g. the channels that a transform needs and a zero scale.
+- The spec `spec/tycho-scene.md` is removed (#168). The layout of the data container and every rule that an error names are on the [Scene format](https://pytycho.readthedocs.io/en/stable/format.html) page of the docs.
+
+### Fixed
+
+- The preview of the periodic orbit catalog, `periodic-orbit-catalog-preview.html`, is shown in the dark theme only, as the other previews are, also on a system set to light.
+- The slide of the periodic orbit catalog is built without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#180). The warning was a false alarm of Apple's Accelerate library, and the camera of the slide is unchanged.
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

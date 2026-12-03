@@ -506,6 +506,11 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         <img src="/brand/favicon-192x192.png" alt="" />
       </button>
       {project && <strong>{project.title}</strong>}
+      {upgradeAvailable && canEdit && (
+        <button type="button" className="btn plain" onClick={() => void openUpgrade()}>
+          Update theme…
+        </button>
+      )}
     </header>
   );
 

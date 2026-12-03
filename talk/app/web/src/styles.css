@@ -885,6 +885,12 @@ textarea.field {
   white-space: nowrap;
 }
 
+.titlebar .btn {
+  height: 22px;
+  margin-left: auto;
+  padding: 0 8px;
+}
+
 .files {
   display: grid;
   grid-template-columns: minmax(0, 220px) minmax(0, 1fr);

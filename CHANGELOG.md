@@ -6,6 +6,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- `<tycho-viewer kiosk="replay">` opens paused on the last frame of the timeline, and keeps one replay button below the panels, which plays the timeline from its start (#190). The s-to-z preview is such a kiosk, so that it opens on its final state.
+- The viewer fires `tycho-drawn` once the first frame of a scene is drawn, e.g. for a page that fades a preview in only once it shows a picture (#190).
+
 ### Removed
 
 - `pytycho.evaluate` and `pytycho.EvaluationError` are removed, a breaking change of pytycho (#168). The runtime is the only evaluator, and its answers are tested against the conformance corpus. pytycho still checks a scene when it is written, e.g. the channels that a transform needs and a zero scale.

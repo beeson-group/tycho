@@ -621,6 +621,60 @@ export async function gitPush(dir: string, config: ServerConfig, repo: string, b
   return { branch: safeBranch, sha };
 }
 
+export async function gitHead(dir: string): Promise<string | null> {
+  if (!existsSync(join(dir, '.git'))) return null;
+  return runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+    (r) => r.stdout.trim() || null,
+    () => null,
+  );
+}
+
+const OFFLINE_PATH = /^(?:index\.html|preamble\.tex|references\.bib|(?:figures|media)(?:\/[^/\\\0]+)+)$/;
+
+export async function gitOfflineBranch(
+  dir: string,
+  config: ServerConfig,
+  options: { repo: string; linkedBranch: string; branch: string; start: string; files: { path: string; bytes: Buffer }[]; authorName: string; authorEmail: string },
+): Promise<{ branch: string; sha: string; start: string }> {
+  const branch = await validateBranchName(options.branch);
+  if (branch === options.linkedBranch) throw new GitError(`the offline edits go on a new branch, not on ${branch}, which the app pulls`, 400);
+  const head = await gitHead(dir);
+  const known =
+    !!head &&
+    /^[0-9a-f]{40,64}$/.test(options.start) &&
+    (await runGit(dir, ['merge-base', '--is-ancestor', options.start, head]).then(
+      () => true,
+      () => false,
+    ));
+  if (!known) throw new GitError('the commit that the offline copy started from is not in the history of the project', 409);
+  for (const f of options.files) {
+    if (!OFFLINE_PATH.test(f.path) || f.path.split('/').some((p) => p.startsWith('.'))) throw new GitError(`refusing the path ${JSON.stringify(f.path)}`, 422);
+  }
+  const scratch = join(dir, '.git', `slides-offline-${randomBytes(6).toString('hex')}`);
+  const env = { GIT_INDEX_FILE: `${scratch}.index` };
+  try {
+    await runGit(dir, ['read-tree', options.start], env);
+    for (const f of options.files) {
+      writeFileSync(`${scratch}.blob`, f.bytes);
+      const blob = (await runGit(dir, ['hash-object', '-w', '--no-filters', '--', `${scratch}.blob`])).stdout.trim();
+      await runGit(dir, ['update-index', '--add', '--cacheinfo', `100644,${blob},${f.path}`], env);
+    }
+    const tree = (await runGit(dir, ['write-tree'], env)).stdout.trim();
+    const sha = (await runGit(dir, ['commit-tree', tree, '-p', options.start, '-m', `Offline edits of ${options.authorName}`], identity(options.authorName, options.authorEmail))).stdout.trim();
+    const transport = await transportEnv(dir, config, options.repo);
+    try {
+      await runGit(dir, ['push', `--force-with-lease=refs/heads/${branch}:`, 'origin', `${sha}:refs/heads/${branch}`], transport);
+    } catch (e) {
+      if (/stale info|rejected|already exists/i.test((e as Error).message)) throw new GitError(`branch ${branch} exists on ${options.repo} already, choose another name`, 409);
+      throw e;
+    }
+    return { branch, sha, start: options.start };
+  } finally {
+    rmSync(`${scratch}.index`, { force: true });
+    rmSync(`${scratch}.blob`, { force: true });
+  }
+}
+
 export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<boolean> {
   if (!existsSync(join(dir, '.git'))) return false;
   const safeBranch = await validateBranchName(branch);

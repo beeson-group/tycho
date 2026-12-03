@@ -115,6 +115,20 @@ export function resolveTheme(config: ServerConfig, pinnedVersion?: string): Reso
   };
 }
 
+export function themeFiles(overlays: Overlays): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (dir: string, rel: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+      const next = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(join(dir, entry.name), next);
+      else if (entry.isFile()) out.set(next, join(dir, entry.name));
+    }
+  };
+  for (const name of ['theme', 'brand'] as const) if (existsSync(overlays[name])) walk(overlays[name], name);
+  return new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
 function codeRuns(css: string): [number, number][] {
   const runs: [number, number][] = [];
   let start = 0;

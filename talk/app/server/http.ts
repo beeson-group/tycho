@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { createReadStream, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
@@ -40,10 +40,10 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { WarmVerifier } from './verify.ts';
 
@@ -663,7 +663,38 @@ export async function startAppServer(
       if (sub === 'files' && method === 'GET') {
         const files = await listProjectFiles(dir);
         const sizeBytes = await projectSizeBytes(dir);
-        writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes });
+        const git = project.githubRepo ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
+        writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
+        return;
+      }
+
+      if (sub === 'tex.js' && method === 'GET') {
+        const file = join(dir, 'tex.js');
+        const bytes = lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file) : null;
+        if (!bytes) {
+          writeJson(res, 404, { error: 'file not found' });
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' });
+        res.end(bytes);
+        return;
+      }
+
+      if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
+        const theme = resolveTheme(config, project.themeVersion);
+        const files = themeFiles(theme.overlays);
+        if (sub === 'theme') {
+          writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
+          return;
+        }
+        const full = files.get(sub.slice('theme/'.length).split('/').map(decodeURIComponent).join('/'));
+        if (!full) {
+          writeJson(res, 404, { error: 'file not found' });
+          return;
+        }
+        const bytes = await readFile(full);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' });
+        res.end(bytes);
         return;
       }
 
@@ -1052,6 +1083,29 @@ export async function startAppServer(
           const branch = current.githubBranch || 'main';
           const pushed = await gitPush(dir, config, current.githubRepo, branch);
           writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
+        });
+        return;
+      }
+
+      if (sub === 'git/offline-branch' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const body = JSON.parse((await readBody(req, config.uploadMaxBytes)).toString('utf8') || '{}');
+        const files = (Array.isArray(body?.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
+        await withGit(canEdit, async ({ project: current }) => {
+          if (!current.githubRepo) throw new GitError('the project is not linked to a GitHub repository', 400);
+          const made = await gitOfflineBranch(dir, config, {
+            repo: current.githubRepo,
+            linkedBranch: current.githubBranch || 'main',
+            branch: String(body?.branch ?? ''),
+            start: String(body?.start ?? ''),
+            files,
+            authorName: auth.user.name || auth.user.login,
+            authorEmail: userGitEmail(auth.user),
+          });
+          writeJson(res, 200, { repo: current.githubRepo, ...made });
         });
         return;
       }

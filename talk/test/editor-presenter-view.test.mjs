@@ -218,6 +218,31 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
+  for (const platform of PLATFORMS) {
+    test(`Presenter View says that the browser blocked the show tab, and Open Show opens it (${platform})`, async (t) => {
+      const page = await load(t, platform, 1);
+      await page.evaluate(`(() => { const real = window.open; window.__blocked = 1; window.open = function (...a) { if (window.__blocked-- > 0) return null; const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+      const said = `(() => { const b = document.querySelector('${DISPLAY} .blocked'); return { audience: document.querySelector('${DISPLAY} .audience').textContent, text: b.getClientRects().length ? b.textContent : '', button: !!b.querySelector('button.open-show')?.getClientRects().length }; })()`;
+      await page.waitFor(`${said}.button`, 5000).catch(() => {});
+      const blocked = await page.evaluate(said);
+      assert.match(blocked.text, /blocked/, 'Presenter View does not say that the show tab is blocked');
+      assert.match(blocked.text, /pop-ups/, 'Presenter View does not say how to open the show');
+      assert.equal(blocked.button, true, 'Presenter View has no button to open the show');
+      await press(page, 'ArrowRight');
+      await click(page, `${DISPLAY} button.open-show`);
+      await page.waitFor(`!!${TAB}?.Reveal?.isReady()`, 20000);
+      await page.waitFor(`${TAB}.Reveal.getIndices().h === 2`, 5000);
+      await page.waitFor(`${said}.audience === 'The show is open in a separate tab' && !${said}.text`, 5000);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
+      assert.equal(await page.evaluate(tabClosed), true, 'Esc leaves the show tab open');
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
   const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const at = (page) => page.evaluate(`(() => { const i = ${SHOW}.Reveal.getIndices(); return [i.h, i.f ?? -1]; })()`);

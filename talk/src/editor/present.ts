@@ -218,6 +218,8 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .layout .tools button:not(.primary) { background: var(--ed-pressed); }
 .beeson-edit-presenter .group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .beeson-edit-presenter button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
+.beeson-edit-presenter .blocked { position: absolute; top: 58px; left: 50%; z-index: 2; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 10px 10px 14px; border: 1px solid var(--ed-menu-line); border-radius: 10px; background: var(--ed-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
+.beeson-edit-presenter .blocked[hidden] { display: none; }
 .beeson-edit-presenter button:hover:not(:disabled) { background: var(--ed-hover); }
 .beeson-edit-presenter button:active:not(:disabled) { background: var(--ed-pressed); }
 .beeson-edit-presenter button:disabled { color: var(--ed-faint); }
@@ -307,6 +309,9 @@ export class Presenter {
   private readonly frames: Record<string, HTMLElement> = {};
   private press: { id: string; resize: boolean; x: number; y: number; from: Spot; box: { width: number; height: number }; layout: Layout } | null = null;
   private done: ((kept: boolean | null) => void) | null = null;
+  private reopen: (() => Promise<Window | null>) | null = null;
+  private readonly openShow = tool('Open Show', 'Open the show in a tab of its own');
+  private readonly blocked = make('div', 'blocked');
 
   constructor(app: App) {
     this.app = app;
@@ -403,6 +408,11 @@ export class Presenter {
     slideTime.append(document.createTextNode('This slide'), make('b', '', '0:00'));
     const hint = make('span', 'hint', '→ or Space next, ← back, a number and Return to go, Esc to end');
     const audience = make('span', 'audience');
+    this.openShow.classList.add('open-show', 'primary');
+    this.openShow.addEventListener('click', () => void this.tryShow().catch((e) => this.app.fail(e)));
+    this.blocked.setAttribute('role', 'alert');
+    this.blocked.hidden = true;
+    this.blocked.append(make('span', '', 'The browser blocked the show tab. Allow pop-ups for this page, then press Open Show.'), this.openShow);
     const info = make('div', 'group');
     info.append(audience, hint);
     const foot = make('div', 'bar foot');
@@ -449,7 +459,7 @@ export class Presenter {
     this.layout.addEventListener('pointermove', (ev) => this.dragFrame(ev));
     for (const type of ['pointerup', 'pointercancel'] as const) this.layout.addEventListener(type, () => this.dropFrame());
 
-    el.append(top, stage, summary, foot, this.popover, this.layout);
+    el.append(top, stage, summary, foot, this.blocked, this.popover, this.layout);
     Object.assign(this.parts, { title, elapsed, clock, currentLabel, nextLabel, text, count, slideTime: slideTime.lastChild as HTMLElement, audience, said, pause, back, keep });
     el.addEventListener('keydown', (ev) => this.onKey(ev));
     el.addEventListener('cancel', (ev) => {
@@ -485,7 +495,7 @@ export class Presenter {
     return [...this.app.slides().querySelectorAll(':scope > section')].filter((s) => s.getAttribute('data-visibility') !== 'hidden');
   }
 
-  open(mode: Mode, from: Element | null, audience: Window | null = null, customize = false): Promise<boolean | null> {
+  open(mode: Mode, from: Element | null, audience: Window | null = null, customize = false, reopen: (() => Promise<Window | null>) | null = null): Promise<boolean | null> {
     if (this.isOpen) this.close(null);
     this.mode = mode;
     this.list = this.shown();
@@ -497,7 +507,9 @@ export class Presenter {
     this.step = 0;
     this.audience = audience;
     this.sent = null;
+    this.reopen = audience ? null : reopen;
     this.parts.audience.textContent = '';
+    this.blocked.hidden = !this.reopen;
     this.times.clear();
     this.elapsed = 0;
     const now = performance.now();
@@ -727,6 +739,16 @@ export class Presenter {
     return base + (this.slideSince !== null ? performance.now() - this.slideSince : 0);
   }
 
+  private async tryShow(): Promise<void> {
+    const win = await this.reopen?.();
+    if (!win || !this.isOpen) return;
+    this.audience = win;
+    this.sent = null;
+    this.reopen = null;
+    this.blocked.hidden = true;
+    this.follow();
+  }
+
   private tick(): void {
     if (!this.isOpen) return;
     const total = this.elapsed + (this.since !== null ? performance.now() - this.since : 0);
@@ -894,6 +916,7 @@ export class Presenter {
       this.audience?.close();
     } catch {}
     this.audience = null;
+    this.reopen = null;
     if (last?.isConnected) this.app.showSlide(last);
     if (resolve) this.resolve(result);
   }

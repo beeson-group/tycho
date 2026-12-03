@@ -181,7 +181,7 @@ test('conflicting offline edits of a linked project go onto a branch made from t
   assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
 });
 
-test('without a terminal, the sync of a linked project waits for --branch, and a project without a repository sets the edits aside', async () => {
+test('without a terminal, the sync of a linked project waits for --branch, a project without a repository sets the edits aside, and both exit with 2 until nothing is left to do', async () => {
   const sync = (dir, ...args) =>
     new Promise((done) => {
       const child = execFile(process.execPath, [CLI, 'sync', dir, ...args], { env, encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
@@ -196,24 +196,36 @@ test('without a terminal, the sync of a linked project waits for --branch, and a
 
   const mine = readFileSync(join(linked.dir, 'index.html'), 'utf8');
   const waiting = await sync(linked.dir);
-  assert.equal(waiting.status, 1, waiting.stderr);
+  assert.equal(waiting.status, 2, waiting.stderr);
   assert.match(waiting.stderr, /slides sync --branch <name>/);
   assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), mine);
   assert.equal(existsSync(join(linked.dir, '.slides-sync', 'conflicts')), false);
   const made = await sync(linked.dir, '--branch', 'vestini/offline');
-  assert.equal(made.status, 0, made.stderr);
+  assert.equal(made.status, 2, made.stderr);
   assert.match(made.stdout, /on branch vestini\/offline of .*Merge it into main there, then press Pull/);
   assert.equal(git(linked.remote, 'show', 'vestini/offline:index.html'), mine.trim());
   assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), linked.session.authority.text);
 
   const theirs = readFileSync(join(unlinked.dir, 'index.html'), 'utf8');
   const aside = await sync(unlinked.dir, '--branch', 'vestini/offline');
-  assert.equal(aside.status, 1);
+  assert.equal(aside.status, 2);
   assert.match(aside.stderr, /not linked to a GitHub repository/);
   const kept = readdirSync(join(unlinked.dir, '.slides-sync', 'conflicts'));
   assert.equal(kept.length, 1);
   assert.equal(readFileSync(join(unlinked.dir, '.slides-sync', 'conflicts', kept[0], 'index.html'), 'utf8'), theirs);
   assert.equal(readFileSync(join(unlinked.dir, 'index.html'), 'utf8'), unlinked.session.authority.text);
+  for (const { dir } of [linked, unlinked]) {
+    const clean = await sync(dir);
+    assert.equal(clean.status, 0, clean.stderr);
+  }
+  const unreachable = 'http://127.0.0.1:9';
+  const saved = JSON.parse(readFileSync(env.SLIDES_CLI_CONFIG, 'utf8'));
+  writeFileSync(env.SLIDES_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
+  const state = join(unlinked.dir, '.slides-sync', 'state.json');
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), serverUrl: unreachable }));
+  const offline = await sync(unlinked.dir);
+  assert.equal(offline.status, 2, offline.stderr);
+  assert.match(offline.stderr, /^Offline/);
 });
 
 test('the files of a theme are listed once per theme folder without blocking the server, and the listing is reused by later downloads', async () => {

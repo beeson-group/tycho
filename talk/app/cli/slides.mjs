@@ -31,6 +31,7 @@ const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdi
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
 const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
 const MODES = new Set(['dark', 'light']);
+const SYNC_LEFT_TO_DO = 2;
 const GITIGNORE_ENTRIES = ['.slides-sync/', 'theme/', 'brand/', TEX_STYLE, '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
 
 class HttpError extends Error {
@@ -1132,7 +1133,7 @@ async function main() {
     } else if (res.conflicts.length && res.repo === null) {
       console.error('This project is not linked to a GitHub repository, hence your offline edits were set aside as listed above. Copy them into the deck by hand.');
     }
-    if (res.deferred || (res.conflicts.length && !branch)) process.exitCode = 1;
+    if (res.offline || res.deferred || branch || res.conflicts.length) process.exitCode = SYNC_LEFT_TO_DO;
     return;
   }
   if (cmd === 'watch') {

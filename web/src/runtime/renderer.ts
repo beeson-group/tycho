@@ -2604,6 +2604,23 @@ function testLiveDepth(p: PanelRender): void {
   }
 }
 
+function depthRange(p: PanelRender): void {
+  const cam = p.camera;
+  if (!(cam instanceof THREE.PerspectiveCamera)) return;
+  const target = p.controls?.target ?? p.target;
+  const dist = Math.max(cam.position.distanceTo(target), 1e-12);
+  const box = p.box;
+  const k = stretchOf(p.cameraSpec).toArray();
+  const corner =
+    box === null || box.isEmpty() ? 0 : Math.hypot(...k.map((s, i) => s * Math.max(Math.abs(box.min.getComponent(i)), Math.abs(box.max.getComponent(i)))));
+  const near = dist / 1000;
+  const far = 1000 * dist + target.length() + corner;
+  if (cam.near === near && cam.far === far) return;
+  cam.near = near;
+  cam.far = far;
+  cam.updateProjectionMatrix();
+}
+
 function zoomPastHome(p: PanelRender): number {
   const cam = p.camera;
   if (cam instanceof THREE.OrthographicCamera) return cam.zoom;
@@ -3305,8 +3322,6 @@ export class PanelAreaRenderer implements ContextHolder {
       const half = Math.min(vertical, Math.atan(Math.tan(vertical) * (Math.max(1, p.rect.w) / Math.max(1, p.rect.h))));
       const dist = (radius / Math.sin(half)) * 1.08;
       p.homeDistance = dist;
-      cam.near = dist / 1000;
-      cam.far = dist * 1000 + center.length();
       cam.position.copy(center).addScaledVector(normal, dist);
     }
     cam.up.copy(up);
@@ -3397,6 +3412,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.autoRotate(p, q);
       this.follow(p);
       this.runTransition(p);
+      depthRange(p);
       for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
       for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
       const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
@@ -3658,8 +3674,6 @@ export class PanelAreaRenderer implements ContextHolder {
       const dist = hw / (Math.tan((cam.fov * Math.PI) / 360) * aspect);
       p.homeDistance = dist;
       cam.aspect = aspect;
-      cam.near = dist / 1000;
-      cam.far = dist + 10 * radius;
       cam.position.copy(center).addScaledVector(toward, dist);
     }
     cam.up.copy(up);

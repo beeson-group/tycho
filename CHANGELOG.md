@@ -23,6 +23,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - The preview of the periodic orbit catalog, `periodic-orbit-catalog-preview.html`, is shown in the dark theme only, as the other previews are, also on a system set to light.
+- A body at its true size under a perspective `3d` camera is drawn in front of what lies behind it at any zoom, e.g. Saturn and its rings in the periodic orbit catalog, which seemed to wobble while the camera was turned after a zoom out (#192). The near and far planes of the camera follow its distance to the target, hence the scene is no longer cut away after a zoom past the former far plane either.
 - The slide of the periodic orbit catalog is built without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#180). The warning was a false alarm of Apple's Accelerate library, and the camera of the slide is unchanged.
 
 ## [0.4.1] - 2026-12-02

@@ -843,6 +843,7 @@ export class Presenter {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(ev.key)) this.go(-1);
     else if (ev.key === 'Home') this.goTo(0);
     else if (ev.key === 'End') this.goTo(this.list.length - 1);
+    else if (ev.key === 'd' || ev.key === 'D') void this.app.commands.run('view.slideDark').catch((e) => this.app.fail(e));
     else if (ev.key === 'Escape') this.finish();
     else return;
     ev.preventDefault();

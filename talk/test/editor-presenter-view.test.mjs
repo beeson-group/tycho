@@ -182,6 +182,42 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
+  for (const platform of PLATFORMS) {
+    test(`d in Presenter View flips the mode of the editor, of its previews, and of the show in its tab (${platform})`, async (t) => {
+      const page = await browser.newPage({ width: 1600, height: 1000 });
+      t.after(() => page.close().catch(() => {}));
+      const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
+      await page.goto(url);
+      await page.evaluate('localStorage.clear()');
+      await page.goto(url);
+      await page.waitFor(deckSettled);
+      await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+      page.source = readFileSync('test-deck.html', 'utf8');
+      assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`)).problems, []);
+      await page.evaluate(`(() => { const real = window.open; window.__shows = []; window.open = function (...a) { const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)}) && !!${TAB}?.Reveal?.isReady()`, 20000);
+      const modes = `(() => ({
+        show: ${TAB}.Beeson.theme.get(),
+        editor: Beeson.theme.get(),
+        previews: [...document.querySelectorAll('dialog.beeson-edit-presenter .pic')].map((pic) => pic.shadowRoot?.querySelector('.beeson-thumb')?.dataset.theme),
+      }))()`;
+      assert.deepEqual(await page.evaluate(modes), { show: 'dark', editor: 'dark', previews: ['dark', 'dark'] });
+      await press(page, 'd');
+      await page.waitFor(`${TAB}.Beeson.theme.get() === 'light' && Beeson.theme.get() === 'light'`, 10000).catch(() => {});
+      assert.deepEqual(await page.evaluate(modes), { show: 'light', editor: 'light', previews: ['light', 'light'] }, 'd in Presenter View does not flip the mode');
+      assert.ok(await page.evaluate(`!!document.querySelector(${js(DISPLAY)})`), 'd ends Presenter View');
+      await press(page, 'd');
+      await page.waitFor(`${TAB}.Beeson.theme.get() === 'dark' && Beeson.theme.get() === 'dark'`, 10000).catch(() => {});
+      assert.deepEqual(await page.evaluate(modes), { show: 'dark', editor: 'dark', previews: ['dark', 'dark'] }, 'a second d does not flip the mode back');
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
+      assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, false);
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
   const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const at = (page) => page.evaluate(`(() => { const i = ${SHOW}.Reveal.getIndices(); return [i.h, i.f ?? -1]; })()`);

@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
+Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.
+
 ### Added
 
 - A scene draws a network diagram, i.e. a feed-forward neural network as columns of neurons with a connection from each neuron to every neuron of the next column, with `scene.network_diagram(id, frame=, neurons=, pulses=, duration=, color=, size=)` (#161). At each time of `pulses`, a pulse lights the diagram from the first column to the last, e.g. each time a guidance network is queried along a flight. The method returns the layers for a panel. They are `trajectories` and `points` layers with keyframes of their opacity, hence the scene format stays at 0.6 and the runtime does not change.
@@ -17,18 +21,12 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Changed
 
 - The JavaScript reference of the docs is generated from the TSDoc of the exports at each build, and the hand-written JavaScript API page is now a short guide (#167). Every page of the docs is shorter, and the snippets of the docs are run in tests.
+- The map of Mars that pytycho ships is 8192 by 4096 pixels instead of 2048 by 1024, so that the surface of Mars is sharp when Mars fills a panel, e.g. behind Phobos in the periodic orbit catalog. A page that shows Mars grows by 5.5 MB, and the map takes about 180 MB of GPU memory while Mars is shown.
 
 ### Removed
 
 - The Riemann zeta function page and the board page are no longer shown in the gallery of the docs or attached to the GitHub Release (#172). Both can still be built from `examples/zeta/build.py` and `examples/board/build.py`.
-
-### Removed
-
 - The parameter panel below the five frames of the Broucke example is taken off its page, and the five frames fill the viewer again (#171). A scene can still declare a parameter panel with `scene.parameter_panel`.
-
-### Changed
-
-- The map of Mars that pytycho ships is 8192 by 4096 pixels instead of 2048 by 1024, so that the surface of Mars is sharp when Mars fills a panel, e.g. behind Phobos in the periodic orbit catalog. A page that shows Mars grows by 5.5 MB, and the map takes about 180 MB of GPU memory while Mars is shown.
 
 ## [0.4.0] - 2026-12-02
 
@@ -208,7 +206,8 @@ Version 0.2.0 introduces the scene grammar, i.e. a general vocabulary from which
 - The npm package bundles three.js and mp4-muxer, and it does not have any runtime dependencies, hence installing it does not install any other package.
 - Both packages declare the license `Apache-2.0 AND MIT`, since the bundle carries MIT-licensed code, and they ship `NOTICE` and `THIRD_PARTY_NOTICES.md`. Every bundle starts with a comment listing the bundled packages. Every page that pytycho writes inlines the bundle, and thus carries the same comment.
 
-[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/beeson-group/tycho/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/beeson-group/tycho/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/beeson-group/tycho/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/beeson-group/tycho/compare/v0.2.0...v0.3.0

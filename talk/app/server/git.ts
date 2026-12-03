@@ -788,8 +788,6 @@ export async function gitPullSafe(
       if ((await commitLocal('Save local edits before pull')).committed) {
         if (++saves === 3) throw new GitError('the pull was stopped, since files were saved during it three times in a row, pull again', 409);
       } else if (options.session && !restored && files.some((f) => f.path === 'index.html')) {
-        // index.html on disk has conflict markers or is not UTF-8, and HEAD:index.html is the deck of
-        // the session. this deck is written back to disk at the nudge after the merge
         await runGit(dir, ['checkout', '-q', 'HEAD', '--', 'index.html']);
         restored = true;
       } else {

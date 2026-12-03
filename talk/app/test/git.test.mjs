@@ -834,7 +834,7 @@ test('a live edit written during a fast-forward pull is committed and merged ins
   assert.ok(deck.includes('Remote group') && deck.includes('Injected slide'));
 });
 
-test('a pull takes a remote change to index.html while the file on disk holds conflict markers that the open session refuses', async (t) => {
+test('a pull takes a remote change to index.html while the file on disk holds conflict markers that the open session refuses, since the deck of the session is the one in HEAD, and is written back to disk after the merge', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-markers-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { srv } = await gitServer(t, join(root, 'data'));

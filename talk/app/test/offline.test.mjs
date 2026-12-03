@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -176,4 +176,24 @@ test('without a terminal, the sync of a linked project waits for --branch, and a
   assert.equal(kept.length, 1);
   assert.equal(readFileSync(join(unlinked.dir, '.slides-sync', 'conflicts', kept[0], 'index.html'), 'utf8'), theirs);
   assert.equal(readFileSync(join(unlinked.dir, 'index.html'), 'utf8'), unlinked.session.authority.text);
+});
+
+test('the files of a theme are listed once per theme folder without blocking the server, and the listing is reused by later downloads', async () => {
+  const { themeFiles } = await import('../server/themes.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'slides-theme-files-'));
+  try {
+    for (const rel of ['theme/beeson.js', 'theme/fonts/a.woff2', 'brand/logo.svg']) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), rel);
+    }
+    const overlays = { theme: join(dir, 'theme'), brand: join(dir, 'brand') };
+    const listing = themeFiles(overlays);
+    assert.ok(listing instanceof Promise);
+    const files = await listing;
+    assert.deepEqual([...files.keys()], ['brand/logo.svg', 'theme/beeson.js', 'theme/fonts/a.woff2']);
+    writeFileSync(join(dir, 'theme', 'later.css'), '');
+    assert.equal(await themeFiles(overlays), files);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

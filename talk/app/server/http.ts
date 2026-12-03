@@ -682,7 +682,7 @@ export async function startAppServer(
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
         const theme = resolveTheme(config, project.themeVersion);
-        const files = themeFiles(theme.overlays);
+        const files = await themeFiles(theme.overlays);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
           return;

@@ -145,6 +145,7 @@ const catalog = new Catalog(container);
 const phone = matchMedia(PHONE);
 const preview = document.documentElement.hasAttribute('data-preview');
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+const themeNow = () => (preview || darkScheme.matches ? 'dark' : 'light');
 
 const view = {
   dimensional: false,
@@ -155,7 +156,7 @@ const view = {
   sort: { key: 'member', down: false },
   tripling: false,
   bodies: true,
-  theme: darkScheme.matches ? 'dark' : 'light',
+  theme: themeNow(),
 };
 
 const slot = new Slot(catalog, {
@@ -1638,7 +1639,7 @@ function syncAbout() {
 }
 
 function applyTheme() {
-  view.theme = darkScheme.matches ? 'dark' : 'light';
+  view.theme = themeNow();
   document.documentElement.dataset.theme = view.theme;
   viewer?.setAttribute('theme', view.theme);
   mark(SCENE);

@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Fixed
+
+- The preview of the periodic orbit catalog, `periodic-orbit-catalog-preview.html`, is shown in the dark theme only, as the other previews are, also on a system set to light.
+
 ## [0.4.1] - 2026-12-02
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.0.

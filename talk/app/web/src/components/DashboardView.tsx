@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { api, type PendingInvite, type Project, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
 import { ago, Dialog, Menu, Segmented, Toast, useMenu } from './ui.tsx';
@@ -223,6 +223,12 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   );
 }
 
+const LIGHT = matchMedia('(prefers-color-scheme: light)');
+const onScheme = (changed: () => void) => {
+  LIGHT.addEventListener('change', changed);
+  return () => LIGHT.removeEventListener('change', changed);
+};
+
 function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void }) {
   const [shown, setShown] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -235,7 +241,7 @@ function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void })
     }, 3000);
     return () => window.clearTimeout(timer);
   }, [waiting]);
-  const mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
   return (
     <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}${shown ? ' drawn' : ''}`} onClick={onOpen} aria-label={`Open ${p.title}`}>
       <img

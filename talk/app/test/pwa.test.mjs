@@ -337,6 +337,12 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   await page.goto(`${running.url}/`);
   await page.waitFor(`(() => { const i = document.querySelector('.thumb img'); return !!i && i.complete && i.naturalWidth > 0 && !!i.getClientRects().length; })()`, 120_000);
   assert.equal(await page.evaluate(`!!document.querySelector('.thumb strong')?.getClientRects().length`), false, 'the title is drawn over the slide');
+  const thumbMode = () => page.evaluate(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode')`);
+  for (const scheme of ['light', 'dark']) {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await page.waitFor(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode') === ${JSON.stringify(scheme)}`, 5000).catch(() => {});
+    assert.equal(await thumbMode(), scheme, `the tile does not follow the system to ${scheme} mode`);
+  }
 
   await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New talk').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('New talk')`, 5000);

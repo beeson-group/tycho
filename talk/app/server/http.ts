@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { lstat, open, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
@@ -670,7 +670,7 @@ export async function startAppServer(
 
       if (sub === 'tex.js' && method === 'GET') {
         const file = join(dir, 'tex.js');
-        const bytes = lstatSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file) : null;
+        const bytes = (await lstat(file).catch(() => null))?.isFile() ? await readFile(file) : null;
         if (!bytes) {
           writeJson(res, 404, { error: 'file not found' });
           return;

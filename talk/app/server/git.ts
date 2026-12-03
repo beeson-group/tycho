@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createSign, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -670,7 +671,7 @@ export async function gitOfflineBranch(
   try {
     await runGit(dir, ['read-tree', options.start], env);
     for (const f of options.files) {
-      writeFileSync(`${scratch}.blob`, f.bytes);
+      await writeFile(`${scratch}.blob`, f.bytes);
       const blob = (await runGit(dir, ['hash-object', '-w', '--no-filters', '--', `${scratch}.blob`])).stdout.trim();
       await runGit(dir, ['update-index', '--add', '--cacheinfo', `100644,${blob},${f.path}`], env);
     }
@@ -685,8 +686,7 @@ export async function gitOfflineBranch(
     }
     return { branch, sha, start: options.start };
   } finally {
-    rmSync(`${scratch}.index`, { force: true });
-    rmSync(`${scratch}.blob`, { force: true });
+    await Promise.all([rm(`${scratch}.index`, { force: true }), rm(`${scratch}.blob`, { force: true })]);
   }
 }
 

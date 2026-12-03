@@ -101,7 +101,7 @@ describe('comments', () => {
     ].join('\n');
     const kept = (file: string) => commentsOf(file, python).length - bannedComments(file, python, new Map()).length;
     expect(kept('src/pytycho/scene.py')).toBe(3);
-    expect(kept('src/pytycho/_evaluate.py')).toBe(0);
+    expect(kept('src/pytycho/_frames.py')).toBe(0);
     expect(kept('tests/test_scene.py')).toBe(0);
   });
 

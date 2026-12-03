@@ -81,7 +81,7 @@ test('built PWA shell, manifest icons, service worker, config, and SPA routes ar
   assert.match(await spa.text(), /<div id="root"><\/div>/);
 });
 
-test('a project that is gone or not shared says so, and offers only the way back to the projects', { timeout: 120_000 }, async (t) => {
+test('a project that is gone or not shared says so, and offers only the way back to the talks', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   const owner = await signIn(running.url, 'owner');
   const created = await call(running.url, '/api/projects', { method: 'POST', cookie: owner, body: { title: 'Private talk' } });
@@ -92,16 +92,22 @@ test('a project that is gone or not shared says so, and offers only the way back
   await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'stranger', name: 'Stranger', isOrgMember: true }) }).then((r) => r.status)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(created.data.project.id)}`);
   await page.waitFor(`document.body.textContent.includes('This project does not exist, or it is not shared with you.')`);
-  const bar = await page.evaluate(`[...document.querySelectorAll('.workspace-bar button')].map((b) => b.textContent.trim())`);
-  assert.deepEqual(bar, ['Projects']);
+  const buttons = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => b.textContent.trim())`);
+  assert.deepEqual(buttons, ['Talks']);
   assert.equal(await page.evaluate(`document.body.textContent.includes('Loading…')`), false);
   assert.equal(await page.evaluate(`!!document.querySelector('iframe')`), false);
 });
 
 const pageSignIn = (page, login) =>
   page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: '${login}', name: '${login}', isOrgMember: true }) }).then((r) => r.status)`);
-const SIGNED_IN = `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Sign out')`;
-const SIGNED_OUT = `!!document.querySelector('.login-box')`;
+const SIGNED_IN = `!!document.querySelector('.browser')`;
+const SIGNED_OUT = `!!document.querySelector('.login')`;
+const ITEM = (text) => `[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+async function signOut(page) {
+  await page.evaluate(`document.querySelector('.me').click()`);
+  await page.waitFor(`!!${ITEM('Sign out')}`);
+  await page.evaluate(`${ITEM('Sign out')}.click()`);
+}
 const USER_CACHES = `caches.keys().then((keys) => keys.filter((k) => k.startsWith('beeson-slides-user-')).length)`;
 
 test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign-in brings them back', { timeout: 120_000 }, async (t) => {
@@ -117,7 +123,7 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await first.waitFor(SIGNED_IN);
   await second.waitFor(SIGNED_IN);
 
-  await first.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out').click()`);
+  await signOut(first);
   await first.waitFor(SIGNED_OUT);
   await second.waitFor(SIGNED_OUT, 5000);
 
@@ -126,7 +132,27 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await second.waitFor(SIGNED_IN, 10000);
 });
 
-test('the Share button of a deck on an origin of its own opens the Share dialog of the app, whenever the deck finishes booting', { timeout: 120_000 }, async (t) => {
+async function deckFrame(page, origin) {
+  return async (expression) => {
+    const { frameTree } = await page.send('Page.getFrameTree', {});
+    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === origin);
+    if (!frame) return undefined;
+    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'app-test' });
+    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
+  };
+}
+
+async function until(probe, what, ms = 60_000) {
+  const end = Date.now() + ms;
+  while (!(await probe())) {
+    assert.ok(Date.now() < end, what);
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
+const DIALOG_TITLE = `[...document.querySelectorAll('.dialog h3')].map((h) => h.textContent)`;
+
+test('a deck on an origin of its own carries the way back, the title, and the actions of the app in the menu bar of the editor', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { deckPort: 0 });
   const deck = new URL(running.deckOrigin).origin;
   assert.notEqual(deck, new URL(running.url).origin);
@@ -137,20 +163,82 @@ test('the Share button of a deck on an origin of its own opens the Share dialog 
   assert.equal(await pageSignIn(page, 'claudio'), 200);
   const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Isolated' }) }).then((r) => r.json()).then((d) => d.project.id)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = async (expression) => {
-    const { frameTree } = await page.send('Page.getFrameTree', {});
-    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === deck);
-    if (!frame) return undefined;
-    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'share-test' });
-    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-  };
-  const end = Date.now() + 60_000;
-  while (!(await inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])')`))) {
-    assert.ok(Date.now() < end, 'the Share button of the deck to appear');
-    await new Promise((done) => setTimeout(done, 100));
-  }
+  const inDeck = await deckFrame(page, deck);
+  await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])') && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the Share and back buttons of the deck to appear');
+  assert.equal(await inDeck(`document.querySelector('.beeson-edit-titlebar .file').textContent`), 'Isolated');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('button, a')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`), []);
+
+  const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
+  await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
+  const items = await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
+  for (const label of ['Copy Slide From…', 'Files…', 'Git and GitHub…', 'Keep Offline']) assert.ok(items.includes(label), `${label} in ${items}`);
+  assert.equal(items.includes('Update Theme…'), false);
+  await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files…').click()`);
+  await page.waitFor(`${DIALOG_TITLE}.includes('Files')`, 5000);
+  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+
   await inDeck(`document.querySelector('.beeson-session-share').click()`);
-  await page.waitFor(`[...document.querySelectorAll('.modal h2')].some((h) => h.textContent === 'Share project')`, 5000);
+  await page.waitFor(`${DIALOG_TITLE}.includes('Share')`, 5000);
+  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+
+  await inDeck(`document.querySelector('.beeson-session-back').click()`);
+  await page.waitFor(`location.pathname === '/' && !!document.querySelector('.browser')`, 5000);
+});
+
+test('the sign-in page shows lab members only the GitHub sign-in, and the invitation only to people with an invite link', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { githubClientId: 'id', githubClientSecret: 'secret', devAuth: false, deckPort: 0 });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 390, height: 844 });
+  await page.goto(`${running.url}/`);
+  await page.waitFor(SIGNED_OUT);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('button, a, input')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`), ['Sign in with GitHub']);
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /invit|organi[sz]ation|member/i);
+  await page.goto(`${running.url}/?invite=abc123`);
+  await page.waitFor(SIGNED_OUT);
+  assert.match(await page.evaluate('document.body.innerText'), /invited/i);
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /abc123/);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('input')].filter((i) => i.getClientRects().length).length`), 0);
+});
+
+test('a new talk starts from Blank or Template, with Your Title as the placeholder of its title', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(SIGNED_IN);
+  await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New talk').click()`);
+  await page.waitFor(`${DIALOG_TITLE}.includes('New talk')`, 5000);
+  assert.equal(await page.evaluate(`document.querySelector('.dialog input[name=title]').placeholder`), 'Your Title');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog [role=radiogroup]')].map((g) => [...g.querySelectorAll('[role=radio]')].map((r) => r.textContent.trim()))`), [['Blank', 'Template'], ['Talk', 'Poster']]);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dialog select')].length`), 0);
+});
+
+test('no view scrolls sideways at a phone width, and the actions on a talk are kept in its menu', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { adminLogins: ['claudio'] });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 390, height: 844 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  for (const title of ['Periodic Orbits in the Circular Restricted Three-Body Problem', 'Lab meeting']) {
+    await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: ${JSON.stringify(title)} }) })`);
+  }
+  const WIDE = `document.documentElement.scrollWidth > document.documentElement.clientWidth`;
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
+  assert.equal(await page.evaluate(WIDE), false);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.tile button, .tile a')].some((b) => b.getClientRects().length && b.textContent.trim() === 'Delete')`), false);
+  await page.evaluate(`document.querySelector('.tile .more').click()`);
+  await page.waitFor(`!!${ITEM('Delete…')}`, 5000);
+  await page.goto(`${running.url}/admin`);
+  await page.waitFor(`!!document.querySelector('.admin')`);
+  assert.equal(await page.evaluate(WIDE), false);
 });
 
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {

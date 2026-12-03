@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
 import { clearProjectCache, getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
+import { Dialog, Segmented, Toast } from './ui.tsx';
 
 type Props = {
   projectId: string;
@@ -89,6 +90,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
+  const [ready, setReady] = useState(false);
+  const fromDeck = useRef<(data: { type?: unknown; id?: unknown }) => void>(() => {});
 
   const canEdit = project ? project.role === 'admin' || project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'admin' || project.role === 'owner' : false;
@@ -111,7 +114,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     void loadMeta();
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== deckOrigin || !iframeRef.current || ev.source !== iframeRef.current.contentWindow) return;
-      if (ev.data?.type === 'slides:share') void openShare();
+      if (ev.data && typeof ev.data === 'object') fromDeck.current(ev.data);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -123,6 +126,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     let live = true;
     const tv = `&tv=${encodeURIComponent(themeVersion)}`;
     setFrameSrc(null);
+    setReady(false);
     api.createProjectTicket(projectId).then(
       ({ launchUrl }) => {
         if (live) setFrameSrc(`${launchUrl}&edit&session${tv}`);
@@ -273,7 +277,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       await clearProjectCache(projectId);
       await loadMeta();
       setFrameKey((k) => k + 1);
-      setStatusNote(`Upgraded theme to ${currentThemeVersion}`);
+      setStatusNote(`The theme is now ${currentThemeVersion}`);
       if (offline) {
         const answer = await saveProjectOffline(projectId, config);
         if (!answer.ok) {
@@ -332,7 +336,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         }
       }
       setShowTransfer(false);
-      setStatusNote(`Copied slide (${transferred.copiedMedia.length} media, ${transferred.copiedFigures.length} figures, ${transferred.addedCitations.length} citations, ${transferred.addedMacros.length} macros)`);
+      setStatusNote('The slide was copied to the end of the talk');
     } catch (err) {
       setError(err instanceof HttpError && err.status === 412 ? 'The deck kept changing while the slide was copied. Try again.' : err instanceof Error ? err.message : 'Slide copy failed');
     } finally {
@@ -351,7 +355,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   }, [drawer, exportJobs, projectId]);
 
   const openExports = async () => {
-    setDrawer(drawer === 'exports' ? null : 'exports');
+    setDrawer('exports');
     try {
       const res = await api.listExports(projectId);
       setExportJobs(res.jobs);
@@ -396,9 +400,43 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const openGit = async () => {
-    const next = drawer === 'git' ? null : 'git';
-    setDrawer(next);
-    if (next === 'git') await loadGit();
+    setDrawer('git');
+    await loadGit();
+  };
+
+  const openFiles = async () => {
+    setDrawer('files');
+    await loadFiles();
+  };
+
+  const appState = () => ({
+    type: 'slides:app',
+    title: project?.title ?? '',
+    shown: [canEdit && 'slides', 'files', 'git', 'offline', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    checked: offline ? ['offline'] : [],
+  });
+  const tellDeck = () => {
+    if (project) iframeRef.current?.contentWindow?.postMessage(appState(), deckOrigin);
+  };
+  useEffect(() => {
+    if (ready) tellDeck();
+  }, [ready, project, offline, upgradeAvailable]);
+
+  const COMMANDS: Record<string, () => unknown> = {
+    slides: openTransfer,
+    files: openFiles,
+    git: openGit,
+    offline: toggleOffline,
+    theme: openUpgrade,
+    exports: openExports,
+  };
+  fromDeck.current = (data) => {
+    if (data.type === 'slides:ready') {
+      setReady(true);
+      tellDeck();
+    } else if (data.type === 'slides:back') onBack();
+    else if (data.type === 'slides:share') void openShare();
+    else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
   };
 
   const saveGitLink = async (e: FormEvent) => {
@@ -480,491 +518,373 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
+
+  const titlebar = (
+    <header className="titlebar">
+      <button type="button" className="back" onClick={onBack} title="Back to the talks">
+        Talks
+      </button>
+      {project && <strong>{project.title}</strong>}
+    </header>
+  );
+
   if (missing)
     return (
       <div className="workspace">
-        <header className="workspace-bar">
-          <button type="button" className="btn sm" onClick={onBack}>
-            Projects
-          </button>
-        </header>
-        <div className="empty-state" style={{ margin: 16 }}>
-          This project does not exist, or it is not shared with you.
-        </div>
+        {titlebar}
+        <p className="center muted">This project does not exist, or it is not shared with you.</p>
       </div>
     );
 
+  const closeDrawer = () => setDrawer(null);
+  const gitLinked = !!project?.githubRepo;
+
   return (
     <div className="workspace">
-      <header className="workspace-bar">
-        <button type="button" className="btn sm" onClick={onBack}>
-          Projects
-        </button>
-        <span className="workspace-title serif">{project?.title ?? 'Loading…'}</span>
-        {project && <span className="chip">{project.role}</span>}
-        {sizeWarning && <span className="chip warn">Large project</span>}
-        {statusNote && <span className="chip accent">{statusNote}</span>}
-        <div className="workspace-spacer" />
-        <button
-          type="button"
-          className="btn sm"
-          onClick={() => {
-            const next = drawer === 'files' ? null : 'files';
-            setDrawer(next);
-            if (next === 'files') void loadFiles();
-          }}
-        >
-          Files
-        </button>
-        {canEdit && (
-          <button type="button" className="btn sm" onClick={openTransfer}>
-            Copy slide
-          </button>
-        )}
-        <button type="button" className="btn sm" onClick={openExports}>
-          Export
-        </button>
-        <button type="button" className="btn sm" onClick={openGit}>
-          Git{gitInfo?.dirty ? ` (${gitInfo.files.length})` : ''}
-        </button>
-        {upgradeAvailable && canEdit && (
-          <button type="button" className="btn violet sm" onClick={openUpgrade}>
-            Upgrade theme
-          </button>
-        )}
-        <button type="button" className="btn sm" disabled={savingOffline} onClick={() => void toggleOffline()} title={offline ? 'Remove the offline copy of this project' : 'Keep this project in this browser for offline use'}>
-          {savingOffline ? 'Saving…' : offline ? 'Offline ready' : 'Save for offline'}
-        </button>
-        <button type="button" className="btn primary sm" onClick={openShare}>
-          Share
-        </button>
-      </header>
-
-      {error && (
-        <div className="error-line" style={{ margin: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>{error}</span>
-          <button type="button" className="btn ghost sm" onClick={() => setError('')}>
-            Dismiss
-          </button>
-        </div>
+      {!ready && titlebar}
+      {frameSrc ? (
+        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow="fullscreen; clipboard-read; clipboard-write" />
+      ) : (
+        <div className="frame" />
       )}
 
-      <div className="workspace-body">
-        {frameSrc ? (
-          <iframe
-            key={frameKey}
-            ref={iframeRef}
-            className="editor-frame"
-            src={frameSrc}
-            title={project?.title ?? 'Slides editor'}
-            allow="fullscreen; clipboard-read; clipboard-write"
-          />
-        ) : (
-          <div className="editor-frame" />
-        )}
+      {drawer === 'files' && (
+        <Dialog title="Files" wide onClose={closeDrawer}>
+          <div className="files">
+            <div className="tree" role="list">
+              {files.map((f) => (
+                <button type="button" role="listitem" key={f.path} aria-current={selectedFile === f.path} title={`${f.path}, ${Math.max(1, Math.round(f.size / 1024))} KB`} onClick={() => void openFile(f.path)}>
+                  {f.path}
+                </button>
+              ))}
+            </div>
+            <div className="stack">
+              {!selectedFile && <p className="muted">{sizeWarning ? 'The project is large. Remove media that the deck does not use.' : 'Choose a file to read or change it.'}</p>}
+              {selectedFile && fileIsText && (
+                <textarea
+                  className="code"
+                  aria-label={selectedFile}
+                  readOnly={!canEdit || fileLoading}
+                  value={fileText}
+                  onChange={(e) => {
+                    setFileText(e.target.value);
+                    setFileDirty(true);
+                  }}
+                />
+              )}
+              {selectedFile && !fileIsText && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(selectedFile) && <img src={api.rawFileUrl(projectId, selectedFile)} alt={selectedFile} />}
+              {selectedFile && canEdit && (
+                <div className="row">
+                  {selectedFile.includes('/') && (
+                    <button type="button" className="btn plain danger" onClick={() => void deleteFile(selectedFile)}>
+                      Delete
+                    </button>
+                  )}
+                  <span style={{ flex: 1 }} />
+                  {fileIsText && (
+                    <button type="button" className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} onClick={() => void saveFile()}>
+                      Save
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="end">
+            {canEdit && (
+              <label className="btn">
+                Upload…
+                <input type="file" hidden onChange={uploadFile} />
+              </label>
+            )}
+            <button type="button" className="btn" onClick={closeDrawer}>
+              Done
+            </button>
+          </div>
+        </Dialog>
+      )}
 
-        {drawer === 'files' && (
-          <aside className="drawer" aria-label="Project files">
-            <div className="drawer-head">
-              <h3>Project files</h3>
-              <div className="row">
-                {canEdit && (
-                  <label className="btn sm">
-                    Upload
-                    <input type="file" hidden onChange={uploadFile} />
-                  </label>
-                )}
-                <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>
-                  Close
+      {drawer === 'exports' && (
+        <Dialog title="Export on the server" onClose={closeDrawer}>
+          <p className="muted">The server builds the file, also for a phone or a browser that cannot.</p>
+          <Segmented label="Mode" value={exportMode} options={[['dark', 'Dark'], ['light', 'Light']]} onChange={setExportMode} />
+          <div className="list">
+            {(
+              [
+                ['pdf', 'PDF'],
+                ['pptx', 'PowerPoint'],
+                ['single', 'Single web page'],
+                ['zip', 'Talk folder'],
+              ] as const
+            ).map(([format, name]) => (
+              <div key={format}>
+                <span className="grow">{name}</span>
+                <button type="button" className="btn" onClick={() => void triggerExport(format)}>
+                  Export
                 </button>
               </div>
-            </div>
-            <div className="drawer-body">
-              <div className="stack">
-                {files.map((f) => (
-                  <div className={`file-row ${selectedFile === f.path ? 'selected' : ''}`} key={f.path}>
-                    <button type="button" className="file-name mono" onClick={() => void openFile(f.path)}>
-                      {f.path}
-                    </button>
-                    <span className="muted" style={{ fontSize: 11 }}>
-                      {Math.max(1, Math.round(f.size / 1024))} KB
-                    </span>
-                    {canEdit && f.path.includes('/') && (
-                      <button type="button" className="btn ghost sm" onClick={() => void deleteFile(f.path)}>
-                        ×
-                      </button>
+            ))}
+          </div>
+          {exportJobs.length > 0 && (
+            <>
+              <h4>Recent</h4>
+              <div className="list">
+                {exportJobs.map((job) => (
+                  <div key={job.id} className="stack" style={{ alignItems: 'stretch' }}>
+                    <div className="row">
+                      <span className="grow">
+                        {job.format.toUpperCase()}, {job.mode}
+                      </span>
+                      {job.status === 'done' ? (
+                        <a className="btn primary" href={`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(job.id)}/download`}>
+                          Download
+                        </a>
+                      ) : (
+                        <span className={job.status === 'failed' ? 'error' : 'muted'}>{job.status === 'failed' ? 'Failed' : job.status === 'queued' ? 'Waiting' : 'Building'}</span>
+                      )}
+                    </div>
+                    {job.status === 'running' && (
+                      <div className="progress">
+                        <div style={{ width: `${Math.round(job.progress)}%` }} />
+                      </div>
                     )}
+                    {job.error && <span className="error">{job.error}</span>}
                   </div>
                 ))}
               </div>
-              {selectedFile && fileIsText && (
-                <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                  <div className="row" style={{ justifyContent: 'space-between' }}>
-                    <strong className="mono">{selectedFile}</strong>
-                    {canEdit && (
-                      <button type="button" className="btn primary sm" disabled={!fileDirty || fileLoading || !fileVersion} onClick={saveFile}>
-                        Save
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    className="code-editor"
-                    readOnly={!canEdit || fileLoading}
-                    value={fileText}
-                    onChange={(e) => {
-                      setFileText(e.target.value);
-                      setFileDirty(true);
-                    }}
-                  />
-                </div>
-              )}
-              {selectedFile && !fileIsText && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(selectedFile) && (
-                <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                  <img
-                    src={api.rawFileUrl(projectId, selectedFile)}
-                    alt={selectedFile}
-                    style={{ maxWidth: '100%', borderRadius: 6, border: '1px solid var(--line)' }}
-                  />
-                </div>
-              )}
-            </div>
-          </aside>
-        )}
+            </>
+          )}
+          <div className="end">
+            <button type="button" className="btn" onClick={closeDrawer}>
+              Done
+            </button>
+          </div>
+        </Dialog>
+      )}
 
-        {drawer === 'exports' && (
-          <aside className="drawer" aria-label="Exports">
-            <div className="drawer-head">
-              <h3>Export</h3>
-              <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>
-                Close
+      {drawer === 'git' && (
+        <Dialog title="Git and GitHub" wide onClose={closeDrawer}>
+          <p className="muted">
+            On <span className="mono">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
+            {gitInfo?.dirty ? `, ${gitInfo.files.length} changed ${gitInfo.files.length === 1 ? 'file' : 'files'}` : ', nothing to commit'}
+            {gitInfo && gitInfo.ahead > 0 ? `, ${gitInfo.ahead} to push` : ''}
+            {gitInfo && gitInfo.behind > 0 ? `, ${gitInfo.behind} to pull` : ''}.
+          </p>
+          {gitFetchError && <p className="error">GitHub could not be reached: {gitFetchError}</p>}
+          {gitConflict && (
+            <p className="error">
+              The pull conflicted. Your slides were kept on the branch <span className="mono">{gitConflict.branch}</span>
+              {gitConflict.pushed ? ', which was pushed to GitHub.' : ', which is on this server only.'}
+            </p>
+          )}
+          {canEdit && (
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <input className="field" style={{ flex: '1 1 200px' }} value={gitMessage} onChange={(e) => setGitMessage(e.target.value)} placeholder="Commit message" aria-label="Commit message" />
+              <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitCommit(false)}>
+                Commit
               </button>
-            </div>
-            <div className="drawer-body">
-              <div className="row">
-                <span className="muted">Mode</span>
-                <button type="button" className={`btn sm ${exportMode === 'dark' ? 'primary' : ''}`} onClick={() => setExportMode('dark')}>
-                  Dark
-                </button>
-                <button type="button" className={`btn sm ${exportMode === 'light' ? 'primary' : ''}`} onClick={() => setExportMode('light')}>
-                  Light
-                </button>
-              </div>
-              <div className="stack">
-                <button type="button" className="btn" onClick={() => void triggerExport('pdf')}>
-                  Export PDF ({exportMode})
-                </button>
-                <button type="button" className="btn" onClick={() => void triggerExport('pptx')}>
-                  Export PowerPoint ({exportMode})
-                </button>
-                <button type="button" className="btn" onClick={() => void triggerExport('single')}>
-                  Export Single Web Page (.html)
-                </button>
-                <button type="button" className="btn" onClick={() => void triggerExport('zip')}>
-                  Export Talk Folder (.zip)
-                </button>
-              </div>
-              {exportJobs.length > 0 && (
-                <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                  <strong style={{ fontSize: 13 }}>Recent jobs</strong>
-                  {exportJobs.map((job) => (
-                    <div className="stack" key={job.id} style={{ padding: 8, border: '1px solid var(--line)', borderRadius: 7 }}>
-                      <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <span>
-                          {job.format.toUpperCase()} ({job.mode})
-                        </span>
-                        <span className={`chip ${job.status === 'failed' ? 'warn' : job.status === 'done' ? 'accent' : ''}`}>{job.status}</span>
-                      </div>
-                      {job.status === 'running' && (
-                        <div className="progress-track">
-                          <div className="progress-fill" style={{ width: `${Math.round(job.progress)}%` }} />
-                        </div>
-                      )}
-                      {job.message && <span className="muted" style={{ fontSize: 12 }}>{job.message}</span>}
-                      {job.error && <span style={{ color: 'var(--red)', fontSize: 12 }}>{job.error}</span>}
-                      {job.status === 'done' && (
-                        <a className="btn primary sm" href={`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(job.id)}/download`}>
-                          Download {job.fileName || job.format}
-                        </a>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </aside>
-        )}
-
-        {drawer === 'git' && (
-          <aside className="drawer" aria-label="Git sync">
-            <div className="drawer-head">
-              <h3>Git &amp; GitHub</h3>
-              <div className="row">
-                <button type="button" className="btn ghost sm" onClick={() => void loadGit(true)}>
-                  Refresh
-                </button>
-                <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>
-                  Close
-                </button>
-              </div>
-            </div>
-            <div className="drawer-body">
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <span className="chip">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
-                {gitFetchError ? (
-                  <span className="chip warn" title={gitFetchError}>
-                    Fetch failed
-                  </span>
-                ) : gitInfo?.dirty ? (
-                  <span className="chip warn">{gitInfo.files.length} changed</span>
-                ) : (
-                  <span className="chip accent">Clean</span>
-                )}
-                {gitInfo && gitInfo.ahead > 0 && <span className="chip">↑{gitInfo.ahead}</span>}
-                {gitInfo && gitInfo.behind > 0 && <span className="chip">↓{gitInfo.behind}</span>}
-              </div>
-
-              {gitFetchError && <div className="error-line">Could not fetch from GitHub: {gitFetchError}</div>}
-
-              {gitConflict && (
-                <div className="error-line">
-                  Remote pull conflicted. Local slides were preserved on branch <code className="mono">{gitConflict.branch}</code> with no conflict markers written into index.html.
-                  {gitConflict.pushed ? ' The branch was pushed to GitHub.' : ' The branch exists on this server only, since it could not be pushed.'}
-                </div>
-              )}
-
-              {canEdit && (
-                <div className="stack">
-                  <input
-                    className="field"
-                    value={gitMessage}
-                    onChange={(e) => setGitMessage(e.target.value)}
-                    placeholder="Commit message (optional)"
-                  />
-                  <div className="row" style={{ flexWrap: 'wrap' }}>
-                    <button type="button" className="btn primary sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitCommit(true)}>
-                      Commit &amp; Sync
-                    </button>
-                    <button type="button" className="btn sm" disabled={gitBusy} onClick={() => void runGitCommit(false)}>
-                      Commit
-                    </button>
-                    <button type="button" className="btn sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitPull()}>
-                      Pull
-                    </button>
-                    <button type="button" className="btn sm" disabled={gitBusy || !project?.githubRepo} onClick={() => void runGitPush()}>
-                      Push
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {gitInfo && gitInfo.files.length > 0 && (
-                <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                  <div className="row" style={{ justifyContent: 'space-between' }}>
-                    <strong style={{ fontSize: 13 }}>Changed files</strong>
-                    <button type="button" className="btn ghost sm" onClick={() => void toggleGitDiff()}>
-                      {gitShowDiff ? 'Hide diff' : 'View diff'}
-                    </button>
-                  </div>
-                  {gitInfo.files.map((f) => (
-                    <div className="row mono" key={f.path} style={{ fontSize: 12, justifyContent: 'space-between' }}>
-                      <span>{f.path}</span>
-                      <span className="chip">{f.status}</span>
-                    </div>
-                  ))}
-                  {gitShowDiff && (
-                    <pre className="code-editor" style={{ margin: 0, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                      {gitDiffText}
-                    </pre>
-                  )}
-                </div>
-              )}
-
-              {canManage && (
-                <form className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }} onSubmit={saveGitLink}>
-                  <strong style={{ fontSize: 13 }}>GitHub remote</strong>
-                  <input className="field mono" value={gitRepoInput} onChange={(e) => setGitRepoInput(e.target.value)} placeholder="owner/repo (optional)" />
-                  <div className="row">
-                    <input className="field mono" style={{ flex: 1 }} value={gitBranchInput} onChange={(e) => setGitBranchInput(e.target.value)} placeholder="main" />
-                    <select className="field" style={{ width: 120 }} value={gitAutoMinutes} onChange={(e) => setGitAutoMinutes(Number(e.target.value))}>
-                      <option value={0}>Auto: Off</option>
-                      <option value={5}>Every 5 min</option>
-                      <option value={15}>Every 15 min</option>
-                      <option value={30}>Every 30 min</option>
-                      <option value={60}>Every 60 min</option>
-                    </select>
-                  </div>
-                  <button type="submit" className="btn sm" disabled={gitBusy}>
-                    Save remote settings
+              {gitLinked && (
+                <>
+                  <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitPull()}>
+                    Pull
                   </button>
-                </form>
+                  <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitPush()}>
+                    Push
+                  </button>
+                  <button type="button" className="btn primary" disabled={gitBusy} onClick={() => void runGitCommit(true)}>
+                    Commit and sync
+                  </button>
+                </>
               )}
-
-              <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                <strong style={{ fontSize: 13 }}>Commit log</strong>
-                {gitCommits.length === 0 ? (
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    No git commits yet. Fine-grained edits stay in Version History.
-                  </span>
-                ) : (
-                  gitCommits.map((c) => (
-                    <div className="stack" key={c.hash} style={{ gap: 2, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
-                      <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <strong style={{ fontSize: 12 }}>{c.subject}</strong>
-                        <span className="mono muted" style={{ fontSize: 11 }}>
-                          {c.hash.slice(0, 7)}
-                        </span>
-                      </div>
-                      <span className="muted" style={{ fontSize: 11 }}>
-                        {c.authorName} · {new Date(c.date).toLocaleString()}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
             </div>
-          </aside>
-        )}
-      </div>
-
-      {showShare && (
-        <div className="modal-backdrop" onClick={() => setShowShare(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="serif">Share project</h2>
-            {canManage && (
-              <form className="row" onSubmit={inviteMember}>
-                <input className="field" style={{ flex: 1, minWidth: 140 }} value={inviteLogin} onChange={(e) => setInviteLogin(e.target.value)} placeholder="GitHub username" />
-                <select className="field" style={{ width: 110 }} value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}>
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button type="submit" className="btn primary">
-                  Invite
+          )}
+          {gitInfo && gitInfo.files.length > 0 && (
+            <>
+              <div className="row">
+                <h4 style={{ flex: 1 }}>Changes</h4>
+                <button type="button" className="btn plain" onClick={() => void toggleGitDiff()}>
+                  {gitShowDiff ? 'Hide diff' : 'Show diff'}
                 </button>
-              </form>
-            )}
-            <div className="stack">
-              {members.map((m) => (
-                <div className="row" key={m.userId} style={{ justifyContent: 'space-between' }}>
-                  <div>
-                    <strong>{m.name}</strong> <span className="muted">@{m.login}</span> <span className="chip">{m.role}</span>
-                    {m.status === 'pending' && <span className="chip violet">pending</span>}
+              </div>
+              <div className="list">
+                {gitInfo.files.map((f) => (
+                  <div key={f.path}>
+                    <span className="grow mono">{f.path}</span>
+                    <span className="muted">{f.status}</span>
                   </div>
-                  {canManage && m.role !== 'owner' && (
-                    <button type="button" className="btn danger sm" onClick={() => void revoke(m.userId)}>
-                      Revoke
-                    </button>
-                  )}
+                ))}
+              </div>
+              {gitShowDiff && <pre className="code">{gitDiffText}</pre>}
+            </>
+          )}
+          {canManage && (
+            <form className="stack" onSubmit={saveGitLink}>
+              <h4>GitHub repository</h4>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <input className="field mono" style={{ flex: '2 1 180px' }} value={gitRepoInput} onChange={(e) => setGitRepoInput(e.target.value)} placeholder="owner/repo" aria-label="Repository" />
+                <input className="field mono" style={{ flex: '1 1 90px' }} value={gitBranchInput} onChange={(e) => setGitBranchInput(e.target.value)} placeholder="main" aria-label="Branch" />
+                <select className="field" style={{ flex: '1 1 130px' }} value={gitAutoMinutes} onChange={(e) => setGitAutoMinutes(Number(e.target.value))} aria-label="Automatic backup">
+                  <option value={0}>No backups</option>
+                  <option value={5}>Back up every 5 min</option>
+                  <option value={15}>Back up every 15 min</option>
+                  <option value={30}>Back up every 30 min</option>
+                  <option value={60}>Back up every hour</option>
+                </select>
+                <button type="submit" className="btn" disabled={gitBusy}>
+                  Save
+                </button>
+              </div>
+            </form>
+          )}
+          <h4>History</h4>
+          {gitCommits.length === 0 ? (
+            <p className="muted">No commits yet. Every edit is kept in the version history of the editor.</p>
+          ) : (
+            <div className="list">
+              {gitCommits.map((c) => (
+                <div key={c.hash}>
+                  <span className="grow">{c.subject}</span>
+                  <span className="muted">
+                    {c.authorName}, {new Date(c.date).toLocaleDateString()}
+                  </span>
+                  <span className="mono muted">{c.hash.slice(0, 7)}</span>
                 </div>
               ))}
             </div>
-            {canManage && (
-              <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <div>
-                    <strong>Show link</strong>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      View and present only without signing in, without editing or commenting.
-                    </div>
-                  </div>
-                  <button type="button" className="btn sm" onClick={() => void toggleShowLink(!showLinkUrl)}>
-                    {showLinkUrl ? 'Disable' : 'Enable'}
+          )}
+          <div className="end">
+            <button type="button" className="btn plain" onClick={() => void loadGit(true)}>
+              Fetch
+            </button>
+            <button type="button" className="btn" onClick={closeDrawer}>
+              Done
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {showShare && (
+        <Dialog title="Share" onClose={() => setShowShare(false)}>
+          {canManage && (
+            <form className="row" onSubmit={inviteMember}>
+              <input className="field" value={inviteLogin} onChange={(e) => setInviteLogin(e.target.value)} placeholder="GitHub username" aria-label="GitHub username" />
+              <Segmented label="Role" value={inviteRole} options={[['editor', 'Editor'], ['viewer', 'Viewer']]} onChange={setInviteRole} />
+              <button type="submit" className="btn primary">
+                Invite
+              </button>
+            </form>
+          )}
+          <div className="list">
+            {members.map((m) => (
+              <div key={m.userId}>
+                <span className="grow">
+                  {m.name} <span className="muted">@{m.login}</span>
+                </span>
+                <span className="muted">{m.status === 'pending' ? 'Invited' : m.role[0]!.toUpperCase() + m.role.slice(1)}</span>
+                {canManage && m.role !== 'owner' && (
+                  <button type="button" className="btn plain danger" onClick={() => void revoke(m.userId)}>
+                    Remove
                   </button>
-                </div>
-                {showLinkUrl && (
-                  <div className="row">
-                    <input className="field mono" style={{ flex: 1 }} readOnly value={showLinkUrl} />
-                    <button type="button" className="btn sm" onClick={() => void copyText(showLinkUrl).catch((err: Error) => setError(err.message))}>
-                      Copy
-                    </button>
-                    <button type="button" className="btn sm" onClick={() => void toggleShowLink(true, true)}>
-                      Rotate
-                    </button>
-                  </div>
                 )}
               </div>
-            )}
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowShare(false)}>
-                Done
-              </button>
-            </div>
+            ))}
           </div>
-        </div>
+          {canManage && (
+            <>
+              <div className="row">
+                <div className="stack" style={{ flex: 1, gap: 2 }}>
+                  <h4 style={{ margin: 0 }}>Show link</h4>
+                  <span className="muted">Anyone with the link can watch the talk, without signing in.</span>
+                </div>
+                <button type="button" className="btn" onClick={() => void toggleShowLink(!showLinkUrl)}>
+                  {showLinkUrl ? 'Turn off' : 'Turn on'}
+                </button>
+              </div>
+              {showLinkUrl && (
+                <div className="row">
+                  <input className="field mono" readOnly value={showLinkUrl} aria-label="Show link" />
+                  <button type="button" className="btn" onClick={() => void copyText(showLinkUrl).catch((err: Error) => setError(err.message))}>
+                    Copy
+                  </button>
+                  <button type="button" className="btn plain" title="Replace the link, so the old one stops working" onClick={() => void toggleShowLink(true, true)}>
+                    Replace
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <div className="end">
+            <button type="button" className="btn" onClick={() => setShowShare(false)}>
+              Done
+            </button>
+          </div>
+        </Dialog>
       )}
 
       {showUpgrade && (
-        <div className="modal-backdrop" onClick={() => setShowUpgrade(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="serif">Upgrade theme to {currentThemeVersion}</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              A Version History snapshot is saved before upgrading, legacy classes from GLOSSARY.md are migrated, and tex.js is regenerated.
-            </p>
-            {upgradeHits.length ? (
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {upgradeHits.map((h) => (
-                  <li key={h.rule}>
-                    {h.rule} ({h.count})
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted" style={{ margin: 0 }}>
-                No legacy class migrations needed. Only the pinned theme version will update.
-              </p>
-            )}
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowUpgrade(false)}>
-                Cancel
-              </button>
-              <button type="button" className="btn primary" onClick={confirmUpgrade}>
-                Upgrade now
-              </button>
+        <Dialog title="Update theme" onClose={() => setShowUpgrade(false)}>
+          <p>
+            The talk moves to the theme {currentThemeVersion}. Its classes are renamed where the theme renamed them, and a version is kept in the history first.
+          </p>
+          {upgradeHits.length > 0 && (
+            <div className="list">
+              {upgradeHits.map((h) => (
+                <div key={h.rule}>
+                  <span className="grow mono">{h.rule}</span>
+                  <span className="muted">{h.count}</span>
+                </div>
+              ))}
             </div>
+          )}
+          <div className="end">
+            <button type="button" className="btn" onClick={() => setShowUpgrade(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn primary" onClick={() => void confirmUpgrade()}>
+              Update
+            </button>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {showTransfer && (
-        <div className="modal-backdrop" onClick={() => setShowTransfer(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="serif">Copy slide from another project</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              Referenced media, TikZ figures, CSV data files, BibTeX entries, and LaTeX macros transfer automatically.
-            </p>
-            {otherProjects.length === 0 ? (
-              <p className="muted">No other projects available.</p>
-            ) : (
-              <>
-                <select className="field" value={sourceProjectId} disabled={copying} onChange={(e) => void loadCopySourceSlides(e.target.value)}>
-                  {otherProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title}
-                    </option>
-                  ))}
-                </select>
-                <div className="stack" style={{ maxHeight: 280, overflowY: 'auto' }}>
-                  {slidesLoading && <p className="muted">Loading slides…</p>}
-                  {sourceSlides.map((s) => (
-                    <div className="row" key={s.index} style={{ justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--line)' }}>
-                      <span>
-                        {s.index + 1}. {s.heading}
-                      </span>
-                      <button type="button" className="btn primary sm" disabled={slidesLoading || copying} onClick={() => void copySlideIntoDeck(s.html)}>
-                        {copying ? 'Copying…' : 'Copy slide'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowTransfer(false)}>
-                Close
-              </button>
-            </div>
+        <Dialog title="Copy a slide from another talk" onClose={() => setShowTransfer(false)}>
+          {otherProjects.length === 0 ? (
+            <p className="muted">There is no other talk to copy from.</p>
+          ) : (
+            <>
+              <select className="field" value={sourceProjectId} disabled={copying} onChange={(e) => void loadCopySourceSlides(e.target.value)} aria-label="Talk">
+                {otherProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+              <div className="list" style={{ maxHeight: 300, overflowY: 'auto' }}>
+                {slidesLoading && <p className="muted">Loading…</p>}
+                {sourceSlides.map((sl) => (
+                  <div key={sl.index}>
+                    <span className="grow">
+                      {sl.index + 1}. {sl.heading}
+                    </span>
+                    <button type="button" className="btn" disabled={slidesLoading || copying} onClick={() => void copySlideIntoDeck(sl.html)}>
+                      Copy
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <p className="muted">Its media, figures, citations, and macros are copied with it.</p>
+            </>
+          )}
+          <div className="end">
+            <button type="button" className="btn" onClick={() => setShowTransfer(false)}>
+              Done
+            </button>
           </div>
-        </div>
+        </Dialog>
       )}
+
+      {error ? <Toast text={error} error onDone={() => setError('')} /> : statusNote ? <Toast text={statusNote} onDone={() => setStatusNote('')} /> : null}
     </div>
   );
 }

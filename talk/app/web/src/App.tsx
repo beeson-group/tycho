@@ -3,19 +3,22 @@ import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api
 import { AdminView } from './components/AdminView.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
+import { SECTION_PATHS, type Section } from './components/Shell.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 import { bindAccountCache, clearAccountCaches } from './offline.ts';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('beeson-slides-account') : null;
 
-type Route = { name: 'dashboard' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
+type Route = { name: 'dashboard'; section: 'all' | 'mine' | 'shared' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 
 function parseRoute(pathname: string): Route {
   if (pathname === '/admin') return { name: 'admin' };
+  if (pathname === '/yours') return { name: 'dashboard', section: 'mine' };
+  if (pathname === '/shared') return { name: 'dashboard', section: 'shared' };
   if (pathname === '/login') return { name: 'login' };
   const m = /^\/project\/([^/]+)/.exec(pathname);
   if (m) return { name: 'project', id: decodeURIComponent(m[1]) };
-  return { name: 'dashboard' };
+  return { name: 'dashboard', section: 'all' };
 }
 
 export function App() {
@@ -24,12 +27,6 @@ export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [mode, setMode] = useState<'dark' | 'light'>(() => (localStorage.getItem('beeson-app-mode') === 'light' ? 'light' : 'dark'));
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = mode;
-    localStorage.setItem('beeson-app-mode', mode);
-  }, [mode]);
 
   useEffect(() => {
     const onPop = () => setRoute(parseRoute(window.location.pathname));
@@ -83,24 +80,24 @@ export function App() {
     setRoute(parseRoute(path));
   };
 
+  const go = (section: Section) => navigate(SECTION_PATHS[section]);
+
   if (offline && (user === undefined || !config)) {
     return (
-      <div className="login-wrap">
+      <main className="center">
         <div className="stack" style={{ alignItems: 'center' }}>
-          <p className="muted">Beeson Slides cannot reach the server. Signing in needs the network.</p>
+          <p className="muted">The server cannot be reached. Signing in needs the network.</p>
           <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>
             Try again
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
   if (user === undefined || !config) {
     return (
-      <div className="login-wrap">
-        <p className="muted">Loading Beeson Slides…</p>
-      </div>
+      <main className="center" aria-busy="true" />
     );
   }
 
@@ -109,7 +106,7 @@ export function App() {
     return (
       <LoginView
         config={config}
-        initialInvite={params.get('invite') ?? ''}
+        invite={params.get('invite')?.trim() ?? ''}
         initialError={params.get('error') ?? ''}
         onSignedIn={(signedIn) => {
           setUser(signedIn);
@@ -120,7 +117,7 @@ export function App() {
   }
 
   if (route.name === 'admin' && user.role === 'admin') {
-    return <AdminView onBack={() => navigate('/')} onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)} />;
+    return <AdminView user={user} onGo={go} onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)} onLogout={signOut} />;
   }
 
   if (route.name === 'project') {
@@ -131,10 +128,9 @@ export function App() {
     <DashboardView
       user={user}
       config={config}
-      mode={mode}
-      onToggleMode={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}
+      section={route.name === 'dashboard' ? route.section : 'all'}
+      onGo={go}
       onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)}
-      onOpenAdmin={() => navigate('/admin')}
       onLogout={signOut}
     />
   );

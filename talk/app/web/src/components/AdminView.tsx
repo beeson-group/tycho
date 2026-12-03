@@ -1,12 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, copyText, type Project, type User } from '../api.ts';
+import { Shell, type Section } from './Shell.tsx';
+import { Toast } from './ui.tsx';
 
 type Props = {
-  onBack: () => void;
+  user: User;
+  onGo: (section: Section) => void;
   onOpenProject: (id: string) => void;
+  onLogout: () => void;
 };
 
-export function AdminView({ onBack, onOpenProject }: Props) {
+export function AdminView({ user, onGo, onOpenProject, onLogout }: Props) {
   const [users, setUsers] = useState<User[]>([]);
   const [projects, setProjects] = useState<(Project & { ownerName: string; ownerLogin: string })[]>([]);
   const [allowlist, setAllowlist] = useState<{ id: string; login: string; note?: string }[]>([]);
@@ -26,7 +30,7 @@ export function AdminView({ onBack, onOpenProject }: Props) {
       setAllowlist(a.allowlist);
       setInvites(i.invites);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Admin load failed');
+      setError(err instanceof Error ? err.message : 'The lab could not be loaded');
     }
   };
 
@@ -79,29 +83,17 @@ export function AdminView({ onBack, onOpenProject }: Props) {
   const activeUsers = users.filter((u) => u.status === 'active');
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand-mark">
-          <button type="button" className="btn sm" onClick={onBack}>
-            Back
-          </button>
-          <h1 className="serif">Lab administration</h1>
-        </div>
-      </header>
-
-      {error && <div className="error-line" style={{ marginBottom: 16 }}>{error}</div>}
-
-      <section className="section-block">
-        <h2 className="serif">All lab projects ({projects.length})</h2>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table">
+    <Shell user={user} section="admin" onGo={onGo} onLogout={onLogout}>
+      <section>
+        <h2>Talks</h2>
+        <div className="table">
+          <table>
             <thead>
               <tr>
-                <th>Project</th>
+                <th>Title</th>
                 <th>Owner</th>
                 <th>Theme</th>
-                <th>Reassign owner</th>
-                <th>Action</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -109,11 +101,7 @@ export function AdminView({ onBack, onOpenProject }: Props) {
                 <tr key={p.id}>
                   <td>{p.title}</td>
                   <td>
-                    {p.ownerName} <span className="muted">(@{p.ownerLogin})</span>
-                  </td>
-                  <td className="mono">{p.themeVersion}</td>
-                  <td>
-                    <select className="field" value={p.ownerId} onChange={(e) => void reassign(p.id, e.target.value)}>
+                    <select className="field" value={p.ownerId} onChange={(e) => void reassign(p.id, e.target.value)} aria-label={`Owner of ${p.title}`}>
                       {activeUsers.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.name} (@{u.login})
@@ -121,8 +109,9 @@ export function AdminView({ onBack, onOpenProject }: Props) {
                       ))}
                     </select>
                   </td>
+                  <td className="mono">{p.themeVersion}</td>
                   <td>
-                    <button type="button" className="btn sm" onClick={() => onOpenProject(p.id)}>
+                    <button type="button" className="btn plain" onClick={() => onOpenProject(p.id)}>
                       Open
                     </button>
                   </td>
@@ -133,17 +122,16 @@ export function AdminView({ onBack, onOpenProject }: Props) {
         </div>
       </section>
 
-      <section className="section-block">
-        <h2 className="serif">Members ({users.length})</h2>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table">
+      <section>
+        <h2>Members</h2>
+        <div className="table">
+          <table>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Login</th>
                 <th>Role</th>
-                <th>Status</th>
-                <th>Account</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -151,13 +139,10 @@ export function AdminView({ onBack, onOpenProject }: Props) {
                 <tr key={u.id}>
                   <td>{u.name}</td>
                   <td className="mono">@{u.login}</td>
-                  <td>{u.role}</td>
+                  <td>{u.role === 'admin' ? 'Admin' : 'Member'}</td>
                   <td>
-                    <span className={`chip ${u.status === 'disabled' ? 'warn' : ''}`}>{u.status}</span>
-                  </td>
-                  <td>
-                    <button type="button" className="btn sm" onClick={() => void toggleStatus(u)}>
-                      {u.status === 'active' ? 'Disable' : 'Re-enable'}
+                    <button type="button" className={`btn plain${u.status === 'active' ? ' danger' : ''}`} onClick={() => void toggleStatus(u)}>
+                      {u.status === 'active' ? 'Disable' : 'Enable'}
                     </button>
                   </td>
                 </tr>
@@ -167,63 +152,85 @@ export function AdminView({ onBack, onOpenProject }: Props) {
         </div>
       </section>
 
-      <section className="section-block">
-        <h2 className="serif">GitHub allowlist</h2>
-        <form className="row" onSubmit={addAllow} style={{ marginBottom: 12 }}>
-          <input className="field" style={{ flex: 1, minWidth: 160 }} value={allowLogin} onChange={(e) => setAllowLogin(e.target.value)} placeholder="GitHub username" />
-          <input className="field" style={{ flex: 1, minWidth: 160 }} value={allowNote} onChange={(e) => setAllowNote(e.target.value)} placeholder="Note (optional)" />
-          <button type="submit" className="btn primary">
+      <section>
+        <h2>GitHub logins outside the organization</h2>
+        <form className="row" onSubmit={addAllow}>
+          <input className="field" value={allowLogin} onChange={(e) => setAllowLogin(e.target.value)} placeholder="Username" aria-label="GitHub username" />
+          <input className="field" value={allowNote} onChange={(e) => setAllowNote(e.target.value)} placeholder="Note" aria-label="Note" />
+          <button type="submit" className="btn">
             Add
           </button>
         </form>
-        <div className="stack">
-          {allowlist.map((a) => (
-            <div className="row" key={a.id} style={{ justifyContent: 'space-between' }}>
-              <div>
-                <strong className="mono">@{a.login}</strong> {a.note && <span className="muted">· {a.note}</span>}
-              </div>
-              <button type="button" className="btn danger sm" onClick={() => void api.adminRemoveAllowlist(a.id).then(load, (err: Error) => setError(err.message || 'Could not remove the login'))}>
-                Remove
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="section-block">
-        <h2 className="serif">Invite links</h2>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <label className="row">
-            <span className="muted">Max uses</span>
-            <input className="field" type="number" min={1} max={50} style={{ width: 80 }} value={inviteUses} onChange={(e) => setInviteUses(Number(e.target.value) || 1)} />
-          </label>
-          <button type="button" className="btn primary" onClick={makeInvite}>
-            Create invite link
-          </button>
-        </div>
-        {lastInviteUrl && (
-          <div className="row" style={{ marginBottom: 12 }}>
-            <input className="field mono" style={{ flex: 1 }} readOnly value={lastInviteUrl} />
-            <button type="button" className="btn sm" onClick={() => void copyText(lastInviteUrl).catch((err: Error) => setError(err.message))}>
-              Copy link
-            </button>
+        {allowlist.length > 0 && (
+          <div className="table">
+            <table>
+              <tbody>
+                {allowlist.map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono">@{a.login}</td>
+                    <td className="muted">{a.note}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button type="button" className="btn plain danger" onClick={() => void api.adminRemoveAllowlist(a.id).then(load, (err: Error) => setError(err.message || 'The login could not be removed'))}>
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-        <div className="stack">
-          {invites.map((i) => (
-            <div className="row" key={i.id} style={{ justifyContent: 'space-between' }}>
-              <div className="mono">
-                {i.token.slice(0, 10)}… ({i.usedCount}/{i.maxUses}) {i.revoked && <span className="chip warn">revoked</span>}
-              </div>
-              {!i.revoked && (
-                <button type="button" className="btn danger sm" onClick={() => void api.adminRevokeInvite(i.id).then(load, (err: Error) => setError(err.message || 'Could not revoke the invite'))}>
-                  Revoke
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
       </section>
-    </div>
+
+      <section>
+        <h2>Invite links</h2>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void makeInvite();
+          }}
+        >
+          <input className="field" type="number" min={1} max={50} style={{ flex: '0 0 72px' }} value={inviteUses} onChange={(e) => setInviteUses(Number(e.target.value) || 1)} aria-label="Uses" />
+          <span className="muted">uses</span>
+          <button type="submit" className="btn">
+            Create link
+          </button>
+        </form>
+        {lastInviteUrl && (
+          <form className="row" onSubmit={(e) => e.preventDefault()}>
+            <input className="field mono" readOnly value={lastInviteUrl} aria-label="Invite link" />
+            <button type="button" className="btn" onClick={() => void copyText(lastInviteUrl).catch((err: Error) => setError(err.message))}>
+              Copy
+            </button>
+          </form>
+        )}
+        {invites.length > 0 && (
+          <div className="table">
+            <table>
+              <tbody>
+                {invites.map((i) => (
+                  <tr key={i.id}>
+                    <td className="mono">{i.token.slice(0, 10)}…</td>
+                    <td className="muted">
+                      {i.revoked ? 'Revoked' : `${i.usedCount} of ${i.maxUses} used`}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {!i.revoked && (
+                        <button type="button" className="btn plain danger" onClick={() => void api.adminRevokeInvite(i.id).then(load, (err: Error) => setError(err.message || 'The invite could not be revoked'))}>
+                          Revoke
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {error && <Toast text={error} error onDone={() => setError('')} />}
+    </Shell>
   );
 }

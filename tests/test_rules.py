@@ -7,7 +7,7 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = ROOT / "spec" / "tycho-scene.md"
+RULES = ROOT / "docs" / "format.md"
 CORPUS = ROOT / "spec" / "conformance"
 PREFIX = re.compile(r"\^?([a-z][a-z0-9-]*): ")
 CITATION = re.compile(r"\brules? ((?:`[a-z][a-z0-9-]*`(?:,? and |,? or |, )?)+)")
@@ -16,7 +16,7 @@ FSTRING_MIDDLE = getattr(tokenize, "FSTRING_MIDDLE", None)
 
 
 def defined() -> set[str]:
-    return set(re.findall(r"^\s*- `([a-z][a-z0-9-]*)`\.", SPEC.read_text(encoding="utf-8"), flags=re.MULTILINE))
+    return set(re.findall(r"^\s*- `([a-z][a-z0-9-]*)`\.", RULES.read_text(encoding="utf-8"), flags=re.MULTILINE))
 
 
 def _opening(tokens: list[tokenize.TokenInfo], i: int) -> str | None:
@@ -54,10 +54,10 @@ def cited() -> dict[str, str]:
     return out
 
 
-def test_every_cited_rule_is_defined_in_the_spec():
+def test_every_cited_rule_is_defined_in_the_format_page():
     names = defined()
     missing = {name: where for name, where in cited().items() if name not in names}
-    assert not missing, f"rules cited but not defined in {SPEC.relative_to(ROOT)}: {missing}"
+    assert not missing, f"rules cited but not defined in {RULES.relative_to(ROOT)}: {missing}"
 
 
 def test_the_scan_finds_the_rules_of_messages_docstrings_and_rejections():

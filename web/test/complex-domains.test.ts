@@ -180,6 +180,154 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     }
   });
 
+  it('maps the plane to itself at alpha = 0 and to exp(sT) at alpha = 1', () => {
+    for (const [u, v, period] of [
+      [-1.5, 2.0, 0.8],
+      [0.5, -3.1, 1.3],
+      [0.0, 0.0, 2.0],
+    ] as const) {
+      const [x0, y0] = conformalExp(u, v, 0, period);
+      expect(Math.abs(x0 - u)).toBeLessThanOrEqual(1e-12);
+      expect(Math.abs(y0 - v)).toBeLessThanOrEqual(1e-12);
+      const [x1, y1] = conformalExp(u, v, 1, period);
+      const r = Math.exp(u * period);
+      const [zx, zy] = [r * Math.cos(v * period), r * Math.sin(v * period)];
+      expect(Math.abs(x1 - zx)).toBeLessThanOrEqual(1e-12 + 1e-12 * Math.abs(zx));
+      expect(Math.abs(y1 - zy)).toBeLessThanOrEqual(1e-12 + 1e-12 * Math.abs(zy));
+    }
+  });
+
+  it('matches the HLT table of Z-transforms for each pole pattern of an impulse-invariant transform', () => {
+    type C = [number, number];
+    const re = (x: number): C => [x, 0];
+    const sub = (a: C, b: C): C => [a[0] - b[0], a[1] - b[1]];
+    const mul = (...xs: C[]): C => xs.reduce((a, b) => cMul(a, b), re(1));
+    const cosT = (a: number, t: number) => re(Math.cos(a * t));
+    const table: [string, C[], C[], number, number, (z: C, t: number) => C][] = [
+      ['exp(-at)', [[-0.8, 0]], [], 1.0, 0.7, (z, t) => cDiv(z, sub(z, re(Math.exp(-0.8 * t))))],
+      ['u(t)', [[0, 0]], [], 1.0, 0.9, (z) => cDiv(z, sub(z, re(1)))],
+      [
+        't',
+        [
+          [0, 0],
+          [0, 0],
+        ],
+        [],
+        1.0,
+        0.8,
+        (z, t) => cDiv(mul(re(t), z), mul(sub(z, re(1)), sub(z, re(1)))),
+      ],
+      [
+        't^2/2',
+        [
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+        [],
+        1.0,
+        0.6,
+        (z, t) => cDiv(mul(re(t * t), z, cAdd(z, re(1))), mul(re(2), sub(z, re(1)), sub(z, re(1)), sub(z, re(1)))),
+      ],
+      [
+        'cos(at)',
+        [
+          [0, 1.4],
+          [0, -1.4],
+        ],
+        [[0, 0]],
+        1.0,
+        0.5,
+        (z, t) => cDiv(mul(z, sub(z, cosT(1.4, t))), cAdd(sub(mul(z, z), mul(re(2), cosT(1.4, t), z)), re(1))),
+      ],
+      [
+        'sin(at)',
+        [
+          [0, 1.4],
+          [0, -1.4],
+        ],
+        [],
+        1.4,
+        0.5,
+        (z, t) => cDiv(mul(z, re(Math.sin(1.4 * t))), cAdd(sub(mul(z, z), mul(re(2), cosT(1.4, t), z)), re(1))),
+      ],
+      [
+        'e^(-at)sin(bt)',
+        [
+          [-0.5, 1.8],
+          [-0.5, -1.8],
+        ],
+        [],
+        1.8,
+        0.65,
+        (z, t) =>
+          cDiv(mul(re(Math.exp(-0.5 * t) * Math.sin(1.8 * t)), z), cAdd(sub(mul(z, z), mul(re(2 * Math.exp(-0.5 * t)), cosT(1.8, t), z)), re(Math.exp(-t)))),
+      ],
+      [
+        'e^(-at)cos(bt)',
+        [
+          [-0.5, 1.8],
+          [-0.5, -1.8],
+        ],
+        [[-0.5, 0]],
+        1.0,
+        0.65,
+        (z, t) =>
+          cDiv(
+            mul(z, sub(z, re(Math.exp(-0.5 * t) * Math.cos(1.8 * t)))),
+            cAdd(sub(mul(z, z), mul(re(2 * Math.exp(-0.5 * t)), cosT(1.8, t), z)), re(Math.exp(-t))),
+          ),
+      ],
+    ];
+    for (const [name, poles, zeros, gain, period, exact] of table) {
+      const res = impulseInvariantZ(poles, zeros, gain, period);
+      for (const z of [
+        [1.3, 0.7],
+        [-0.8, 1.4],
+        [0.4, -0.9],
+      ] as C[]) {
+        let num: C = [0, 0];
+        for (let i = res.z_num.length - 1; i >= 0; i--) num = cAdd(cMul(num, z), res.z_num[i]!);
+        const den = mul(...res.z_poles.map((p) => sub(z, p)));
+        const got = cDiv(num, den);
+        const want = exact(z, period);
+        expect(Math.hypot(got[0] - want[0], got[1] - want[1]), `${name} at z = ${z}`).toBeLessThan(1e-10);
+        const mag = Math.hypot(want[0], want[1]);
+        expect(Math.abs(evalRationalZ(res.z_poles, res.z_num, z[0], z[1]) - mag), `${name} at z = ${z}`).toBeLessThanOrEqual(1e-10 * mag);
+      }
+    }
+  });
+
+  it('refuses a companion realization without a pole or of an improper function, and samples the continuous and the discrete response of a damped pair', () => {
+    expect(() => companionSystem([], [], 1)).toThrow(/at least one pole/);
+    expect(() => companionSystem([cpx(-1)], [cpx(0), cpx(-2)], 1)).toThrow(/proper rational/);
+    const r = evalTimeResponse(
+      [
+        [-0.5, 1.8],
+        [-0.5, -1.8],
+      ],
+      [],
+      1.8,
+      0.5,
+      4,
+      41,
+    );
+    expect(r.t).toHaveLength(41);
+    r.t.forEach((t, i) => expect(Math.abs(r.f[i]! - Math.exp(-0.5 * t) * Math.sin(1.8 * t))).toBeLessThanOrEqual(1e-10));
+    expect(r.tk.length).toBeGreaterThan(0);
+    r.tk.forEach((t, i) => expect(Math.abs(r.fk[i]! - Math.exp(-0.5 * t) * Math.sin(1.8 * t))).toBeLessThanOrEqual(1e-10));
+  });
+
+  it('has no value of the truncated zeta where its bound overflows or exceeds 1e12, at 400 terms', () => {
+    for (const [u, v] of [
+      [-800, 0],
+      [-2000, 0],
+      [-150, 3],
+      [-100, 3],
+    ] as const)
+      expect(zeta(u, v, 400), `s = ${u} + ${v}j`).toBeNull();
+  });
+
   it('validates 0.6 rules including action controls and roc_status', () => {
     const { scene, data } = minimalScene06();
     expect(() => validate(scene, data)).not.toThrow();

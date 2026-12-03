@@ -1,6 +1,5 @@
 __version__ = "0.4.1"
 
-from ._evaluate import EvaluationError, evaluate
 from .container import Container, ContainerWriter
 from .html import build_embed, build_html, write_html
 from .scene import (
@@ -53,7 +52,6 @@ from .scene import (
 __all__ = [
     "Container",
     "ContainerWriter",
-    "EvaluationError",
     "Scene",
     "SceneError",
     "TrajectorySet",
@@ -75,7 +73,6 @@ __all__ = [
     "clock_time",
     "clock_value",
     "entry",
-    "evaluate",
     "evenly_spaced",
     "fade",
     "follow",

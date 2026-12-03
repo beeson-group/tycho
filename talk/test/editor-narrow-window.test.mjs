@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, contrast, drag, GROUND, INK, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, saveAndReopen, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Slide Only, Customize Toolbar, and Find scopes', () => {
@@ -1288,4 +1288,39 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
   }
+});
+
+describe('the editor on a phone', () => {
+  let browser;
+  before(async () => {
+    browser = await launch();
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  const layout = (page) => page.evaluate(`(() => {
+    const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const shown = (s) => getComputedStyle(document.querySelector(s)).display !== 'none';
+    return { format: window.BeesonEditor.state('shell.format').checked, inspector: shown('.beeson-edit-inspector') ? box('.beeson-edit-inspector') : null, slide: box('.reveal .slides'), scale: Reveal.getScale(), width: innerWidth };
+  })()`);
+
+  test('on a phone, the slide is drawn at the width of the screen, and the Format pane opens below it only when asked (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, page: { width: 390, height: 844, mobile: true, scale: 2 } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const start = await layout(page);
+    assert.equal(start.format, false, 'the Format pane is open from the start');
+    assert.equal(start.inspector, null, 'the inspector is drawn from the start');
+    assert.ok(start.slide.width > 0.85 * start.width, `the slide is ${Math.round(start.slide.width)} px wide on a screen of ${start.width} px`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.waitFor(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().height > 100`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const open = await layout(page);
+    assert.ok(open.inspector, 'Format does not draw the inspector');
+    assert.ok(open.inspector.width >= open.width - 1, `the inspector is ${Math.round(open.inspector.width)} px wide on a screen of ${open.width} px`);
+    assert.ok(open.inspector.top >= open.slide.bottom - 1, `the inspector at ${Math.round(open.inspector.top)} px is not below the slide, which ends at ${Math.round(open.slide.bottom)} px`);
+    assert.ok(open.slide.width > 0.85 * open.width, `the slide is ${Math.round(open.slide.width)} px wide beside an open inspector, on a screen of ${open.width} px`);
+    assert.deepEqual(page.errors, []);
+  });
 });

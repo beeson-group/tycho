@@ -171,8 +171,9 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
   await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
   const items = await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
-  for (const label of ['Copy Slide From…', 'Files…', 'Git and GitHub…', 'Keep Offline']) assert.ok(items.includes(label), `${label} in ${items}`);
+  for (const label of ['Copy Slide From…', 'Files…', 'Git and GitHub…']) assert.ok(items.includes(label), `${label} in ${items}`);
   assert.equal(items.includes('Update Theme…'), false);
+  assert.equal(items.includes('Keep Offline'), false);
   await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files…').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Files')`, 5000);
   await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -185,6 +186,28 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
 
   await inDeck(`document.querySelector('.beeson-session-back').click()`);
   await page.waitFor(`location.pathname === '/' && !!document.querySelector('.browser')`, 5000);
+  await page.waitFor(`!!document.querySelector('.tile .more')`, 5000);
+  await page.evaluate(`document.querySelector('.tile .more').click()`);
+  await page.waitFor(`!!document.querySelector('.menu [role^=menuitem]')`, 5000);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.menu [role^=menuitem]')].some((b) => b.textContent === 'Keep offline')`), false);
+});
+
+test('Keep Offline in the File menu says when the talk is saved for offline use', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Carried' }) }).then((r) => r.json()).then((d) => d.project.id)`);
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const inDeck = await deckFrame(page, new URL(running.url).origin);
+  await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])')`), 'the Share button of the deck to appear');
+  const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
+  await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
+  await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Keep Offline').click()`);
+  await page.waitFor(`!!document.querySelector('.toast') && !document.querySelector('.toast').textContent.startsWith('Saving')`, 60_000);
+  assert.equal(await page.evaluate(`document.querySelector('.toast')?.textContent`), 'Carried is kept offline');
 });
 
 test('the sign-in page shows lab members only the GitHub sign-in, and the invitation only to people with an invite link', { timeout: 120_000 }, async (t) => {
@@ -234,6 +257,7 @@ test('no view scrolls sideways at a phone width, and the actions on a talk are k
   await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
   assert.equal(await page.evaluate(WIDE), false);
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.tile button, .tile a')].some((b) => b.getClientRects().length && b.textContent.trim() === 'Delete')`), false);
+  await page.waitFor(`!!document.querySelector('.tile .more')`, 5000);
   await page.evaluate(`document.querySelector('.tile .more').click()`);
   await page.waitFor(`!!${ITEM('Delete…')}`, 5000);
   await page.goto(`${running.url}/admin`);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, copyText, type AppConfig, type PendingInvite, type Project, type User } from '../api.ts';
-import { getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
+import { getOfflineProjectIds, offlineUnavailable, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 import { Shell, type Section } from './Shell.tsx';
 import { ago, Dialog, Menu, Segmented, Toast, useMenu } from './ui.tsx';
 
@@ -177,7 +177,9 @@ export function DashboardView({ user, config, section, onGo, onOpenProject, onLo
     { label: 'Open', onSelect: () => onOpenProject(p.id) },
     { label: 'Present', onSelect: () => void window.open(`/p/${encodeURIComponent(p.id)}/index.html`, '_blank', 'noopener') },
     null,
-    { label: savingOffline === p.id ? 'Saving…' : 'Keep offline', checked: offlineIds.has(p.id), disabled: savingOffline !== null, onSelect: () => void toggleOffline(p) },
+    ...(offlineIds.has(p.id) || !offlineUnavailable(config)
+      ? [{ label: savingOffline === p.id ? 'Saving…' : 'Keep offline', checked: offlineIds.has(p.id), disabled: savingOffline !== null, onSelect: () => void toggleOffline(p) }]
+      : []),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
     ...(p.role === 'owner' || p.role === 'admin' ? [null, { label: 'Delete…', onSelect: () => void remove(p) }] : []),
   ];

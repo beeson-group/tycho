@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
-import { clearProjectCache, getOfflineProjectIds, removeProjectOffline, saveProjectOffline } from '../offline.ts';
+import { clearProjectCache, getOfflineProjectIds, offlineUnavailable, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 import { Dialog, Segmented, Toast } from './ui.tsx';
 
 type Props = {
@@ -375,10 +375,14 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const toggleOffline = async () => {
+    if (savingOffline) return;
     setSavingOffline(true);
+    const title = project?.title ?? 'The talk';
+    if (!offline) setStatusNote(`Saving ${title} for offline use…`);
     try {
       const answer = offline ? await removeProjectOffline(projectId) : await saveProjectOffline(projectId, config);
       if (!answer.ok) setError(answer.error ?? 'The project could not be saved for offline use');
+      else setStatusNote(offline ? `${title} is no longer kept offline` : `${title} is kept offline`);
     } finally {
       setOffline(getOfflineProjectIds().has(projectId));
       setSavingOffline(false);
@@ -412,7 +416,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', 'git', 'offline', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', 'git', (offline || !offlineUnavailable(config)) && 'offline', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
     checked: offline ? ['offline'] : [],
   });
   const tellDeck = () => {

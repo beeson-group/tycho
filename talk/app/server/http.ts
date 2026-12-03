@@ -3,6 +3,7 @@ import { lstat, open, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
+import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
@@ -682,7 +683,7 @@ export async function startAppServer(
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
         const theme = resolveTheme(config, project.themeVersion);
-        const files = await themeFiles(theme.overlays);
+        const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
           return;

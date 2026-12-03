@@ -11,7 +11,8 @@ const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
 const SYNC_DIRS = new Set(['figures', 'media']);
 const THEME_DIRS = new Set(['theme', 'brand']);
 const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
-const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', 'REFERENCE.md']);
+const TEX_STYLE = 'styles/beeson-tikz.sty';
+const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', 'REFERENCE.md', TEX_STYLE]);
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const MERGE_MAX_EDITS = 4000;
@@ -30,7 +31,7 @@ const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdi
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
 const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
 const MODES = new Set(['dark', 'light']);
-const GITIGNORE_ENTRIES = ['.slides-sync/', 'theme/', 'brand/', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
+const GITIGNORE_ENTRIES = ['.slides-sync/', 'theme/', 'brand/', TEX_STYLE, '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
 
 class HttpError extends Error {
   constructor(status, message, data) {
@@ -927,7 +928,7 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
   const theme = await apiJson(origin, token, themeOf);
   for (const rel of theme.files ?? []) {
     const parts = plainSegments(rel);
-    if (!THEME_DIRS.has(parts[0]) || parts.length < 2 || parts.some((p) => p.startsWith('.'))) throw new Error(`refusing the theme path ${JSON.stringify(rel)}`);
+    if (rel !== TEX_STYLE && (!THEME_DIRS.has(parts[0]) || parts.length < 2 || parts.some((p) => p.startsWith('.')))) throw new Error(`refusing the theme path ${JSON.stringify(rel)}`);
     const { bytes } = await apiRaw(origin, token, `${themeOf}/${encodePath(rel)}`);
     writeContained(root, rel, bytes);
   }

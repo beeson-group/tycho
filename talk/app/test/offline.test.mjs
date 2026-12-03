@@ -84,18 +84,20 @@ test('the branch of offline edits is named after the last word of the display na
   assert.equal(offlineBranchName({ name: '王', login: 'wang' }), 'wang/offline');
 });
 
-test('slides open writes the theme and the brand of the pinned version, which sync and git leave out', async () => {
+test('slides open writes the theme, the brand, and the TikZ style of the pinned version, which sync and git leave out', async () => {
   const { project, dir } = await makeProject(false);
-  for (const rel of ['theme/beeson.css', 'theme/edit.mjs', 'theme/vendor/reveal/reveal.js', ...readdirSync(join(REPO_ROOT, 'brand')).filter((n) => !n.startsWith('.')).map((n) => `brand/${n}`)]) {
+  for (const rel of ['theme/beeson.css', 'theme/edit.mjs', 'theme/vendor/reveal/reveal.js', 'styles/beeson-tikz.sty', ...readdirSync(join(REPO_ROOT, 'brand')).filter((n) => !n.startsWith('.')).map((n) => `brand/${n}`)]) {
     assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(REPO_ROOT, rel))), rel);
   }
   assert.equal(readFileSync(join(dir, 'tex.js'), 'utf8'), readFileSync(join(srv.pool.projectDir(project.id), 'tex.js'), 'utf8'));
   const ignored = readFileSync(join(dir, '.gitignore'), 'utf8').split('\n');
-  assert.ok(ignored.includes('theme/') && ignored.includes('brand/'));
+  assert.ok(ignored.includes('theme/') && ignored.includes('brand/') && ignored.includes('styles/beeson-tikz.sty'));
   writeFileSync(join(dir, 'theme', 'beeson.css'), 'changed');
+  writeFileSync(join(dir, 'styles', 'beeson-tikz.sty'), 'changed');
   const synced = await syncProjectCommand(dir, env);
   assert.deepEqual([synced.uploaded, synced.conflicts], [[], []]);
   assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'theme')), false);
+  assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'styles')), false);
 });
 
 test('slides open writes every file that a commit of the project holds, and the Files drawer lists the same files', async () => {

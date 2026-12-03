@@ -37,7 +37,7 @@ export PATH="$TINYTEX_BIN:$PATH"
   amsfonts \
   mathtools \
   xcolor \
-  lmodern \
+  lm \
   cm-super \
   collection-fontsrecommended
 

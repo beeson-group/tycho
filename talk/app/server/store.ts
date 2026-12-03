@@ -152,6 +152,7 @@ export interface AppStore {
     patch: { title?: string; themeVersion?: string; sizeBytes?: number },
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
+  touchProject(projectId: string): Promise<void>;
   listScheduledBackups(): Promise<ScheduledBackup[]>;
   scheduledBackup(projectId: string): Promise<ScheduledBackup | null>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
@@ -471,6 +472,13 @@ export class FileStore implements AppStore {
     project.githubRepo = binding.repo || undefined;
     project.githubBranch = binding.branch || undefined;
     project.autoBackupMinutes = binding.repo ? Math.floor(binding.minutes) : 0;
+    project.updatedAt = Date.now();
+    this.save();
+  }
+
+  async touchProject(projectId: string): Promise<void> {
+    const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
+    if (!project) return;
     project.updatedAt = Date.now();
     this.save();
   }
@@ -819,6 +827,10 @@ export class ConvexStore implements AppStore {
 
   async setGitBinding(projectId: string, binding: GitBinding): Promise<void> {
     await this.m('projects:setGitBinding', { secret: this.secret, projectId, repo: binding.repo ?? '', branch: binding.branch, minutes: binding.minutes });
+  }
+
+  async touchProject(projectId: string): Promise<void> {
+    await this.m('projects:touchProject', { secret: this.secret, projectId });
   }
 
   listScheduledBackups(): Promise<ScheduledBackup[]> {

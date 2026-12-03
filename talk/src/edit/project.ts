@@ -6,6 +6,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { classesOf, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
@@ -133,7 +134,7 @@ export function cleanStem(raw: string, fallback: string): string {
 
 export function readProjectMeta(root: string): ProjectMeta | null {
   try {
-    const raw = JSON.parse(readOwnFile(join(root, 'project.json')));
+    const raw = JSON.parse(readOwnFile(join(realpathSync.native(root), 'project.json')));
     if (!raw || typeof raw !== 'object') return null;
     const kind: ProjectKind = raw.kind === 'poster' ? 'poster' : 'talk';
     const themeVersion = typeof raw.themeVersion === 'string' && raw.themeVersion.trim() ? raw.themeVersion.trim() : '';
@@ -176,6 +177,29 @@ function isLink(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function withoutNotes(html: string): string {
+  const tokens = tokenize(html);
+  let out = '';
+  let from = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const open = tokens[i];
+    if (open.type !== 'start' || open.name !== 'aside' || !classesOf(open).includes('notes')) continue;
+    let depth = 0;
+    let end = html.length;
+    for (; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token.type === 'start' && token.name === 'aside') depth++;
+      else if (token.type === 'end' && token.name === 'aside' && --depth === 0) {
+        end = token.end;
+        break;
+      }
+    }
+    out += html.slice(from, open.start);
+    from = end;
+  }
+  return out + html.slice(from);
 }
 
 export function shownToShowLink(segments: string[]): boolean {
@@ -734,12 +758,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const query = new URLSearchParams(request.query);
         const since = query.get('since') ?? '';
         const media = mediaWatcher.snapshot();
+        const text = caller.role === 'show' ? withoutNotes(authority.text) : authority.text;
         if (since && since === authority.version) {
-          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: authority.text } : {}) });
+          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: text } : {}) });
         }
         const at = since && query.has('base') && caller.role !== 'show' ? authority.reach(since) : null;
         const base = at === null ? null : authority.textAt(at);
-        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text: authority.text, ...(base === null ? {} : { base }) });
+        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text, ...(base === null ? {} : { base }) });
       }
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
@@ -838,6 +863,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (managed && caller?.role === 'show' && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
       return error(403, 'this show link is view only');
     }
+    if (managed && caller?.role === 'show') html = withoutNotes(html);
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
     if (names.has('version') || names.has('aside')) {
       if (names.has('edit') || names.has('session')) return error(400, 'a version is shown without edit and session');

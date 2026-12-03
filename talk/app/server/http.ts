@@ -1,8 +1,9 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { lstat, open, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
+import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
@@ -40,10 +41,10 @@ import {
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitLog, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
-import { listThemeVersions, previewThemeMigration, themeVersionOf, upgradeProjectTheme } from './themes.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { WarmVerifier } from './verify.ts';
 
@@ -54,6 +55,9 @@ export type RunningAppServer = {
   deckServer: Server | null;
   deckPort: number | null;
   deckOrigin: string | null;
+  showServer: Server | null;
+  showPort: number | null;
+  showOrigin: string | null;
   store: AppStore;
   pool: ProjectPool;
   exportsQueue: ExportQueue;
@@ -64,7 +68,8 @@ export type RunningAppServer = {
 
 const JSON_MAX = 16 * 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
-const PROJECT_COOKIE_TTL_MS = 12 * 60 * 60 * 1000;
+const PROJECT_COOKIE_TTL_MS = 60 * 60 * 1000;
+type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
 const RAW_CSP = "default-src 'none'; sandbox";
@@ -226,6 +231,7 @@ export async function startAppServer(
   let publicUrl = config.publicUrl;
   let dashboardOrigin = '';
   let deckOrigin: string | null = null;
+  let showOrigin: string | null = null;
 
   const ticketFor = (access: ProjectAccess, sid: string, purpose: TicketPurpose, ttl: number) =>
     mintProjectTicket(ticketSecret, { uid: access.user.id, pid: access.project.id, sid, purpose, exp: Date.now() + ttl });
@@ -310,6 +316,13 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
   pool.onEvict((projectId) => verifier.evictProject(projectId));
+  const touched = new Map<string, number>();
+  pool.onEdit((projectId) => {
+    const now = Date.now();
+    if (now - (touched.get(projectId) ?? 0) < 60_000) return;
+    touched.set(projectId, now);
+    store.touchProject(projectId).catch((e) => log(`could not record the edit of ${projectId}: ${(e as Error).message}`));
+  });
   gitAutoBackup.start();
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -336,6 +349,7 @@ export async function startAppServer(
         currentThemeVersion: config.currentThemeVersion,
         availableThemeVersions: listThemeVersions(config),
         deckOrigin,
+        showOrigin: showOrigin ?? deckOrigin,
         limits: {
           idleEvictMs: config.idleEvictMs,
           exportConcurrency: config.exportConcurrency,
@@ -609,11 +623,11 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         const enabled = body.enabled !== false;
         const rotate = body.rotate === true;
-        const token = rotate || (!project.showLinkToken && enabled) ? randomBytes(18).toString('base64url') : undefined;
+        const token = rotate || (enabled && !(project.showLinkEnabled && project.showLinkToken)) ? randomBytes(18).toString('base64url') : undefined;
         const result = await store.setShowLink(auth.tokenHash, project.id, enabled, token);
         writeJson(res, 200, {
           ...result,
-          url: result.showLinkEnabled && result.showLinkToken ? `${deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
+          url: result.showLinkEnabled && result.showLinkToken ? `${showOrigin ?? deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
         });
         return;
       }
@@ -663,7 +677,38 @@ export async function startAppServer(
       if (sub === 'files' && method === 'GET') {
         const files = await listProjectFiles(dir);
         const sizeBytes = await projectSizeBytes(dir);
-        writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes });
+        const git = project.githubRepo ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
+        writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
+        return;
+      }
+
+      if (sub === 'tex.js' && method === 'GET') {
+        const file = join(dir, 'tex.js');
+        const bytes = (await lstat(file).catch(() => null))?.isFile() ? await readFile(file) : null;
+        if (!bytes) {
+          writeJson(res, 404, { error: 'file not found' });
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' });
+        res.end(bytes);
+        return;
+      }
+
+      if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
+        const theme = resolveTheme(config, project.themeVersion);
+        const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
+        if (sub === 'theme') {
+          writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
+          return;
+        }
+        const full = files.get(sub.slice('theme/'.length).split('/').map(decodeURIComponent).join('/'));
+        if (!full) {
+          writeJson(res, 404, { error: 'file not found' });
+          return;
+        }
+        const bytes = await readFile(full);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' });
+        res.end(bytes);
         return;
       }
 
@@ -1056,6 +1101,33 @@ export async function startAppServer(
         return;
       }
 
+      if (sub === 'git/offline-branch' && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const body = JSON.parse((await readBody(req, config.uploadMaxBytes)).toString('utf8') || '{}');
+        const files = (Array.isArray(body?.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
+        const members = await membersOf();
+        await withGit(canEdit, async ({ project: current }, session) => {
+          if (!current.githubRepo) throw new GitError('the project is not linked to a GitHub repository', 400);
+          const made = await gitOfflineBranch(dir, config, {
+            repo: current.githubRepo,
+            linkedBranch: current.githubBranch || 'main',
+            branch: String(body?.branch ?? ''),
+            start: String(body?.start ?? ''),
+            files,
+            authorName: auth.user.name || auth.user.login,
+            authorEmail: userGitEmail(auth.user),
+            primaryUserId: auth.user.id,
+            members,
+            session,
+          });
+          writeJson(res, 200, { repo: current.githubRepo, ...made });
+        });
+        return;
+      }
+
       if (sub === 'check' && method === 'POST') {
         const body = await readJsonBody(req);
         const slides = Array.isArray(body.slides) ? body.slides.map(Number).filter((n) => Number.isInteger(n) && n >= 1) : undefined;
@@ -1367,10 +1439,15 @@ export async function startAppServer(
     return { ...headers, 'Content-Security-Policy': SHARED_ORIGIN_CSP };
   }
 
-  async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, deck: boolean): Promise<void> {
-    if (!deck && deckOrigin) {
-      res.writeHead(302, { Location: `${deckOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
+  async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, face: Face): Promise<void> {
+    const home = showOrigin ?? deckOrigin;
+    if (face === 'dashboard' && home) {
+      res.writeHead(302, { Location: `${home}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
       res.end();
+      return;
+    }
+    if (face === 'deck' && showOrigin) {
+      await sendResponse(req, res, error(404, 'show links are served from their own origin'));
       return;
     }
     const showToken = decodeURIComponent(match[1]);
@@ -1396,7 +1473,7 @@ export async function startAppServer(
     }, true, true);
   }
 
-  async function onRequest(req: IncomingMessage, res: ServerResponse, deck: boolean): Promise<void> {
+  async function onRequest(req: IncomingMessage, res: ServerResponse, face: Face): Promise<void> {
     if (closing) {
       writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
       return;
@@ -1404,7 +1481,7 @@ export async function startAppServer(
     const url = new URL(req.url ?? '/', 'http://localhost');
     const pathname = url.pathname;
 
-    if (!deck && pathname.startsWith('/api/')) {
+    if (face === 'dashboard' && pathname.startsWith('/api/')) {
       try {
         await handleApi(req, res, url);
       } catch (e) {
@@ -1414,10 +1491,10 @@ export async function startAppServer(
       return;
     }
 
-    const projectRoute = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
+    const projectRoute = face === 'show' ? null : /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
     if (projectRoute) {
       try {
-        await serveProjectRoute(req, res, url, projectRoute, deck);
+        await serveProjectRoute(req, res, url, projectRoute, face === 'deck');
       } catch (e) {
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
@@ -1428,7 +1505,7 @@ export async function startAppServer(
     const showRoute = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
     if (showRoute) {
       try {
-        await serveShowRoute(req, res, url, showRoute, deck);
+        await serveShowRoute(req, res, url, showRoute, face);
       } catch (e) {
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
@@ -1436,14 +1513,14 @@ export async function startAppServer(
       return;
     }
 
-    if (!deck && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
+    if (face === 'dashboard' && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
 
     writeJson(res, 404, { error: 'not found' });
   }
 
-  const listen = async (port: number, deck: boolean): Promise<{ server: Server; port: number }> => {
+  const listen = async (port: number, face: Face): Promise<{ server: Server; port: number }> => {
     const server = createServer((req, res) => {
-      void onRequest(req, res, deck).catch((e) => {
+      void onRequest(req, res, face).catch((e) => {
         log(`request failed: ${(e as Error).message}`);
         if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
         else res.destroy();
@@ -1461,14 +1538,16 @@ export async function startAppServer(
     return { server, port: (server.address() as { port: number }).port };
   };
 
-  const main = await listen(config.port, false);
+  const main = await listen(config.port, 'dashboard');
   const url = `http://${config.host}:${main.port}`;
   if (config.port === 0 && /:0$/.test(publicUrl)) publicUrl = url;
   dashboardOrigin = new URL(publicUrl).origin;
-  const deckListener = config.deckPort === null ? null : await listen(config.deckPort, true);
+  const deckListener = config.deckPort === null ? null : await listen(config.deckPort, 'deck');
   if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
   else log('decks are served from the origin of the dashboard; set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN to isolate them on their own origin');
-  const servers = [main.server, ...(deckListener ? [deckListener.server] : [])];
+  const showListener = config.showPort === null ? null : await listen(config.showPort, 'show');
+  if (showListener) showOrigin = config.showOrigin ?? `http://${config.host}:${showListener.port}`;
+  const servers = [main, deckListener, showListener].flatMap((listener) => (listener ? [listener.server] : []));
 
   return {
     server: main.server,
@@ -1477,6 +1556,9 @@ export async function startAppServer(
     deckServer: deckListener?.server ?? null,
     deckPort: deckListener?.port ?? null,
     deckOrigin,
+    showServer: showListener?.server ?? null,
+    showPort: showListener?.port ?? null,
+    showOrigin,
     store,
     pool,
     exportsQueue,

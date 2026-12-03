@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
-import { clearProjectCache, getOfflineProjectIds, offlineUnavailable, removeProjectOffline, saveProjectOffline } from '../offline.ts';
 import { Dialog, Segmented, Toast } from './ui.tsx';
 
 type Props = {
@@ -46,7 +45,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const slidesRequest = useRef(0);
   const deckOrigin = new URL(config.deckOrigin ?? window.location.origin).origin;
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const [savingOffline, setSavingOffline] = useState(false);
   const [fileVersion, setFileVersion] = useState('');
   const [fileLoading, setFileLoading] = useState(false);
   const [slidesLoading, setSlidesLoading] = useState(false);
@@ -55,7 +53,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [upgradeAvailable, setUpgradeAvailable] = useState(false);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [sizeWarning, setSizeWarning] = useState(false);
-  const [offline, setOffline] = useState(() => getOfflineProjectIds().has(projectId));
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -103,7 +100,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setUpgradeAvailable(res.upgradeAvailable);
       setCurrentThemeVersion(res.currentThemeVersion);
       setSizeWarning(res.sizeWarning);
-      setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.deckOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
+      setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.showOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
       else setError(err instanceof Error ? err.message : 'Could not open project');
@@ -274,17 +271,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       await api.runUpgrade(projectId, currentThemeVersion);
       setShowUpgrade(false);
       setFrameSrc(null);
-      await clearProjectCache(projectId);
       await loadMeta();
       setFrameKey((k) => k + 1);
       setStatusNote(`The theme is now ${currentThemeVersion}`);
-      if (offline) {
-        const answer = await saveProjectOffline(projectId, config);
-        if (!answer.ok) {
-          setOffline(getOfflineProjectIds().has(projectId));
-          setError(answer.error ?? 'The upgraded project could not be saved for offline use');
-        }
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Theme upgrade failed');
     }
@@ -374,21 +363,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
-  const toggleOffline = async () => {
-    if (savingOffline) return;
-    setSavingOffline(true);
-    const title = project?.title ?? 'The talk';
-    if (!offline) setStatusNote(`Saving ${title} for offline use…`);
-    try {
-      const answer = offline ? await removeProjectOffline(projectId) : await saveProjectOffline(projectId, config);
-      if (!answer.ok) setError(answer.error ?? 'The project could not be saved for offline use');
-      else setStatusNote(offline ? `${title} is no longer kept offline` : `${title} is kept offline`);
-    } finally {
-      setOffline(getOfflineProjectIds().has(projectId));
-      setSavingOffline(false);
-    }
-  };
-
   const loadGit = async (fetch = false) => {
     try {
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch), api.gitLog(projectId)]);
@@ -416,21 +390,19 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', 'git', (offline || !offlineUnavailable(config)) && 'offline', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
-    checked: offline ? ['offline'] : [],
+    shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
   });
   const tellDeck = () => {
     if (project) iframeRef.current?.contentWindow?.postMessage(appState(), deckOrigin);
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, offline, upgradeAvailable]);
+  }, [ready, project, upgradeAvailable]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
     files: openFiles,
     git: openGit,
-    offline: toggleOffline,
     theme: openUpgrade,
     exports: openExports,
   };

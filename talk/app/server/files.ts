@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
+import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { servedSegment } from '../../src/edit/http.ts';
 import type { ProjectKind, ProjectSession } from '../../src/edit/project.ts';
 import { diff } from '../../src/session/patch.ts';
@@ -16,11 +17,8 @@ export type ProjectFileEntry = {
 
 type Failure = { ok: false; status: number; error: string };
 
-const EDITABLE_ROOT = new Set(['index.html', 'preamble.tex', 'references.bib']);
-const EDITABLE_DIRS = new Set(['figures', 'media']);
 const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.txt', '.json', '.svg', '.sty', '.cls', '.md']);
 const RESERVED = new Set(['.session', '.git', '.slides-sync']);
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const FILE_CLIENT = 'file-tree';
 let nextFileSeq = 1;
 
@@ -97,7 +95,7 @@ export function assertSafeProjectPath(
 }
 
 async function writeNoFollow(full: string, bytes: Buffer | string): Promise<void> {
-  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
+  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NO_FOLLOW, 0o644);
   try {
     await handle.writeFile(bytes);
   } finally {
@@ -107,7 +105,7 @@ async function writeNoFollow(full: string, bytes: Buffer | string): Promise<void
 
 export function writeSafeProjectFileSync(root: string, relPath: string, text: string, options: { allowMeta?: boolean } = {}): void {
   const { full } = assertSafeProjectPath(root, relPath, { allowCreate: true, ...options });
-  const fd = openSync(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
+  const fd = openSync(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NO_FOLLOW, 0o644);
   try {
     writeFileSync(fd, text, 'utf8');
   } finally {
@@ -255,7 +253,7 @@ export function duplicateProjectFolder(
 }
 
 function readSourceDeck(sourceDir: string): Buffer {
-  const fd = openSync(join(sourceDir, 'index.html'), constants.O_RDONLY | NOFOLLOW);
+  const fd = openSync(join(sourceDir, 'index.html'), constants.O_RDONLY | NO_FOLLOW);
   try {
     return readFileSync(fd);
   } finally {
@@ -263,13 +261,10 @@ function readSourceDeck(sourceDir: string): Buffer {
   }
 }
 
-function editablePath(relPath: string): string | null {
+export function editablePath(relPath: string): string | null {
   const rel = normalizeRelPath(relPath);
-  if (!rel) return null;
-  const parts = rel.split('/');
-  if (!parts.every(servedSegment)) return null;
-  if (parts.length === 1) return EDITABLE_ROOT.has(parts[0]) ? rel : null;
-  return EDITABLE_DIRS.has(parts[0]) ? rel : null;
+  if (!rel || rel === 'project.json') return null;
+  return rel.split('/').every(servedSegment) ? rel : null;
 }
 
 function kindOf(relPath: string): ProjectFileEntry['kind'] {
@@ -288,7 +283,7 @@ export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]
     const entries = await readdir(join(realRoot, ...rel), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!servedSegment(entry.name) || entry.isSymbolicLink()) continue;
-      if (rel.length === 0 && !EDITABLE_ROOT.has(entry.name) && !EDITABLE_DIRS.has(entry.name)) continue;
+      if (rel.length === 0 && entry.name === 'project.json') continue;
       const next = [...rel, entry.name];
       const info = await lstat(join(realRoot, ...next)).catch(() => null);
       if (!info || info.isSymbolicLink()) continue;
@@ -338,7 +333,7 @@ export async function readProjectFile(root: string, relPath: string, maxBytes = 
   const found = await statProjectFile(root, relPath);
   if (!found) return null;
   if (found.size > maxBytes) throw new ProjectPathError(413, 'the file is too large to be read here, download it with raw=1');
-  const handle = await open(found.full, constants.O_RDONLY | NOFOLLOW);
+  const handle = await open(found.full, constants.O_RDONLY | NO_FOLLOW);
   try {
     const info = await handle.stat();
     if (!info.isFile()) return null;
@@ -349,7 +344,7 @@ export async function readProjectFile(root: string, relPath: string, maxBytes = 
   }
 }
 
-export const readOnlyNoFollow = constants.O_RDONLY | NOFOLLOW;
+export const readOnlyNoFollow = constants.O_RDONLY | NO_FOLLOW;
 
 async function creatable(root: string, rel: string): Promise<string> {
   const first = assertSafeProjectPath(root, rel, { allowCreate: true });

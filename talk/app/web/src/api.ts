@@ -59,6 +59,7 @@ export type AppConfig = {
   currentThemeVersion: string;
   availableThemeVersions: string[];
   deckOrigin: string | null;
+  showOrigin: string | null;
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;

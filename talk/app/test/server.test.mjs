@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { blankDeckHtml, projectFolder, writeProjectFile } from '../server/files.ts';
+import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import { revokeInvite } from '../convex/admin.ts';
@@ -233,6 +234,14 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   const showOffAsset = await jsonReq(base, `/s/${showToken}/theme/beeson.css`);
   assert.deepEqual([showOffAsset.status, showOffAsset.data.error], [404, 'show link not found']);
 
+  const showAgain = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.notEqual(showAgain.data.showLinkToken, showToken);
+  assert.equal((await jsonReq(base, `/s/${showToken}/index.html`)).status, 404);
+  assert.equal((await jsonReq(base, `/s/${showAgain.data.showLinkToken}/index.html`)).status, 200);
+  const showStill = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.equal(showStill.data.showLinkToken, showAgain.data.showLinkToken);
+  await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: false } });
+
   const allAdmin = await jsonReq(base, '/api/admin/projects', { cookie: ryneCookie });
   assert.equal(allAdmin.status, 200);
   assert.equal(allAdmin.data.projects.length, 2);
@@ -364,6 +373,7 @@ test('a deck origin of its own takes a one-time ticket, never the dashboard cook
   assert.match(projectCookie, /HttpOnly/);
   assert.match(projectCookie, /SameSite=Lax/);
   assert.match(projectCookie, new RegExp(`Path=${path}(;|$)`));
+  assert.match(projectCookie, /Max-Age=3600(;|$)/);
   assert.equal((await jsonReq(deck, `${location.pathname}${location.search}`)).status, 401);
 
   const deckCookie = projectCookie.split(';')[0];
@@ -696,6 +706,73 @@ test('a project cookie is bound to the dashboard session that launched it, and a
   const unused = await ticketOf(admin.cookie);
   await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: admin.cookie });
   assert.equal((await land(deck, unused)).landed.status, 403);
+});
+
+test('show links are served from an origin of their own, without the speaker notes, and the deck origin refuses them', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0, showPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const show = running.showOrigin;
+  assert.ok(show && show !== deck && show !== base);
+  assert.equal((await jsonReq(base, '/api/config')).data.showOrigin, show);
+
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Public' } })).data.project;
+  const path = `/p/${project.id}`;
+  const html = '<!doctype html>\n<html><body><div class="reveal"><div class="slides">\n<section><h2>Public</h2><aside class="notes">Answer to Q2</aside></section>\n</div></div></body></html>\n';
+  assert.equal((await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html)).status, 200);
+
+  const link = await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
+  const token = link.data.showLinkToken;
+  assert.equal(link.data.url, `${show}/s/${token}/`);
+  const shown = await jsonReq(show, `/s/${token}/index.html`);
+  assert.equal(shown.status, 200);
+  const withoutLiveShow = (page) => page.replace(/<script defer src="\.session\/live-show\.js"[^>]*><\/script>\n/, '');
+  assert.equal(withoutLiveShow(shown.data), html.replace('<aside class="notes">Answer to Q2</aside>', ''));
+  const { cookie } = await land(deck, (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl);
+  assert.equal(withoutLiveShow((await jsonReq(deck, `${path}/index.html`, { cookie })).data), html);
+
+  const fromDashboard = await jsonReq(base, `/s/${token}/index.html`);
+  assert.equal(fromDashboard.status, 302);
+  assert.equal(fromDashboard.headers.get('location'), `${show}/s/${token}/index.html`);
+  assert.equal((await jsonReq(deck, `/s/${token}/index.html`)).status, 404);
+  assert.equal((await jsonReq(show, `${path}/index.html`, { cookie })).status, 404);
+  assert.equal((await jsonReq(show, '/api/config')).status, 404);
+  assert.equal((await jsonReq(show, '/')).status, 404);
+});
+
+test('a show link loads its live script when the path of the repository holds a link', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(REPO_ROOT, join(dir, 'repo'), 'junction');
+  const { running } = await bootServer(t, { repoRoot: join(dir, 'repo') });
+  const owner = await signIn(running.url, 'claudio');
+  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Linked' } })).data.project;
+  const token = (await jsonReq(running.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
+  assert.equal((await jsonReq(running.url, `/s/${token}/.session/live-show.js`)).status, 200);
+});
+
+test('an origin for show links needs its port, and differs from the dashboard and the decks', () => {
+  const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false, publicUrl: 'https://slides.example.org:8443', deckPort: 9000, deckOrigin: 'https://slides.example.org:10000' };
+  assert.deepEqual([loadConfig({}, base).showPort, loadConfig({}, base).showOrigin], [null, null]);
+  assert.throws(() => loadConfig({ SLIDES_SHOW_ORIGIN: 'https://slides.example.org' }, base), /SLIDES_SHOW_ORIGIN needs SLIDES_SHOW_PORT/);
+  for (const taken of ['https://slides.example.org:8443/', 'https://slides.example.org:10000']) {
+    assert.throws(() => loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: taken }, base), /SLIDES_SHOW_ORIGIN must differ from the origins of SLIDES_PUBLIC_URL and SLIDES_DECK_ORIGIN/);
+  }
+  const config = loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: 'https://slides.example.org/' }, base);
+  assert.deepEqual([config.showPort, config.showOrigin], [9001, 'https://slides.example.org']);
+});
+
+test('a file of a project is not opened through a linked parent folder on macOS', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'real'));
+  writeFileSync(join(dir, 'real', 'index.html'), 'deck');
+  symlinkSync(join(dir, 'real'), join(dir, 'linked'), 'junction');
+  await (await open(join(dir, 'real', 'index.html'), readOnlyNoFollow)).close();
+  const linked = open(join(dir, 'linked', 'index.html'), readOnlyNoFollow);
+  if (process.platform === 'darwin') await assert.rejects(linked, { code: 'ELOOP' });
+  else await (await linked).close();
 });
 
 test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {
@@ -1272,4 +1349,31 @@ test('rapid consecutive saves of index.html over HTTP all land in order', async 
   await running.pool.evict(project.id);
   const disk = readFileSync(join(running.pool.projectDir(project.id), 'index.html'), 'utf8');
   assert.equal(disk, session.authority.text);
+});
+
+test('an edit in the editor moves the update time of the project on the dashboard, at most once a minute', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Touched' } })).data.project;
+  const updated = async () => (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id).updatedAt;
+  const before = await updated();
+  let writes = 0;
+  const touch = running.store.touchProject.bind(running.store);
+  running.store.touchProject = (id) => (writes++, touch(id));
+  await new Promise((done) => setTimeout(done, 5));
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  const edit = (text) => {
+    const at = session.authority.text.indexOf('</h1>');
+    session.authority.enter([{ start: at, end: at, text }], 'test');
+  };
+  edit(' once');
+  await new Promise((done) => setTimeout(done, 20));
+  const first = await updated();
+  assert.ok(first > before, `${first} > ${before}`);
+  await new Promise((done) => setTimeout(done, 5));
+  edit(' twice');
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(await updated(), first);
+  assert.equal(writes, 1);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import fs, { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
+import fs, { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { Socket } from 'node:net';
@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Authority, Disk, start } from '../theme/edit.mjs';
+import { appendOwnFile, readOwnFile } from '../src/edit/disk.ts';
 import { DECK, post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -43,6 +44,21 @@ function insert(authority, what, text, author = 'Ann') {
   assert.ok(at >= 0, `${what} is not in the text`);
   return authority.enter([{ start: at, end: at, text }], author);
 }
+
+test('a file of the session is neither read nor appended to through a linked parent folder on macOS', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'real'));
+  writeFileSync(join(dir, 'real', 'history.jsonl'), 'a\n');
+  symlinkSync(join(dir, 'real'), join(dir, 'linked'), 'junction');
+  appendOwnFile(join(dir, 'real', 'history.jsonl'), 'b\n');
+  assert.equal(readOwnFile(join(dir, 'real', 'history.jsonl')), 'a\nb\n');
+  const linked = join(dir, 'linked', 'history.jsonl');
+  if (process.platform === 'darwin') {
+    assert.throws(() => readOwnFile(linked), { code: 'ELOOP' });
+    assert.throws(() => appendOwnFile(linked, 'c\n'), { code: 'ELOOP' });
+  } else assert.equal(readOwnFile(linked), 'a\nb\n');
+});
 
 test('a backward jump of the wall clock does not hold back the writes while typing goes on', { timeout: 60_000 }, async (t) => {
   const now = Date.now;

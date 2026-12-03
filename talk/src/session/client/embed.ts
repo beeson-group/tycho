@@ -12,25 +12,24 @@ const CSS = `
 .beeson-edit-titlebar.narrow .lead button.beeson-session-back .name { display: none; }
 `;
 
-type Item = { id: string; label: string; order: number; group?: string; submenu?: string; checks?: boolean };
+type Item = { id: string; label: string; order: number; group?: string; submenu?: string };
 
 const ITEMS: Item[] = [
   { id: 'slides', label: 'Copy Slide From…', order: 37 },
   { id: 'files', label: 'Files…', order: 37.1 },
   { id: 'git', label: 'Git and GitHub…', order: 37.2 },
-  { id: 'offline', label: 'Keep Offline', order: 37.3, checks: true },
   { id: 'theme', label: 'Update Theme…', order: 37.4 },
   { id: 'exports', label: 'On the Server…', order: 45, group: 'server', submenu: 'Export To' },
 ];
 
-type State = { title: string; shown: Set<string>; checked: Set<string> };
+type State = { title: string; shown: Set<string> };
 
 const strings = (value: unknown): Set<string> => new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 export function install(client: Client): void {
   if (!client.managed || window.parent === window) return;
   style('embed', CSS);
-  const state: State = { title: '', shown: new Set(), checked: new Set() };
+  const state: State = { title: '', shown: new Set() };
   const post = (message: object) => window.parent.postMessage(message, '*');
   const back = make('button', 'beeson-session-back');
   back.type = 'button';
@@ -51,16 +50,14 @@ export function install(client: Client): void {
       get menu() {
         return state.shown.has(item.id) ? { bar: 'File', group: item.group ?? 'project', order: item.order, submenu: item.submenu } : undefined;
       },
-      checked: item.checks ? () => state.checked.has(item.id) : undefined,
       run: () => post({ type: 'slides:command', id: item.id }),
     });
   }
   window.addEventListener('message', (ev) => {
     if (ev.source !== window.parent || ev.data?.type !== 'slides:app') return;
-    const { title, shown, checked } = ev.data as { title?: unknown; shown?: unknown; checked?: unknown };
+    const { title, shown } = ev.data as { title?: unknown; shown?: unknown };
     state.title = typeof title === 'string' ? title : '';
     state.shown = strings(shown);
-    state.checked = strings(checked);
     back.hidden = false;
     client.port.title(state.title || null);
   });

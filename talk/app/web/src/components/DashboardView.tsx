@@ -1,12 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, copyText, type AppConfig, type PendingInvite, type Project, type User } from '../api.ts';
-import { getOfflineProjectIds, offlineUnavailable, removeProjectOffline, saveProjectOffline } from '../offline.ts';
+import { api, copyText, type PendingInvite, type Project, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
 import { ago, Dialog, Menu, Segmented, Toast, useMenu } from './ui.tsx';
 
 type Props = {
   user: User;
-  config: AppConfig;
   section: Exclude<Section, 'admin'>;
   onGo: (section: Section) => void;
   onOpenProject: (id: string) => void;
@@ -22,13 +20,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-export function DashboardView({ user, config, section, onGo, onOpenProject, onLogout }: Props) {
+export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
-  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineProjectIds());
-  const [savingOffline, setSavingOffline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -108,20 +104,6 @@ export function DashboardView({ user, config, section, onGo, onOpenProject, onLo
     }
   };
 
-  const toggleOffline = async (p: Project) => {
-    setSavingOffline(p.id);
-    setError('');
-    try {
-      const kept = offlineIds.has(p.id);
-      const answer = kept ? await removeProjectOffline(p.id) : await saveProjectOffline(p.id, config);
-      if (!answer.ok) setError(answer.error ?? 'The talk could not be kept offline');
-      else setNote(kept ? `${p.title} is no longer kept offline` : `${p.title} is kept offline`);
-    } finally {
-      setOfflineIds(getOfflineProjectIds());
-      setSavingOffline(null);
-    }
-  };
-
   const loadTokens = async () => {
     const { tokens } = await api.listCliTokens();
     setCliTokens(tokens);
@@ -167,7 +149,6 @@ export function DashboardView({ user, config, section, onGo, onOpenProject, onLo
 
   const notes = (p: Project) =>
     [
-      offlineIds.has(p.id) && 'Kept offline',
       currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && 'Theme update',
       p.sizeBytes >= warnBytes && formatBytes(p.sizeBytes),
       p.role === 'viewer' && 'View only',
@@ -177,9 +158,6 @@ export function DashboardView({ user, config, section, onGo, onOpenProject, onLo
     { label: 'Open', onSelect: () => onOpenProject(p.id) },
     { label: 'Present', onSelect: () => void window.open(`/p/${encodeURIComponent(p.id)}/index.html`, '_blank', 'noopener') },
     null,
-    ...(offlineIds.has(p.id) || !offlineUnavailable(config)
-      ? [{ label: savingOffline === p.id ? 'Saving…' : 'Keep offline', checked: offlineIds.has(p.id), disabled: savingOffline !== null, onSelect: () => void toggleOffline(p) }]
-      : []),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
     ...(p.role === 'owner' || p.role === 'admin' ? [null, { label: 'Delete…', onSelect: () => void remove(p) }] : []),
   ];

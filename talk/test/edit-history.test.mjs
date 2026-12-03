@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ const ANN = 'AnnAnnAnnAnnAnnAnnAnn1';
 const BO = 'BoBoBoBoBoBoBoBoBoBoBo';
 
 function sessionDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'slides history-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -263,7 +263,7 @@ test('the slides of a version are numbered as the status bar numbers them', { ti
 });
 
 test('the marks of a version hold who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slides history-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   try {
     const { authority, history } = open(dir, DECK.replace('</body>', '<section>\n  <h2>Three</h2>\n  <p>Kept</p>\n  <p>Removed by Ann</p>\n</section>\n</body>'));
     replace(authority, 'Two', 'Deux', ANN);

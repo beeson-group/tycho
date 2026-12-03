@@ -3,13 +3,22 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
 const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
 const SYNC_DIRS = new Set(['figures', 'media']);
+const THEME_DIRS = new Set(['theme', 'brand']);
+const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
+const TEX_STYLE = 'styles/beeson-tikz.sty';
+const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', 'REFERENCE.md', TEX_STYLE]);
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
+const MERGE_MAX_EDITS = 4000;
+const TEXT = /\.(html|tex|bib|csv|txt|json|svg|sty|cls|md)$/i;
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const DEFER = Symbol('defer');
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const LOCK_WAIT_MS = 10_000;
@@ -22,7 +31,8 @@ const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdi
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
 const MODEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', cursor: 'Cursor' };
 const MODES = new Set(['dark', 'light']);
-const GITIGNORE_ENTRIES = ['.slides-sync/', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
+const SYNC_LEFT_TO_DO = 2;
+const GITIGNORE_ENTRIES = ['.slides-sync/', 'theme/', 'brand/', TEX_STYLE, '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json', 'check/'];
 
 class HttpError extends Error {
   constructor(status, message, data) {
@@ -38,6 +48,136 @@ const encodePath = (rel) => rel.split('/').map(encodeURIComponent).join('/');
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const withOtherBom = (bytes) => (bytes.subarray(0, 3).equals(BOM) ? bytes.subarray(3) : Buffer.concat([BOM, bytes]));
+
+const linesOf = (text) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+function hunks(a, b) {
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  const n = a.length - pre - suf;
+  const m = b.length - pre - suf;
+  const x = (i) => a[pre + i];
+  const y = (j) => b[pre + j];
+  const most = Math.min(n + m, MERGE_MAX_EDITS);
+  const off = most + 1;
+  const v = new Int32Array(2 * most + 3);
+  const trace = [];
+  let found = n === 0 && m === 0;
+  for (let d = 0; d <= most && !found; d++) {
+    trace.push(v.slice(off - d, off + d + 1));
+    for (let k = -d; k <= d; k += 2) {
+      let i = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let j = i - k;
+      while (i < n && j < m && x(i) === y(j)) {
+        i++;
+        j++;
+      }
+      v[off + k] = i;
+      if (i >= n && j >= m) {
+        found = true;
+        break;
+      }
+    }
+  }
+  if (!found) return null;
+  const pairs = [];
+  let i = n;
+  let j = m;
+  for (let d = trace.length - 1; d >= 0; d--) {
+    const k = i - j;
+    let pi = 0;
+    let pk = 0;
+    if (d > 0) {
+      const at = (q) => trace[d][q + d];
+      pk = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
+      pi = at(pk);
+    }
+    while (i > pi && j > pi - pk) pairs.push([--i, --j]);
+    i = pi;
+    j = pi - pk;
+  }
+  const out = [];
+  let ai = 0;
+  let bj = 0;
+  for (const [pi, pj] of [...pairs.reverse(), [n, m]]) {
+    if (pi > ai || pj > bj) out.push({ a0: pre + ai, a1: pre + pi, b0: pre + bj, b1: pre + pj });
+    ai = pi + 1;
+    bj = pj + 1;
+  }
+  return out;
+}
+
+export function mergeThree(base, ours, theirs) {
+  if (ours === theirs || theirs === base) return ours;
+  if (ours === base) return theirs;
+  const a = linesOf(base);
+  const sides = [linesOf(ours), linesOf(theirs)];
+  const found = sides.map((side) => hunks(a, side));
+  if (!found[0] || !found[1]) return null;
+  const all = found.flatMap((list, s) => list.map((h) => ({ ...h, s }))).sort((p, q) => p.a0 - q.a0 || p.a1 - q.a1);
+  const touch = (g, h) => h.a0 < g.a1 || (h.a0 === h.a1 && g.a0 === g.a1 && h.a0 === g.a0);
+  const groups = [];
+  for (const h of all) {
+    const g = groups[groups.length - 1];
+    if (g && touch(g, h)) {
+      g.list.push(h);
+      g.a1 = Math.max(g.a1, h.a1);
+    } else groups.push({ a0: h.a0, a1: h.a1, list: [h] });
+  }
+  const out = [];
+  let at = 0;
+  for (const g of groups) {
+    out.push(...a.slice(at, g.a0));
+    const take = (s) => {
+      const lines = [];
+      let from = g.a0;
+      for (const h of g.list.filter((h) => h.s === s)) {
+        lines.push(...a.slice(from, h.a0), ...sides[s].slice(h.b0, h.b1));
+        from = h.a1;
+      }
+      return [...lines, ...a.slice(from, g.a1)].join('');
+    };
+    const used = new Set(g.list.map((h) => h.s));
+    if (used.size === 2) {
+      const [mine, other] = [take(0), take(1)];
+      if (mine !== other) return null;
+      out.push(mine);
+    } else out.push(take([...used][0]));
+    at = g.a1;
+  }
+  out.push(...a.slice(at));
+  return out.join('');
+}
+
+export function offlineBranchName({ name, login }) {
+  const slug = (text) =>
+    String(text ?? '')
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  const words = String(name ?? '').trim().split(/\s+/);
+  return `${slug(words[words.length - 1]) || slug(login) || 'offline'}/offline`;
+}
+
+function textOf(bytes) {
+  try {
+    const text = UTF8.decode(bytes);
+    return text.includes('\0') ? null : text;
+  } catch {
+    return null;
+  }
+}
+
+function mergeBytes(base, ours, theirs) {
+  const texts = [base, ours, theirs].map(textOf);
+  if (texts.includes(null)) return null;
+  const merged = mergeThree(...texts);
+  return merged === null ? null : Buffer.from(merged, 'utf8');
+}
 
 function savedSha(answer) {
   try {
@@ -139,11 +279,21 @@ function plainSegments(rel) {
   return parts;
 }
 
+const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || part.toLowerCase() === 'node_modules';
+
 export function safeRel(rel) {
   const parts = plainSegments(rel);
-  if (parts.some((p) => p.startsWith('.'))) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
-  if (parts.length === 1 ? !ROOT_FILES.has(rel) : !SYNC_DIRS.has(parts[0])) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
+  if (parts.some(hidden)) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
+  if (OWNED_FILES.has(rel) || (parts.length > 1 && OWNED_DIRS.has(parts[0]))) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
   return rel;
+}
+
+function synced(rel) {
+  try {
+    return safeRel(rel) === rel;
+  } catch {
+    return false;
+  }
 }
 
 function contained(root, rel, create = false) {
@@ -219,6 +369,13 @@ function writeContained(root, rel, bytes, mode) {
 function removeContained(root, rel) {
   const { abs, exists } = contained(root, rel);
   if (exists) rmSync(abs);
+}
+
+const basePath = (rel) => `.slides-sync/base/${rel}`;
+
+function readBase(root, rel, sha) {
+  const bytes = readContained(root, basePath(rel));
+  return bytes && sha256(bytes) === sha ? bytes : null;
 }
 
 function stateFilePath(root) {
@@ -335,7 +492,7 @@ export function locked(root, work) {
   });
 }
 
-function collectLocal(root, files) {
+function collectLocal(root, files, remote) {
   const found = new Map();
   const add = (rel, info) => {
     const known = files[rel];
@@ -346,22 +503,20 @@ function collectLocal(root, files) {
     const bytes = readContained(root, rel);
     if (bytes) found.set(rel, { sha: sha256(bytes), size: info.size, mtimeMs: info.mtimeMs });
   };
-  for (const rel of ROOT_FILES) {
-    const { abs, exists } = contained(root, rel);
-    if (exists) add(rel, lstatSync(abs));
-  }
-  const walk = (rel) => {
-    const folder = containedFolder(root, rel);
-    if (!folder) return;
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
-      const next = `${rel}/${entry.name}`;
-      if (entry.isSymbolicLink()) throw new Error(`refusing the symlink ${next}`);
-      if (entry.isDirectory()) walk(next);
-      else if (entry.isFile()) add(next, lstatSync(join(folder, entry.name)));
+  const visit = (rel) => {
+    let info;
+    try {
+      info = lstatSync(join(root, ...rel.split('/')));
+    } catch (e) {
+      if (e.code === 'ENOENT') return;
+      throw e;
     }
+    if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
+    if (info.isDirectory()) {
+      for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`);
+    } else if (info.isFile() && synced(rel)) add(rel, info);
   };
-  for (const rel of SYNC_DIRS) walk(rel);
+  for (const top of new Set([...ROOT_FILES, ...SYNC_DIRS, ...Object.keys(files), ...remote.keys()].map((rel) => rel.split('/')[0]))) visit(top);
   return found;
 }
 
@@ -370,20 +525,23 @@ function agentHeaders(agent) {
   return { 'x-slides-agent-session': agent.session, 'x-slides-agent-vendor': agent.vendor, 'x-slides-agent-model': agent.model, 'x-slides-agent-harness': agent.harness };
 }
 
-async function syncLocked(root, origin, token, agent) {
+async function syncLocked(root, origin, token, agent, choose = null) {
   const state = readSyncState(root);
   const files = { ...state.files };
   const save = () => writeSyncState(root, { ...readSyncState(root), files });
   const project = `/api/projects/${encodeURIComponent(state.projectId)}`;
   const result = { offline: false, uploaded: [], downloaded: [], removed: [], conflicts: [], skipped: [] };
   const listed = await apiJson(origin, token, `${project}/files`);
+  const linked = listed.git && typeof listed.git.repo === 'string' ? listed.git : null;
   const remote = new Map();
   for (const file of listed.files ?? []) {
     try {
       remote.set(safeRel(file.path), file);
     } catch {}
   }
-  const local = collectLocal(root, files);
+  const local = collectLocal(root, files, remote);
+  const offline = new Map();
+  const pending = [];
   const download = async (rel) => {
     try {
       const { bytes } = await apiRaw(origin, token, `${project}/files/${encodePath(rel)}?raw=1`);
@@ -400,13 +558,17 @@ async function syncLocked(root, origin, token, agent) {
     writeContained(root, kept, bytes);
     result.conflicts.push({ path: rel, kept });
   };
-  const record = (rel, sha, there) => {
+  const record = (rel, sha, there, bytes = null) => {
     if (sha === null) {
       delete files[rel];
+      if (TEXT.test(rel)) removeContained(root, basePath(rel));
     } else {
       const now = readContainedWithInfo(root, rel);
-      const info = now && sha256(now.bytes) === sha ? now.info : null;
+      const same = !!now && sha256(now.bytes) === sha;
+      const info = same ? now.info : null;
       files[rel] = { sha, remote: there ? { size: there.size, mtimeMs: there.mtimeMs } : null, local: info ? { size: info.size, mtimeMs: info.mtimeMs } : null };
+      const kept = bytes ?? (same ? now.bytes : null);
+      if (kept && TEXT.test(rel) && !readBase(root, rel, sha)) writeContained(root, basePath(rel), kept);
     }
     save();
   };
@@ -442,62 +604,115 @@ async function syncLocked(root, origin, token, agent) {
       place(rel, bytes, localSha);
       if (bytes === null) result.removed.push(rel);
       else result.downloaded.push(rel);
-      record(rel, bytes === null ? null : sha256(bytes), there);
+      record(rel, bytes === null ? null : sha256(bytes), there, bytes);
     };
-    const upload = async () => {
-      const bytes = readContained(root, rel);
-      if (!bytes) return;
-      const sentHash = sha256(bytes);
+    const upload = async (bytes, expected, was) => {
+      let saved = bytes;
       try {
         const { bytes: answer } = await request(origin, token, `${project}/files/${encodePath(rel)}`, {
           method: 'PUT',
           body: bytes,
-          headers: { 'x-slides-expected-sha256': remoteSha ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
+          headers: { 'x-slides-expected-sha256': expected ?? 'absent', ...(rel === 'index.html' ? agentHeaders(agent) : {}) },
         });
-        result.uploaded.push(rel);
         const otherBom = rel === 'index.html' ? withOtherBom(bytes) : null;
-        if (otherBom && sha256(otherBom) === savedSha(answer)) {
-          const now = readContained(root, rel);
-          if (now && sha256(now) === sentHash) {
-            writeContained(root, rel, otherBom);
-            result.downloaded.push(rel);
-          }
-          record(rel, sha256(otherBom), null);
-        } else {
-          record(rel, sentHash, null);
-        }
+        if (otherBom && sha256(otherBom) === savedSha(answer)) saved = otherBom;
       } catch (e) {
-        if (!(e instanceof HttpError && e.status === 409)) throw e;
-        keepConflict(rel, bytes);
-        const fresh = await download(rel);
-        place(rel, fresh, sentHash);
-        if (fresh === null) result.removed.push(rel);
-        else result.downloaded.push(rel);
-        record(rel, fresh ? sha256(fresh) : null, null);
+        if (e instanceof HttpError && e.status === 409) return false;
+        throw e;
       }
+      result.uploaded.push(rel);
+      const now = readContained(root, rel);
+      if (now && now.equals(was)) {
+        if (!saved.equals(was)) {
+          writeContained(root, rel, saved);
+          result.downloaded.push(rel);
+        }
+        record(rel, sha256(saved), null, saved);
+      } else {
+        const ancestor = bytes === was ? saved : was;
+        record(rel, sha256(ancestor), null, ancestor);
+      }
+      return true;
+    };
+    const reconcile = async () => {
+      const mine = readContained(root, rel);
+      if (!mine) return;
+      offline.set(rel, mine);
+      const old = base !== null && TEXT.test(rel) ? readBase(root, rel, base) : null;
+      let sha = remoteSha;
+      let theirs = remoteBytes;
+      for (let tries = 0; tries < 3; tries++) {
+        if (sha !== null && sha !== base) theirs ??= await download(rel);
+        const merged = sha === null || sha === base ? mine : old && theirs ? mergeBytes(old, mine, theirs) : null;
+        if (!merged) break;
+        if (await upload(merged, sha, mine)) return;
+        theirs = await download(rel);
+        sha = theirs ? sha256(theirs) : null;
+      }
+      pending.push({ rel, mine, theirs, there: sha === remoteSha ? there : null });
     };
     const same = (a, b) => (!a && !b) || (!!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs);
     if (localSha === remoteSha) {
-      if (localSha !== base || !same(known?.local, here) || !same(known?.remote, there)) record(rel, localSha, there);
+      if (localSha !== base || !same(known?.local, here) || !same(known?.remote, there) || (localSha !== null && TEXT.test(rel) && !contained(root, basePath(rel)).exists)) record(rel, localSha, there);
     } else if (remoteSha === base) {
       if (localSha === null) await takeRemote();
-      else await upload();
+      else await reconcile();
     } else if (localSha === base) {
       await takeRemote();
-    } else if (remoteSha === null) {
-      await upload();
     } else if (localSha === null) {
       await takeRemote();
     } else {
-      keepConflict(rel, readContained(root, rel));
-      const bytes = await fetchRemote();
-      if (bytes) {
+      await reconcile();
+    }
+  }
+  const start = state.gitHead ?? null;
+  if (pending.length) {
+    result.repo = linked?.repo ?? null;
+    let branch = null;
+    if (linked && choose) {
+      if (!start) result.branchError = 'the commit that this copy started from is not known, since the copy was last synced before the project was linked';
+      else {
+        const { user } = await apiJson(origin, token, '/api/auth/me');
+        branch = await choose({ repo: linked.repo, branch: offlineBranchName(user ?? {}), files: pending.map((p) => p.rel) });
+      }
+    }
+    if (branch === DEFER) {
+      result.deferred = pending.map((p) => p.rel);
+      return result;
+    }
+    if (branch) {
+      try {
+        const made = await apiJson(origin, token, `${project}/git/offline-branch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ branch, start, files: [...offline].map(([path, bytes]) => ({ path, base64: bytes.toString('base64') })) }),
+        });
+        result.offlineBranch = { repo: made.repo, branch: made.branch, sha: made.sha, into: linked.branch };
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        result.branchError = e.message;
+        if (e.status === 412) {
+          result.deferred = pending.map((p) => p.rel);
+          return result;
+        }
+      }
+    }
+    for (const { rel, mine, theirs, there } of pending) {
+      keepConflict(rel, mine);
+      const bytes = theirs ?? (await download(rel));
+      const now = readContained(root, rel);
+      if (now && !now.equals(mine)) keepConflict(rel, now);
+      if (bytes === null) {
+        removeContained(root, rel);
+        result.removed.push(rel);
+      } else {
         writeContained(root, rel, bytes);
         result.downloaded.push(rel);
       }
-      record(rel, bytes ? sha256(bytes) : null, there);
+      record(rel, bytes === null ? null : sha256(bytes), there, bytes);
     }
   }
+  writeSyncState(root, { ...readSyncState(root), gitHead: linked?.head ?? null });
   return result;
 }
 
@@ -505,7 +720,8 @@ export async function syncProjectCommand(dir = process.cwd(), env = process.env,
   const root = resolve(dir);
   const { origin, token } = trusted(root, env);
   try {
-    return await locked(root, () => syncLocked(root, origin, token, options.agent ?? null));
+    const choose = typeof options.branch === 'string' && options.branch ? async () => options.branch : (options.ask ?? null);
+    return await locked(root, () => syncLocked(root, origin, token, options.agent ?? null, choose));
   } catch (e) {
     if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], conflicts: [], skipped: [] };
     throw e;
@@ -644,6 +860,21 @@ function promptHidden(question) {
   });
 }
 
+async function askBranch({ repo, branch, files }) {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return await new Promise((done) => {
+      rl.on('SIGINT', () => done(DEFER));
+      rl.question(`${files.join(', ')} changed here and in the app, and the changes overlap.\nYour offline edits will be put on a new branch of ${repo}, for you to merge there.\nBranch [${branch}], or Ctrl-C to leave the files as they are: `).then(
+        (answer) => done(answer.trim() || branch),
+        () => done(DEFER),
+      );
+    });
+  } finally {
+    rl.close();
+  }
+}
+
 async function tokenFrom(flags, env) {
   if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
   if (env.SLIDES_CLI_TOKEN) return env.SLIDES_CLI_TOKEN.trim();
@@ -672,12 +903,20 @@ export async function listProjectsCommand(env = process.env, server = null, allo
   return data.projects || [];
 }
 
+function findProject(projects, ref) {
+  const exact = projects.find((p) => p.id === ref || p.slug === ref);
+  if (exact) return exact;
+  const lower = String(ref).toLowerCase();
+  const found = projects.filter((p) => String(p.title ?? '').toLowerCase() === lower || String(p.slug ?? '').replace(/-[0-9a-f]{6}$/, '') === lower);
+  if (found.length === 1) return found[0];
+  const listed = (found.length ? found : projects).map((p) => `\n  ${p.slug}\t${p.title}`).join('');
+  throw new Error(found.length ? `${ref} matches several projects, open one by its slug:${listed}` : `project not found: ${ref}${projects.length ? `, open one of these by its slug:${listed}` : ''}`);
+}
+
 export async function openProjectCommand(projectRef, targetDir, env = process.env, options = {}) {
   const origin = serverOf(options.server, env, options.allowInsecureHttp);
   const token = credentialFor(origin, env);
-  const dash = await apiJson(origin, token, '/api/projects');
-  const project = (dash.projects || []).find((p) => p.id === projectRef || p.slug === projectRef);
-  if (!project) throw new Error(`project not found: ${projectRef}`);
+  const project = findProject((await apiJson(origin, token, '/api/projects')).projects || [], projectRef);
   if (!targetDir && (typeof project.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(project.slug) || project.slug === '.' || project.slug === '..')) {
     throw new Error(`refusing unsafe project slug ${JSON.stringify(project.slug)}`);
   }
@@ -698,9 +937,22 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
     if (exists) chmodSync(abs, 0o644);
     writeContained(root, name, bytes, 0o444);
   }
+  const themeOf = `/api/projects/${encodeURIComponent(project.id)}/theme`;
+  const theme = await apiJson(origin, token, themeOf);
+  for (const rel of theme.files ?? []) {
+    const parts = plainSegments(rel);
+    if (rel !== TEX_STYLE && (!THEME_DIRS.has(parts[0]) || parts.length < 2 || parts.some((p) => p.startsWith('.')))) throw new Error(`refusing the theme path ${JSON.stringify(rel)}`);
+    const { bytes } = await apiRaw(origin, token, `${themeOf}/${encodePath(rel)}`);
+    writeContained(root, rel, bytes);
+  }
+  try {
+    writeContained(root, 'tex.js', (await apiRaw(origin, token, `/api/projects/${encodeURIComponent(project.id)}/tex.js`)).bytes);
+  } catch (e) {
+    if (!(e instanceof HttpError && e.status === 404)) throw e;
+  }
   ensureGitignore(root);
   const hooksFailed = writeHarnessHooks(root);
-  return { dir: root, project, downloaded: synced.downloaded, skipped: synced.skipped, conflicts: synced.conflicts, hooksFailed };
+  return { dir: root, project, themeVersion: theme.version, downloaded: synced.downloaded, skipped: synced.skipped, conflicts: synced.conflicts, hooksFailed };
 }
 
 export async function checkProjectCommand(options = {}, dir = process.cwd(), env = process.env) {
@@ -833,8 +1085,10 @@ const USAGE = `Usage: slides <command>
 
   login --server <url> [--token-stdin]   sign in with a personal token (or SLIDES_CLI_TOKEN, or the prompt)
   list [--server <url>]                  list your projects
-  open <project> [dir] [--force]         download a project, its docs, and the agent hooks
-  sync [dir]                             upload and download the changed files once
+  open <project> [dir] [--force]         download a project, named by its slug or its title, with its theme,
+                                         its docs, and the agent hooks
+  sync [dir] [--branch <name>]           upload and download the changed files once, and put offline
+                                         edits that conflict with the app on this branch of the repository
   watch [dir]                            sync on every change
   check [dir] [--slides 2,3] [--all]     sync, then check the changed slides in Chrome on the server
   hook <harness> <event> [dir]           run by the hooks of claude, codex, cursor, and antigravity
@@ -863,17 +1117,29 @@ async function main() {
   if (cmd === 'open') {
     if (!pos[0]) throw new Error('Usage: slides open <project> [dir] [--force]');
     const res = await openProjectCommand(pos[0], pos[1], process.env, { force: flags.force === true, server: typeof flags.server === 'string' ? flags.server : null, allowInsecureHttp: insecure });
-    console.log(`Opened ${res.project.title} in ${res.dir} (${res.downloaded.length} files, ${res.skipped.length} large videos skipped)`);
+    console.log(`Opened ${res.project.title} in ${res.dir} (${res.downloaded.length} files, ${res.skipped.length} large videos skipped, theme ${res.themeVersion})`);
     for (const c of res.conflicts) console.error(`conflict: your copy of ${c.path} was kept in ${c.kept}`);
     for (const f of res.hooksFailed) console.error(`hooks not added: ${f.error}`);
     return;
   }
   if (cmd === 'sync') {
-    const res = await syncProjectCommand(pos[0] || process.cwd());
+    const res = await syncProjectCommand(pos[0] || process.cwd(), process.env, { branch: typeof flags.branch === 'string' ? flags.branch : null, ask: process.stdin.isTTY ? askBranch : async () => DEFER });
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
     else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
-    if (res.conflicts.length) process.exitCode = 1;
+    const branch = res.offlineBranch;
+    if (res.deferred && res.branchError) {
+      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. No branch was made, since ${res.branchError}. The files were left as they are.`);
+    } else if (res.deferred) {
+      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run slides sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
+    } else if (branch) {
+      console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Pull in the Git drawer of the app.`);
+    } else if (res.conflicts.length && res.branchError) {
+      console.error(`No branch was made, since ${res.branchError}. Your offline edits were set aside as listed above.`);
+    } else if (res.conflicts.length && res.repo === null) {
+      console.error('This project is not linked to a GitHub repository, hence your offline edits were set aside as listed above. Copy them into the deck by hand.');
+    }
+    if (res.offline || res.deferred || branch || res.conflicts.length) process.exitCode = SYNC_LEFT_TO_DO;
     return;
   }
   if (cmd === 'watch') {
@@ -888,8 +1154,7 @@ async function main() {
     await once();
     let timer = null;
     const watcher = watch(dir, { recursive: true }, (_kind, name) => {
-      const first = String(name ?? '').split(/[\\/]/)[0];
-      if (!ROOT_FILES.has(first) && !SYNC_DIRS.has(first)) return;
+      if (!synced(String(name ?? '').replace(/\\/g, '/'))) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void once(), 120);
     });

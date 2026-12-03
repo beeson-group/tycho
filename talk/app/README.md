@@ -24,8 +24,14 @@ bash app/ops/install-tinytex.sh
 ```
 
 3. Install `convex-local-backend` (e.g. with Homebrew or the Convex release binary under `/opt/homebrew/bin/convex-local-backend`) and start it against `--local-storage /path/to/slides-data/convex/storage /path/to/slides-data/convex/db.sqlite3` on port `3210`, or let the LaunchAgent start it in step 6.
-4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `SLIDES_DATA_DIR`, `SLIDES_PUBLIC_URL`, `SLIDES_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`SLIDES_RESTIC_REPOSITORY`, `SLIDES_BACKUP_SSH_TARGET`, `SLIDES_BACKUP_GITHUB_REPO`).
-5. Isolate served decks on a second origin by setting `SLIDES_DECK_PORT` and `SLIDES_DECK_ORIGIN` (e.g. Tailscale Funnel forwarding `:8443` to `127.0.0.1:8787` and `:10000` to `127.0.0.1:8788`). When only a single hostname and port can be exposed, set `SLIDES_ALLOW_SHARED_DECK_ORIGIN=1` explicitly, though opened decks then share an origin with the dashboard and with each other.
+4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `SLIDES_DATA_DIR`, `SLIDES_PUBLIC_URL`, `SLIDES_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`SLIDES_RESTIC_REPOSITORY`, `SLIDES_BACKUP_SSH_TARGET`, `SLIDES_BACKUP_GITHUB_REPO`). Name the admins in `SLIDES_ADMIN_EXTERNAL_IDS` as `github:<numeric id>`, the `id` of `https://api.github.com/users/<login>`, rather than in `SLIDES_ADMIN_LOGINS`. A login can be renamed and then taken by someone else, and the numeric id cannot.
+5. Isolate served decks on a second origin by setting `SLIDES_DECK_PORT` and `SLIDES_DECK_ORIGIN`, and public show links on a third by setting `SLIDES_SHOW_PORT` and `SLIDES_SHOW_ORIGIN`. Every project shares the deck origin, hence a project cookie lasts 1 h, and the deck origin refuses show links once a show origin is set. Without a show origin, show links are served from the deck origin. With Tailscale Funnel, the dashboard is on `:8443`, the decks on `:10000`, and the show links on `:443`. When only a single hostname and port can be exposed, set `SLIDES_ALLOW_SHARED_DECK_ORIGIN=1` explicitly, though opened decks then share an origin with the dashboard and with each other.
+
+```sh
+tailscale funnel --bg --https=8443 http://127.0.0.1:8787
+tailscale funnel --bg --https=10000 http://127.0.0.1:8788
+tailscale funnel --bg --https=443 http://127.0.0.1:8789
+```
 6. Generate the LaunchAgents for the local Convex backend, the Node server, and the nightly backup job, load them with `launchctl`, set `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` to deploy the Convex functions and `SLIDES_INTERNAL_SECRET`, and check `/api/health`.
 
 ```sh
@@ -37,9 +43,23 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.slides-back
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
-## Offline copies
+## Offline editing
 
-A project saved for offline use is kept in the browser, in a cache of the signed-in account. Since a session cannot be checked while the browser is offline, these copies can be read by anyone with the same browser profile. They are deleted at a sign-out, at the sign-in of another account, when the project is refused by the server, and when four newer projects are saved. At a sign-out in one tab, the other open tabs of the app are sent to the sign-in page.
+The app keeps only its own page in the browser, and nothing of a project or of an account. Offline, the message that the server cannot be reached is shown. At a sign-out in one tab, the other open tabs of the app are sent to the sign-in page.
+
+To edit a project offline, download it with the CLI described below while you are online:
+
+```sh
+node app/cli/slides.mjs open my-talk
+```
+
+Name the project by its slug, as `slides list` prints it, by its title, or by its slug without the code at its end, e.g. `my-talk` for `my-talk-3f9a1c`. When the name fits several projects, or none, the slugs of the candidates are printed.
+
+`slides open` writes every file of a commit of the project, apart from videos over 10 MB. The same files are listed in the Files drawer of the app. `slides open` also writes `theme/` and `brand/` of the theme version of the project, and `styles/beeson-tikz.sty`, which is needed to compile TikZ figures. The three are listed in the `.gitignore` of the folder, and `slides sync` leaves them out, as it leaves out `tex.js`, which the editor writes. Offline, run `node theme/edit.mjs` in the folder, and edit and present the deck as in any talk folder. Back online, run `slides sync` in the folder.
+
+At each sync, a copy of each text file is kept in `.slides-sync/base/`. A file changed only in the folder is uploaded, and a file changed only in the app is downloaded. A new file of the folder is uploaded when it is in a folder of the project, e.g. `figures/`, `media/`, or `demo/`. A file changed in both is merged line by line against this copy, and every byte outside the changed lines is kept. When the two changed different lines, the merge is uploaded. When they changed the same lines in a project linked to a repository, you are asked for the name of a new branch, by default the last word of your name and `/offline`, e.g. `vestini/offline`. The files of the app are then committed and pushed to the linked branch, as with Commit and Push in the Git drawer. Your files are committed onto the new branch from the commit of the project at the last sync, and pushed as well. The files of the app are then written into the folder. Merge the new branch into the linked branch in the repository, e.g. in a pull request on GitHub, and resolve the conflicts there. Then press Pull in the Git drawer of the app. When the files of the app cannot be pushed, e.g. after commits were pushed to the repository that the app has not pulled, a branch is not made, and the files are left as they are. Press Pull and Push in the Git drawer, then run `slides sync` again. Without a terminal, pass the name with `slides sync --branch NAME`, and until then the files are left as they are. In a project without a repository, your files are set aside in `.slides-sync/conflicts/`, and you copy your edits into the deck by hand.
+
+`slides sync` exits with status 2 while you still have something to do, i.e. when it pushed a branch for you to merge, set files aside, left them for `--branch`, or could not reach the server. It exits with status 1 on an error.
 
 ## Migrating existing talks
 

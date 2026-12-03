@@ -442,6 +442,30 @@ test('a show link reads the deck and its published files only', async (t) => {
   assert.equal(await status('preamble.tex', owner), 200);
 });
 
+test('a show link reads the deck and its live text without the speaker notes, and a member reads every byte', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const notes = ['<aside class="notes">Answer to Q2 <aside>inner</aside> end</aside>', '<ASIDE data-x class="fragment notes">Second</ASIDE>'];
+  const deck = `﻿<!doctype html>\r\n<html><body><div class="reveal"><div class="slides">\r\n<section><h2>One</h2>${notes[0]}</section>\r\n<section><h2>Two</h2>${notes[1]}<aside class="note">kept</aside><script>"<aside class=notes>"</script></section>\r\n</div></div></body></html>\r\n`;
+  writeFileSync(join(projectDir, 'index.html'), deck);
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const show = { userId: 'show-anon', name: 'Show', role: 'show' };
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+  const get = (path, caller, query = '') => project.handle(req('GET', `/p/1/${path}`, { query }), path, caller);
+  const stripped = deck.replace(notes[0], '').replace(notes[1], '');
+  const page = await get('index.html', show);
+  assert.equal(page.body.toString('utf8'), stripped);
+  assert.equal((await get('index.html', owner)).body.toString('utf8'), deck);
+  const live = async (caller, query) => JSON.parse((await get('.session/live', caller, query)).body.toString('utf8'));
+  const text = deck.slice(1);
+  assert.equal((await live(show, '')).text, stripped.slice(1));
+  assert.equal((await live(show, `since=${encodeURIComponent(page.headers['x-session-version'])}&base`)).base, stripped.slice(1));
+  assert.equal((await live(owner, '')).text, text);
+});
+
 test('a viewer comments up to the configured number of threads and writes no figure, source, or version, and an editor cannot submit with the token of another editor', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir }, comments: { maxThreads: 1 } });

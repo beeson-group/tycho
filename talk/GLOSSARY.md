@@ -440,7 +440,7 @@ Avoid "slideshow".
 
 ## Show link
 
-An optional per-project unauthenticated URL for presenting or sharing a talk without logging in, without editing or commenting.
+An optional per-project unauthenticated URL for presenting or sharing a talk without logging in, without editing or commenting. It serves the deck without its speaker notes.
 
 ## Slide
 

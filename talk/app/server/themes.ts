@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
@@ -113,6 +114,30 @@ export function resolveTheme(config: ServerConfig, pinnedVersion?: string): Reso
       brand: join(config.repoRoot, 'brand'),
     },
   };
+}
+
+const themeListings = new Map<string, Promise<Map<string, string>>>();
+
+export function themeFiles(overlays: Overlays): Promise<Map<string, string>> {
+  const key = `${overlays.theme}\0${overlays.brand}`;
+  const known = themeListings.get(key);
+  if (known) return known;
+  const listing = (async () => {
+    const out = new Map<string, string>();
+    const walk = async (dir: string, rel: string): Promise<void> => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+        const next = `${rel}/${entry.name}`;
+        if (entry.isDirectory()) await walk(join(dir, entry.name), next);
+        else if (entry.isFile()) out.set(next, join(dir, entry.name));
+      }
+    };
+    for (const name of ['theme', 'brand'] as const) if (existsSync(overlays[name])) await walk(overlays[name], name);
+    return new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1)));
+  })();
+  listing.catch(() => themeListings.delete(key));
+  themeListings.set(key, listing);
+  return listing;
 }
 
 function codeRuns(css: string): [number, number][] {

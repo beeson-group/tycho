@@ -27,6 +27,8 @@ export type ServerConfig = {
   adminExternalIds: string[];
   deckPort: number | null;
   deckOrigin: string | null;
+  showPort: number | null;
+  showOrigin: string | null;
   allowSharedDeckOrigin: boolean;
   devAuth: boolean;
   secureCookies: boolean;
@@ -79,6 +81,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   if (deckOrigin && originOf(deckOrigin, 'SLIDES_DECK_ORIGIN') === originOf(publicUrl, 'SLIDES_PUBLIC_URL')) {
     throw new Error('SLIDES_DECK_ORIGIN must differ from the origin of SLIDES_PUBLIC_URL, or decks could act as the signed-in user of the dashboard');
   }
+  const showPort = overrides.showPort !== undefined ? overrides.showPort : env.SLIDES_SHOW_PORT?.trim() ? positiveInt(env.SLIDES_SHOW_PORT, 0) : null;
+  const showOrigin = (overrides.showOrigin !== undefined ? overrides.showOrigin : env.SLIDES_SHOW_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null;
+  if (showOrigin && showPort === null) throw new Error('SLIDES_SHOW_ORIGIN needs SLIDES_SHOW_PORT, the port that serves it');
+  if (showOrigin && [publicUrl, ...(deckOrigin ? [deckOrigin] : [])].some((url) => originOf(url, 'SLIDES_PUBLIC_URL') === originOf(showOrigin, 'SLIDES_SHOW_ORIGIN'))) {
+    throw new Error('SLIDES_SHOW_ORIGIN must differ from the origins of SLIDES_PUBLIC_URL and SLIDES_DECK_ORIGIN, or a public deck could act as a signed-in user');
+  }
   const devAuth = overrides.devAuth ?? env.SLIDES_DEV_AUTH === '1';
   const allowSharedDeckOrigin = overrides.allowSharedDeckOrigin ?? env.SLIDES_ALLOW_SHARED_DECK_ORIGIN === '1';
   if (!devAuth && deckPort === null && !allowSharedDeckOrigin) {
@@ -118,6 +126,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     adminExternalIds,
     deckPort,
     deckOrigin,
+    showPort,
+    showOrigin,
     allowSharedDeckOrigin,
     devAuth,
     secureCookies: overrides.secureCookies ?? publicUrl.startsWith('https://'),

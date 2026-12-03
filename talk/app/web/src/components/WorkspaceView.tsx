@@ -100,7 +100,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setUpgradeAvailable(res.upgradeAvailable);
       setCurrentThemeVersion(res.currentThemeVersion);
       setSizeWarning(res.sizeWarning);
-      setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.deckOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
+      setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.showOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
       else setError(err instanceof Error ? err.message : 'Could not open project');

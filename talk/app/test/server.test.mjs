@@ -357,6 +357,7 @@ test('a deck origin of its own takes a one-time ticket, never the dashboard cook
   assert.match(projectCookie, /HttpOnly/);
   assert.match(projectCookie, /SameSite=Lax/);
   assert.match(projectCookie, new RegExp(`Path=${path}(;|$)`));
+  assert.match(projectCookie, /Max-Age=3600(;|$)/);
   assert.equal((await jsonReq(deck, `${location.pathname}${location.search}`)).status, 401);
 
   const deckCookie = projectCookie.split(';')[0];
@@ -691,6 +692,39 @@ test('a project cookie is bound to the dashboard session that launched it, and a
   assert.equal((await land(deck, unused)).landed.status, 403);
 });
 
+test('show links are served from an origin of their own, without the speaker notes, and the deck origin refuses them', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0, showPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const show = running.showOrigin;
+  assert.ok(show && show !== deck && show !== base);
+  assert.equal((await jsonReq(base, '/api/config')).data.showOrigin, show);
+
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Public' } })).data.project;
+  const path = `/p/${project.id}`;
+  const html = '<!doctype html>\n<html><body><div class="reveal"><div class="slides">\n<section><h2>Public</h2><aside class="notes">Answer to Q2</aside></section>\n</div></div></body></html>\n';
+  assert.equal((await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html)).status, 200);
+
+  const link = await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
+  const token = link.data.showLinkToken;
+  assert.equal(link.data.url, `${show}/s/${token}/`);
+  const shown = await jsonReq(show, `/s/${token}/index.html`);
+  assert.equal(shown.status, 200);
+  const withoutLiveShow = (page) => page.replace(/<script defer src="\.session\/live-show\.js"[^>]*><\/script>\n/, '');
+  assert.equal(withoutLiveShow(shown.data), html.replace('<aside class="notes">Answer to Q2</aside>', ''));
+  const { cookie } = await land(deck, (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl);
+  assert.equal(withoutLiveShow((await jsonReq(deck, `${path}/index.html`, { cookie })).data), html);
+
+  const fromDashboard = await jsonReq(base, `/s/${token}/index.html`);
+  assert.equal(fromDashboard.status, 302);
+  assert.equal(fromDashboard.headers.get('location'), `${show}/s/${token}/index.html`);
+  assert.equal((await jsonReq(deck, `/s/${token}/index.html`)).status, 404);
+  assert.equal((await jsonReq(show, `${path}/index.html`, { cookie })).status, 404);
+  assert.equal((await jsonReq(show, '/api/config')).status, 404);
+  assert.equal((await jsonReq(show, '/')).status, 404);
+});
+
 test('a show link loads its live script when the path of the repository holds a link', async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -700,6 +734,17 @@ test('a show link loads its live script when the path of the repository holds a 
   const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Linked' } })).data.project;
   const token = (await jsonReq(running.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
   assert.equal((await jsonReq(running.url, `/s/${token}/.session/live-show.js`)).status, 200);
+});
+
+test('an origin for show links needs its port, and differs from the dashboard and the decks', () => {
+  const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false, publicUrl: 'https://slides.example.org:8443', deckPort: 9000, deckOrigin: 'https://slides.example.org:10000' };
+  assert.deepEqual([loadConfig({}, base).showPort, loadConfig({}, base).showOrigin], [null, null]);
+  assert.throws(() => loadConfig({ SLIDES_SHOW_ORIGIN: 'https://slides.example.org' }, base), /SLIDES_SHOW_ORIGIN needs SLIDES_SHOW_PORT/);
+  for (const taken of ['https://slides.example.org:8443/', 'https://slides.example.org:10000']) {
+    assert.throws(() => loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: taken }, base), /SLIDES_SHOW_ORIGIN must differ from the origins of SLIDES_PUBLIC_URL and SLIDES_DECK_ORIGIN/);
+  }
+  const config = loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: 'https://slides.example.org/' }, base);
+  assert.deepEqual([config.showPort, config.showOrigin], [9001, 'https://slides.example.org']);
 });
 
 test('a file of a project is not opened through a linked parent folder on macOS', async (t) => {

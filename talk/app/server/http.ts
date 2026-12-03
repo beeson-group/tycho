@@ -54,6 +54,9 @@ export type RunningAppServer = {
   deckServer: Server | null;
   deckPort: number | null;
   deckOrigin: string | null;
+  showServer: Server | null;
+  showPort: number | null;
+  showOrigin: string | null;
   store: AppStore;
   pool: ProjectPool;
   exportsQueue: ExportQueue;
@@ -64,7 +67,8 @@ export type RunningAppServer = {
 
 const JSON_MAX = 16 * 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
-const PROJECT_COOKIE_TTL_MS = 12 * 60 * 60 * 1000;
+const PROJECT_COOKIE_TTL_MS = 60 * 60 * 1000;
+type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
 const RAW_CSP = "default-src 'none'; sandbox";
@@ -226,6 +230,7 @@ export async function startAppServer(
   let publicUrl = config.publicUrl;
   let dashboardOrigin = '';
   let deckOrigin: string | null = null;
+  let showOrigin: string | null = null;
 
   const ticketFor = (access: ProjectAccess, sid: string, purpose: TicketPurpose, ttl: number) =>
     mintProjectTicket(ticketSecret, { uid: access.user.id, pid: access.project.id, sid, purpose, exp: Date.now() + ttl });
@@ -336,6 +341,7 @@ export async function startAppServer(
         currentThemeVersion: config.currentThemeVersion,
         availableThemeVersions: listThemeVersions(config),
         deckOrigin,
+        showOrigin: showOrigin ?? deckOrigin,
         limits: {
           idleEvictMs: config.idleEvictMs,
           exportConcurrency: config.exportConcurrency,
@@ -613,7 +619,7 @@ export async function startAppServer(
         const result = await store.setShowLink(auth.tokenHash, project.id, enabled, token);
         writeJson(res, 200, {
           ...result,
-          url: result.showLinkEnabled && result.showLinkToken ? `${deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
+          url: result.showLinkEnabled && result.showLinkToken ? `${showOrigin ?? deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
         });
         return;
       }
@@ -1367,10 +1373,15 @@ export async function startAppServer(
     return { ...headers, 'Content-Security-Policy': SHARED_ORIGIN_CSP };
   }
 
-  async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, deck: boolean): Promise<void> {
-    if (!deck && deckOrigin) {
-      res.writeHead(302, { Location: `${deckOrigin}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
+  async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, face: Face): Promise<void> {
+    const home = showOrigin ?? deckOrigin;
+    if (face === 'dashboard' && home) {
+      res.writeHead(302, { Location: `${home}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
       res.end();
+      return;
+    }
+    if (face === 'deck' && showOrigin) {
+      await sendResponse(req, res, error(404, 'show links are served from their own origin'));
       return;
     }
     const showToken = decodeURIComponent(match[1]);
@@ -1396,7 +1407,7 @@ export async function startAppServer(
     }, true, true);
   }
 
-  async function onRequest(req: IncomingMessage, res: ServerResponse, deck: boolean): Promise<void> {
+  async function onRequest(req: IncomingMessage, res: ServerResponse, face: Face): Promise<void> {
     if (closing) {
       writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
       return;
@@ -1404,7 +1415,7 @@ export async function startAppServer(
     const url = new URL(req.url ?? '/', 'http://localhost');
     const pathname = url.pathname;
 
-    if (!deck && pathname.startsWith('/api/')) {
+    if (face === 'dashboard' && pathname.startsWith('/api/')) {
       try {
         await handleApi(req, res, url);
       } catch (e) {
@@ -1414,10 +1425,10 @@ export async function startAppServer(
       return;
     }
 
-    const projectRoute = /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
+    const projectRoute = face === 'show' ? null : /^\/p\/([^/]+)(\/.*)?$/.exec(pathname);
     if (projectRoute) {
       try {
-        await serveProjectRoute(req, res, url, projectRoute, deck);
+        await serveProjectRoute(req, res, url, projectRoute, face === 'deck');
       } catch (e) {
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
@@ -1428,7 +1439,7 @@ export async function startAppServer(
     const showRoute = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
     if (showRoute) {
       try {
-        await serveShowRoute(req, res, url, showRoute, deck);
+        await serveShowRoute(req, res, url, showRoute, face);
       } catch (e) {
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
@@ -1436,14 +1447,14 @@ export async function startAppServer(
       return;
     }
 
-    if (!deck && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
+    if (face === 'dashboard' && serveStaticSpa(req, res, config.webDistDir, pathname)) return;
 
     writeJson(res, 404, { error: 'not found' });
   }
 
-  const listen = async (port: number, deck: boolean): Promise<{ server: Server; port: number }> => {
+  const listen = async (port: number, face: Face): Promise<{ server: Server; port: number }> => {
     const server = createServer((req, res) => {
-      void onRequest(req, res, deck).catch((e) => {
+      void onRequest(req, res, face).catch((e) => {
         log(`request failed: ${(e as Error).message}`);
         if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
         else res.destroy();
@@ -1461,14 +1472,16 @@ export async function startAppServer(
     return { server, port: (server.address() as { port: number }).port };
   };
 
-  const main = await listen(config.port, false);
+  const main = await listen(config.port, 'dashboard');
   const url = `http://${config.host}:${main.port}`;
   if (config.port === 0 && /:0$/.test(publicUrl)) publicUrl = url;
   dashboardOrigin = new URL(publicUrl).origin;
-  const deckListener = config.deckPort === null ? null : await listen(config.deckPort, true);
+  const deckListener = config.deckPort === null ? null : await listen(config.deckPort, 'deck');
   if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
   else log('decks are served from the origin of the dashboard; set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN to isolate them on their own origin');
-  const servers = [main.server, ...(deckListener ? [deckListener.server] : [])];
+  const showListener = config.showPort === null ? null : await listen(config.showPort, 'show');
+  if (showListener) showOrigin = config.showOrigin ?? `http://${config.host}:${showListener.port}`;
+  const servers = [main, deckListener, showListener].flatMap((listener) => (listener ? [listener.server] : []));
 
   return {
     server: main.server,
@@ -1477,6 +1490,9 @@ export async function startAppServer(
     deckServer: deckListener?.server ?? null,
     deckPort: deckListener?.port ?? null,
     deckOrigin,
+    showServer: showListener?.server ?? null,
+    showPort: showListener?.port ?? null,
+    showOrigin,
     store,
     pool,
     exportsQueue,

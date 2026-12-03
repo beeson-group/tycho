@@ -1,8 +1,8 @@
 """The Scene API, which takes declarations and arrays and writes ``scene.tys`` and ``data.tyd``.
 
 A :class:`Scene` records frames, bodies, trajectory sets, inputs, the clock, declared panels, shown
-panels, controls, and readouts, and writes them as the scene document and the data container of
-``spec/tycho-scene.md``. It does not hold any dynamics or frame formula, and it never interpolates.
+panels, controls, and readouts, and writes them as the scene document and the data container of the
+scene format. It does not hold any dynamics or frame formula, and it never interpolates.
 
 Every builder checks what it can at the call and raises :class:`SceneError`, whose message refers to
 the broken rule. The checks that depend on the whole scene, i.e. the cross-references and the rules
@@ -26,7 +26,7 @@ import numpy as np
 
 from . import __version__
 from ._complex import ZETA_MAX_TERMS, line_samples, region_samples, zeta
-from ._evaluate import Context, FrameTree
+from ._frames import Context, FrameTree
 from ._thin import select
 from .container import ContainerWriter
 

@@ -92,7 +92,7 @@ The trajectory sets over which a slider ranges, whose values of the slider's par
 
 ## Evaluator
 
-The pure function that returns what each panel draws at a frame index. One evaluator is written in Python and one in TypeScript, and both are held to the answers of the conformance corpus.
+The pure function of the runtime that returns what each panel draws at a frame index. It is held to the answers of the conformance corpus.
 
 ## Family
 

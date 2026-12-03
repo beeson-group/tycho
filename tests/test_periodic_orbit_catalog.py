@@ -515,11 +515,19 @@ def test_the_slide_frames_the_family_in_a_panel_of_16_by_9(tmp_path, sample_inpu
     right /= np.linalg.norm(right)
     up = np.cross(normal, right)
     points = np.concatenate([data.array(scene["trajectory_sets"][name]["positions"]) for name in ("family", "orbit")])
-    across, upward = (points - keyframe["center"]) @ right, (points - keyframe["center"]) @ up
+    offsets = points - keyframe["center"]
+    across, upward = (offsets * right).sum(1), (offsets * up).sum(1)
     half = keyframe["width"] / 2
     assert np.abs(across).max() < half
     assert np.abs(upward).max() < half * 9 / 16
     assert max(np.ptp(across) / (2 * half), np.ptp(upward) / (2 * half * 9 / 16)) > 0.85
+
+
+def test_the_slide_is_framed_without_the_false_warnings_of_matmul_on_apple_silicon():
+    points = np.random.default_rng(0).normal(size=(5120, 3))
+    keyframe = build.framing(points, **build.SLIDE_VIEW, aspect=build.SLIDE_ASPECT)
+    assert np.isfinite(keyframe["center"]).all()
+    assert keyframe["width"] > 0
 
 
 def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():

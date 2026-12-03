@@ -20,7 +20,7 @@ Hard invariants are never traded away for other goals. When a change would break
 
 - The built runtime, `src/pytycho/_static/tycho.js`, is gitignored and shipped in the wheel. pytycho cannot write pages until you build it. Rebuild it after every change in `web/`.
 - `web/src/scene.gen.ts` is generated from `spec/scene.schema.json`. Never edit it by hand. A test fails when it differs from the generated types.
-- The format rules, the JSON Schema, and the conformance corpus are kept in `spec/`. Each corpus scene is stored with the answers that both evaluators must give. The evaluators are `src/pytycho/_evaluate.py` and `web/src/evaluate/`.
+- The JSON Schema and the conformance corpus are kept in `spec/`, and the rules of the format in `docs/format.md`. Each corpus scene is stored with the answers that the evaluator of the runtime, in `web/src/evaluate/`, must give. pytycho does not have an evaluator. It keeps the frame tree in `src/pytycho/_frames.py` for its checks and for `thin`.
 - The inputs of the Broucke and manifolds examples are gitignored and attached to each GitHub Release. How to download them is described in the `README.md` of each example. Example tests are skipped while their inputs are missing. Hence the examples may be broken even when `uv run pytest` is green.
 - The skill in `skills/tycho/` is written for pytycho users. It is shipped through the plugin manifests in `.claude-plugin/`. Skills for work on this repository are kept in `.agents/skills/`.
 
@@ -83,13 +83,12 @@ PR-Agent reviews PRs in the workflow `pr-agent`. A person needs effective write 
 - Treat the hard invariants above as the review criteria, and name the invariant that a finding breaks. A change that breaks one is a finding to fix before the PR is merged, not a suggestion.
 <!-- shared:end -->
 - Do not suggest changes in `web/src/scene.gen.ts`. It is generated from `spec/scene.schema.json`. Review the schema instead.
-- Changes to expected answers in the conformance corpus are right only together with the change that justifies them. The corpus is taken as right where the two evaluators disagree.
+- Changes to expected answers in the conformance corpus are right only together with the change that justifies them.
 
 ## Conventions
 
 - Python lines run to 140 columns and are formatted with ruff. TypeScript lines run to 160 columns and use single quotes. In the hooks, TypeScript is checked with prettier but not rewritten. Apply fixes with `npx prettier --write <file>` from `web/`.
-- Start scene-format changes in `spec/`, with a conformance case that both evaluators pass.
-- Where the two evaluators disagree, the corpus answer is taken as right. Reword the rule to match it. Add a case when the disagreement is not covered by the corpus. Then fix both implementations.
+- Start scene-format changes in `spec/scene.schema.json` and `docs/format.md`, with a conformance case that the runtime passes.
 - Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. `python3 .github/check_versions.py` fails while the four disagree.
 - Write a unit in square brackets after its label, as in `Period, T [TU]`. Write a value before its unit without brackets.
 
@@ -109,7 +108,7 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 
 ## Documentation and writing
 
-- Renderer changes are not written into `spec/`.
+- Renderer changes are not written into `spec/` or `docs/format.md`.
 - Write each fact in one place, and link to it from the others.
 - In `spec/` and `docs/`, put each sentence on its own line.
 - `README.md` is hand-written for human readers by the maintainers, in their voice. If you have to edit it, keep this voice, and do not restyle it to the rules below.

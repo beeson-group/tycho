@@ -15,7 +15,7 @@ The keys are described in the [scene reference](../reference.md).
 
 ## Handles and scalars
 
-The scalars `Channel` and `Attr`, returned by `ty.channel` and `ty.attr`, are read from the sample or the trajectory set being evaluated (rule `sample-context` of the [spec](../spec.md)).
+The scalars `Channel` and `Attr`, returned by `ty.channel` and `ty.attr`, are read from the sample or the trajectory set being evaluated (rule `sample-context` of the [scene format](../format.md)).
 
 ```{eval-rst}
 .. automodule:: pytycho.scene

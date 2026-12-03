@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho._evaluate import evaluate, keyframe_list, keyframe_value
 from pytycho.scene import THEME_DEFAULTS
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
@@ -27,14 +26,24 @@ def diagram(**arguments: Any) -> tuple[ty.Scene, list[dict[str, Any]]]:
     return scene, layers
 
 
+EASES = {"linear": lambda x: x, "smooth": lambda x: x * x * (3.0 - 2.0 * x)}
+
+
 def opacity_at(layer: dict[str, Any], s: float) -> float:
-    return keyframe_value(keyframe_list(layer["opacity"]["keyframes"], "an opacity"), s)
+    keys = layer["opacity"]["keyframes"]
+    passed = [key for key in keys if key[0] <= s]
+    if not passed:
+        return keys[0][1]
+    if len(passed) == len(keys):
+        return keys[-1][1]
+    (t0, v0, *_), (t1, v1, *ease) = passed[-1], keys[len(passed)]
+    return v0 + EASES[ease[0] if ease else "linear"]((s - t0) / (t1 - t0)) * (v1 - v0)
 
 
 def test_a_network_diagram_is_written_with_layers_that_every_scene_takes():
     jsonschema = pytest.importorskip("jsonschema")
     scene, layers = diagram(pulses=[1.0, 2.5])
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
     assert doc["requires"] == ["layers.points"]
     assert [layer["kind"] for layer in layers] == ["trajectories"] * 4 + ["points"] * 5
@@ -51,10 +60,6 @@ def test_a_network_diagram_is_written_with_layers_that_every_scene_takes():
         *({"set": f"policy-connections-{k}"} for k in range(3)),
     ]
     assert [layer["members"] for layer in layers[4:]] == ["all", *({"index": k} for k in range(4))]
-    out = evaluate(doc, data, doc["initial"], 0)["panels"]["p"]["layers"]
-    assert out[6]["members"] == [{"index": 1, "points": [[2.5, 2.0 - i, 0.0] for i in range(5)]}]
-    assert out[1]["members"][0]["line"] == [[0.0, 1.0, 0.0], [2.5, 2.0, 0.0]]
-    assert sum(len(member["points"]) for member in out[4]["members"]) == sum(NEURONS)
 
 
 def test_a_network_diagram_without_pulses_has_two_layers_and_two_sets():
@@ -107,10 +112,12 @@ def test_a_pulse_ends_where_the_next_pulse_starts():
 
 def test_a_column_of_one_neuron_is_stored_as_two_samples():
     scene, layers = diagram(neurons=(2, 4, 1), pulses=[1.0])
-    doc, data = scene.to_document(), scene.to_container()
-    out = evaluate(doc, data, doc["initial"], 0)["panels"]["p"]["layers"]
-    assert out[-1]["members"] == [{"index": 2, "points": [[5.0, 0.0, 0.0], [5.0, 0.0, 0.0]]}]
-    assert out[3]["members"][0]["points"] == [[0.0, 0.5, 0.0], [0.0, -0.5, 0.0]]
+    neurons = ty.container.Container(scene.to_container())
+    doc = scene.to_document()
+    offsets = neurons.array(doc["trajectory_sets"]["policy-neurons"]["offsets"])
+    positions = neurons.array(doc["trajectory_sets"]["policy-neurons"]["positions"])
+    assert positions[offsets[2] : offsets[3]].tolist() == [[5.0, 0.0], [5.0, 0.0]]
+    assert positions[offsets[0] : offsets[1]].tolist() == [[0.0, 0.5], [0.0, -0.5]]
     assert len(layers) == 7
 
 

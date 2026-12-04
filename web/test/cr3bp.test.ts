@@ -222,8 +222,8 @@ describe('the closure of a periodic orbit', () => {
     expect(Array.from(after.state)).toEqual(Array.from(states.subarray(states.length - 6)));
     const h = 1e-7;
     for (let c = 0; c < 6; c++) {
-      const up = [...recipe.state];
-      const down = [...recipe.state];
+      const up = Array.from(recipe.state);
+      const down = Array.from(recipe.state);
       up[c]! += h;
       down[c]! -= h;
       const a = monodromy({ ...recipe, state: up }).state;

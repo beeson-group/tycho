@@ -842,6 +842,37 @@
    ],
    "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20egn1g3arpztp66sd2syq5q84f6yj1340",
    "attach": true
+  },
+  {
+   "name": "a note with the characters ! * ' ( ) ~ and \u00e9",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL",
+      "note": "it's (a*b)! ~\u00e9"
+     }
+    }
+   ],
+   "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20egn1g3arpztp66sd2syq5q84f6yj1340&object=%7B%22format%22%3A%22tycho-objects%22%2C%22version%22%3A%221.0%22%2C%22objects%22%3A%5B%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B-0.4145618480314011%2C2.772689506889051e-23%2C0.9075312043329506%2C-1.1555581216266303e-12%2C1.4076145460136695%2C3.997993612440678e-13%5D%2C%22period%22%3A3.123314392276159%7D%2C%22parameters%22%3A%7B%22jacobi%22%3A0.195162730858155%2C%22stability%22%3A243.405726813375%7D%2C%22source%22%3A%7B%22name%22%3A%22JPL%22%2C%22note%22%3A%22it's%20(a*b)!%20~%C3%A9%22%7D%7D%5D%7D",
+   "attach": false
   }
  ]
 }

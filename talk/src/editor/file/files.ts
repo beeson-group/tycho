@@ -501,7 +501,7 @@ export function install(app: App): void {
       return;
     }
     htmlMode.set(currentMode());
-    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits, in the chosen mode. The open deck keeps its file.`;
+    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy starts in the chosen mode in a browser that has not saved a mode, and the open deck keeps its file.`;
     htmlPick = null;
     htmlText = '';
     if ((await htmlDialog.open('export')) !== 'export') return;

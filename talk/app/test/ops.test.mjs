@@ -266,7 +266,7 @@ function legacyTalk(src) {
   mkdirSync(join(src, 'figures'), { recursive: true });
   mkdirSync(join(src, 'media'), { recursive: true });
   writeFileSync(join(src, 'index.html'), '<!doctype html><html><head><title>Normal Forms Talk</title></head><body></body></html>\n');
-  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs', 'Edit.command']) {
+  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs']) {
     writeFileSync(join(src, rel), readFileSync(join(REPO_ROOT, rel)));
   }
   writeFileSync(join(src, 'theme', 'backdrops', 'custom.js'), 'authored for this talk');
@@ -287,7 +287,7 @@ test('migrateTalkFolder removes only template files, keeps custom ones, pins the
   const result = await migrateTalkFolder({ sourceDir: src, destDir: dst, themeVersion: '0.9.0-beta.2', commit: true, env: gitEnv });
   assert.equal(result.title, 'Normal Forms Talk');
   assert.ok(result.commitSha);
-  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs', 'Edit.command']) assert.ok(result.removed.includes(rel), rel);
+  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs']) assert.ok(result.removed.includes(rel), rel);
   assert.deepEqual(result.kept, ['theme/backdrops/custom.js']);
   assert.equal(readFileSync(join(dst, 'theme', 'backdrops', 'custom.js'), 'utf8'), 'authored for this talk');
   assert.equal(existsSync(join(dst, 'theme', 'beeson.js')), false);

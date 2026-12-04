@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CATALOG, get, members, query, type Query } from '../src/catalog';
+import { CATALOG, get, lookup, members, query, type Query } from '../src/catalog';
 import { TychoError } from '../src/errors';
 import { identifier, type TychoObject } from '../src/objects';
 
@@ -130,6 +130,27 @@ describe('the requests of the catalog client', () => {
 
   it('refuses a catalog that cannot be fetched', async () => {
     expect(await ruleOf(() => get('earth-moon', { catalog: 'https://fixture.test/missing/' }))).toBe('catalog-fetch');
+  });
+});
+
+describe('lookup', () => {
+  const member = CASES.get.find((c) => /^[0-9a-z]{32}$/.test(c.address) && c.object.kind === 'periodic-orbit')!;
+
+  it('gives the object of get together with its release and the path of its branch', async () => {
+    const root = rootFor();
+    const found = await lookup(member.address, { catalog: root });
+    expect(json(found.object)).toEqual(json(member.object));
+    expect(found.release).toBe('2026.12');
+    const orbits = await query({ sys: 'earth-moon', family: found.path.split('/')[1]! }, { catalog: root });
+    expect(orbits.map(identifier)).toContain(member.identifier);
+  });
+
+  it('gives the path of a family and the name of a system', async () => {
+    const root = rootFor();
+    expect((await lookup('earth-moon/halo/L1/S', { catalog: root })).path).toBe('earth-moon/halo/L1/S');
+    const family = await get('earth-moon/halo/L1/S', { catalog: root });
+    expect((await lookup(identifier(family), { catalog: root })).path).toBe('earth-moon/halo/L1/S');
+    expect(await lookup('earth-moon', { catalog: root })).toMatchObject({ release: '2026.12', path: 'earth-moon' });
   });
 });
 

@@ -49,6 +49,13 @@ export interface Members {
   system: ObjectSystem;
 }
 
+/** An object of the catalog, the release in which it was found, and its path, as {@link lookup} returns them. */
+export interface Found {
+  object: TychoObject;
+  release: string;
+  path: string;
+}
+
 interface Release {
   release: string;
   manifest: string;
@@ -244,17 +251,18 @@ async function objectFile(root: string, id: string): Promise<TychoObject> {
   return objects[0]!;
 }
 
-async function inRelease(root: string, release: Release, id: string, path: string | undefined): Promise<TychoObject | undefined> {
+async function inRelease(root: string, release: Release, id: string, path: string | undefined): Promise<Found | undefined> {
   const [found, locator] = await Promise.all([manifest(root, release), fetchBytes(`${root}${release.release}/locator/${id.slice(0, 2)}.bin`)]);
-  if (found.systems.some((s) => s.identifier === id) || found.branches.some((b) => b.identifier === id)) return objectFile(root, id);
+  const named = found.systems.find((s) => s.identifier === id)?.name ?? found.branches.find((b) => b.identifier === id)?.path;
+  if (named !== undefined) return { object: await objectFile(root, id), release: release.release, path: named };
   const entries = locate(locator, locatorKey(id)).filter((e) => e.branch < found.branches.length && e.row < found.branches[e.branch]!.count);
   const preferred = (e: { branch: number }) => found.branches[e.branch]!.path === path;
   for (const tried of [entries.filter(preferred), entries.filter((e) => !preferred(e))]) {
     const objects = await Promise.all(
       tried.map(async (e) => member(found, found.branches[e.branch]!, await columns(root, found.branches[e.branch]!.blob), e.row)),
     );
-    const object = objects.find((o) => identifier(o) === id);
-    if (object) return object;
+    const at = objects.findIndex((o) => identifier(o) === id);
+    if (at >= 0) return { object: objects[at]!, release: release.release, path: found.branches[tried[at]!.branch]!.path };
   }
   return undefined;
 }
@@ -286,6 +294,14 @@ function parseAddress(address: string, option: string | undefined): { id?: strin
  * identifier of the object is checked, and so is the SHA-256 of each file against its pin. Every error is a TychoError whose `rule` begins with `catalog-`.
  */
 export async function get(address: string, options?: CatalogOptions): Promise<TychoObject> {
+  return (await lookup(address, options)).object;
+}
+
+/**
+ * The object of `address`, found as {@link get} finds it, together with the release in which it was found and its path, i.e. the path of the branch of a
+ * periodic orbit or of a family, and the name of a system.
+ */
+export async function lookup(address: string, options?: CatalogOptions): Promise<Found> {
   const root = rootOf(options);
   const parsed = parseAddress(address, options?.release);
   const tried = await releasesToTry(root, parsed.release);
@@ -293,11 +309,11 @@ export async function get(address: string, options?: CatalogOptions): Promise<Ty
     const found = await manifest(root, tried[0]!);
     const id = found.systems.find((s) => s.name === parsed.name)?.identifier ?? found.branches.find((b) => b.path === parsed.name)?.identifier;
     if (id === undefined) fail('catalog-name', `${JSON.stringify(parsed.name)} is neither an identifier nor a system or a branch of release ${found.release}`);
-    return objectFile(root, id);
+    return { object: await objectFile(root, id), release: found.release, path: parsed.name };
   }
   for (const release of tried) {
-    const object = await inRelease(root, release, parsed.id!, parsed.path);
-    if (object) return object;
+    const found = await inRelease(root, release, parsed.id!, parsed.path);
+    if (found) return found;
   }
   fail('catalog-identifier', `the identifier ${parsed.id} is not in ${tried.length === 1 ? `release ${tried[0]!.release}` : 'any release'} of the catalog`);
 }

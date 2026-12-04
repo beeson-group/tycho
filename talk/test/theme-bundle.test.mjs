@@ -39,7 +39,7 @@ function untar(archive, into) {
 
 const bundle = (root, out) => execFileSync(process.execPath, [join(root, 'scripts/bundle.mjs'), out], { encoding: 'utf8' });
 
-test('the theme bundle holds theme/, brand/, and the TikZ style that the route /theme serves, the reference, and the licenses, and two builds give identical bytes', async (t) => {
+test('the theme bundle holds theme/, brand/, and styles/ with the TikZ style that the route /theme serves, the reference, and the licenses, and two builds give identical bytes', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'talk-bundle-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   bundle(resolve('.'), join(tmp, 'a'));
@@ -54,7 +54,7 @@ test('the theme bundle holds theme/, brand/, and the TikZ style that the route /
   assert.deepEqual(paths, [...paths].sort(), 'the entries are sorted by path');
   assert.equal(new Set(entries.map((e) => e.mtime)).size, 1, 'every entry has one modification time');
   assert.deepEqual(readdirSync(out).sort(), ['brand', 'styles', 'theme']);
-  assert.deepEqual(readdirSync(join(out, 'styles')), ['beeson-tikz.sty']);
+  assert.deepEqual(readdirSync(join(out, 'styles')).sort(), ['beeson-dark.mplstyle', 'beeson-light.mplstyle', 'beeson-tikz.sty']);
   for (const path of ['theme/beeson.js', 'theme/edit.mjs', 'theme/vendor/reveal/reveal.js', 'theme/LICENSE', 'theme/NOTICE', 'theme/AUTHORS']) {
     assert.ok(paths.includes(path), `the archive has ${path}`);
   }

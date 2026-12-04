@@ -133,15 +133,29 @@ def _variational(y: np.ndarray, mu: float, out: np.ndarray) -> None:
     rate[3:] = hessian @ phi[:3] + _CORIOLIS @ phi[3:]
 
 
+def _weighted(weights: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    total = weights[0] * rows[0]
+    for j in range(1, len(weights)):
+        total = total + weights[j] * rows[j]
+    return total
+
+
+def _sum_of_squares(values: np.ndarray) -> float:
+    total = 0.0
+    for value in values.tolist():
+        total += value * value
+    return total
+
+
 def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol: float, atol: float) -> float:
     scale = atol + rtol * np.abs(y[:6])
-    d0 = float(np.sum((y[:6] / scale) ** 2))
-    d1 = float(np.sum((f0[:6] / scale) ** 2))
+    d0 = _sum_of_squares(y[:6] / scale)
+    d1 = _sum_of_squares(f0[:6] / scale)
     h = 1e-6 if d0 < 1e-10 or d1 < 1e-10 else 0.01 * math.sqrt(d0 / d1)
     h = min(h, duration)
     f1 = np.empty(6)
     _state_derivative(y[:6] + h * f0[:6], mu, f1)
-    d2 = math.sqrt(float(np.sum(((f1 - f0[:6]) / scale) ** 2))) / h
+    d2 = math.sqrt(_sum_of_squares((f1 - f0[:6]) / scale)) / h
     largest = max(math.sqrt(d1), d2)
     h1 = max(1e-6, h * 1e-3) if largest <= 1e-15 else (0.01 / largest) ** 0.2
     return min(100 * h, h1, duration)
@@ -162,10 +176,10 @@ def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, 
         if last:
             h = duration - t
         for s in range(1, 7):
-            stage = y + h * (_A[s - 1] @ k[:s])
+            stage = y + h * _weighted(_A[s - 1], k)
             right_hand_side(stage, mu, k[s])
         scale = atol + rtol * np.maximum(np.abs(y[:6]), np.abs(stage[:6]))
-        error = math.sqrt(float(np.sum((h * (_E @ k[:, :6]) / scale) ** 2)) / 6)
+        error = math.sqrt(_sum_of_squares(h * _weighted(_E, k[:, :6]) / scale) / 6)
         if not error <= 1:
             h /= min(5, error**0.17 / 0.9) if math.isfinite(error) else 5
             rejected += 1
@@ -176,7 +190,7 @@ def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, 
         if keep:
             difference = stage[:6] - y[:6]
             bspl = h * k[0, :6] - difference
-            dense.append(np.concatenate([[t, h], y[:6], difference, bspl, difference - h * k[6, :6] - bspl, h * (_D @ k[:, :6])]))
+            dense.append(np.concatenate([[t, h], y[:6], difference, bspl, difference - h * k[6, :6] - bspl, h * _weighted(_D, k[:, :6])]))
         steps += 1
         t = duration if last else t + h
         y[:] = stage

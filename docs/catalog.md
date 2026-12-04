@@ -55,6 +55,7 @@ Its numbers are written as JSON numbers, which are read as binary64.
 | `systems` | The systems, as a list |
 | `branches` | The branches, as a list |
 | `excluded` | The members of the input that were left out of the release, as a list |
+| `corrected` | The members of the input that were corrected for the release, as a list |
 | `locator` | The SHA-256 of the bytes of the 1,024 locator files of the release, concatenated in the order of their names |
 | `objects` | The SHA-256 of the bytes of the object files of the release, concatenated in the order of their identifiers |
 
@@ -114,6 +115,21 @@ With `[1, 3, 5]`, an orbit is reflected in the xz plane with time reversed, as t
 Each entry of `excluded` is `{"path": <path>, "row": <row>, "reason": <text>}`.
 In it, a member of a stored branch of the input that was left out of the release is given by its row in the input, together with the reason, e.g. that the member does not close with the mass ratio of its system.
 The rows of the release are counted after the excluded members are removed, and a mirrored branch is without the members that are removed from its partner.
+
+### Corrected members
+
+Each entry of `corrected` is `{"path": <path>, "row": <row>, "moved": <distance>}`.
+In it, a member of a stored branch of the input that is a [candidate](glossary.md#candidate) with the mass ratio of its system is given by its row in the input.
+In the release, the state and the period of the member are those of the periodic orbit nearest to it, and its Jacobi constant and its stability index are computed from them.
+`moved` is the Euclidean distance between the state of the input and the state of the release, in normalized units.
+The source of a corrected member is the source that the input gives.
+
+A member is corrected only when four conditions are met by the nearest periodic orbit.
+It is not a candidate.
+Its stability index is within 0.5 percent of the one of the input.
+Its [distance](guide/periodic-orbits.md#distance) to the member before it and to the member after it is above `SAME_ORBIT_TOLERANCE`.
+The Euclidean distance between its state and the state of each of these two members is between a third of and three times the same distance in the input.
+A member for which one of the conditions is not met is excluded, with this condition as its reason.
 
 ## Blobs
 
@@ -264,5 +280,5 @@ The state is given as 6 numbers per member, one member after another, and the st
 `manifest` is meant for the tools of the site as well, which fill their menus of systems and branches from it.
 
 The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
-The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded members.
+The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded and without corrected members.
 A case of a failure with `corrupt` is run after the last byte of the named file is flipped.

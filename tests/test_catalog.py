@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import pytycho as ty
+from pytycho import cr3bp
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
@@ -33,6 +34,7 @@ def _load(name: str, path: Path):
 
 
 builder = _load("site_catalog_build", ROOT / "site" / "catalog" / "build.py")
+corrector = _load("site_catalog_correct", ROOT / "site" / "catalog" / "correct.py")
 pack = _load("periodic_orbit_catalog_pack_for_the_catalog", EXAMPLE / "pack.py")
 
 
@@ -56,9 +58,16 @@ def no_exclusions(tmp_path_factory) -> Path:
 
 
 @pytest.fixture(scope="module")
-def catalog(tmp_path_factory, sample_input, no_exclusions) -> Path:
+def no_corrections(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("corrected") / "corrected.json"
+    path.write_text('{"2026.12": []}\n', encoding="utf-8")
+    return path
+
+
+@pytest.fixture(scope="module")
+def catalog(tmp_path_factory, sample_input, no_exclusions, no_corrections) -> Path:
     root = tmp_path_factory.mktemp("catalog") / "catalog"
-    builder.build(root, sample_input, excluded=no_exclusions, releases=None)
+    builder.build(root, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None)
     return root
 
 
@@ -70,9 +79,9 @@ def _branch(manifest: dict, path: str) -> dict:
     return next(b for b in manifest["branches"] if b["path"] == path)
 
 
-def test_two_builds_give_the_same_bytes(tmp_path, catalog, sample_input, no_exclusions):
+def test_two_builds_give_the_same_bytes(tmp_path, catalog, sample_input, no_exclusions, no_corrections):
     again = tmp_path / "catalog"
-    builder.build(again, sample_input, excluded=no_exclusions, releases=None)
+    builder.build(again, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None)
     assert _files(again) == _files(catalog)
 
 
@@ -105,6 +114,7 @@ def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sa
     assert manifest["input"] == hashlib.sha256(sample_input.read_bytes()).hexdigest()
     assert manifest["sources"] == ["JPL", "PyDyLAN"]
     assert manifest["excluded"] == []
+    assert manifest["corrected"] == []
     (system,) = manifest["systems"]
     assert system["name"] == "earth-moon"
     assert system["mass_ratio"] == 0.01215058560962404
@@ -235,12 +245,12 @@ def test_a_file_whose_sha256_differs_from_its_pin_is_refused(tmp_path, catalog):
         ty.query("earth-moon", "halo", 1, "N", catalog=copy)
 
 
-def test_excluded_members_are_left_out_and_listed_in_the_manifest(tmp_path, catalog, sample_input):
+def test_excluded_members_are_left_out_and_listed_in_the_manifest(tmp_path, catalog, sample_input, no_corrections):
     excluded = tmp_path / "excluded.json"
     reason = "It does not close with the mass ratio of JPL."
     excluded.write_text(json.dumps({"2026.12": [{"path": "earth-moon/halo/L1/N", "row": 3, "reason": reason}]}), encoding="utf-8")
     root = tmp_path / "catalog"
-    builder.build(root, sample_input, excluded=excluded, releases=None)
+    builder.build(root, sample_input, excluded=excluded, corrected=no_corrections, releases=None)
     manifest = _manifest(root)
     assert manifest["excluded"] == [{"path": "earth-moon/halo/L1/N", "row": 3, "reason": reason}]
     assert _branch(manifest, "earth-moon/halo/L1/N")["count"] == 40
@@ -262,20 +272,117 @@ def test_excluded_members_are_left_out_and_listed_in_the_manifest(tmp_path, cata
         ({"path": "earth-moon/halo/L1/N", "row": 0, "reason": ""}, "reason"),
     ],
 )
-def test_an_exclusion_that_does_not_name_a_stored_member_is_refused(tmp_path, sample_input, entry, message):
+def test_an_exclusion_that_does_not_name_a_stored_member_is_refused(tmp_path, sample_input, no_corrections, entry, message):
     excluded = tmp_path / "excluded.json"
     excluded.write_text(json.dumps({"2026.12": [entry]}), encoding="utf-8")
     with pytest.raises(SystemExit, match=message):
-        builder.build(tmp_path / "catalog", sample_input, excluded=excluded, releases=None)
+        builder.build(tmp_path / "catalog", sample_input, excluded=excluded, corrected=no_corrections, releases=None)
 
 
-def test_a_build_that_does_not_reproduce_the_pinned_manifest_fails(tmp_path, sample_input, no_exclusions):
+CORRECTION = {
+    "path": "earth-moon/halo/L1/N",
+    "row": 3,
+    "state": [0.8233851820, 0.0, 0.0224, 0.0, 0.1343, 0.0],
+    "period": 2.7430007981,
+    "jacobi": 3.1743,
+    "stability": 606.1,
+}
+
+
+def test_corrected_members_take_the_place_of_their_rows_and_are_listed_in_the_manifest(tmp_path, catalog, sample_input, no_exclusions):
+    corrected = tmp_path / "corrected.json"
+    corrected.write_text(json.dumps({"2026.12": [CORRECTION]}), encoding="utf-8")
+    root = tmp_path / "catalog"
+    builder.build(root, sample_input, excluded=no_exclusions, corrected=corrected, releases=None)
+    before = ty.query("earth-moon", "halo", 1, None, catalog=catalog)
+    after = ty.query("earth-moon", "halo", 1, None, catalog=root)
+    assert after[:3] + after[4:44] + after[45:] == before[:3] + before[4:44] + before[45:]
+    north, south = after[3], after[44]
+    assert north["recipe"]["state"] == CORRECTION["state"]
+    assert north["recipe"]["period"] == CORRECTION["period"]
+    assert north["parameters"] == {"jacobi": CORRECTION["jacobi"], "stability": CORRECTION["stability"]}
+    assert north["source"] == before[3]["source"]
+    assert south["recipe"]["state"] == [0.8233851820, 0.0, -0.0224, 0.0, 0.1343, -0.0]
+    assert ty.get(ty.identifier(north), catalog=root) == north
+    with pytest.raises(LookupError):
+        ty.get(ty.identifier(before[3]), catalog=root)
+    was = before[3]["recipe"]["state"]
+    moved = sum((a - b) ** 2 for a, b in zip(CORRECTION["state"], was, strict=True)) ** 0.5
+    (listed,) = _manifest(root)["corrected"]
+    assert listed == {"path": "earth-moon/halo/L1/N", "row": 3, "moved": pytest.approx(moved, rel=1e-12)}
+    assert _branch(_manifest(root), "earth-moon/halo/L1/N")["count"] == 41
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"path": "earth-moon/halo/L1/S"}, "mirrored"),
+        ({"row": 41}, "row"),
+        ({"path": "earth-moon/halo/L7/N"}, "branch"),
+        ({"state": [0.8, 0.0, 0.02, 0.0, 0.13]}, "state"),
+        ({"state": [0.8, 0.0, 0.02, 0.0, 0.13, "0"]}, "state"),
+        ({"period": 0.0}, "period"),
+        ({"stability": None}, "stability"),
+        ({"reason": "x"}, "keys"),
+    ],
+)
+def test_a_correction_that_does_not_give_a_stored_member_is_refused(tmp_path, sample_input, no_exclusions, change, message):
+    corrected = tmp_path / "corrected.json"
+    corrected.write_text(json.dumps({"2026.12": [{**CORRECTION, **change}]}), encoding="utf-8")
+    with pytest.raises(SystemExit, match=message):
+        builder.build(tmp_path / "catalog", sample_input, excluded=no_exclusions, corrected=corrected, releases=None)
+
+
+def test_a_member_that_is_corrected_twice_or_also_excluded_is_refused(tmp_path, sample_input, no_exclusions):
+    corrected = tmp_path / "corrected.json"
+    corrected.write_text(json.dumps({"2026.12": [CORRECTION, CORRECTION]}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="twice"):
+        builder.build(tmp_path / "twice", sample_input, excluded=no_exclusions, corrected=corrected, releases=None)
+    corrected.write_text(json.dumps({"2026.12": [CORRECTION]}), encoding="utf-8")
+    excluded = tmp_path / "excluded.json"
+    excluded.write_text(json.dumps({"2026.12": [{"path": CORRECTION["path"], "row": CORRECTION["row"], "reason": "x"}]}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="excluded"):
+        builder.build(tmp_path / "both", sample_input, excluded=excluded, corrected=corrected, releases=None)
+
+
+def test_the_corrector_gives_the_periodic_orbit_nearest_to_a_member_that_does_not_close(catalog):
+    orbit = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)[20]
+    mass_ratio = orbit["recipe"]["mass_ratio"]
+    state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
+    period = orbit["recipe"]["period"]
+    assert cr3bp.is_candidate((state, period, mass_ratio))
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"])
+    member = corrector.corrected_member(task)
+    assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio))
+    assert max(abs(a - b) for a, b in zip(member["state"], orbit["recipe"]["state"], strict=True)) < 1e-6
+    assert member["jacobi"] == pytest.approx(cr3bp.jacobi(member["state"], mass_ratio), rel=1e-15)
+    assert member["stability"] == pytest.approx(orbit["parameters"]["stability"], rel=1e-4)
+    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"]))
+    assert other == {"path": "earth-moon/halo/L1/N", "row": 20, "reason": corrector.OTHER_ORBIT}
+
+
+def test_the_corrector_writes_the_corrected_and_the_excluded_members(tmp_path, sample_input):
+    excluded = tmp_path / "excluded.json"
+    corrected = tmp_path / "corrected.json"
+    listed = [{"path": "earth-moon/vertical/L4", "row": 7, "reason": "x"}]
+    excluded.write_text(json.dumps({"2026.11": listed, "2026.12": listed}), encoding="utf-8")
+    assert corrector.correct(sample_input, "2026.12", excluded, corrected, processes=1) == {"corrected": 1, "excluded": 0}
+    assert json.loads(excluded.read_text(encoding="utf-8")) == {"2026.11": listed, "2026.12": []}
+    (member,) = json.loads(corrected.read_text(encoding="utf-8"))["2026.12"]
+    assert set(member) == {"path", "row", *builder.CORRECTION}
+    assert (member["path"], member["row"]) == ("earth-moon/vertical/L4", 7)
+    root = tmp_path / "catalog"
+    builder.build(root, sample_input, excluded=excluded, corrected=corrected, releases=None)
+    assert [(e["path"], e["row"]) for e in _manifest(root)["corrected"]] == [("earth-moon/vertical/L4", 7)]
+
+
+def test_a_build_that_does_not_reproduce_the_pinned_manifest_fails(tmp_path, sample_input, no_exclusions, no_corrections):
     releases = tmp_path / "releases.json"
     releases.write_text(
         json.dumps({"format": "tycho-releases", "version": "1.0", "releases": [{"release": "2026.12", "manifest": "0" * 64, "doi": None}]})
     )
     with pytest.raises(SystemExit, match="does not reproduce"):
-        builder.build(tmp_path / "catalog", sample_input, excluded=no_exclusions, releases=releases)
+        builder.build(tmp_path / "catalog", sample_input, excluded=no_exclusions, corrected=no_corrections, releases=releases)
 
 
 def test_the_shared_fixture_is_the_build_of_the_committed_sample(catalog):
@@ -373,6 +480,11 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert len(list((root / "object").iterdir())) == 7 + 270
     stored = sum(b["count"] for b in manifest["branches"] if "mirror" not in b)
     assert stored == 685922 - excluded
+    corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
+    assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
+    mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
+    for member in {e["path"]: e for e in corrected}.values():
+        assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio[member["path"].split("/")[0]]))
     total = sum(b["count"] for b in manifest["branches"])
     assert sum(p.stat().st_size for p in (root / "2026.12" / "locator").iterdir()) == 9 * total
     assert (root / "releases.json").read_bytes() == builder.RELEASES.read_bytes()

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import re
 import runpy
+import shutil
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -77,7 +78,7 @@ def without_hero(site, monkeypatch, **replaced):
 
 def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_viewer(built):
     out, skipped = built
-    assert skipped == ["catalog", "o"]
+    assert skipped == ["catalog"]
     assert (out / "tycho.js").read_text(encoding="utf-8") == "var tycho = {};"
     assert (out / "index.html").is_file()
     assert not (out / "build.py").exists()
@@ -112,10 +113,12 @@ def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypa
 
     without_hero(site, monkeypatch, catalog=catalog)
     out = tmp_path / "out"
-    assert site.build(out) == ["o"]
+    assert site.build(out) == []
     page = (out / "index.html").read_text(encoding="utf-8")
     assert 'href="catalog/"' in page
-    assert 'href="o/"' not in page
+    (out / "o" / "index.html").unlink()
+    site.tools(out)
+    assert 'href="o/"' not in (out / "index.html").read_text(encoding="utf-8")
     source = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
     assert len(re.findall(r"<li data-folder=", source)) == 2
 
@@ -132,7 +135,7 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     monkeypatch.setattr(site, "CATALOG_INPUT", CATALOG_INPUT)
     without_hero(site, monkeypatch)
     out = tmp_path / "out"
-    assert site.build(out) == ["o"]
+    assert site.build(out) == []
     pinned = (ROOT / "site" / "catalog" / "releases.json").read_bytes()
     assert (out / "catalog" / "releases.json").read_bytes() == pinned
     release = json.loads(pinned)["releases"][-1]
@@ -140,6 +143,22 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     assert hashlib.sha256(manifest).hexdigest() == release["manifest"]
     assert not (out / "catalog" / "excluded.json").exists()
     assert 'href="catalog/"' not in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resolves(site, tmp_path, monkeypatch):
+    def catalog(out: Path) -> None:
+        shutil.copytree(ROOT / "spec" / "catalog" / "fixture", out / "catalog", dirs_exist_ok=True)
+
+    without_hero(site, monkeypatch, catalog=catalog)
+    out = tmp_path / "out"
+    assert site.build(out) == []
+    assert (out / "o" / "index.html").is_file()
+    assert 'href="o/"' in (out / "index.html").read_text(encoding="utf-8")
+    page = (out / "o" / "index.html").read_text(encoding="utf-8")
+    broken = page.replace('href="#p15hh', 'href="#zzzzz')
+    (out / "o" / "index.html").write_text(broken, encoding="utf-8")
+    with pytest.raises(LookupError):
+        site.object_page(out)
 
 
 def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monkeypatch, capsys):

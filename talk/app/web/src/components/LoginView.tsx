@@ -37,7 +37,7 @@ export function LoginView({ config, invite, initialError, onSignedIn }: Props) {
     <main className="login">
       <div className="card">
         <img src="/brand/favicon-192x192.png" alt="" />
-        <h1>Beeson Slides</h1>
+        <h1>Tycho Talk</h1>
         {invite && <p>You are invited. Sign in with GitHub to accept.</p>}
         {error && (
           <p className="muted" role="alert">

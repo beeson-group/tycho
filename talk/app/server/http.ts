@@ -1543,7 +1543,7 @@ export async function startAppServer(
   dashboardOrigin = new URL(publicUrl).origin;
   const deckListener = config.deckPort === null ? null : await listen(config.deckPort, 'deck');
   if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
-  else log('decks are served from the origin of the dashboard; set SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN to isolate them on their own origin');
+  else log('decks are served from the origin of the dashboard; set TYCHO_TALK_DECK_PORT and TYCHO_TALK_DECK_ORIGIN to isolate them on their own origin');
   const showListener = config.showPort === null ? null : await listen(config.showPort, 'show');
   if (showListener) showOrigin = config.showOrigin ?? `http://${config.host}:${showListener.port}`;
   const servers = [main, deckListener, showListener].flatMap((listener) => (listener ? [listener.server] : []));

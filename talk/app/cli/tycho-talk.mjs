@@ -25,7 +25,7 @@ const LOCK_WAIT_MS = 10_000;
 const STALE_CLAIM_KEEP_MS = 60_000;
 const HOOK_TIMEOUT_MS = 1500;
 const TURNS_KEPT = 32;
-const HOOK_TAG = /[\\/]slides\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
+const HOOK_TAG = /[\\/](?:tycho-talk|slides)\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
 const HARNESSES = ['claude', 'codex', 'cursor', 'antigravity'];
 const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|mcp__.*';
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
@@ -188,9 +188,9 @@ function savedSha(answer) {
 }
 
 export function configPath(env = process.env) {
-  if (env.SLIDES_CLI_CONFIG) return resolve(env.SLIDES_CLI_CONFIG);
-  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'beeson-slides', 'credentials.json');
-  return join(homedir(), '.config', 'beeson-slides', 'credentials.json');
+  if (env.TYCHO_TALK_CLI_CONFIG) return resolve(env.TYCHO_TALK_CLI_CONFIG);
+  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'tycho-talk', 'credentials.json');
+  return join(homedir(), '.config', 'tycho-talk', 'credentials.json');
 }
 
 export function normalizeOrigin(raw, allowInsecureHttp = false) {
@@ -239,14 +239,14 @@ function writeCredentials(store, env) {
 
 export function credentialFor(origin, env = process.env) {
   const saved = readCredentials(env).origins[origin];
-  if (!saved || typeof saved.token !== 'string' || !saved.token) throw new Error(`no sign-in is saved for ${origin}, run slides login --server ${origin}`);
+  if (!saved || typeof saved.token !== 'string' || !saved.token) throw new Error(`no sign-in is saved for ${origin}, run tycho-talk login --server ${origin}`);
   return saved.token;
 }
 
 function serverOf(server, env, allowInsecureHttp) {
   if (server) return normalizeOrigin(server, allowInsecureHttp);
   const saved = readCredentials(env).default;
-  if (!saved) throw new Error('run slides login first');
+  if (!saved) throw new Error('run tycho-talk login first');
   return saved;
 }
 
@@ -740,10 +740,10 @@ function mergeJson(root, rel, merge) {
     try {
       data = JSON.parse(bytes.toString('utf8'));
     } catch {
-      throw new Error(`${rel} is not valid JSON, the slides hooks were not added to it`);
+      throw new Error(`${rel} is not valid JSON, the tycho-talk hooks were not added to it`);
     }
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the slides hooks were not added to it`);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the tycho-talk hooks were not added to it`);
   writeContained(root, rel, `${JSON.stringify(merge(data), null, 2)}\n`);
 }
 
@@ -802,12 +802,12 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
     return { ...merged, version: data.version ?? 1 };
   });
   attempt('.agents/hooks.json', (data) => {
-    const { hooks } = eventHooks({ hooks: data['beeson-slides'] }, {
+    const { hooks } = eventHooks({ hooks: data['tycho-talk'] }, {
       PreToolUse: { matcher: '*', hooks: [run('antigravity', 'PreToolUse')] },
       PostToolUse: { matcher: '*', hooks: [run('antigravity', 'PostToolUse')] },
       Stop: run('antigravity', 'Stop'),
     });
-    return { ...data, 'beeson-slides': { enabled: true, ...hooks } };
+    return { ...data, 'tycho-talk': { enabled: true, ...hooks } };
   });
   return failed;
 }
@@ -877,13 +877,13 @@ async function askBranch({ repo, branch, files }) {
 
 async function tokenFrom(flags, env) {
   if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
-  if (env.SLIDES_CLI_TOKEN) return env.SLIDES_CLI_TOKEN.trim();
+  if (env.TYCHO_TALK_CLI_TOKEN) return env.TYCHO_TALK_CLI_TOKEN.trim();
   if (typeof flags.token === 'string') {
-    process.stderr.write('warning: --token leaves the token in the shell history, use --token-stdin or SLIDES_CLI_TOKEN\n');
+    process.stderr.write('warning: --token leaves the token in the shell history, use --token-stdin or TYCHO_TALK_CLI_TOKEN\n');
     return flags.token;
   }
   if (process.stdin.isTTY) return (await promptHidden('Token: ')).trim();
-  throw new Error('give the token with --token-stdin, SLIDES_CLI_TOKEN, or at the prompt');
+  throw new Error('give the token with --token-stdin, TYCHO_TALK_CLI_TOKEN, or at the prompt');
 }
 
 export async function loginCommand({ serverUrl, token, allowInsecureHttp = false }, env = process.env) {
@@ -1081,9 +1081,9 @@ function parseFlags(argv) {
   return { flags, pos };
 }
 
-const USAGE = `Usage: slides <command>
+const USAGE = `Usage: tycho-talk <command>
 
-  login --server <url> [--token-stdin]   sign in with a personal token (or SLIDES_CLI_TOKEN, or the prompt)
+  login --server <url> [--token-stdin]   sign in with a personal token (or TYCHO_TALK_CLI_TOKEN, or the prompt)
   list [--server <url>]                  list your projects
   open <project> [dir] [--force]         download a project, named by its slug or its title, with its theme,
                                          its docs, and the agent hooks
@@ -1104,7 +1104,7 @@ async function main() {
     return;
   }
   if (cmd === 'login') {
-    if (typeof flags.server !== 'string') throw new Error('Usage: slides login --server <url> [--token-stdin]');
+    if (typeof flags.server !== 'string') throw new Error('Usage: tycho-talk login --server <url> [--token-stdin]');
     const res = await loginCommand({ serverUrl: flags.server, token: await tokenFrom(flags, process.env), allowInsecureHttp: insecure });
     console.log(`Signed in to ${res.origin} as ${res.user.name} (@${res.user.login}). Saved to ${res.configFile}`);
     return;
@@ -1115,7 +1115,7 @@ async function main() {
     return;
   }
   if (cmd === 'open') {
-    if (!pos[0]) throw new Error('Usage: slides open <project> [dir] [--force]');
+    if (!pos[0]) throw new Error('Usage: tycho-talk open <project> [dir] [--force]');
     const res = await openProjectCommand(pos[0], pos[1], process.env, { force: flags.force === true, server: typeof flags.server === 'string' ? flags.server : null, allowInsecureHttp: insecure });
     console.log(`Opened ${res.project.title} in ${res.dir} (${res.downloaded.length} files, ${res.skipped.length} large videos skipped, theme ${res.themeVersion})`);
     for (const c of res.conflicts) console.error(`conflict: your copy of ${c.path} was kept in ${c.kept}`);
@@ -1131,7 +1131,7 @@ async function main() {
     if (res.deferred && res.branchError) {
       console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. No branch was made, since ${res.branchError}. The files were left as they are.`);
     } else if (res.deferred) {
-      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run slides sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
+      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run tycho-talk sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
     } else if (branch) {
       console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Pull in the Git drawer of the app.`);
     } else if (res.conflicts.length && res.branchError) {

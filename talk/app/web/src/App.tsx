@@ -6,7 +6,7 @@ import { LoginView } from './components/LoginView.tsx';
 import { SECTION_PATHS, type Section } from './components/Shell.tsx';
 import { WorkspaceView } from './components/WorkspaceView.tsx';
 
-const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('beeson-slides-account') : null;
+const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
 
 type Route = { name: 'dashboard'; section: 'all' | 'mine' | 'shared' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 

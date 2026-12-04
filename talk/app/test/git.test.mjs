@@ -273,16 +273,16 @@ test('co-authors are counted from the last commit on, across compaction of the h
 });
 
 test('the environment of git holds no secret of the server', () => {
-  const before = process.env.SLIDES_GITHUB_APP_PRIVATE_KEY;
-  process.env.SLIDES_GITHUB_APP_PRIVATE_KEY = 'secret-key';
+  const before = process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY;
+  process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY = 'secret-key';
   try {
     const env = gitEnv();
-    assert.equal(env.SLIDES_GITHUB_APP_PRIVATE_KEY, undefined);
-    assert.equal(Object.keys(env).some((k) => k.startsWith('SLIDES_')), false);
+    assert.equal(env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY, undefined);
+    assert.equal(Object.keys(env).some((k) => k.startsWith('TYCHO_TALK_')), false);
     assert.equal(env.GIT_TERMINAL_PROMPT, '0');
   } finally {
-    if (before === undefined) delete process.env.SLIDES_GITHUB_APP_PRIVATE_KEY;
-    else process.env.SLIDES_GITHUB_APP_PRIVATE_KEY = before;
+    if (before === undefined) delete process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY;
+    else process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY = before;
   }
 });
 

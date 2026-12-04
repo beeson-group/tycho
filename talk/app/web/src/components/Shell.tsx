@@ -34,7 +34,7 @@ export function Shell({ user, section, counts, onGo, onLogout, onTokens, tools, 
       <aside className="side">
         <div className="brand">
           <img src="/brand/favicon-192x192.png" alt="" />
-          Beeson Slides
+          Tycho Talk
         </div>
         <nav aria-label="Talks">
           {item('all')}

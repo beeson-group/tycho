@@ -283,18 +283,18 @@ describe('the keys of PowerPoint in the show', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`in the show played by Present, a slide number typed before Return goes to its slide (${platform})`, async (t) => {
+    test(`in the show played by Present, a slide number typed before Return goes to its slide, numbered without the title and section slides (${platform})`, async (t) => {
       const page = await present(t, platform, 0);
       assert.deepEqual(await at(page), [0, -1]);
       await press(page, '5');
       await press(page, 'Enter');
       await sleep(300);
-      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 4, '5 and Return do not go to slide 5');
-      await press(page, '1');
+      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 7, '5 and Return do not go to slide 5, which skips the title and section slides');
       await press(page, '0');
+      await press(page, '7');
       await press(page, 'Enter');
       await sleep(300);
-      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 9, '10 and Return do not go to slide 10');
+      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 9, '07 and Return do not go to slide 7');
       await press(page, '2');
       await press(page, 'ArrowLeft');
       await press(page, 'Enter');

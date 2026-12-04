@@ -12,3 +12,7 @@ export function counting(slides: Iterable<Element>): Counting {
   }
   return { appendix, uncounted };
 }
+
+export function typedSlide<T>(shown: T[], counted: T[], n: number): T | undefined {
+  return n < 1 ? shown[0] : (counted[n - 1] ?? shown[shown.length - 1]);
+}

@@ -1,4 +1,4 @@
-import { counting } from '../counting.ts';
+import { counting, typedSlide } from '../counting.ts';
 import { addRestoreSteps, applySteps } from '../steps.ts';
 import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
@@ -864,7 +864,9 @@ export class Presenter {
     } else if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     else if (/^[0-9]$/.test(ev.key)) this.typed = (this.typed + ev.key).slice(-4);
     else if (ev.key === 'Enter' && this.typed) {
-      this.goTo(Math.min(Math.max(Number(this.typed) - 1, 0), this.list.length - 1));
+      const { uncounted } = counting(this.app.slides().querySelectorAll(':scope > section'));
+      const slide = typedSlide(this.list, this.list.filter((s) => !uncounted.has(s)), Number(this.typed));
+      if (slide) this.goTo(this.list.indexOf(slide));
       this.typed = '';
     } else if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N'].includes(ev.key)) this.go(1);
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(ev.key)) this.go(-1);

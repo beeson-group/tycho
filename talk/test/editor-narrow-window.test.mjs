@@ -1062,17 +1062,18 @@ describe('Slide Only twice, and the last small texts', () => {
   const stepOf = (page) => page.evaluate(`(() => { const m = document.querySelector(${js(DISPLAY)}).textContent.match(/Slide (\\d+) of \\d+.*?Step (\\d+) of (\\d+)/s); return m ? m.slice(1).map(Number) : null; })()`);
 
   for (const platform of PLATFORMS) {
-    test(`a typed slide number that jumps back lands before the steps of its slide in both shows (${platform})`, async (t) => {
+    test(`a typed slide number goes to the slide of this number, without the title and section slides, before its steps in both shows (#332) (${platform})`, async (t) => {
       const page = await load(t, platform, 'light');
       await page.evaluate(`Reveal.slide(5)`);
       await frames(page);
       const steps = await page.evaluate(`[2, 4].map((n) => Reveal.getSlides()[n].querySelectorAll('.fragment').length)`);
+      assert.deepEqual(await page.evaluate(`[0, 1].map((n) => Reveal.getSlides()[n].matches('.title, .section'))`), [true, true]);
       assert.ok(steps.every((n) => n > 0), js(steps));
       await page.evaluate(`(() => { window.open = () => null; return true; })()`);
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`, 20000);
       await sleep(300);
-      for (const [typed, want] of [['3', 1], ['5', 3]]) {
+      for (const [typed, want] of [['3', 3], ['1', 1]]) {
         for (const key of [typed, 'Enter']) await press(page, key);
         await sleep(200);
         const at = await stepOf(page);
@@ -1085,7 +1086,7 @@ describe('Slide Only twice, and the last small texts', () => {
       await press(page, 'Mod+Enter');
       await page.waitFor(showReady, 20000);
       await sleep(300);
-      for (const [typed, h] of [['3', 2], ['5', 4]]) {
+      for (const [typed, h] of [['3', 4], ['1', 2]]) {
         for (const key of [typed, 'Enter']) await press(page, key);
         await sleep(300);
         const at = await page.evaluate(`(() => { const w = ${SHOW}; return { h: w.Reveal.getIndices().h, shown: w.Reveal.getCurrentSlide().querySelectorAll('.fragment.visible').length }; })()`);

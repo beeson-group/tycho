@@ -412,6 +412,32 @@ def test_the_corrector_writes_the_corrected_and_the_excluded_members(tmp_path, s
     assert [(e["path"], e["row"]) for e in _manifest(root)["corrected"]] == [("earth-moon/vertical/L4", 7)]
 
 
+def test_the_corrector_leaves_out_two_members_that_are_the_same_orbit_and_checks_the_rest_again(tmp_path, sample_input, monkeypatch):
+    excluded = tmp_path / "excluded.json"
+    corrected = tmp_path / "corrected.json"
+    rows = [6, 7, 8]
+    excluded.write_text(
+        json.dumps({"2026.12": [{"path": "earth-moon/vertical/L4", "row": r, "reason": "x"} for r in rows]}), encoding="utf-8"
+    )
+    states = ty.Container(sample_input.read_bytes()).array("earth-moon/vertical/L4/state")
+    passes = []
+
+    def same_orbit(task):
+        _, state, _, other, _ = task
+        near = [min(range(len(states)), key=lambda r: float(np.linalg.norm(states[r] - np.array(s)))) for s in (state, other)]
+        passes.append(near)
+        return sorted(near) == [7, 8]
+
+    monkeypatch.setattr(corrector, "same_orbit", same_orbit)
+    assert corrector.correct(sample_input, "2026.12", excluded, corrected, processes=1) == {"corrected": 1, "excluded": 2}
+    assert [(e["row"], e["reason"]) for e in json.loads(excluded.read_text(encoding="utf-8"))["2026.12"]] == [
+        (7, corrector.DUPLICATE),
+        (8, corrector.DUPLICATE),
+    ]
+    assert [e["row"] for e in json.loads(corrected.read_text(encoding="utf-8"))["2026.12"]] == [6]
+    assert passes == [[6, 5], [6, 7], [7, 6], [7, 8], [8, 7], [8, 9], [6, 5], [6, 9]]
+
+
 def test_a_build_that_does_not_reproduce_the_pinned_manifest_fails(tmp_path, sample_input, no_exclusions, no_corrections):
     releases = tmp_path / "releases.json"
     releases.write_text(

@@ -32,7 +32,7 @@ OTHER_ORBIT = (
 DUPLICATE = "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it is the orbit of a neighbor."
 FAR = (
     "The member does not close with the mass ratio of its system, "
-    "and the periodic orbit nearest to it is farther from it than a tenth of the distance to its neighbors."
+    "and the periodic orbit nearest to it is farther from it than a tenth of the distance to the nearer of its two neighbors."
 )
 
 

@@ -4,7 +4,7 @@ title: "slides"
 abstract: "An all-in-one tool for building HTML slides, built on reveal.js"
 type: software
 license: AGPL-3.0-only
-repository-code: "https://github.com/beeson-group/tycho-talk"
+repository-code: "https://github.com/beeson-group/tycho"
 authors:
   - given-names: Claudio
     family-names: Vestini

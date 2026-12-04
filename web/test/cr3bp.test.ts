@@ -215,6 +215,10 @@ describe('the integrator', () => {
   it('throws for a state at a body, where the equations of motion are singular', () => {
     expect(() => propagate([1 - 0.0121, 0, 0, 0, 0, 0], 0.0121, 10)).toThrow(/the step of the integrator/);
   });
+
+  it.each([0, -1, Infinity, NaN])('refuses the duration %s, which is not positive and finite', (duration) => {
+    expect(() => propagate([0.8, 0, 0, 0, 0.3, 0], 0.0121, duration)).toThrow(/the duration of a propagation/);
+  });
 });
 
 describe('the closure of a periodic orbit', () => {

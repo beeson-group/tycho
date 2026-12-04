@@ -158,6 +158,7 @@ interface Steps {
 }
 
 function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, duration: number, rtol: number, atol: number, keep: boolean): Steps {
+  if (!(duration > 0 && duration < Infinity)) throw new Error(`the duration of a propagation is positive and finite, not ${duration}`);
   const n = y.length;
   const k = Array.from({ length: 7 }, () => new Float64Array(n));
   const stage = new Float64Array(n);
@@ -257,8 +258,8 @@ function firstStep(y: Float64Array, f0: Float64Array, mu: number, duration: numb
 /**
  * A state of the CR3BP propagated over a duration, with the 5(4) pair of Dormand and Prince in adaptive steps. The samples are the
  * initial state and the end of every step, unless their number is changed by `minSamples` or `maxSamples`. Samples inside a step are
- * then taken from the dense output of the pair. The last sample is always the state at the end of the last step. Throws when the step
- * falls below 1e-14 of the time, e.g. at a body.
+ * then taken from the dense output of the pair. The last sample is always the state at the end of the last step. Throws when the
+ * duration is not positive and finite, and when the step falls below 1e-14 of the time, e.g. at a body.
  */
 export function propagate(state: ArrayLike<number>, massRatio: number, duration: number, options: PropagateOptions = {}): Propagation {
   const y = Float64Array.from({ length: 6 }, (_, i) => state[i]!);

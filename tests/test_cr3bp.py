@@ -72,12 +72,18 @@ def test_derivative_is_zero_at_the_libration_points_and_jacobi_gives_the_constan
         assert np.max(np.abs(ty.jacobi(rows[:, :6], mu) - rows[:, 6])) < 1e-13
 
 
+def _norm(values: list[float]) -> float:
+    total = 0.0
+    for value in values:
+        total += value * value
+    return math.sqrt(total)
+
+
 @pytest.mark.parametrize("name", SHARED["orbits"])
-def test_closure_and_candidates_of_the_shared_cases(name):
+def test_closure_the_monodromy_norm_and_candidates_of_the_shared_cases_to_the_last_bit(name):
     orbit = SHARED["orbits"][name]
-    norm = float(np.linalg.norm(ty.monodromy(orbit["recipe"])[1]))
-    assert abs(norm - orbit["monodromy_norm"]) <= 1e-3 * orbit["monodromy_norm"]
-    assert abs(ty.closure(orbit["recipe"]) - orbit["closure"]) <= ty.CHECK_TOLERANCE * norm + 1e-3 * orbit["closure"]
+    assert _norm(ty.monodromy(orbit["recipe"])[1].ravel().tolist()) == orbit["monodromy_norm"]
+    assert ty.closure(orbit["recipe"]) == orbit["closure"]
     assert ty.is_candidate(orbit["recipe"]) is orbit["candidate"]
 
 
@@ -93,7 +99,7 @@ def test_monodromy_comes_from_the_steps_of_propagate_and_matches_finite_differen
     recipe = SHARED["orbits"]["earth-moon-halo"]["recipe"]
     state, matrix = ty.monodromy(recipe)
     end = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"], rtol=ty.CHECK_TOLERANCE, atol=ty.CHECK_TOLERANCE).states[-1]
-    assert np.max(np.abs(state - end)) < 1e-15
+    assert state.tolist() == end.tolist()
     h = 1e-7
     for c in range(6):
         step = np.eye(6)[c] * h

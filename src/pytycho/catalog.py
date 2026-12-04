@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -75,6 +76,8 @@ def _fetch(catalog: str, path: str) -> bytes:
                 return response.read()
         return (Path(catalog) / path).read_bytes()
     except OSError as error:
+        if isinstance(error, urllib.error.HTTPError):
+            error.close()
         raise OSError(f"catalog-fetch: {path} of {catalog} could not be fetched: {error}") from error
 
 

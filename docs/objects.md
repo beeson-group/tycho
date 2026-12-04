@@ -108,6 +108,7 @@ A kind and a recipe have canonical bytes and an identifier also when the kind is
 
 A `.tyo` file is the UTF-8 JSON text `{"format": "tycho-objects", "version": "1.0", "objects": [...]}`, in which the objects are listed in any order.
 The numbers of the file are written as JSON numbers.
+Each is read as a binary64, rounded to nearest with ties to even.
 
 - `object-json`. A file is refused when it is not UTF-8 JSON, when it begins with a byte order mark, when a JSON object of it has a key twice, or when a number of it is NaN, an infinity, or beyond the range of binary64.
   It is also refused when its arrays and objects nest deeper than 64 levels, where the envelope is the first level, `objects` the second, and each object the third.

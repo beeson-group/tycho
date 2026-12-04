@@ -49,7 +49,6 @@ _D = np.array(
         69997945 / 29380423,
     ]
 )
-_CORIOLIS = np.array([[0.0, 2.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
 
 
 class Propagation(NamedTuple):
@@ -120,17 +119,18 @@ def _variational(y: np.ndarray, mu: float, out: np.ndarray) -> None:
     g2 = mu / (r2 * math.sqrt(r2))
     h1 = 3 * g1 / r1
     h2 = 3 * g2 / r2
-    hessian = np.array(
-        [
-            [1 - g1 - g2 + h1 * x1 * x1 + h2 * x2 * x2, (h1 * x1 + h2 * x2) * py, (h1 * x1 + h2 * x2) * z],
-            [(h1 * x1 + h2 * x2) * py, 1 - g1 - g2 + (h1 + h2) * py * py, (h1 + h2) * py * z],
-            [(h1 * x1 + h2 * x2) * z, (h1 + h2) * py * z, -g1 - g2 + (h1 + h2) * z * z],
-        ]
-    )
+    uxx = 1 - g1 - g2 + h1 * x1 * x1 + h2 * x2 * x2
+    uyy = 1 - g1 - g2 + (h1 + h2) * py * py
+    uzz = -g1 - g2 + (h1 + h2) * z * z
+    uxy = (h1 * x1 + h2 * x2) * py
+    uxz = (h1 * x1 + h2 * x2) * z
+    uyz = (h1 + h2) * py * z
     phi = y[6:].reshape(6, 6)
     rate = out[6:].reshape(6, 6)
     rate[:3] = phi[3:]
-    rate[3:] = hessian @ phi[:3] + _CORIOLIS @ phi[3:]
+    rate[3] = uxx * phi[0] + uxy * phi[1] + uxz * phi[2] + 2 * phi[4]
+    rate[4] = uxy * phi[0] + uyy * phi[1] + uyz * phi[2] - 2 * phi[3]
+    rate[5] = uxz * phi[0] + uyz * phi[1] + uzz * phi[2]
 
 
 def _weighted(weights: np.ndarray, rows: np.ndarray) -> np.ndarray:
@@ -147,6 +147,33 @@ def _sum_of_squares(values: np.ndarray) -> float:
     return total
 
 
+def _norm(values: np.ndarray) -> float:
+    return math.sqrt(_sum_of_squares(values.ravel()))
+
+
+def _roots(x: float) -> tuple[float, float, float, float, float]:
+    eighth = math.sqrt(math.sqrt(math.sqrt(x)))
+    sixteenth = math.sqrt(eighth)
+    thirty_second = math.sqrt(sixteenth)
+    sixty_fourth = math.sqrt(thirty_second)
+    return eighth, sixteenth, thirty_second, sixty_fourth, math.sqrt(sixty_fourth)
+
+
+def _power_11_64(x: float) -> float:
+    eighth, _, thirty_second, sixty_fourth, _ = _roots(x)
+    return eighth * thirty_second * sixty_fourth
+
+
+def _power_5_128(x: float) -> float:
+    _, _, thirty_second, _, last = _roots(x)
+    return thirty_second * last
+
+
+def _power_13_64(x: float) -> float:
+    eighth, sixteenth, _, sixty_fourth, _ = _roots(x)
+    return eighth * sixteenth * sixty_fourth
+
+
 def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol: float, atol: float) -> float:
     scale = atol + rtol * np.abs(y[:6])
     d0 = _sum_of_squares(y[:6] / scale)
@@ -157,7 +184,7 @@ def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol:
     _state_derivative(y[:6] + h * f0[:6], mu, f1)
     d2 = math.sqrt(_sum_of_squares((f1 - f0[:6]) / scale)) / h
     largest = max(math.sqrt(d1), d2)
-    h1 = max(1e-6, h * 1e-3) if largest <= 1e-15 else (0.01 / largest) ** 0.2
+    h1 = max(1e-6, h * 1e-3) if largest <= 1e-15 else _power_13_64(0.01 / largest)
     return min(100 * h, h1, duration)
 
 
@@ -183,7 +210,7 @@ def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, 
         scale = atol + rtol * np.maximum(np.abs(y[:6]), np.abs(stage[:6]))
         error = math.sqrt(_sum_of_squares(h * _weighted(_E, k[:, :6]) / scale) / 6)
         if not error <= 1:
-            h /= min(5, error**0.17 / 0.9) if math.isfinite(error) else 5
+            h /= min(5, _power_11_64(error) / 0.9) if math.isfinite(error) else 5
             rejected += 1
             after_reject = True
             if not h > 1e-14 * max(1, t):
@@ -197,7 +224,7 @@ def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, 
         t = duration if last else t + h
         y[:] = stage
         k[0] = k[6]
-        grow = 1 / max(0.1, min(5, error**0.17 / previous_error**0.04 / 0.9))
+        grow = 1 / max(0.1, min(5, _power_11_64(error) / _power_5_128(previous_error) / 0.9))
         h *= min(1, grow) if after_reject else grow
         previous_error = max(error, 1e-4)
         after_reject = False
@@ -266,7 +293,7 @@ def closure(orbit: Any) -> float:
     The state after one period is computed with :func:`propagate` at :data:`CHECK_TOLERANCE`.
     """
     state, period, mass_ratio = _periodic_orbit(orbit)
-    return float(np.linalg.norm(_final_state(state, mass_ratio, period) - state))
+    return _norm(_final_state(state, mass_ratio, period) - state)
 
 
 def monodromy(orbit: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -291,7 +318,7 @@ def is_candidate(orbit: Any) -> bool:
         after, matrix = monodromy((state, period, mass_ratio))
     except ValueError:
         return True
-    return not float(np.linalg.norm(after - state)) <= CLOSURE_TOLERANCE * float(np.linalg.norm(matrix))
+    return not _norm(after - state) <= CLOSURE_TOLERANCE * _norm(matrix)
 
 
 def _along_step(start: np.ndarray, length: float, point: np.ndarray, mu: float) -> float:

@@ -77,11 +77,20 @@ test('the check fails on text off the slide at the last step of its slide, unles
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at the last step, "A line below the slide on purpose\." runs \d+ px off the slide/);
 });
 
-test('the check notes text drawn over the parts of a figure, but not text in the empty part of its box or in the leading of a line', { timeout: 300000 }, async (t) => {
+test('the check notes text drawn over the parts of a figure, the marks of a plot, the picture of a contained image, or the drawing of a canvas, but not text in the empty part of their boxes or in the leading of a line', { timeout: 300000 }, async (t) => {
   const run = await check(t, 'check-overlaps.html');
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const noted = (where) => run.stdout.split('\n').filter((line) => line.startsWith(`overlap notice: ${where}`));
   assert.match(noted('slide 1 (#/0/0)').join('\n'), /"A line written over the drawing\." overlaps a TikZ figure/);
   assert.deepEqual(noted('slide 2 (#/1/0)'), []);
   assert.deepEqual(noted('slide 3 (#/2/0)'), []);
+  assert.deepEqual(noted('slide 4 (#/3/0)'), []);
+  assert.match(noted('slide 5 (#/4/0)').join('\n'), /"A line over the curve\." overlaps a plot/);
+  assert.deepEqual(noted('slide 6 (#/5/0)'), []);
+  assert.match(noted('slide 7 (#/6/0)').join('\n'), /"A line over the label\." overlaps a plot/);
+  assert.deepEqual(noted('slide 8 (#/7/0)'), []);
+  assert.match(noted('slide 9 (#/8/0)').join('\n'), /"A line across the picture\." overlaps a figure/);
+  assert.deepEqual(noted('slide 10 (#/9/0)'), []);
+  assert.deepEqual(noted('slide 11 (#/10/0)'), []);
+  assert.match(noted('slide 12 (#/11/0)').join('\n'), /"A line over it\." overlaps a figure/);
 });

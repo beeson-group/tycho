@@ -73,7 +73,7 @@ Push the migrated branch to GitHub, create a project in the web app, link the re
 
 ## Laptop CLI for coding agents
 
-The command-line interface (CLI) in `app/cli/slides.mjs` needs only Node.js 20 or later with zero external dependencies. Create your token with CLI tokens… in the menu of your account, in any view of the app. Pass your personal token on standard input with `--token-stdin`, or set `SLIDES_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
+The command-line interface (CLI) in `app/cli/slides.mjs` needs only Node.js 20 or later with zero external dependencies. Create your token with CLI tokens… in the menu of your account, on the dashboard or in Admin. Pass your personal token on standard input with `--token-stdin`, or set `SLIDES_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
 
 ```sh
 printf '%s\n' YOUR_CLI_TOKEN | node app/cli/slides.mjs login --server https://your-server:8443 --token-stdin

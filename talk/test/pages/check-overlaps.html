@@ -25,11 +25,92 @@
       <img src="clip-a.png" alt="" style="width: 600px; height: 200px">
       <p style="translate: 0 -21px">A line under the picture.</p>
     </section>
+    <section>
+      <h2>Text in the margin of a plot</h2>
+      <div class="plot figure-box" data-plot="flat" style="left: 120px; top: 300px; width: 1600px; height: 600px"></div>
+      <p style="position: absolute; left: 140px; top: 320px; width: 600px">A line over the empty margin.</p>
+    </section>
+    <section>
+      <h2>Text over a curve of a plot</h2>
+      <div class="plot figure-box" data-plot="flat" style="left: 120px; top: 300px; width: 1600px; height: 600px"></div>
+      <p style="position: absolute; left: 140px; top: 670px; width: 600px">A line over the curve.</p>
+    </section>
+    <section>
+      <h2>Text over the clipped part of a curve</h2>
+      <div class="plot figure-box" data-plot="steep" style="left: 120px; top: 300px; width: 1600px; height: 600px"></div>
+      <p style="position: absolute; left: 140px; top: 320px; width: 600px">A line over the clipped part.</p>
+    </section>
+    <section>
+      <h2>Text over a label of a plot</h2>
+      <div class="plot figure-box" data-plot="labelled" style="left: 120px; top: 300px; width: 1600px; height: 600px"></div>
+      <p style="position: absolute; left: 140px; top: 330px; width: 600px">A line over the label.</p>
+    </section>
+    <section>
+      <h2>Text beside a contained picture</h2>
+      <div class="figure-box" style="left: 120px; top: 300px; width: 1600px; height: 400px"><img src="clip-a.png" alt=""></div>
+      <p style="position: absolute; left: 140px; top: 400px; width: 500px">A line beside the picture.</p>
+    </section>
+    <section>
+      <h2>Text over a contained picture</h2>
+      <div class="figure-box" style="left: 120px; top: 300px; width: 1600px; height: 400px"><img src="clip-a.png" alt=""></div>
+      <p style="position: absolute; left: 600px; top: 400px; width: 800px">A line across the picture.</p>
+    </section>
+    <section>
+      <h2>Text over a tinted region of a plot</h2>
+      <div class="plot figure-box" data-plot="tinted" style="left: 120px; top: 300px; width: 1600px; height: 600px"></div>
+      <p style="position: absolute; left: 140px; top: 400px; width: 600px">A line over the tint.</p>
+    </section>
+    <section>
+      <h2>Text beside the drawing of a canvas</h2>
+      <canvas class="drawn" width="800" height="200" style="position: absolute; left: 120px; top: 300px; width: 1600px; height: 400px"></canvas>
+      <p style="position: absolute; left: 140px; top: 400px; width: 600px">A line beside the drawing.</p>
+    </section>
+    <section>
+      <h2>Text over the drawing of a canvas</h2>
+      <canvas class="drawn" width="800" height="200" style="position: absolute; left: 120px; top: 300px; width: 1600px; height: 400px"></canvas>
+      <p style="position: absolute; left: 1400px; top: 400px; width: 300px">A line over it.</p>
+    </section>
+    <section>
+      <h2>Text over a picture placed with keywords</h2>
+      <div class="figure-box" style="left: 120px; top: 300px; width: 1600px; height: 400px"><img src="clip-a.png" alt="" style="object-position: right 20px top 0px"></div>
+      <p style="position: absolute; left: 1450px; top: 400px; width: 200px">A line on it.</p>
+    </section>
   </div>
+  <script type="application/json" id="tinted">{
+    "panels": [{ "id": "panel", "axes": false, "margin": [0, 0, 0, 0], "x": { "range": [0, 1] }, "y": { "range": [0, 1] },
+      "regions": [{ "points": [[0, 0], [1, 0], [1, 1], [0, 1]], "tone": "violet" }] }],
+    "marks": [],
+    "tabs": [{ "name": "one", "values": [0], "data": {} }]
+  }</script>
+  <script type="application/json" id="flat">{
+    "panels": [{ "id": "panel", "axes": false, "margin": [250, 0, 0, 0], "x": { "range": [0, 1] }, "y": { "range": [0, 1] },
+      "curves": [{ "points": [[0, 0.5], [1, 0.5]], "width": 4, "tone": "accent" }] }],
+    "marks": [],
+    "tabs": [{ "name": "one", "values": [0], "data": {} }]
+  }</script>
+  <script type="application/json" id="steep">{
+    "panels": [{ "id": "panel", "axes": false, "margin": [250, 0, 0, 0], "x": { "range": [0, 1] }, "y": { "range": [0, 1] },
+      "curves": [{ "points": [[0, 0.5], [0.2, 0.5], [0.25, 10]], "width": 4, "tone": "accent" }] }],
+    "marks": [],
+    "tabs": [{ "name": "one", "values": [0], "data": {} }]
+  }</script>
+  <script type="application/json" id="labelled">{
+    "panels": [{ "id": "panel", "axes": false, "margin": [0, 0, 0, 0], "x": { "range": [0, 1] }, "y": { "range": [0, 1] },
+      "labels": [{ "text": "A label of the plot", "at": [0.02, 0.9], "anchor": "start", "tone": "text" }] }],
+    "marks": [],
+    "tabs": [{ "name": "one", "values": [0], "data": {} }]
+  }</script>
 </div>
 <script src="../../theme/vendor/reveal/reveal.js"></script>
 <script src="../../theme/vendor/reveal/notes.js"></script>
 <script src="../../theme/beeson.js"></script>
-<script>Beeson.start({});</script>
+<script>
+for (const canvas of document.querySelectorAll('canvas.drawn')) {
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#e69f00';
+  context.fillRect(600, 0, 200, 200);
+}
+Beeson.start({});
+</script>
 </body>
 </html>

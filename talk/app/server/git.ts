@@ -664,7 +664,7 @@ export async function gitOfflineBranch(
   try {
     await gitPush(dir, config, options.repo, options.linkedBranch);
   } catch {
-    throw new GitError(`the edits of the app could not be pushed to ${options.linkedBranch} of ${options.repo} first. Press Pull and Push in the Git drawer of the app, then run slides sync again`, 412);
+    throw new GitError(`the edits of the app could not be pushed to ${options.linkedBranch} of ${options.repo} first. Press Pull and Push in the Git drawer of the app, then run tycho-talk sync again`, 412);
   }
   const scratch = join(dir, '.git', `slides-offline-${randomBytes(6).toString('hex')}`);
   const env = { GIT_INDEX_FILE: `${scratch}.index` };

@@ -50,16 +50,16 @@ The app keeps only its own page in the browser, and nothing of a project or of a
 To edit a project offline, download it with the CLI described below while you are online:
 
 ```sh
-node app/cli/slides.mjs open my-talk
+node app/cli/tycho-talk.mjs open my-talk
 ```
 
-Name the project by its slug, as `slides list` prints it, by its title, or by its slug without the code at its end, e.g. `my-talk` for `my-talk-3f9a1c`. When the name fits several projects, or none, the slugs of the candidates are printed.
+Name the project by its slug, as `tycho-talk list` prints it, by its title, or by its slug without the code at its end, e.g. `my-talk` for `my-talk-3f9a1c`. When the name fits several projects, or none, the slugs of the candidates are printed.
 
-`slides open` writes every file of a commit of the project, apart from videos over 10 MB. The same files are listed in the Files drawer of the app. `slides open` also writes `theme/` and `brand/` of the theme version of the project, and `styles/beeson-tikz.sty`, which is needed to compile TikZ figures. The three are listed in the `.gitignore` of the folder, and `slides sync` leaves them out, as it leaves out `tex.js`, which the editor writes. Offline, run `node theme/edit.mjs` in the folder, and edit and present the deck as in any talk folder. Back online, run `slides sync` in the folder.
+`tycho-talk open` writes every file of a commit of the project, apart from videos over 10 MB. The same files are listed in the Files drawer of the app. `tycho-talk open` also writes `theme/` and `brand/` of the theme version of the project, and `styles/beeson-tikz.sty`, which is needed to compile TikZ figures. The three are listed in the `.gitignore` of the folder, and `tycho-talk sync` leaves them out, as it leaves out `tex.js`, which the editor writes. Offline, run `node theme/edit.mjs` in the folder, and edit and present the deck as in any talk folder. Back online, run `tycho-talk sync` in the folder.
 
-At each sync, a copy of each text file is kept in `.slides-sync/base/`. A file changed only in the folder is uploaded, and a file changed only in the app is downloaded. A new file of the folder is uploaded when it is in a folder of the project, e.g. `figures/`, `media/`, or `demo/`. A file changed in both is merged line by line against this copy, and every byte outside the changed lines is kept. When the two changed different lines, the merge is uploaded. When they changed the same lines in a project linked to a repository, you are asked for the name of a new branch, by default the last word of your name and `/offline`, e.g. `vestini/offline`. The files of the app are then committed and pushed to the linked branch, as with Commit and Push in the Git drawer. Your files are committed onto the new branch from the commit of the project at the last sync, and pushed as well. The files of the app are then written into the folder. Merge the new branch into the linked branch in the repository, e.g. in a pull request on GitHub, and resolve the conflicts there. Then press Pull in the Git drawer of the app. When the files of the app cannot be pushed, e.g. after commits were pushed to the repository that the app has not pulled, a branch is not made, and the files are left as they are. Press Pull and Push in the Git drawer, then run `slides sync` again. Without a terminal, pass the name with `slides sync --branch NAME`, and until then the files are left as they are. In a project without a repository, your files are set aside in `.slides-sync/conflicts/`, and you copy your edits into the deck by hand.
+At each sync, a copy of each text file is kept in `.slides-sync/base/`. A file changed only in the folder is uploaded, and a file changed only in the app is downloaded. A new file of the folder is uploaded when it is in a folder of the project, e.g. `figures/`, `media/`, or `demo/`. A file changed in both is merged line by line against this copy, and every byte outside the changed lines is kept. When the two changed different lines, the merge is uploaded. When they changed the same lines in a project linked to a repository, you are asked for the name of a new branch, by default the last word of your name and `/offline`, e.g. `vestini/offline`. The files of the app are then committed and pushed to the linked branch, as with Commit and Push in the Git drawer. Your files are committed onto the new branch from the commit of the project at the last sync, and pushed as well. The files of the app are then written into the folder. Merge the new branch into the linked branch in the repository, e.g. in a pull request on GitHub, and resolve the conflicts there. Then press Pull in the Git drawer of the app. When the files of the app cannot be pushed, e.g. after commits were pushed to the repository that the app has not pulled, a branch is not made, and the files are left as they are. Press Pull and Push in the Git drawer, then run `tycho-talk sync` again. Without a terminal, pass the name with `tycho-talk sync --branch NAME`, and until then the files are left as they are. In a project without a repository, your files are set aside in `.slides-sync/conflicts/`, and you copy your edits into the deck by hand.
 
-`slides sync` exits with status 2 while you still have something to do, i.e. when it pushed a branch for you to merge, set files aside, left them for `--branch`, or could not reach the server. It exits with status 1 on an error.
+`tycho-talk sync` exits with status 2 while you still have something to do, i.e. when it pushed a branch for you to merge, set files aside, left them for `--branch`, or could not reach the server. It exits with status 1 on an error.
 
 ## Migrating existing talks
 
@@ -73,12 +73,12 @@ Push the migrated branch to GitHub, create a project in the web app, link the re
 
 ## Laptop CLI for coding agents
 
-The command-line interface (CLI) in `app/cli/slides.mjs` needs only Node.js 20 or later with zero external dependencies. Pass your personal token on standard input with `--token-stdin`, or set `TYCHO_TALK_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
+The command-line interface (CLI) in `app/cli/tycho-talk.mjs` needs only Node.js 20 or later with zero external dependencies. Pass your personal token on standard input with `--token-stdin`, or set `TYCHO_TALK_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
 
 ```sh
-printf '%s\n' YOUR_CLI_TOKEN | node app/cli/slides.mjs login --server https://your-server:8443 --token-stdin
-node app/cli/slides.mjs list
-node app/cli/slides.mjs open my-talk
-node app/cli/slides.mjs sync
-node app/cli/slides.mjs check --changed
+printf '%s\n' YOUR_CLI_TOKEN | node app/cli/tycho-talk.mjs login --server https://your-server:8443 --token-stdin
+node app/cli/tycho-talk.mjs list
+node app/cli/tycho-talk.mjs open my-talk
+node app/cli/tycho-talk.mjs sync
+node app/cli/tycho-talk.mjs check --changed
 ```

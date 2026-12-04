@@ -267,7 +267,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
       {showCli && (
         <Dialog title="CLI tokens" onClose={() => setShowCli(false)} onSubmit={createToken}>
           <p className="muted">
-            A token signs in the <code className="mono">slides</code> command on a laptop, with <code className="mono">slides login</code>.
+            A token signs in the <code className="mono">tycho-talk</code> command on a laptop, with <code className="mono">tycho-talk login</code>.
           </p>
           <div className="row">
             <input className="field" value={cliName} onChange={(e) => setCliName(e.target.value)} placeholder="Laptop" aria-label="Token name" />

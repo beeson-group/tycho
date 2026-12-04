@@ -25,7 +25,7 @@ const LOCK_WAIT_MS = 10_000;
 const STALE_CLAIM_KEEP_MS = 60_000;
 const HOOK_TIMEOUT_MS = 1500;
 const TURNS_KEPT = 32;
-const HOOK_TAG = /[\\/]slides\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
+const HOOK_TAG = /[\\/](?:tycho-talk|slides)\.mjs['"]? hook (?:claude|codex|cursor|antigravity) \w+$/;
 const HARNESSES = ['claude', 'codex', 'cursor', 'antigravity'];
 const CLAUDE_WRITERS = 'Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|mcp__.*';
 const VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google' };
@@ -239,14 +239,14 @@ function writeCredentials(store, env) {
 
 export function credentialFor(origin, env = process.env) {
   const saved = readCredentials(env).origins[origin];
-  if (!saved || typeof saved.token !== 'string' || !saved.token) throw new Error(`no sign-in is saved for ${origin}, run slides login --server ${origin}`);
+  if (!saved || typeof saved.token !== 'string' || !saved.token) throw new Error(`no sign-in is saved for ${origin}, run tycho-talk login --server ${origin}`);
   return saved.token;
 }
 
 function serverOf(server, env, allowInsecureHttp) {
   if (server) return normalizeOrigin(server, allowInsecureHttp);
   const saved = readCredentials(env).default;
-  if (!saved) throw new Error('run slides login first');
+  if (!saved) throw new Error('run tycho-talk login first');
   return saved;
 }
 
@@ -740,10 +740,10 @@ function mergeJson(root, rel, merge) {
     try {
       data = JSON.parse(bytes.toString('utf8'));
     } catch {
-      throw new Error(`${rel} is not valid JSON, the slides hooks were not added to it`);
+      throw new Error(`${rel} is not valid JSON, the tycho-talk hooks were not added to it`);
     }
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the slides hooks were not added to it`);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the tycho-talk hooks were not added to it`);
   writeContained(root, rel, `${JSON.stringify(merge(data), null, 2)}\n`);
 }
 
@@ -1081,7 +1081,7 @@ function parseFlags(argv) {
   return { flags, pos };
 }
 
-const USAGE = `Usage: slides <command>
+const USAGE = `Usage: tycho-talk <command>
 
   login --server <url> [--token-stdin]   sign in with a personal token (or TYCHO_TALK_CLI_TOKEN, or the prompt)
   list [--server <url>]                  list your projects
@@ -1104,7 +1104,7 @@ async function main() {
     return;
   }
   if (cmd === 'login') {
-    if (typeof flags.server !== 'string') throw new Error('Usage: slides login --server <url> [--token-stdin]');
+    if (typeof flags.server !== 'string') throw new Error('Usage: tycho-talk login --server <url> [--token-stdin]');
     const res = await loginCommand({ serverUrl: flags.server, token: await tokenFrom(flags, process.env), allowInsecureHttp: insecure });
     console.log(`Signed in to ${res.origin} as ${res.user.name} (@${res.user.login}). Saved to ${res.configFile}`);
     return;
@@ -1115,7 +1115,7 @@ async function main() {
     return;
   }
   if (cmd === 'open') {
-    if (!pos[0]) throw new Error('Usage: slides open <project> [dir] [--force]');
+    if (!pos[0]) throw new Error('Usage: tycho-talk open <project> [dir] [--force]');
     const res = await openProjectCommand(pos[0], pos[1], process.env, { force: flags.force === true, server: typeof flags.server === 'string' ? flags.server : null, allowInsecureHttp: insecure });
     console.log(`Opened ${res.project.title} in ${res.dir} (${res.downloaded.length} files, ${res.skipped.length} large videos skipped, theme ${res.themeVersion})`);
     for (const c of res.conflicts) console.error(`conflict: your copy of ${c.path} was kept in ${c.kept}`);
@@ -1131,7 +1131,7 @@ async function main() {
     if (res.deferred && res.branchError) {
       console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. No branch was made, since ${res.branchError}. The files were left as they are.`);
     } else if (res.deferred) {
-      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run slides sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
+      console.error(`${res.deferred.join(', ')} changed here and in the app, and the changes overlap. The files were left as they are. Run tycho-talk sync --branch <name> to put your offline edits on a new branch of ${res.repo}.`);
     } else if (branch) {
       console.log(`The edits of the app were pushed to ${branch.into} of ${branch.repo}, and your offline edits to the new branch ${branch.branch}. Merge ${branch.branch} into ${branch.into} in ${branch.repo}, resolving the conflicts, then press Pull in the Git drawer of the app.`);
     } else if (res.conflicts.length && res.branchError) {

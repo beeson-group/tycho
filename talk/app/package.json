@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "slides": "./cli/slides.mjs"
+    "tycho-talk": "./cli/tycho-talk.mjs"
   },
   "scripts": {
     "dev:server": "node --experimental-strip-types server/main.ts",

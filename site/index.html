@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070a">
+<title>TyCHO</title>
+<meta name="description" content="With TyCHO, trajectories computed by any library become interactive pages that work offline and on a phone.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="site.css">
+<script src="tycho.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="mark" href="./">TyCHO</a>
+  <nav aria-label="Elsewhere">
+    <a href="https://pytycho.readthedocs.io/">Docs</a>
+    <a href="https://github.com/beeson-group/tycho">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="claim">
+  <tycho-viewer class="stage" scene="hero/scene.tys" data="hero/data.tyd" kiosk theme="dark" noexport aria-describedby="caption"></tycho-viewer>
+  <div class="hero-text">
+    <div class="claim">
+      <h1 id="claim">Trajectories, as pages you can turn.</h1>
+      <p>With TyCHO, trajectories computed by any library become animated pages. Each page is one HTML file that works offline and on a phone.</p>
+    </div>
+    <p class="caption" id="caption"><span class="ramp"></span>The Earth–Moon L1 halo family in the rotating frame, with the members of JPL’s catalog colored by their Jacobi constant. Drag to turn it.</p>
+  </div>
+</section>
+
+<section class="how" aria-labelledby="how">
+  <h2 id="how">How it works</h2>
+  <div class="how-text">
+    <p>You compute the trajectories with the library of your choice and hand them to pytycho as NumPy arrays. pytycho writes them into one HTML file, together with the runtime that draws them.</p>
+    <p>The file opens from disk, without a server or a network. It can be turned, played, and paused in Chrome, Firefox, and Safari, on a desktop or a phone, and put on a slide of a talk.</p>
+  </div>
+  <div class="how-code">
+    <pre class="shell"><code>pip install pytycho</code></pre>
+    <pre class="python"><code>import numpy as np
+import pytycho as ty
+
+scene = ty.Scene(title="an orbit")
+rotating = scene.frame("rotating", axes=("x", "y", "z"))
+orbit = scene.trajectory_set("orbit", frame=rotating, periodic=True)
+t = np.linspace(0.0, 2.0 * np.pi, 400)
+orbit.add(np.column_stack([np.cos(t), 0.5 * np.sin(t)]))
+scene.clock(channels=["@index"], frame_count=200)
+scene.panel("main", frame=rotating, reference=ty.reference(orbit, 0),
+            layers=[ty.trajectories(orbit, 0, trail=0.3, head=True)])
+scene.write_html("orbit.html")</code></pre>
+  </div>
+</section>
+
+<section class="tools" aria-labelledby="tools">
+  <h2 id="tools">Tools</h2>
+  <ul>
+    <li data-folder="catalog"><a href="catalog/">Periodic orbit catalog</a><p>Families of periodic orbits of the circular restricted three-body problem, filtered by period, Jacobi constant, and stability.</p></li>
+    <li data-folder="o"><a href="o/">Page of an object</a><p>One orbit of the catalog, read from its link, drawn, and offered as a download.</p></li>
+    <li><a href="https://pytycho.readthedocs.io/">Documentation</a><p>The quickstart, the guide to pages, the scene format, and the reference of pytycho and of the runtime.</p></li>
+    <li><a href="https://github.com/beeson-group/tycho">Source on GitHub</a><p>pytycho, the runtime, the examples, and this site, with the issues and the releases.</p></li>
+  </ul>
+</section>
+</main>
+
+<footer class="foot">
+  <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+</footer>
+</body>
+</html>

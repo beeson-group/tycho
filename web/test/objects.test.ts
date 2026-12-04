@@ -115,6 +115,18 @@ describe('.tyo files', () => {
     expect(await read(blob)).toEqual(VALID);
   });
 
+  it.each([
+    ['an infinity', Infinity],
+    ['a NaN', NaN],
+    ['undefined', undefined],
+    ['a function', () => 0],
+    ['a nested NaN', [{ a: NaN }]],
+  ])('are not written with %s in the block source', async (_name, value) => {
+    const object = { ...VALID[0]!, source: { x: value } };
+    expect(await ruleOf(() => write([object]))).toBe('object-envelope');
+    expect(await ruleOf(() => encodeLink([object]))).toBe('object-envelope');
+  });
+
   it('are not written with an object of a kind that is not frozen', async () => {
     expect(await ruleOf(() => write([VECTORS.identifiers[0]!.object]))).toBe('object-kind');
   });

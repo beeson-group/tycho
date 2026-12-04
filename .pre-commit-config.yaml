@@ -35,7 +35,7 @@ repos:
     rev: "v1.1.414"
     hooks:
       - id: pyright
-        files: ^(src|tests|examples)/
+        files: ^(src|tests|examples|site)/
         additional_dependencies: ["numpy", "pytest", "jsonschema"]
 
   - repo: https://github.com/rbubley/mirrors-prettier

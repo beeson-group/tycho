@@ -854,7 +854,7 @@ export class Presenter {
 
   private onKey(ev: KeyboardEvent): void {
     if (!/^[0-9]$/.test(ev.key) && ev.key !== 'Enter') this.typed = '';
-    const inPopover = this.popover.contains(ev.target as Node) || (ev.target as Element).closest?.('button') !== null;
+    const inPopover = this.popover.contains(ev.target as Node) || ((ev.target as Element).closest?.('button') !== null && !(ev.key === 'Enter' && this.typed));
     if (this.customizing && ev.key === 'Escape') this.customize(false);
     else if (!this.popover.hidden && ev.key === 'Escape') this.showParts(false);
     else if (inPopover && (ev.key === ' ' || ev.key === 'Enter')) return;

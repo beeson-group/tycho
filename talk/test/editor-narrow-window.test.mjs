@@ -1079,6 +1079,10 @@ describe('Slide Only twice, and the last small texts', () => {
         const at = await stepOf(page);
         assert.deepEqual(at?.slice(0, 2), [want, 0], `the presenter display at ${js(at)} after ${typed} and Return`);
       }
+      await page.evaluate(`[...document.querySelectorAll('${DISPLAY} button')].find((b) => b.textContent.trim() === 'Reset').focus()`);
+      for (const key of ['3', 'Enter']) await press(page, key);
+      await sleep(200);
+      assert.deepEqual((await stepOf(page))?.slice(0, 2), [3, 0], 'a number typed with a button focused does not go to its slide');
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
       await page.evaluate(`Reveal.slide(5)`);
@@ -1360,10 +1364,16 @@ describe('the editor on a phone', () => {
     await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     await page.waitFor(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().height > 0`);
     await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-    const boxes = await page.evaluate(`Object.fromEntries(['.beeson-edit-canvas', '.beeson-edit-pane', '.beeson-edit-inspector', '.beeson-edit-bottom'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }]; }))`);
+    const boxes = await page.evaluate(`Object.fromEntries(['.beeson-edit-canvas', '.beeson-edit-pane', '.beeson-edit-inspector', '.beeson-edit-bottom', '.beeson-edit-resize'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }]; }))`);
     assert.ok(boxes['.beeson-edit-canvas'].height >= 150, `the slide canvas is ${boxes['.beeson-edit-canvas'].height} px tall: ${JSON.stringify(boxes)}`);
     assert.ok(boxes['.beeson-edit-pane'].height > 0 && boxes['.beeson-edit-inspector'].height > 0, JSON.stringify(boxes));
     assert.ok(boxes['.beeson-edit-bottom'].bottom <= 844, `the status bar ends at ${boxes['.beeson-edit-bottom'].bottom} px`);
+    const divider = (boxes['.beeson-edit-resize'].top + boxes['.beeson-edit-resize'].bottom) / 2;
+    assert.ok(Math.abs(divider - boxes['.beeson-edit-pane'].top) <= 1, `the notes divider is at ${divider} px, not on the top of the notes: ${JSON.stringify(boxes)}`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const again = await page.evaluate(`[document.querySelector('.beeson-edit-resize'), document.querySelector('.beeson-edit-pane')].map((e) => e.getBoundingClientRect()).map((r, i) => i ? r.top : (r.top + r.bottom) / 2)`);
+    assert.ok(Math.abs(again[0] - again[1]) <= 1, `with Format closed, the notes divider is at ${again[0]} px and the notes start at ${again[1]} px`);
     assert.deepEqual(page.errors, []);
   });
 
@@ -1373,6 +1383,11 @@ describe('the editor on a phone', () => {
     await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
     assert.equal((await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked, false);
     assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '1');
+    for (const width of [599, 600, 1200]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+      await page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
+      assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '1', `the saved choice of Format is changed by a window ${width} px wide`);
+    }
     assert.deepEqual(page.errors, []);
   });
 });

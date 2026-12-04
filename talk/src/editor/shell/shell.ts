@@ -216,7 +216,7 @@ export function install(app: App): void {
       reopen = yielded;
       yielded = null;
     }
-    if (started && !app.readOnly && !phone()) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
+    if (started && !app.readOnly && !phone() && (was !== tab || reopen)) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
     if (reopen) void app.commands.run(reopen).catch(fail);
   }
   const fail = (e: unknown) => app.fail(e);
@@ -302,8 +302,8 @@ export function install(app: App): void {
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown && !phone()) setFormat(true);
     started = true;
+    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown && !phone()) setFormat(true);
     syncInspector();
   }
 

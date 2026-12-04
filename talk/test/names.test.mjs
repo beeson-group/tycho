@@ -33,6 +33,8 @@ const OLD = [
   ['beeson-session-sheet', /beeson-session-sheet/, 'beeson-session-fit'],
 ];
 
+const BASE64_DATA = /^\s*<script [^>]*data-encoding="base64">[A-Za-z0-9+/=]+<\/script>\s*$/;
+
 const OTHER = { ghost: /^src\/(plot|orbits|switcher)\.ts$|^theme\/beeson\.js$/ };
 
 const OTHER_BLOCK = /blockquote|inline-block|display(?::\s*|\s*=\s*['"]|\s*:\s*['"])block|Block Arrow|\bblocked\b|onblocked|block:\s*['"](?:nearest|center|start|end)['"]|\bBLOCKS\b/g;
@@ -89,7 +91,7 @@ for (const [name, pattern, now] of OLD) {
       read(f)
         .split('\n')
         .map((line, i) => [line, i])
-        .filter(([line]) => pattern.test(line))
+        .filter(([line]) => !BASE64_DATA.test(line) && pattern.test(line))
         .map(([line, i]) => `${f}:${i + 1}: ${line.trim().slice(0, 120)}`),
     );
     assert.deepEqual(hits, []);

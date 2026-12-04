@@ -67,7 +67,7 @@ export function templateBlobHashes(templateRoot = TEMPLATE_ROOT) {
   try {
     const log = execFileSync(
       'git',
-      ['-C', templateRoot, 'log', '--all', '--raw', '--no-abbrev', '--format=', '--', ...TEMPLATE_ROOT_FILES, ...TEMPLATE_DIRS],
+      ['-C', templateRoot, 'log', '--all', '--relative', '--raw', '--no-abbrev', '--format=', '--', ...TEMPLATE_ROOT_FILES, ...TEMPLATE_DIRS],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 },
     );
     for (const line of log.split('\n')) {

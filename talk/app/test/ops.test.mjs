@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { mirrorArgs, runBackup, stageMetadataSnapshot } from '../ops/backup.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
-import { migrateTalkFolder } from '../ops/migrate-talks.mjs';
+import { migrateTalkFolder, templateBlobHashes } from '../ops/migrate-talks.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKUP_CLI = fileURLToPath(new URL('../ops/backup.mjs', import.meta.url));
@@ -376,6 +376,21 @@ function skillLink(dir) {
 }
 
 const trackedLinks = (dir) => git(dir, 'ls-files', '-s').split('\n').filter((entry) => entry.startsWith('120000 '));
+
+test('the template blobs of a template in a folder of a larger repository hold the earlier versions of its files under their paths in the template', (t) => {
+  const root = scratch(t, 'migrate-subfolder');
+  const template = join(root, 'talk');
+  mkdirSync(join(template, 'theme'), { recursive: true });
+  execFileSync('git', ['init', '--quiet', '-b', 'main', root]);
+  writeFileSync(join(template, 'theme', 'beeson.css'), 'old\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '--quiet', '-m', 'old');
+  writeFileSync(join(template, 'theme', 'beeson.css'), 'new\n');
+  git(root, 'commit', '--quiet', '-am', 'new');
+
+  const blobs = templateBlobHashes(template).get('theme/beeson.css');
+  assert.equal(blobs?.size, 2);
+});
 
 test('migrateTalkFolder removes the .claude/skills link of the template', async (t) => {
   const root = scratch(t, 'migrate-link');

@@ -1098,7 +1098,7 @@ test('in both stores an admin reaches a talk only as its owner or through a shar
   });
   const ctx = { db };
   const asAdmin = { tokenHash: 'a', projectId: 'projects1' };
-  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
   assert.equal(await getAccess._handler(ctx, asAdmin), null);
   assert.equal(await getAccessForUser._handler(ctx, { secret: 'secret', userId: 'users1', projectId: 'projects1' }), null);
   await assert.rejects(updateProject._handler(ctx, { ...asAdmin, title: 'Taken' }), /editor permission required/);

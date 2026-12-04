@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- The site of TyCHO, in `site/`, is built by `site/build.py` and deployed with GitHub Pages at every push to `main` (#200). Its landing page shows a live viewer of the Earth-Moon L1 halo family, how TyCHO is used, and the list of the tools.
+
 ## [0.5.0] - 2026-12-03
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.1.

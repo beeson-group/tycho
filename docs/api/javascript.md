@@ -14,6 +14,8 @@ Each export is described in the [JavaScript reference](javascript-reference.md).
 
 Both bundles are minified for ES2022 and include three.js and mp4-muxer, hence the package does not have dependencies.
 Their licenses are given in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
+The three.js of each bundle is exported as `THREE`, e.g. as `tycho.THREE` from the classic script.
+A page drawn with three.js as well thus takes it from there, without a second copy of three.js.
 Loading either bundle registers the viewer.
 Under Node.js, which does not have custom elements, nothing is registered, and the validator and the evaluator still work.
 

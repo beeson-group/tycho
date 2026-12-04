@@ -16,6 +16,7 @@ export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';
+export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
 import type { ExportOptions } from './runtime/export.js';

@@ -10,6 +10,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - `<tycho-viewer kiosk="replay">` opens paused on the last frame of the timeline, and keeps one replay button below the panels, which plays the timeline from its start (#190). The s-to-z preview is such a kiosk, so that it opens on its final state.
 - The viewer fires `tycho-drawn` once the first frame of a scene is drawn, e.g. for a page that fades a preview in only once it shows a picture (#190).
+- The three.js of the runtime is exported as `THREE`, i.e. as `tycho.THREE` on a page (#194). A page or a slide deck drawn with three.js as well thus does not need a second copy. The minified runtime, and with it each page, is about 200 kB larger, since the parts of three.js that the viewer does not use are no longer left out of the bundle.
 
 ### Changed
 

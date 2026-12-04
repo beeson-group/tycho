@@ -1,0 +1,50 @@
+# The site
+
+The site of TyCHO is written by hand in HTML and CSS on the TyCHO runtime, without a site framework and without a bundler.
+In each tool of the site, one shared runtime, `tycho.js`, is fetched from the site itself, unlike the pages that pytycho writes, in which the runtime and the data are embedded.
+Every URL inside the site is relative, hence the site works under a path prefix, e.g. `https://<owner>.github.io/tycho/`, and at the root of a domain.
+
+## Building
+
+The site is assembled by `build.py` into `site/_build/`, which is emptied first and is not committed.
+
+```sh
+npm --prefix web ci && npm --prefix web run build
+uv run python site/build.py
+```
+
+The steps in `STEPS` of `build.py` are run in order.
+
+| Step | Output |
+|---|---|
+| `sources` | Every file of `site/` apart from `build.py`, this file, and `_build/` |
+| `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
+| `hero` | `hero/scene.tys` and `hero/data.tyd`, the scene of the viewer of the landing page, drawn from the members of JPL's L1 halo family in `examples/periodic-orbit-catalog/sample/` |
+| `catalog` | `catalog/`, the catalog of periodic orbits |
+| `o` | `o/`, the page of an object |
+| `tools` | The landing page, without the entries of the tools whose folder was not built |
+
+A step whose input is missing raises `Skipped`, its reason is printed, and the next step is run.
+The steps `catalog` and `o` do not have a builder yet, and they are always skipped.
+The builder of a tool is expected to write `<folder>/index.html` into the output.
+On the landing page, the entry of each tool is an `<li data-folder="<folder>">` of the list of tools, and it is removed by the step `tools` while `<folder>/index.html` is missing, so that a dead link is never deployed.
+
+The ratio of the width to the height of the box of the viewer of the landing page is set once, as `--hero-aspect` in `site.css`.
+The camera of the viewer is framed for this ratio, and the box is kept at this ratio at every width, hence the family fills the box on a desktop and on a phone.
+
+## Previewing
+
+Serve the output under a path prefix, as GitHub Pages does, and open `http://localhost:8000/tycho/`.
+
+```sh
+mkdir -p /tmp/tycho-site && ln -sfn "$PWD/site/_build" /tmp/tycho-site/tycho
+python3 -m http.server --directory /tmp/tycho-site 8000
+```
+
+## Testing and deploying
+
+In `tests/test_site.py`, the site is built, and every link of its pages is checked to be relative and to point to a file of the output.
+In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome on a desktop and on a phone.
+This page test is skipped while `site/_build/` is missing.
+In the workflow `.github/workflows/pages.yml`, the site is built and the page test is run on every pull request.
+At every push to `main`, the site is also deployed with GitHub Pages.

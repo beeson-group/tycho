@@ -1,0 +1,847 @@
+{
+ "site": "https://tycho.observer/",
+ "link_limit": 1800,
+ "form": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml",
+ "form_limit": 6000,
+ "show": [
+  {
+   "name": "halo",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL"
+     }
+    }
+   ],
+   "site": "https://tycho.observer/",
+   "fits": true
+  },
+  {
+   "name": "halo on another site",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL"
+     }
+    }
+   ],
+   "site": "http://localhost:8000/",
+   "fits": true
+  },
+  {
+   "name": "twenty-five orbits",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.3753966256635237,
+       0.4145749798219318,
+       0.32144704858780204,
+       0.6702798504171267,
+       0.10937117622803338,
+       0.6555263490031442
+      ],
+      "period": 3.129948725404234
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.29096254566717783,
+       0.5586823185644973,
+       0.7157171459919017,
+       0.4017969907868022,
+       0.5162217055188715,
+       0.7298971454897896
+      ],
+      "period": 5.139544943599725
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.4938359409905224,
+       0.286066502060226,
+       0.49637832728030606,
+       0.5807039600068191,
+       0.7811490864903123,
+       0.3511399083386708
+      ],
+      "period": 3.2904390056076473
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.6883025307499662,
+       0.44947365744148515,
+       0.7295701027983709,
+       0.40492245441259367,
+       0.2519553381209796,
+       0.7501685934117006
+      ],
+      "period": 2.8078536058034893
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.7385199012996896,
+       0.8795466543640312,
+       0.6137947784144989,
+       0.5396105155312777,
+       0.7020525728900462,
+       0.5446305427560546
+      ],
+      "period": 6.0449138546959045
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8270036290078003,
+       0.44228574070055526,
+       0.5591390662230544,
+       0.17755486393897996,
+       0.5251296190946757,
+       0.5537878496818409
+      ],
+      "period": 6.544858591159597
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.7110548476282754,
+       0.1107203592512776,
+       0.7117564100846362,
+       0.24294356191275446,
+       0.6845566975572835,
+       0.8987417280262469
+      ],
+      "period": 5.527104129215193
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.5589403441565487,
+       0.15165026638360857,
+       0.7833623909975093,
+       0.178700901115735,
+       0.18164077818056257,
+       0.7874200436613956
+      ],
+      "period": 4.631141970570585
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.67269010178698,
+       0.3047016033316756,
+       0.5045726262925425,
+       0.40745316405261245,
+       0.48685538796384664,
+       0.45363869102582566
+      ],
+      "period": 6.074219644042046
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.45578341850991,
+       0.5041463391070916,
+       0.8550287025752129,
+       0.867127020938431,
+       0.27241006822172437,
+       0.37011401638449415
+      ],
+      "period": 1.3052189727143744
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8546130738341413,
+       0.6542799967219701,
+       0.558579774011292,
+       0.4366943134147826,
+       0.332056810023601,
+       0.8314784314454834
+      ],
+      "period": 2.4390882835616985
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.11635300161192737,
+       0.197279059347785,
+       0.20565747012586355,
+       0.3655524212446175,
+       0.34918188878758927,
+       0.27646155155207214
+      ],
+      "period": 3.0911790934369776
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.45218326413571475,
+       0.5144496842204868,
+       0.13029196242101185,
+       0.664351713223115,
+       0.5773904616769249,
+       0.6787562633699755
+      ],
+      "period": 1.3145749758201026
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.38786387531726196,
+       0.7471359381885658,
+       0.3282405009340759,
+       0.2711113729857333,
+       0.7563725707565963,
+       0.2529928427423479
+      ],
+      "period": 6.875981449903621
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8250307917437322,
+       0.3652452902615919,
+       0.5276078435658683,
+       0.726804327935297,
+       0.21385662524316926,
+       0.8070572386010124
+      ],
+      "period": 4.64714747605084
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.5623245774371473,
+       0.7819603618783061,
+       0.5269752769603165,
+       0.6428580862888155,
+       0.8700470269272722,
+       0.8389865839172347
+      ],
+      "period": 5.196862315687648
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.7874983340763432,
+       0.3307701718795569,
+       0.8401471603506938,
+       0.212400931279056,
+       0.10526192330596232,
+       0.8966746246141961
+      ],
+      "period": 3.5990264173204576
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.5037791277554023,
+       0.18055797088422612,
+       0.3576242332679821,
+       0.89816459648133,
+       0.3700711989449099,
+       0.1381335564145637
+      ],
+      "period": 1.3818641190608092
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.2111884287720267,
+       0.20618722805866485,
+       0.5312384359382976,
+       0.4008967774838633,
+       0.5276312427285541,
+       0.4950330852287752
+      ],
+      "period": 3.2212201415304924
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.4739479789352016,
+       0.3809097174820273,
+       0.8221683687715017,
+       0.4036787512256479,
+       0.4151772640008424,
+       0.5145551744790268
+      ],
+      "period": 5.586905495492875
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.3005702707590924,
+       0.7089881211237491,
+       0.4655069490640156,
+       0.5607281745311652,
+       0.6200604552197043,
+       0.2654112907953651
+      ],
+      "period": 5.989674665598633
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8126808520590589,
+       0.27169895920895726,
+       0.5286940088848365,
+       0.25710511520493007,
+       0.7876311563802326,
+       0.718485571034351
+      ],
+      "period": 3.827961702425075
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.3710694690592813,
+       0.5082383724232385,
+       0.5136745035502566,
+       0.3732524357308987,
+       0.4961470198518424,
+       0.8786412172163932
+      ],
+      "period": 1.496943151730503
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8676042104385163,
+       0.8205593472494539,
+       0.25704963968183503,
+       0.46165815776284813,
+       0.4887772468012551,
+       0.10460652641479476
+      ],
+      "period": 1.3459073991506207
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.15539086930840923,
+       0.6797469624823772,
+       0.6943941030255805,
+       0.834825856092685,
+       0.6711609375967138,
+       0.6339791073253664
+      ],
+      "period": 5.4636698477528665
+     }
+    }
+   ],
+   "site": "https://tycho.observer/",
+   "fits": false
+  },
+  {
+   "name": "a long source that compresses",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL",
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   ],
+   "site": "https://tycho.observer/",
+   "fits": true
+  }
+ ],
+ "contribute": [
+  {
+   "name": "halo",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL"
+     }
+    }
+   ],
+   "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20egn1g3arpztp66sd2syq5q84f6yj1340&object=%7B%22format%22%3A%22tycho-objects%22%2C%22version%22%3A%221.0%22%2C%22objects%22%3A%5B%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B-0.4145618480314011%2C2.772689506889051e-23%2C0.9075312043329506%2C-1.1555581216266303e-12%2C1.4076145460136695%2C3.997993612440678e-13%5D%2C%22period%22%3A3.123314392276159%7D%2C%22parameters%22%3A%7B%22jacobi%22%3A0.195162730858155%2C%22stability%22%3A243.405726813375%7D%2C%22source%22%3A%7B%22name%22%3A%22JPL%22%7D%7D%5D%7D",
+   "attach": false
+  },
+  {
+   "name": "fifteen orbits",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.3753966256635237,
+       0.4145749798219318,
+       0.32144704858780204,
+       0.6702798504171267,
+       0.10937117622803338,
+       0.6555263490031442
+      ],
+      "period": 3.129948725404234
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.29096254566717783,
+       0.5586823185644973,
+       0.7157171459919017,
+       0.4017969907868022,
+       0.5162217055188715,
+       0.7298971454897896
+      ],
+      "period": 5.139544943599725
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.4938359409905224,
+       0.286066502060226,
+       0.49637832728030606,
+       0.5807039600068191,
+       0.7811490864903123,
+       0.3511399083386708
+      ],
+      "period": 3.2904390056076473
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.6883025307499662,
+       0.44947365744148515,
+       0.7295701027983709,
+       0.40492245441259367,
+       0.2519553381209796,
+       0.7501685934117006
+      ],
+      "period": 2.8078536058034893
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.7385199012996896,
+       0.8795466543640312,
+       0.6137947784144989,
+       0.5396105155312777,
+       0.7020525728900462,
+       0.5446305427560546
+      ],
+      "period": 6.0449138546959045
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8270036290078003,
+       0.44228574070055526,
+       0.5591390662230544,
+       0.17755486393897996,
+       0.5251296190946757,
+       0.5537878496818409
+      ],
+      "period": 6.544858591159597
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.7110548476282754,
+       0.1107203592512776,
+       0.7117564100846362,
+       0.24294356191275446,
+       0.6845566975572835,
+       0.8987417280262469
+      ],
+      "period": 5.527104129215193
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.5589403441565487,
+       0.15165026638360857,
+       0.7833623909975093,
+       0.178700901115735,
+       0.18164077818056257,
+       0.7874200436613956
+      ],
+      "period": 4.631141970570585
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.67269010178698,
+       0.3047016033316756,
+       0.5045726262925425,
+       0.40745316405261245,
+       0.48685538796384664,
+       0.45363869102582566
+      ],
+      "period": 6.074219644042046
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.45578341850991,
+       0.5041463391070916,
+       0.8550287025752129,
+       0.867127020938431,
+       0.27241006822172437,
+       0.37011401638449415
+      ],
+      "period": 1.3052189727143744
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8546130738341413,
+       0.6542799967219701,
+       0.558579774011292,
+       0.4366943134147826,
+       0.332056810023601,
+       0.8314784314454834
+      ],
+      "period": 2.4390882835616985
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.11635300161192737,
+       0.197279059347785,
+       0.20565747012586355,
+       0.3655524212446175,
+       0.34918188878758927,
+       0.27646155155207214
+      ],
+      "period": 3.0911790934369776
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.45218326413571475,
+       0.5144496842204868,
+       0.13029196242101185,
+       0.664351713223115,
+       0.5773904616769249,
+       0.6787562633699755
+      ],
+      "period": 1.3145749758201026
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.38786387531726196,
+       0.7471359381885658,
+       0.3282405009340759,
+       0.2711113729857333,
+       0.7563725707565963,
+       0.2529928427423479
+      ],
+      "period": 6.875981449903621
+     }
+    },
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       0.8250307917437322,
+       0.3652452902615919,
+       0.5276078435658683,
+       0.726804327935297,
+       0.21385662524316926,
+       0.8070572386010124
+      ],
+      "period": 4.64714747605084
+     }
+    }
+   ],
+   "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20a51pwwhrws55c3993k107b0zmj6bsb91&object=%7B%22format%22%3A%22tycho-objects%22%2C%22version%22%3A%221.0%22%2C%22objects%22%3A%5B%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.3753966256635237%2C0.4145749798219318%2C0.32144704858780204%2C0.6702798504171267%2C0.10937117622803338%2C0.6555263490031442%5D%2C%22period%22%3A3.129948725404234%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.29096254566717783%2C0.5586823185644973%2C0.7157171459919017%2C0.4017969907868022%2C0.5162217055188715%2C0.7298971454897896%5D%2C%22period%22%3A5.139544943599725%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.4938359409905224%2C0.286066502060226%2C0.49637832728030606%2C0.5807039600068191%2C0.7811490864903123%2C0.3511399083386708%5D%2C%22period%22%3A3.2904390056076473%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.6883025307499662%2C0.44947365744148515%2C0.7295701027983709%2C0.40492245441259367%2C0.2519553381209796%2C0.7501685934117006%5D%2C%22period%22%3A2.8078536058034893%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.7385199012996896%2C0.8795466543640312%2C0.6137947784144989%2C0.5396105155312777%2C0.7020525728900462%2C0.5446305427560546%5D%2C%22period%22%3A6.0449138546959045%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.8270036290078003%2C0.44228574070055526%2C0.5591390662230544%2C0.17755486393897996%2C0.5251296190946757%2C0.5537878496818409%5D%2C%22period%22%3A6.544858591159597%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.7110548476282754%2C0.1107203592512776%2C0.7117564100846362%2C0.24294356191275446%2C0.6845566975572835%2C0.8987417280262469%5D%2C%22period%22%3A5.527104129215193%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.5589403441565487%2C0.15165026638360857%2C0.7833623909975093%2C0.178700901115735%2C0.18164077818056257%2C0.7874200436613956%5D%2C%22period%22%3A4.631141970570585%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.67269010178698%2C0.3047016033316756%2C0.5045726262925425%2C0.40745316405261245%2C0.48685538796384664%2C0.45363869102582566%5D%2C%22period%22%3A6.074219644042046%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.45578341850991%2C0.5041463391070916%2C0.8550287025752129%2C0.867127020938431%2C0.27241006822172437%2C0.37011401638449415%5D%2C%22period%22%3A1.3052189727143744%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.8546130738341413%2C0.6542799967219701%2C0.558579774011292%2C0.4366943134147826%2C0.332056810023601%2C0.8314784314454834%5D%2C%22period%22%3A2.4390882835616985%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.11635300161192737%2C0.197279059347785%2C0.20565747012586355%2C0.3655524212446175%2C0.34918188878758927%2C0.27646155155207214%5D%2C%22period%22%3A3.0911790934369776%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.45218326413571475%2C0.5144496842204868%2C0.13029196242101185%2C0.664351713223115%2C0.5773904616769249%2C0.6787562633699755%5D%2C%22period%22%3A1.3145749758201026%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.38786387531726196%2C0.7471359381885658%2C0.3282405009340759%2C0.2711113729857333%2C0.7563725707565963%2C0.2529928427423479%5D%2C%22period%22%3A6.875981449903621%7D%7D%2C%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B0.8250307917437322%2C0.3652452902615919%2C0.5276078435658683%2C0.726804327935297%2C0.21385662524316926%2C0.8070572386010124%5D%2C%22period%22%3A4.64714747605084%7D%7D%5D%7D",
+   "attach": false
+  },
+  {
+   "name": "at the limit",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL",
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   ],
+   "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20egn1g3arpztp66sd2syq5q84f6yj1340&object=%7B%22format%22%3A%22tycho-objects%22%2C%22version%22%3A%221.0%22%2C%22objects%22%3A%5B%7B%22kind%22%3A%22periodic-orbit%22%2C%22recipe%22%3A%7B%22model%22%3A%22cr3bp%2F1%22%2C%22mass_ratio%22%3A0.01215058560962404%2C%22state%22%3A%5B-0.4145618480314011%2C2.772689506889051e-23%2C0.9075312043329506%2C-1.1555581216266303e-12%2C1.4076145460136695%2C3.997993612440678e-13%5D%2C%22period%22%3A3.123314392276159%7D%2C%22parameters%22%3A%7B%22jacobi%22%3A0.195162730858155%2C%22stability%22%3A243.405726813375%7D%2C%22source%22%3A%7B%22name%22%3A%22JPL%22%2C%22note%22%3A%22xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%22%7D%7D%5D%7D",
+   "attach": false
+  },
+  {
+   "name": "one character above the limit",
+   "objects": [
+    {
+     "kind": "periodic-orbit",
+     "recipe": {
+      "model": "cr3bp/1",
+      "mass_ratio": 0.01215058560962404,
+      "state": [
+       -0.4145618480314011,
+       2.772689506889051e-23,
+       0.9075312043329506,
+       -1.1555581216266303e-12,
+       1.4076145460136695,
+       3.997993612440678e-13
+      ],
+      "period": 3.123314392276159
+     },
+     "parameters": {
+      "jacobi": 0.195162730858155,
+      "stability": 243.405726813375
+     },
+     "source": {
+      "name": "JPL",
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   ],
+   "link": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml&title=Object%20egn1g3arpztp66sd2syq5q84f6yj1340",
+   "attach": true
+  }
+ ]
+}

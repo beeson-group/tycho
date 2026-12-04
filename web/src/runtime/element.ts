@@ -24,12 +24,14 @@ import {
   EXPORT_LOOPS,
   checkExport,
   defaultExportFps,
+  exportImage as runImage,
   exportVideo as runExport,
   frameSchedule,
   sizePreset,
   webCodecsMissing,
   type ExportOptions,
   type ExportSource,
+  type ImageOptions,
   type Picture,
   type SizePreset,
 } from './export.js';
@@ -2090,6 +2092,22 @@ export class TychoViewerElement extends Base {
       open: (w, h, ratio) => this.openTwin(kiosk ? 'kiosk' : 'picture', w, h, ratio),
     };
     return runExport(source, { speed: this.speed, ...options });
+  }
+
+  /**
+   * Draws the viewer as it is shown into a PNG, and resolves to it as a blob, e.g. for the figure of a contribution. The picture is painted, as a frame of
+   * {@link exportVideo} is, from a hidden copy of the viewer at its size. The options are described under {@link ImageOptions}. The promise is rejected
+   * without a scene.
+   */
+  exportImage(options: ImageOptions = {}): Promise<Blob> {
+    if (this.scene === null || this.store === null || this.geometry === null) return Promise.reject(new Error('the viewer has not loaded a scene'));
+    const kiosk = options.kiosk ?? this.kiosk;
+    const source: ExportSource = {
+      clock: this.scene.clock,
+      panelArea: this.pictureSize(kiosk),
+      open: (w, h, ratio) => this.openTwin(kiosk ? 'kiosk' : 'picture', w, h, ratio),
+    };
+    return runImage(source, this.store.frame, this.time / timelineSeconds(this.scene.clock), options);
   }
 
   private pictureSize(kiosk: boolean): { w: number; h: number } {

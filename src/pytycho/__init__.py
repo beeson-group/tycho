@@ -17,6 +17,7 @@ from .cr3bp import (
     propagate,
 )
 from .html import build_embed, build_html, write_html
+from .links import Contribution, contribute, show
 from .objects import (
     ObjectError,
     array_reference,
@@ -83,6 +84,7 @@ __all__ = [
     "SAME_ORBIT_TOLERANCE",
     "Container",
     "ContainerWriter",
+    "Contribution",
     "ObjectError",
     "Propagation",
     "Scene",
@@ -108,6 +110,7 @@ __all__ = [
     "clock_time",
     "clock_value",
     "closure",
+    "contribute",
     "decode_link",
     "derivative",
     "distance",
@@ -141,6 +144,7 @@ __all__ = [
     "resolve_array",
     "roc_status",
     "rotation",
+    "show",
     "split",
     "sub",
     "sup",

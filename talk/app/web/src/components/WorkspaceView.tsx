@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitCommitEntry, type GitStatusInfo, type Member, type Project } from '../api.ts';
-import { Dialog, Segmented, Toast } from './ui.tsx';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
+import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
 
 const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
@@ -12,7 +12,7 @@ type Props = {
 
 const COPY_ATTEMPTS = 3;
 
-type DrawerKind = null | 'files' | 'exports' | 'git';
+type DrawerKind = null | 'files' | 'exports';
 
 function slidesEnd(deck: string): number {
   const doc = new DOMParser().parseFromString(deck, 'text/html');
@@ -74,23 +74,13 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [sourceSlides, setSourceSlides] = useState<{ index: number; heading: string; html: string }[]>([]);
   const [exportMode, setExportMode] = useState<'dark' | 'light'>('dark');
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
-  const [gitInfo, setGitInfo] = useState<GitStatusInfo | null>(null);
-  const [gitRepoInput, setGitRepoInput] = useState('');
-  const [gitBranchInput, setGitBranchInput] = useState('main');
-  const [gitAutoMinutes, setGitAutoMinutes] = useState(0);
-  const [gitMessage, setGitMessage] = useState('');
-  const [gitDiffText, setGitDiffText] = useState('');
-  const [gitShowDiff, setGitShowDiff] = useState(false);
-  const [gitCommits, setGitCommits] = useState<GitCommitEntry[]>([]);
-  const [gitConflict, setGitConflict] = useState<{ branch: string; pushed: boolean } | null>(null);
-  const [gitFetchError, setGitFetchError] = useState<string | null>(null);
-  const [gitBusy, setGitBusy] = useState(false);
   const [statusNote, setStatusNote] = useState('');
+  const [uploadNote, setUploadNote] = useState<{ text: string; error?: boolean; busy?: boolean } | null>(null);
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
-  const fromDeck = useRef<(data: { type?: unknown; id?: unknown }) => void>(() => {});
+  const fromDeck = useRef<(data: { type?: unknown; id?: unknown; op?: unknown; args?: unknown }) => void>(() => {});
 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
@@ -173,20 +163,20 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const saveFile = async () => {
-    if (!selectedFile || !canEdit || fileLoading || !fileIsText || !fileVersion) return;
+    if (!selectedFile || !canEdit || fileLoading || !fileIsText || !fileVersion) return null;
     const id = fileRequest.current;
     const path = selectedFile;
     try {
       await api.writeFile(projectId, path, fileText, fileVersion || undefined);
-      if (id !== fileRequest.current) return;
-      setFileDirty(false);
-      setStatusNote(`Saved ${path}`);
-      await loadFiles();
-      if (id === fileRequest.current) void openFile(path);
     } catch (err) {
-      if (err instanceof HttpError && err.status === 412) setError(`${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`);
-      else setError(err instanceof Error ? err.message : 'Could not save file');
+      if (err instanceof HttpError && err.status === 412) throw new Error(`${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`);
+      throw err;
     }
+    if (id !== fileRequest.current) return null;
+    setFileDirty(false);
+    await loadFiles();
+    if (id === fileRequest.current) void openFile(path);
+    return `Saved ${path}`;
   };
 
   const uploadFile = async (ev: ChangeEvent<HTMLInputElement>) => {
@@ -195,24 +185,22 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     if (!file || !canEdit) return;
     const folder = /\.(tex|csv|sty)$/i.test(file.name) ? 'figures' : 'media';
     const target = `${folder}/${file.name}`;
+    setUploadNote({ text: `Uploading ${target}…`, busy: true });
     try {
       await api.writeFile(projectId, target, file);
-      setStatusNote(`Uploaded ${target}`);
       await loadFiles();
+      setUploadNote({ text: `Uploaded ${target}` });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setUploadNote({ text: failure(err, 'The upload failed'), error: true });
     }
   };
 
   const deleteFile = async (path: string) => {
-    if (!canEdit || !window.confirm(`Delete ${path}?`)) return;
-    try {
-      await api.deleteFile(projectId, path);
-      if (selectedFile === path) setSelectedFile(null);
-      await loadFiles();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed');
-    }
+    if (!canEdit || !window.confirm(`Delete ${path}?`)) return null;
+    await api.deleteFile(projectId, path);
+    if (selectedFile === path) setSelectedFile(null);
+    await loadFiles();
+    return `Deleted ${path}`;
   };
 
   const openShare = async () => {
@@ -225,20 +213,16 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     }
   };
 
-  const inviteMember = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!inviteLogin.trim()) return;
-    try {
-      await api.shareProject(projectId, inviteLogin.trim(), inviteRole);
-      setInviteLogin('');
-      const res = await api.listMembers(projectId);
-      setMembers(res.members);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not invite member');
-    }
+  const inviteMember = async () => {
+    const login = inviteLogin.trim();
+    if (!login) throw new Error('Type a GitHub username first');
+    await api.shareProject(projectId, login, inviteRole);
+    setInviteLogin('');
+    const res = await api.listMembers(projectId);
+    setMembers(res.members);
+    return `Invited @${login}`;
   };
 
-  const gitChanges = gitInfo?.files.filter((f) => !SERVER_FILES.has(f.path)) ?? [];
 
   const pending = showShare && members.some((m) => m.status === 'pending');
   useEffect(() => {
@@ -250,24 +234,18 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   }, [pending, projectId]);
 
   const revoke = async (m: Member) => {
-    if (!window.confirm(`Remove ${m.name || m.login} from this talk?`)) return;
-    try {
-      await api.revokeMember(projectId, m.userId);
-      const res = await api.listMembers(projectId);
-      setMembers(res.members);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not revoke member');
-    }
+    if (!window.confirm(`Remove ${m.name || m.login} from this talk?`)) return null;
+    await api.revokeMember(projectId, m.userId);
+    const res = await api.listMembers(projectId);
+    setMembers(res.members);
+    return null;
   };
 
   const toggleShowLink = async (enabled: boolean, rotate = false) => {
-    try {
-      const res = await api.setShowLink(projectId, enabled, rotate);
-      setShowLinkUrl(res.url);
-      await loadMeta();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update Show link');
-    }
+    const res = await api.setShowLink(projectId, enabled, rotate);
+    setShowLinkUrl(res.url);
+    await loadMeta();
+    return rotate ? 'Replaced, the old link stops working' : enabled ? 'On' : 'Off';
   };
 
   const openUpgrade = async () => {
@@ -281,16 +259,13 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const confirmUpgrade = async () => {
-    try {
-      await api.runUpgrade(projectId, currentThemeVersion);
-      setShowUpgrade(false);
-      setFrameSrc(null);
-      await loadMeta();
-      setFrameKey((k) => k + 1);
-      setStatusNote(`The theme is now ${currentThemeVersion}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Theme upgrade failed');
-    }
+    await api.runUpgrade(projectId, currentThemeVersion);
+    setShowUpgrade(false);
+    setFrameSrc(null);
+    await loadMeta();
+    setFrameKey((k) => k + 1);
+    setStatusNote(`The theme is now ${currentThemeVersion}`);
+    return null;
   };
 
   const loadCopySourceSlides = async (id: string) => {
@@ -321,7 +296,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const copySlideIntoDeck = async (slideHtml: string) => {
-    if (!sourceProjectId || !canEdit || slidesLoading || copying) return;
+    if (!sourceProjectId || !canEdit || slidesLoading || copying) return null;
     setCopying(true);
     try {
       const transferred = await api.transferSlide(projectId, sourceProjectId, slideHtml);
@@ -338,10 +313,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
           if (!(err instanceof HttpError && err.status === 412) || attempt >= COPY_ATTEMPTS) throw err;
         }
       }
-      setShowTransfer(false);
-      setStatusNote('The slide was copied to the end of the talk');
+      return 'Copied to the end of the talk';
     } catch (err) {
-      setError(err instanceof HttpError && err.status === 412 ? 'The deck kept changing while the slide was copied. Try again.' : err instanceof Error ? err.message : 'Slide copy failed');
+      throw err instanceof HttpError && err.status === 412 ? new Error('The deck kept changing while the slide was copied. Try again.') : err;
     } finally {
       setCopying(false);
     }
@@ -368,32 +342,10 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   };
 
   const triggerExport = async (format: 'pdf' | 'pptx' | 'single' | 'zip') => {
-    try {
-      await api.startExport(projectId, format, exportMode);
-      const res = await api.listExports(projectId);
-      setExportJobs(res.jobs);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export is not available yet');
-    }
-  };
-
-  const loadGit = async (fetch = false) => {
-    try {
-      const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch), api.gitLog(projectId)]);
-      setGitInfo(st.status);
-      setGitFetchError(st.fetchError);
-      setGitRepoInput(st.githubRepo ?? '');
-      setGitBranchInput(st.githubBranch || 'main');
-      setGitAutoMinutes(st.autoBackupMinutes ?? 0);
-      setGitCommits(lg.commits);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load git status');
-    }
-  };
-
-  const openGit = async () => {
-    setDrawer('git');
-    await loadGit();
+    await api.startExport(projectId, format, exportMode);
+    const res = await api.listExports(projectId);
+    setExportJobs(res.jobs);
+    return 'Started, see Recent';
   };
 
   const openFiles = async () => {
@@ -416,7 +368,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
     files: openFiles,
-    git: openGit,
+    git: openUpgrade,
     theme: openUpgrade,
     exports: openExports,
   };
@@ -432,87 +384,57 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         () => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:ticket', ticket: null }, deckOrigin),
       );
     else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
+    else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
+      const reply = (answer: object) => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:git', id: data.id, ...answer }, deckOrigin);
+      GIT[data.op]!(data.args && typeof data.args === 'object' ? (data.args as Record<string, unknown>) : {}).then(
+        (value) => reply({ ok: true, value }),
+        (err: unknown) => reply({ ok: false, error: failure(err, 'That did not work') }),
+      );
+    }
   };
 
-  const saveGitLink = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!canManage) return;
-    setGitBusy(true);
-    try {
-      if (gitRepoInput.trim()) await api.gitLink(projectId, { repo: gitRepoInput.trim(), branch: gitBranchInput.trim() || 'main', autoBackupMinutes: gitAutoMinutes });
+  const conflictOf = (pull?: GitPullResult) => (pull?.conflictBranch ? `The pull conflicted. Your slides were kept on the branch ${pull.conflictBranch}${pull.conflictBranchPushed ? ', which was pushed to GitHub.' : ', which is on this server only.'}` : null);
+  const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
+    load: async ({ fetch }) => {
+      const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
+      return {
+        branch: st.status.branch || st.githubBranch || 'main',
+        changes: st.status.files.filter((f) => !SERVER_FILES.has(f.path)),
+        clean: st.status.initialized && !st.status.dirty,
+        ahead: st.status.ahead,
+        behind: st.status.behind,
+        fetchError: st.fetchError,
+        repo: st.githubRepo ?? '',
+        linkedBranch: st.githubBranch || 'main',
+        autoBackupMinutes: st.autoBackupMinutes ?? 0,
+        linked: !!st.githubRepo,
+        commits: lg.commits,
+        canEdit,
+        canManage,
+      };
+    },
+    diff: () => api.gitDiff(projectId),
+    commit: async ({ message, sync }) => {
+      const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
+      if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
+      const conflict = conflictOf(res.pull);
+      const text = conflict ? `Kept your slides on ${res.pull!.conflictBranch}` : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
+      return { text, conflict };
+    },
+    pull: async () => {
+      const res = await api.gitPull(projectId);
+      return { text: res.pull.message, conflict: conflictOf(res.pull) };
+    },
+    push: async () => ({ text: `Pushed ${(await api.gitPush(projectId)).pushed.branch}` }),
+    link: async ({ repo, branch, autoBackupMinutes }) => {
+      const target = typeof repo === 'string' ? repo.trim() : '';
+      if (!window.confirm(target ? `Back up this talk to ${target} on GitHub?` : 'Unlink this talk from its GitHub repository?')) return { text: null };
+      if (target) await api.gitLink(projectId, { repo: target, branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: Number(autoBackupMinutes) || 0 });
       else await api.gitUnlink(projectId);
       await loadMeta();
-      await loadGit();
-      setStatusNote(gitRepoInput.trim() ? `Linked ${gitRepoInput.trim()}` : 'Unlinked GitHub repository');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update GitHub link');
-    } finally {
-      setGitBusy(false);
-    }
+      return { text: target ? `Linked ${target}` : 'Unlinked' };
+    },
   };
-
-  const runGitCommit = async (sync: boolean) => {
-    if (!canEdit) return;
-    setGitBusy(true);
-    try {
-      const res = await api.gitCommit(projectId, { message: gitMessage.trim() || undefined, sync });
-      setGitMessage('');
-      setGitInfo(res.status);
-      setGitConflict(res.pull?.conflictBranch ? { branch: res.pull.conflictBranch, pushed: !!res.pull.conflictBranchPushed } : null);
-      if (res.pushError) setError(`Committed, but not pushed: ${res.pushError}`);
-      setStatusNote(res.pull?.conflictBranch ? `Saved conflict branch ${res.pull.conflictBranch}` : sync && res.pushed ? 'Committed and synced' : res.commit.message);
-      await loadGit();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Git commit failed');
-    } finally {
-      setGitBusy(false);
-    }
-  };
-
-  const runGitPull = async () => {
-    if (!canEdit) return;
-    setGitBusy(true);
-    try {
-      const res = await api.gitPull(projectId);
-      setGitInfo(res.status);
-      setGitConflict(res.pull.conflictBranch ? { branch: res.pull.conflictBranch, pushed: !!res.pull.conflictBranchPushed } : null);
-      setStatusNote(res.pull.message);
-      await loadGit();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Git pull failed');
-    } finally {
-      setGitBusy(false);
-    }
-  };
-
-  const runGitPush = async () => {
-    if (!canEdit) return;
-    setGitBusy(true);
-    try {
-      const res = await api.gitPush(projectId);
-      setGitInfo(res.status);
-      setStatusNote(`Pushed ${res.pushed.branch}`);
-      await loadGit();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Git push failed');
-    } finally {
-      setGitBusy(false);
-    }
-  };
-
-  const toggleGitDiff = async () => {
-    const next = !gitShowDiff;
-    setGitShowDiff(next);
-    if (next) {
-      try {
-        const res = await api.gitDiff(projectId);
-        setGitDiffText(res.diff || 'No working tree changes.');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not load git diff');
-      }
-    }
-  };
-
 
   const titlebar = (
     <header className="titlebar">
@@ -537,7 +459,6 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     );
 
   const closeDrawer = () => setDrawer(null);
-  const gitLinked = !!project?.githubRepo;
 
   return (
     <div className="workspace">
@@ -576,25 +497,30 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
               {selectedFile && canEdit && (
                 <div className="row">
                   {selectedFile.includes('/') && (
-                    <button type="button" className="btn plain danger" onClick={() => void deleteFile(selectedFile)}>
+                    <Action key={`delete ${selectedFile}`} className="btn plain danger" run={() => deleteFile(selectedFile)} failed="The file could not be deleted">
                       Delete
-                    </button>
+                    </Action>
                   )}
                   <span style={{ flex: 1 }} />
                   {fileIsText && (
-                    <button type="button" className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} onClick={() => void saveFile()}>
+                    <Action key={`save ${selectedFile}`} className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} run={saveFile} failed="The file could not be saved">
                       Save
-                    </button>
+                    </Action>
                   )}
                 </div>
               )}
             </div>
           </div>
           <div className="end">
+            {uploadNote && (
+              <span className={`result${uploadNote.error ? ' error' : ''}${uploadNote.busy ? ' busy' : ''}`} role={uploadNote.error ? 'alert' : 'status'}>
+                {uploadNote.text}
+              </span>
+            )}
             {canEdit && (
-              <label className="btn">
+              <label className="btn" aria-busy={uploadNote?.busy || undefined}>
                 Upload…
-                <input type="file" hidden onChange={uploadFile} />
+                <input type="file" hidden disabled={uploadNote?.busy} onChange={uploadFile} />
               </label>
             )}
             <button type="button" className="btn" onClick={closeDrawer}>
@@ -619,9 +545,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             ).map(([format, name]) => (
               <div key={format}>
                 <span className="grow">{name}</span>
-                <button type="button" className="btn" onClick={() => void triggerExport(format)}>
+                <Action run={() => triggerExport(format)} failed="The export could not be started">
                   Export
-                </button>
+                </Action>
               </div>
             ))}
           </div>
@@ -662,116 +588,15 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         </Dialog>
       )}
 
-      {drawer === 'git' && (
-        <Dialog title="Git and GitHub" wide onClose={closeDrawer}>
-          <p className="muted">
-            On <span className="mono">{gitInfo?.branch || project?.githubBranch || 'main'}</span>
-            {gitChanges.length ? `, ${gitChanges.length} changed ${gitChanges.length === 1 ? 'file' : 'files'}` : gitInfo?.initialized && !gitInfo.dirty ? ', nothing to commit' : ''}
-            {gitInfo && gitInfo.ahead > 0 ? `, ${gitInfo.ahead} to push` : ''}
-            {gitInfo && gitInfo.behind > 0 ? `, ${gitInfo.behind} to pull` : ''}.
-          </p>
-          {gitFetchError && <p className="error">GitHub could not be reached: {gitFetchError}</p>}
-          {gitConflict && (
-            <p className="error">
-              The pull conflicted. Your slides were kept on the branch <span className="mono">{gitConflict.branch}</span>
-              {gitConflict.pushed ? ', which was pushed to GitHub.' : ', which is on this server only.'}
-            </p>
-          )}
-          {canEdit && (
-            <div className="row" style={{ flexWrap: 'wrap' }}>
-              <input className="field" style={{ flex: '1 1 200px' }} value={gitMessage} onChange={(e) => setGitMessage(e.target.value)} placeholder="Commit message" aria-label="Commit message" />
-              <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitCommit(false)}>
-                Commit
-              </button>
-              {gitLinked && (
-                <>
-                  <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitPull()}>
-                    Pull
-                  </button>
-                  <button type="button" className="btn" disabled={gitBusy} onClick={() => void runGitPush()}>
-                    Push
-                  </button>
-                  <button type="button" className="btn primary" disabled={gitBusy} onClick={() => void runGitCommit(true)}>
-                    Commit and sync
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-          {gitChanges.length > 0 && (
-            <>
-              <div className="row">
-                <h4 style={{ flex: 1 }}>Changes</h4>
-                <button type="button" className="btn plain" onClick={() => void toggleGitDiff()}>
-                  {gitShowDiff ? 'Hide diff' : 'Show diff'}
-                </button>
-              </div>
-              <div className="list">
-                {gitChanges.map((f) => (
-                  <div key={f.path}>
-                    <span className="grow mono">{f.path}</span>
-                    <span className="muted">{f.status}</span>
-                  </div>
-                ))}
-              </div>
-              {gitShowDiff && <pre className="code">{gitDiffText}</pre>}
-            </>
-          )}
-          {canManage && (
-            <form className="stack" onSubmit={saveGitLink}>
-              <h4>GitHub repository</h4>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <input className="field mono" style={{ flex: '2 1 180px' }} value={gitRepoInput} onChange={(e) => setGitRepoInput(e.target.value)} placeholder="owner/repo" aria-label="Repository" />
-                <input className="field mono" style={{ flex: '1 1 90px' }} value={gitBranchInput} onChange={(e) => setGitBranchInput(e.target.value)} placeholder="main" aria-label="Branch" />
-                <select className="field" style={{ flex: '1 1 130px' }} value={gitAutoMinutes} onChange={(e) => setGitAutoMinutes(Number(e.target.value))} aria-label="Automatic backup">
-                  <option value={0}>No backups</option>
-                  <option value={5}>Back up every 5 min</option>
-                  <option value={15}>Back up every 15 min</option>
-                  <option value={30}>Back up every 30 min</option>
-                  <option value={60}>Back up every hour</option>
-                </select>
-                <button type="submit" className="btn" disabled={gitBusy}>
-                  Save
-                </button>
-              </div>
-            </form>
-          )}
-          <h4>History</h4>
-          {gitCommits.length === 0 ? (
-            <p className="muted">No commits yet. Every edit is kept in the version history of the editor.</p>
-          ) : (
-            <div className="list">
-              {gitCommits.map((c) => (
-                <div key={c.hash}>
-                  <span className="grow">{c.subject}</span>
-                  <span className="muted">
-                    {c.authorName}, {new Date(c.date).toLocaleDateString()}
-                  </span>
-                  <span className="mono muted">{c.hash.slice(0, 7)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="end">
-            <button type="button" className="btn plain" onClick={() => void loadGit(true)}>
-              Fetch
-            </button>
-            <button type="button" className="btn" onClick={closeDrawer}>
-              Done
-            </button>
-          </div>
-        </Dialog>
-      )}
-
       {showShare && (
         <Dialog title="Share" onClose={() => setShowShare(false)}>
           {canManage && (
-            <form className="row" onSubmit={inviteMember}>
+            <form className="row wrap" onSubmit={(e) => e.preventDefault()}>
               <input className="field" value={inviteLogin} onChange={(e) => setInviteLogin(e.target.value)} placeholder="GitHub username" aria-label="GitHub username" />
               <Segmented label="Role" value={inviteRole} options={[['editor', 'Editor'], ['viewer', 'Viewer']]} onChange={setInviteRole} />
-              <button type="submit" className="btn primary">
+              <Action type="submit" className="btn primary" run={inviteMember} failed="The invitation could not be sent">
                 Invite
-              </button>
+              </Action>
             </form>
           )}
           <div className="list">
@@ -782,9 +607,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                 </span>
                 <span className="muted">{m.status === 'pending' ? 'Invited' : m.role[0]!.toUpperCase() + m.role.slice(1)}</span>
                 {canManage && m.role !== 'owner' && (
-                  <button type="button" className="btn plain danger" onClick={() => void revoke(m)}>
+                  <Action className="btn plain danger" run={() => revoke(m)} failed="The person could not be removed">
                     Remove
-                  </button>
+                  </Action>
                 )}
               </div>
             ))}
@@ -796,19 +621,19 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                   <h4 style={{ margin: 0 }}>Show link</h4>
                   <span className="muted">Anyone with the link can watch the talk, without signing in.</span>
                 </div>
-                <button type="button" className="btn" onClick={() => void toggleShowLink(!showLinkUrl)}>
+                <Action run={() => toggleShowLink(!showLinkUrl)} failed="The show link could not be changed">
                   {showLinkUrl ? 'Turn off' : 'Turn on'}
-                </button>
+                </Action>
               </div>
               {showLinkUrl && (
-                <div className="row">
+                <div className="row wrap">
                   <input className="field mono" readOnly value={showLinkUrl} aria-label="Show link" />
-                  <button type="button" className="btn" onClick={() => void copyText(showLinkUrl).catch((err: Error) => setError(err.message))}>
+                  <Action run={() => copyText(showLinkUrl).then(() => 'Copied')} failed="The link could not be copied">
                     Copy
-                  </button>
-                  <button type="button" className="btn plain" title="Replace the link, so the old one stops working" onClick={() => void toggleShowLink(true, true)}>
+                  </Action>
+                  <Action className="btn plain" title="Replace the link, so the old one stops working" run={() => toggleShowLink(true, true)} failed="The link could not be replaced">
                     Replace
-                  </button>
+                  </Action>
                 </div>
               )}
             </>
@@ -840,9 +665,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
             <button type="button" className="btn" onClick={() => setShowUpgrade(false)}>
               Cancel
             </button>
-            <button type="button" className="btn primary" onClick={() => void confirmUpgrade()}>
+            <Action className="btn primary" run={confirmUpgrade} failed="The theme could not be updated">
               Update
-            </button>
+            </Action>
           </div>
         </Dialog>
       )}
@@ -867,9 +692,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                     <span className="grow">
                       {sl.index + 1}. {sl.heading}
                     </span>
-                    <button type="button" className="btn" disabled={slidesLoading || copying} onClick={() => void copySlideIntoDeck(sl.html)}>
+                    <Action disabled={slidesLoading} run={() => copySlideIntoDeck(sl.html)} failed="The slide could not be copied">
                       Copy
-                    </button>
+                    </Action>
                   </div>
                 ))}
               </div>

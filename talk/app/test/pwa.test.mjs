@@ -171,8 +171,8 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
   await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
   const items = await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
-  for (const label of ['Copy Slide From…', 'Files…', 'Git and GitHub…']) assert.ok(items.includes(label), `${label} in ${items}`);
-  assert.equal(items.includes('Update Theme…'), false);
+  for (const label of ['Copy Slide From…', 'Files…']) assert.ok(items.includes(label), `${label} in ${items}`);
+  for (const label of ['Update Theme…', 'Git and GitHub…', 'Git and GitHub']) assert.equal(items.includes(label), false, `${label} in ${items}`);
   await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files…').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Files')`, 5000);
   await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -364,7 +364,7 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   assert.match(await phone.evaluate(`getComputedStyle(document.querySelector('.admin .table td[data-label]'), '::before').content`), /Theme/);
 });
 
-test('the Git drawer and its diff say only what holds, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
+test('the Git pane of the cloud menu and its diff say only what holds, each of its buttons says how it went, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -379,27 +379,47 @@ test('the Git drawer and its diff say only what holds, the Share dialog follows 
   await page.waitFor(`!!${FRAME}?.document?.querySelector('.beeson-edit-menubar')`, 60_000);
   const ask = (message) => page.evaluate(`${FRAME}.eval(${JSON.stringify(`parent.postMessage(${JSON.stringify(message)}, '*')`)}), true`);
   const TEXT = `document.querySelector('.dialog')?.innerText ?? ''`;
-  const close = async () => {
-    await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+
+  const IN = (code) => page.evaluate(`${FRAME}.eval(${JSON.stringify(code)})`);
+  const PANE = `document.querySelector('.beeson-session-git:not([hidden])')`;
+  const PANE_TEXT = `(${PANE}?.innerText ?? '')`;
+  const press = (label) => IN(`[...${PANE}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  const openGit = async () => {
+    await IN(`document.querySelector('.beeson-session-state').click()`);
+    await page.waitFor(`!!${FRAME}.document.querySelector('.beeson-edit-menu')`, 5000);
+    await IN(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Git and GitHub').click()`);
+    await page.waitFor(`!!${FRAME}.eval(${JSON.stringify(PANE)})`, 10_000);
   };
+  const inPane = (re) => page.waitFor(`${re}.test(${FRAME}.eval(${JSON.stringify(PANE_TEXT)}))`, 10_000);
 
   await ask({ type: 'slides:command', id: 'git' });
-  await page.waitFor(`/No commits yet/.test(${TEXT})`, 10_000);
-  assert.doesNotMatch(await page.evaluate(TEXT), /nothing to commit/);
-  await close();
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await page.evaluate(`${DIALOG_TITLE}.includes('Git and GitHub')`), false, 'the Git drawer of the app still opens');
+  await openGit();
+  assert.equal(await IN(`${PANE}.closest('body') === document.body && getComputedStyle(${PANE}).gridArea.startsWith('insp')`), true, 'the Git pane is not in the right column');
+  await inPane('/No commits yet/');
+  assert.doesNotMatch(await IN(PANE_TEXT), /nothing to commit/);
+  await IN(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`!${FRAME}.eval(${JSON.stringify(PANE)})`, 5000);
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/git/commit`, { method: 'POST', cookie: owner, body: { message: 'First' } })).status, 200);
   const dir = running.pool.projectDir(id);
   for (const file of ['project.json', 'tex.js']) await fsp.appendFile(join(dir, file), '\n');
   await fsp.writeFile(join(dir, 'notes.txt'), 'notes\n');
-  await ask({ type: 'slides:command', id: 'git' });
-  await page.waitFor(`/1 changed file/.test(${TEXT})`, 10_000);
-  assert.deepEqual(await page.evaluate(`[...document.querySelector('.dialog .list').querySelectorAll('.mono')].map((e) => e.textContent)`), ['notes.txt']);
-  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Show diff').click()`);
-  await page.waitFor(`!!document.querySelector('.dialog pre.code')?.textContent`, 10_000);
-  assert.doesNotMatch(await page.evaluate(`document.querySelector('.dialog pre.code').textContent`), /project\.json|tex\.js/);
-  await close();
+  await openGit();
+  await inPane('/1 changed file/');
+  assert.deepEqual(await IN(`[...${PANE}.querySelectorAll('.changes .mono')].map((e) => e.textContent)`), ['notes.txt']);
+  await press('Show diff');
+  await page.waitFor(`!!${FRAME}.document.querySelector('.beeson-session-git pre')?.textContent`, 10_000);
+  assert.doesNotMatch(await IN(`${PANE}.querySelector('pre').textContent`), /project\.json|tex\.js/);
+  await IN(`(() => { const i = ${PANE}.querySelector('input[aria-label="Commit message"]'); i.value = 'Second'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  assert.equal(await IN(`(() => { const b = [...${PANE}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Commit'); b.click(); return b.getAttribute('aria-busy'); })()`), 'true', 'Commit does not show that it is working');
+  await page.waitFor(`/Committed Second/.test(${FRAME}.eval(${JSON.stringify(PANE_TEXT)}))`, 10_000);
+  await inPane('/Second/');
+  await press('Commit');
+  await page.waitFor(`${FRAME}.eval(${JSON.stringify(`[...${PANE}.querySelectorAll('.result')].map((r) => r.textContent).join()`)}).includes('Nothing to commit')`, 10_000);
+  await press('Close');
+  await page.waitFor(`!${FRAME}.eval(${JSON.stringify(PANE)})`, 5000);
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { method: 'POST', cookie: owner, body: { login: 'ada', role: 'editor' } })).status, 200);
   await ask({ type: 'slides:share' });

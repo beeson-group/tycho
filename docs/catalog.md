@@ -193,7 +193,7 @@ The object of every member whose entry has the key is therefore computed, and on
 
 ## Finding an object
 
-An address of an object is its identifier, optionally followed by `@` and a release, and then optionally by `/` and the path of a branch, e.g. `gddsmzr8v7j946nq46w93za9yf0h1wcp@2026.12/earth-moon/halo/L1/N`.
+An address of an object is its identifier, optionally followed by `@` and a release, and then optionally by `/` and the path of a branch, e.g. `egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N`.
 A name is the path of a branch or the name of a system, optionally followed by `@` and a release, e.g. `earth-moon/halo/L1/N@2026.12`.
 Without a release, the latest release is meant.
 

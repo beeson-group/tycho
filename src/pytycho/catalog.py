@@ -170,7 +170,7 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
     """The object of an identifier, of an address, or of a name, from a release of the catalog.
 
     An address is an identifier, optionally followed by ``@`` and a release, and then by ``/`` and the path of a branch, e.g.
-    ``gddsmzr8v7j946nq46w93za9yf0h1wcp@2026.12/earth-moon/halo/L1/N``. A name is the path of a branch, e.g. ``earth-moon/halo/L1/N``,
+    ``egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N``. A name is the path of a branch, e.g. ``earth-moon/halo/L1/N``,
     or the name of a system, e.g. ``earth-moon``, optionally followed by ``@`` and a release. A name gives the family object of the
     branch or the system object. A link to the page of an object, whose fragment is an address, is read as this address.
 

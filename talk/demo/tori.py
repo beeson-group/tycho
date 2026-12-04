@@ -7,7 +7,7 @@ import numpy as np
 
 OUTPUT = Path(__file__).resolve().parents[1] / "theme" / "backdrops" / "tori.js"
 SUN_FREQUENCY = 0.925195985520347
-MASS_RATIO = 0.012150582
+MASS_RATIO = 0.01215058560962404
 L5 = np.array([0.5 - MASS_RATIO, -math.sqrt(3) / 2, 0.0])
 HARMONICS = 5
 MODES = [(j, k) for j in range(-HARMONICS, HARMONICS + 1) for k in range(-HARMONICS, HARMONICS + 1)]

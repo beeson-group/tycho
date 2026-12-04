@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from scipy.optimize import brentq
 
 root = sys.argv[1]
-mu = 0.01215
+mu = 0.01215058560962404
 
 
 def omega(x, y):

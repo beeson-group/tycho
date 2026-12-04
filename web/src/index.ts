@@ -5,7 +5,7 @@ export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
-export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, read, resolveArray, validateObject, write } from './objects.js';
+export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';

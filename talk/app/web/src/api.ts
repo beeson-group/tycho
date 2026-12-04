@@ -8,7 +8,7 @@ export type User = {
   status: 'active' | 'disabled';
 };
 
-export type ProjectRole = 'admin' | 'owner' | 'editor' | 'viewer';
+export type ProjectRole = 'owner' | 'editor' | 'viewer';
 
 export type Project = {
   id: string;
@@ -26,6 +26,8 @@ export type Project = {
   updatedAt: number;
   role: ProjectRole;
 };
+
+export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & { createdAt: number; ownerName: string; ownerLogin: string };
 
 export type PendingInvite = {
   projectId: string;
@@ -274,7 +276,7 @@ export const api = {
   adminUsers: () => request<{ users: User[] }>('/api/admin/users'),
   adminSetUserStatus: (userId: string, status: 'active' | 'disabled') =>
     request<{ ok: true }>(`/api/admin/users/${encodeURIComponent(userId)}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
-  adminProjects: () => request<{ projects: (Project & { ownerName: string; ownerLogin: string })[] }>('/api/admin/projects'),
+  adminProjects: () => request<{ projects: ListedProject[] }>('/api/admin/projects'),
   adminReassign: (projectId: string, newOwnerId: string) =>
     request<{ ok: true }>(`/api/admin/projects/${encodeURIComponent(projectId)}/reassign`, { method: 'POST', body: JSON.stringify({ newOwnerId }) }),
   adminAllowlist: () => request<{ allowlist: { id: string; login: string; note?: string; createdAt: number }[] }>('/api/admin/allowlist'),

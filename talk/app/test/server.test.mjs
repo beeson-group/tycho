@@ -12,9 +12,10 @@ import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
-import { revokeInvite } from '../convex/admin.ts';
+import { listAllProjects, reassignProjectOwner, revokeInvite } from '../convex/admin.ts';
 import { authenticateOAuth } from '../convex/auth.ts';
-import { listForProject } from '../convex/exports.ts';
+import { enqueue, listForProject } from '../convex/exports.ts';
+import { deleteProject, getAccess, getAccessForUser, listDashboard, listMembers, setShowLink, updateProject } from '../convex/projects.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -245,6 +246,12 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   const allAdmin = await jsonReq(base, '/api/admin/projects', { cookie: ryneCookie });
   assert.equal(allAdmin.status, 200);
   assert.equal(allAdmin.data.projects.length, 2);
+  assert.ok(allAdmin.data.projects.every((p) => !('showLinkToken' in p) && !('slug' in p)));
+  assert.equal((await jsonReq(base, `/api/projects/${projectId}`, { cookie: ryneCookie })).status, 404);
+  assert.equal((await jsonReq(base, `/p/${projectId}/index.html`, { cookie: ryneCookie })).status, 403);
+  assert.equal((await jsonReq(base, `/api/projects/${projectId}/exports`, { method: 'POST', cookie: ryneCookie, body: { format: 'pdf' } })).status, 404);
+  assert.equal((await jsonReq(base, `/api/projects/${projectId}/git/link`, { method: 'POST', cookie: ryneCookie, body: { repo: 'beeson-group/x' } })).status, 404);
+  assert.equal((await jsonReq(base, `/api/projects/${projectId}`, { method: 'DELETE', cookie: ryneCookie })).status, 404);
 
   const disableJannik = await jsonReq(base, `/api/admin/users/${jannikId}/status`, { method: 'POST', cookie: ryneCookie, body: { status: 'disabled' } });
   assert.equal(disableJannik.status, 200);
@@ -703,8 +710,10 @@ test('a project cookie is bound to the dashboard session that launched it, and a
   assert.equal(reenabled.status, 403);
   assert.match(reenabled.setCookie[0], /Max-Age=0/);
 
-  const unused = await ticketOf(admin.cookie);
-  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: admin.cookie });
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: admin.cookie })).status, 404);
+  const again = await signIn(base, 'claudio');
+  const unused = await ticketOf(again.cookie);
+  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: again.cookie });
   assert.equal((await land(deck, unused)).landed.status, 403);
 });
 
@@ -1039,6 +1048,69 @@ test('both stores revoke a missing invite as a no-op, and keep the email and ava
   await files.revokeInvite('f1', 'inv_missing');
   const again = (await files.authenticateOAuth({ ...login, sessionTokenHash: 'f2' })).user;
   assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
+});
+
+const ADMIN_LIST_KEYS = ['createdAt', 'id', 'kind', 'ownerId', 'ownerLogin', 'ownerName', 'themeVersion', 'title', 'updatedAt'];
+
+test('in both stores an admin reaches a talk only as its owner or through a share, and lists every talk without a way to read it', async () => {
+  const files = new FileStore();
+  const login = (name, hash, extra) => files.authenticateOAuth({ provider: 'github', externalId: name, login: name, name, email: '', avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: Date.now() + 60_000, ...extra });
+  const admin = (await login('ryne', 'a', { isBootstrapAdmin: true })).user;
+  assert.equal(admin.role, 'admin');
+  await login('claudio', 'c');
+  const talk = await files.createProject('c', { slug: 'orbits', title: 'Orbits', kind: 'talk', themeVersion: '1' });
+  await files.setShowLink('c', talk.id, true, 'show-secret');
+
+  assert.equal(await files.getAccess('a', talk.id), null);
+  assert.equal(await files.getAccessForUser(admin.id, talk.id), null);
+  await assert.rejects(files.updateProject('a', talk.id, { title: 'Taken' }), /editor permission required/);
+  await assert.rejects(files.deleteProject('a', talk.id), /owner permission required/);
+  await assert.rejects(files.shareProject('a', talk.id, 'ryne', 'editor'), /owner permission required/);
+  await assert.rejects(files.setShowLink('a', talk.id, true), /owner permission required/);
+  await assert.rejects(files.revokeMember('a', talk.id, admin.id), /owner permission required/);
+  await assert.rejects(files.listMembers('a', talk.id), /access denied/);
+  await assert.rejects(files.enqueueExport('a', talk.id, 'pdf', 'dark'), /access denied/);
+  await assert.rejects(files.listExportJobs('a', talk.id), /access denied/);
+  assert.deepEqual((await files.listDashboard('a')).projects, []);
+  const [listed] = await files.listAllProjects('a');
+  assert.deepEqual(Object.keys(listed).sort(), ADMIN_LIST_KEYS);
+  assert.deepEqual([listed.title, listed.ownerLogin], ['Orbits', 'claudio']);
+
+  await files.shareProject('c', talk.id, 'ryne', 'viewer');
+  await files.respondInvite('a', talk.id, 'accept');
+  assert.equal((await files.getAccess('a', talk.id)).role, 'viewer');
+  await assert.rejects(files.updateProject('a', talk.id, { title: 'Taken' }), /editor permission required/);
+  await files.reassignProjectOwner('a', talk.id, admin.id);
+  assert.equal((await files.getAccess('a', talk.id)).role, 'owner');
+
+  const db = fakeDb({
+    users: [
+      { _id: 'users1', login: 'ryne', name: 'Ryne', role: 'admin', status: 'active' },
+      { _id: 'users2', login: 'claudio', name: 'Claudio', role: 'member', status: 'active' },
+    ],
+    sessions: [{ _id: 'sessions1', tokenHash: 'a', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+    projects: [{ _id: 'projects1', slug: 'orbits', title: 'Orbits', kind: 'talk', ownerId: 'users2', themeVersion: '1', showLinkEnabled: true, showLinkToken: 'show-secret', githubRepo: 'beeson-group/orbits', sizeBytes: 5, archived: false, createdAt: 1, updatedAt: 2 }],
+    memberships: [],
+    exportJobs: [],
+  });
+  const ctx = { db };
+  const asAdmin = { tokenHash: 'a', projectId: 'projects1' };
+  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  assert.equal(await getAccess._handler(ctx, asAdmin), null);
+  assert.equal(await getAccessForUser._handler(ctx, { secret: 'secret', userId: 'users1', projectId: 'projects1' }), null);
+  await assert.rejects(updateProject._handler(ctx, { ...asAdmin, title: 'Taken' }), /editor permission required/);
+  await assert.rejects(deleteProject._handler(ctx, asAdmin), /owner permission required/);
+  await assert.rejects(setShowLink._handler(ctx, { ...asAdmin, enabled: true }), /owner permission required/);
+  await assert.rejects(listMembers._handler(ctx, asAdmin), /access denied/);
+  await assert.rejects(enqueue._handler(ctx, { ...asAdmin, format: 'pdf', mode: 'dark' }), /access denied/);
+  await assert.rejects(listForProject._handler(ctx, asAdmin), /access denied/);
+  assert.deepEqual((await listDashboard._handler(ctx, { tokenHash: 'a' })).projects, []);
+  const [row] = await listAllProjects._handler(ctx, { tokenHash: 'a' });
+  assert.deepEqual(Object.keys(row).sort(), ADMIN_LIST_KEYS);
+  assert.deepEqual([row.title, row.ownerLogin], ['Orbits', 'claudio']);
+
+  await reassignProjectOwner._handler(ctx, { tokenHash: 'a', projectId: 'projects1', newOwnerId: 'users1' });
+  assert.equal((await getAccess._handler(ctx, asAdmin)).role, 'owner');
 });
 
 test('the Convex store refuses a used-up invite with its own message', async () => {

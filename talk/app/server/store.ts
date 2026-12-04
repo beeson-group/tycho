@@ -38,6 +38,8 @@ export type ProjectRecord = {
   updatedAt: number;
 };
 
+export type ListedProject = Pick<ProjectRecord, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'createdAt' | 'updatedAt'> & { ownerName: string; ownerLogin: string };
+
 export type ShownProject = Pick<ProjectRecord, 'id' | 'slug' | 'title' | 'kind' | 'themeVersion' | 'showLinkEnabled'>;
 
 export type ProjectAccess = { project: ProjectRecord; role: Exclude<Role, 'show'>; user: UserRecord };
@@ -164,7 +166,7 @@ export interface AppStore {
   setShowLink(tokenHash: string, projectId: string, enabled: boolean, token?: string): Promise<{ showLinkEnabled: boolean; showLinkToken: string | null }>;
 
   listUsers(tokenHash: string): Promise<UserRecord[]>;
-  listAllProjects(tokenHash: string): Promise<(ProjectRecord & { ownerName: string; ownerLogin: string })[]>;
+  listAllProjects(tokenHash: string): Promise<ListedProject[]>;
   setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }>;
   reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void>;
   listAllowlist(tokenHash: string): Promise<AllowlistRecord[]>;
@@ -274,7 +276,6 @@ export class FileStore implements AppStore {
   private roleOf(user: UserRecord, projectId: string): Exclude<Role, 'show'> | null {
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) return null;
-    if (user.role === 'admin') return 'admin';
     if (project.ownerId === user.id) return 'owner';
     const m = this.state.memberships.find((x) => x.projectId === projectId && x.userId === user.id && x.status === 'accepted');
     return m ? m.role : null;
@@ -448,7 +449,7 @@ export class FileStore implements AppStore {
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
-    if (role !== 'admin' && role !== 'owner' && role !== 'editor') throw new Error('editor permission required');
+    if (role !== 'owner' && role !== 'editor') throw new Error('editor permission required');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
     const before = { ...project };
@@ -505,7 +506,7 @@ export class FileStore implements AppStore {
   async deleteProject(tokenHash: string, projectId: string): Promise<void> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
-    if (role !== 'admin' && role !== 'owner') throw new Error('owner permission required');
+    if (role !== 'owner') throw new Error('owner permission required');
     const project = this.state.projects.find((p) => p.id === projectId);
     if (!project) throw new Error('project not found');
     project.archived = true;
@@ -523,7 +524,7 @@ export class FileStore implements AppStore {
   async shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }> {
     const user = this.activeUser(tokenHash);
     const callerRole = this.roleOf(user, projectId);
-    if (callerRole !== 'admin' && callerRole !== 'owner') throw new Error('owner permission required');
+    if (callerRole !== 'owner') throw new Error('owner permission required');
     const matches = this.state.users.filter((u) => u.login === targetLogin.trim().toLowerCase() && u.status === 'active');
     if (matches.length > 1) throw new Error(AMBIGUOUS_LOGIN);
     const target = matches[0];
@@ -567,7 +568,7 @@ export class FileStore implements AppStore {
   async revokeMember(tokenHash: string, projectId: string, targetUserId: string): Promise<{ revokedBy: string }> {
     const user = this.activeUser(tokenHash);
     const callerRole = this.roleOf(user, projectId);
-    if (callerRole !== 'admin' && callerRole !== 'owner') throw new Error('owner permission required');
+    if (callerRole !== 'owner') throw new Error('owner permission required');
     this.state.memberships = this.state.memberships.filter((m) => !(m.projectId === projectId && m.userId === targetUserId));
     this.save();
     return { revokedBy: user.name };
@@ -592,7 +593,7 @@ export class FileStore implements AppStore {
   async setShowLink(tokenHash: string, projectId: string, enabled: boolean, token?: string): Promise<{ showLinkEnabled: boolean; showLinkToken: string | null }> {
     const user = this.activeUser(tokenHash);
     const callerRole = this.roleOf(user, projectId);
-    if (callerRole !== 'admin' && callerRole !== 'owner') throw new Error('owner permission required');
+    if (callerRole !== 'owner') throw new Error('owner permission required');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
     project.showLinkEnabled = enabled;
@@ -607,13 +608,13 @@ export class FileStore implements AppStore {
     return this.state.users.map((u) => ({ ...u }));
   }
 
-  async listAllProjects(tokenHash: string): Promise<(ProjectRecord & { ownerName: string; ownerLogin: string })[]> {
+  async listAllProjects(tokenHash: string): Promise<ListedProject[]> {
     this.adminUser(tokenHash);
     return this.state.projects
       .filter((p) => !p.archived)
-      .map((p) => {
-        const owner = this.state.users.find((u) => u.id === p.ownerId);
-        return { ...p, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' };
+      .map(({ id, title, kind, ownerId, themeVersion, createdAt, updatedAt }) => {
+        const owner = this.state.users.find((u) => u.id === ownerId);
+        return { id, title, kind, ownerId, themeVersion, createdAt, updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
@@ -873,7 +874,7 @@ export class ConvexStore implements AppStore {
     return cleanAll<UserRecord>(await this.q('admin:listUsers', { tokenHash }));
   }
 
-  async listAllProjects(tokenHash: string): Promise<(ProjectRecord & { ownerName: string; ownerLogin: string })[]> {
+  async listAllProjects(tokenHash: string): Promise<ListedProject[]> {
     return cleanAll(await this.q('admin:listAllProjects', { tokenHash }));
   }
 

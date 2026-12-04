@@ -92,8 +92,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
   const [ready, setReady] = useState(false);
   const fromDeck = useRef<(data: { type?: unknown; id?: unknown }) => void>(() => {});
 
-  const canEdit = project ? project.role === 'admin' || project.role === 'owner' || project.role === 'editor' : false;
-  const canManage = project ? project.role === 'admin' || project.role === 'owner' : false;
+  const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
+  const canManage = project ? project.role === 'owner' : false;
 
   const loadMeta = async () => {
     try {

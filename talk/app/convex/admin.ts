@@ -19,7 +19,7 @@ export const listAllProjects = query({
     for (const p of projects) {
       if (p.archived) continue;
       const owner = await ctx.db.get(p.ownerId);
-      out.push({ ...p, id: p._id, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' });
+      out.push({ id: p._id, title: p.title, kind: p.kind, ownerId: p.ownerId, themeVersion: p.themeVersion, createdAt: p.createdAt, updatedAt: p.updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' });
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   },

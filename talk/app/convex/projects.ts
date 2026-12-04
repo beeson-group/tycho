@@ -14,7 +14,7 @@ export const listDashboard = query({
       .query('projects')
       .withIndex('by_owner', (q) => q.eq('ownerId', user._id))
       .collect();
-    const byId = new Map<string, { project: (typeof owned)[number]; role: 'admin' | 'owner' | 'editor' | 'viewer' }>();
+    const byId = new Map<string, { project: (typeof owned)[number]; role: 'owner' | 'editor' | 'viewer' }>();
     for (const project of owned) {
       if (!project.archived) byId.set(project._id, { project, role: 'owner' });
     }

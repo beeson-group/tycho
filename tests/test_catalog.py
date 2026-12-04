@@ -108,7 +108,7 @@ def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sa
     (system,) = manifest["systems"]
     assert system["name"] == "earth-moon"
     assert system["mass_ratio"] == 0.01215058560962404
-    assert system["identifier"] == "496d4szddkmqk17aabv0krv3k9yb7wms"
+    assert system["identifier"] == "crwfj8z31617c89kf0nbg8x2m2a0fstj"
     assert [b["path"] for b in manifest["branches"]] == [
         "earth-moon/lyapunov/L1",
         "earth-moon/halo/L1/N",
@@ -210,7 +210,7 @@ def test_get_takes_an_address_a_name_and_a_link(catalog):
     assert ty.get("earth-moon/halo/L1/N@2026.12", catalog=catalog) == family
     system = ty.get("earth-moon", catalog=catalog)
     assert system["kind"] == "system"
-    assert ty.get("496d4szddkmqk17aabv0krv3k9yb7wms", catalog=catalog) == system
+    assert ty.get("crwfj8z31617c89kf0nbg8x2m2a0fstj", catalog=catalog) == system
 
 
 def test_get_refuses_what_the_release_does_not_have(catalog):
@@ -377,7 +377,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert sum(p.stat().st_size for p in (root / "2026.12" / "locator").iterdir()) == 9 * total
     assert (root / "releases.json").read_bytes() == builder.RELEASES.read_bytes()
     earth_moon = next(s for s in manifest["systems"] if s["name"] == "earth-moon")
-    assert earth_moon["identifier"] == "496d4szddkmqk17aabv0krv3k9yb7wms"
+    assert earth_moon["identifier"] == "crwfj8z31617c89kf0nbg8x2m2a0fstj"
     orbits = ty.query("earth-moon", "halo", 1, "S", catalog=root)
     assert ty.get(ty.identifier(orbits[1234]), catalog=root) == orbits[1234]
     print(f"built release 2026.12 in {elapsed:.1f} s, {summary['bytes']:,} bytes in {summary['files']} files")

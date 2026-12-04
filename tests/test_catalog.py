@@ -316,7 +316,7 @@ def test_a_missing_locator_file_is_refused_under_catalog_fetch_and_not_as_an_unk
 
 def test_a_file_that_a_server_does_not_have_is_refused_under_catalog_fetch(monkeypatch):
     def not_found(url, **_options):
-        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), None)
+        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO())
 
     monkeypatch.setattr(urllib.request, "urlopen", not_found)
     with pytest.raises(OSError, match=r"^catalog-fetch: .*releases\.json"):

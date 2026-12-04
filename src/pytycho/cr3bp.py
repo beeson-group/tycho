@@ -162,6 +162,8 @@ def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol:
 
 
 def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, rtol: float, atol: float, keep: bool):
+    if not 0 < duration < math.inf:
+        raise ValueError(f"the duration of a propagation is positive and finite, not {duration}")
     k = np.zeros((7, y.size))
     dense: list[np.ndarray] = []
     steps = rejected = 0
@@ -216,7 +218,8 @@ def propagate(
 
     The samples are the initial state and the end of every step, unless their number is changed by ``min_samples`` or ``max_samples``.
     Samples inside a step are then taken from the dense output of the pair. The last sample is always the state at the end of the last
-    step. Raises ``ValueError`` when the step falls below 1e-14 of the time, e.g. at a body. The runtime takes the same steps.
+    step. Raises ``ValueError`` when the duration is not positive and finite, and when the step falls below 1e-14 of the time, e.g. at a
+    body. The runtime takes the same steps.
     """
     y = np.array(state, dtype=np.float64).reshape(6)
     steps, rejected, dense = _integrate(y, _state_derivative, mass_ratio, float(duration), rtol, atol, True)

@@ -33,6 +33,22 @@ function programArgs(xml) {
   return [...array.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
 }
 
+function environmentValue(xml, name) {
+  if (!xml) return undefined;
+  const dict = xml.split('<key>EnvironmentVariables</key>')[1]?.split('</dict>')[0] ?? '';
+  const value = dict.split(`<key>${name}</key>`)[1]?.match(/<string>([^<]*)<\/string>/)?.[1];
+  return value?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+function installedOr(flag, asked, installed, byDefault) {
+  if (asked !== undefined && installed !== undefined && real(resolve(asked)) !== real(installed)) {
+    throw new Stop(
+      `${flag} is ${resolve(asked)}, but the installed LaunchAgent of the server uses ${installed}: run the deploy without ${flag}, or install the LaunchAgents for the other path first with install-launchagents.mjs.`,
+    );
+  }
+  return resolve(installed ?? asked ?? byDefault);
+}
+
 function versionOf(checkout) {
   try {
     const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
@@ -62,6 +78,12 @@ function sameRelease(source, target) {
 
 function installRelease({ source, version, themesDir, dryRun, log, refresh = false }) {
   const target = join(themesDir, version);
+  const partial = join(themesDir, `.${version}.partial`);
+  const replaced = join(themesDir, `.${version}.replaced`);
+  if (!existsSync(target) && existsSync(join(replaced, 'theme'))) {
+    log(`Putting back release ${version}, which an interrupted deploy had moved aside in ${themesDir}`);
+    if (!dryRun) renameSync(replaced, target);
+  }
   const installed = existsSync(join(target, 'theme'));
   if (installed && !refresh) {
     log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
@@ -77,8 +99,6 @@ function installRelease({ source, version, themesDir, dryRun, log, refresh = fal
   if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
     throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
   if (dryRun) return;
-  const partial = join(themesDir, `.${version}.partial`);
-  const replaced = join(themesDir, `.${version}.replaced`);
   rmSync(partial, { recursive: true, force: true });
   rmSync(replaced, { recursive: true, force: true });
   mkdirSync(partial, { recursive: true });
@@ -121,8 +141,6 @@ export async function deploy(options = {}) {
 
 async function steps(options, log) {
   const checkout = real(options.checkout ?? join(fileURLToPath(import.meta.url), '..', '..', '..'));
-  const dataDir = resolve(options.dataDir ?? join(homedir(), 'tycho-talk-data'));
-  const envFile = resolve(options.envFile ?? join(homedir(), '.config', 'tycho-talk', 'server.env'));
   const agentsDir = resolve(options.agentsDir ?? join(homedir(), 'Library', 'LaunchAgents'));
   const healthUrl = options.healthUrl ?? 'http://127.0.0.1:8787/api/health';
   const healthTimeoutMs = options.healthTimeoutMs ?? 60_000;
@@ -137,18 +155,27 @@ async function steps(options, log) {
       return [label, existsSync(file) ? readFileSync(file, 'utf8') : null];
     }),
   );
-  const main = programArgs(installed[SERVER]).find((arg) => arg.endsWith(MAIN));
+  const serverArgs = programArgs(installed[SERVER]);
+  const main = serverArgs.find((arg) => arg.endsWith(MAIN));
+  const dataDir = installedOr('--data-dir', options.dataDir, environmentValue(installed[SERVER], 'TYCHO_TALK_DATA_DIR'), join(homedir(), 'tycho-talk-data'));
+  const envFile = installedOr(
+    '--env-file',
+    options.envFile,
+    serverArgs.find((arg) => arg.startsWith('--env-file='))?.slice('--env-file='.length),
+    join(homedir(), '.config', 'tycho-talk', 'server.env'),
+  );
   const previous = real(options.previous ?? (main ? main.slice(0, -MAIN.length) : checkout));
+  const inPlace = previous === checkout;
   const version = versionOf(checkout);
-  const previousVersion = previous === checkout ? version : versionOf(previous);
+  const previousVersion = inPlace ? null : versionOf(previous);
   log(
-    `Deploying ${checkout} at ${version} over the previous checkout ${previous} at ${previousVersion}, with the data in ${dataDir} and the settings in ${envFile}${dryRun ? ', as a dry run that changes nothing' : ''}`,
+    `Deploying ${checkout} at ${version} ${inPlace ? 'in place' : `over the previous checkout ${previous} at ${previousVersion}`}, with the data in ${dataDir} and the settings in ${envFile}${dryRun ? ', as a dry run that changes nothing' : ''}`,
   );
 
   log(`Checking that ${envFile} does not point the server into the previous checkout`);
   if (!existsSync(envFile) || !statSync(envFile).isFile()) throw new Stop(`The settings file ${envFile} does not exist.`);
   const env = parseEnv(readFileSync(envFile, 'utf8'));
-  if (previous !== checkout) {
+  if (!inPlace) {
     for (const name of OLD_CHECKOUT_SETTINGS) {
       const value = env[name]?.trim();
       if (value && inside(previous, real(resolve(checkout, value)))) {
@@ -160,7 +187,8 @@ async function steps(options, log) {
   }
   const themesDir = env.TYCHO_TALK_THEMES_DIR?.trim() ? resolve(checkout, env.TYCHO_TALK_THEMES_DIR.trim()) : join(dataDir, 'themes');
 
-  if (previous !== checkout && previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
+  if (inPlace) log(`The theme of the version served until now is not in ${checkout} anymore, hence the releases in ${themesDir} are left as they are`);
+  else if (previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
   else log(`The previous checkout serves ${version} as well, hence a release of an older theme is not needed`);
 
   const app = join(checkout, 'app');
@@ -176,7 +204,7 @@ async function steps(options, log) {
     if (!dryRun && run(npm, args, { cwd }) !== 0) throw new Stop(`npm ${args.join(' ')} failed in ${cwd}, hence the server was left as it was.`);
   }
 
-  const nodeBin = programArgs(installed[SERVER])[0] ?? process.execPath;
+  const nodeBin = serverArgs[0] ?? process.execPath;
   const convexBin = programArgs(installed[CONVEX])[0];
   const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, ...(convexBin ? { convexBin } : {}) });
   const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`]]));
@@ -223,6 +251,12 @@ async function steps(options, log) {
       : loaded.includes(SERVER)
         ? await healthy(healthUrl, version, healthTimeoutMs)
         : { ok: true };
+    if (!health.ok && inPlace) {
+      log(
+        `The server did not answer with theme version ${version} (${health.last}). The deploy was made in place, hence there is no previous checkout to go back to: repair ${checkout} and run the deploy again.`,
+      );
+      return 1;
+    }
     if (!health.ok) {
       write(installed);
       await reload();

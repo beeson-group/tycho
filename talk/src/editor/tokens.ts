@@ -148,3 +148,15 @@ export function decodeAttr(raw: string): string {
     return DECODED_WITHOUT_SEMICOLON.has(body) && !/[A-Za-z0-9=]/.test(next) ? value : m;
   });
 }
+
+export function withTheme(html: string, mode: 'dark' | 'light'): string {
+  const tag = tokenize(html).find((t) => t.type === 'start' && t.name === 'html');
+  if (!tag || tag.type !== 'start') return html;
+  const existing = tag.attrs.find((a) => a.name === 'data-theme');
+  if (existing) {
+    if (existing.value === mode) return html;
+    return `${html.slice(0, existing.start)}data-theme="${mode}"${html.slice(existing.end)}`;
+  }
+  const at = tag.selfClosing ? tag.end - 2 : tag.end - 1;
+  return `${html.slice(0, at)} data-theme="${mode}"${html.slice(at)}`;
+}

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
-import { inflateRawSync } from 'node:zlib';
+import { dirname, join, posix, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { inflateRawSync, inflateSync } from 'node:zlib';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { pptx, zip } from '../scripts/pptx.mjs';
 import { recordScenes } from '../scripts/scenes.mjs';
@@ -758,4 +759,88 @@ test('a strip bundle with a moving point is exported as the still of each of its
   assertPackage(parts);
   assert.deepEqual([...parts.keys()].filter((name) => name.endsWith('.mp4')), []);
   assert.equal(slideCount(parts), 6);
+});
+
+async function cornerLuma(page, png) {
+  return page.evaluate(`(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${png.toString('base64')}';
+    await img.decode();
+    const g = new OffscreenCanvas(16, 16).getContext('2d');
+    g.drawImage(img, 0, 0, 16, 16, 0, 0, 16, 16);
+    const d = g.getImageData(4, 4, 1, 1).data;
+    return (d[0] + d[1] + d[2]) / 3;
+  })()`);
+}
+
+function pdfFills(pdf) {
+  const text = pdf.toString('latin1');
+  const fills = [];
+  for (const m of text.matchAll(/\/Length (\d+)[^]*?stream\r?\n/g)) {
+    const start = m.index + m[0].length;
+    try {
+      const dec = inflateSync(pdf.subarray(start, start + Number(m[1]))).toString('latin1');
+      for (const fill of dec.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) rg/g)) fills.push([Number(fill[1]), Number(fill[2]), Number(fill[3])]);
+    } catch {}
+  }
+  return fills;
+}
+
+test('export-pptx and export-pdf reject an unknown mode or unknown option', () => {
+  for (const script of ['scripts/export-pptx.mjs', 'scripts/export-pdf.mjs']) {
+    for (const args of [['--mode', 'sepia'], ['--bogus']]) {
+      const run = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+      assert.equal(run.status, 1, `${script} ${args.join(' ')}`);
+      assert.match(run.stderr, /Usage:/);
+    }
+  }
+});
+
+test('export-pptx and export-pdf honor --mode light, --mode dark, and the data-theme of the deck', { timeout: 300000 }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'beeson-mode-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const lightDeck = join(folder, 'light.html');
+  writeFileSync(lightDeck, readFileSync('test/pages/record-none.html', 'utf8')
+    .replace('data-theme="dark"', 'data-theme="light"')
+    .replaceAll('../../theme/', `${pathToFileURL(resolve('theme')).href}/`));
+
+  const darkPptx = exportDeck('test/pages/record-none.html', ['--still', '--mode', 'dark']);
+  const lightPptx = exportDeck('test/pages/record-none.html', ['--still', '--mode', 'light']);
+  const defaultLightPptx = exportDeck(lightDeck, ['--still']);
+  assertPackage(darkPptx);
+  assertPackage(lightPptx);
+  assertPackage(defaultLightPptx);
+
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  assert.ok((await cornerLuma(page, stepOf(darkPptx, 1))) < 30, 'dark PPTX background is dark');
+  assert.ok((await cornerLuma(page, stepOf(lightPptx, 1))) > 230, 'light PPTX background is light');
+  assert.ok((await cornerLuma(page, stepOf(defaultLightPptx, 1))) > 230, 'default PPTX matches light data-theme');
+
+  for (const [label, args, bright] of [
+    ['dark', ['--mode', 'dark', 'test/pages/record-none.html'], false],
+    ['light', ['--mode', 'light', 'test/pages/record-none.html'], true],
+    ['default-light', [lightDeck], true],
+  ]) {
+    const out = join(folder, `${label}.pdf`);
+    const run = spawnSync(process.execPath, ['scripts/export-pdf.mjs', ...args, out], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const [r, g, b] = pdfFills(readFileSync(out))[0] ?? [-1, -1, -1];
+    const lightBg = r > 0.9 && g > 0.9 && b > 0.9;
+    const darkBg = r >= 0 && r < 0.1 && g >= 0 && g < 0.1 && b >= 0 && b < 0.1;
+    assert.equal(lightBg, bright, `${label}: expected light background=${bright}, got ${JSON.stringify([r, g, b])}`);
+    assert.equal(darkBg, !bright, `${label}: expected dark background=${!bright}, got ${JSON.stringify([r, g, b])}`);
+  }
+});
+
+test('export-pptx --mode light records TyCHO scenes in light mode', { timeout: 300000 }, async (t) => {
+  const light = exportDeck('test/pages/scene-record.html', ['--mode', 'light']);
+  assertPackage(light);
+  const [video] = videosOf(light, 1);
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  assert.ok((await cornerLuma(page, stepOf(light, 1))) > 230, 'light slide background is light');
+  assert.ok((await cornerLuma(page, light.get(video.poster))) > 200, 'light TyCHO scene recording poster is light');
 });

@@ -1,3 +1,4 @@
+import type { ExportMode } from '../../editor/ui/dialog.ts';
 import type { Client } from './client.ts';
 import { make } from './dom.ts';
 import { mayRetry } from './transport.ts';
@@ -32,12 +33,12 @@ async function sent(client: Client): Promise<void> {
   }
 }
 
-async function fetchZip(client: Client, kind: Kind, outer: AbortSignal, progress: (made: Made, read: number) => void): Promise<{ made: Made; blob: Blob }> {
+async function fetchZip(client: Client, kind: Kind, outer: AbortSignal, progress: (made: Made, read: number) => void, mode?: ExportMode): Promise<{ made: Made; blob: Blob }> {
   const stopped = new AbortController();
   const signal = stopped.signal;
   outer.addEventListener('abort', () => stopped.abort(), { once: true });
   const query = { token: client.token };
-  const built = await fetch(client.url(kind.route, query), { method: 'POST', cache: 'no-store', signal });
+  const built = await fetch(client.url(kind.route, mode ? { ...query, mode } : query), { method: 'POST', cache: 'no-store', signal });
   const answer = (await built.json().catch(() => null)) as (Partial<Made> & { error?: string }) | null;
   if ([413, 422, 503].includes(built.status) && typeof answer?.error === 'string' && /^[A-Z]/.test(answer.error)) throw new Told(answer.error);
   if (!built.ok || !answer || typeof answer.id !== 'string' || typeof answer.size !== 'number' || typeof answer.name !== 'string') throw new Error(`the zip was answered with ${built.status}`);
@@ -95,12 +96,17 @@ function offer(client: Client, kind: Kind): void {
     busy = true;
     const stop = new AbortController();
     const touch = handheld();
+    const prompt = touch || single;
+    const picker = single ? client.shell.modePicker() : null;
     const dialog = client.shell.dialog({
       title: kind.title,
       text: touch && !single
         ? 'On a phone or a tablet, a deck is opened from a web server, such as the site of the repository. The talk folder is downloaded as a zip, which is unzipped and presented on a computer.'
-        : '',
-      buttons: touch
+        : single
+          ? 'Download the whole talk as one HTML file that opens without the talk folder and without a network.'
+          : '',
+      body: picker?.el,
+      buttons: prompt
         ? [
             { label: 'Cancel', value: 'cancel' },
             { label: 'Download', value: 'download', primary: true },
@@ -116,6 +122,7 @@ function offer(client: Client, kind: Kind): void {
     dialog.text.setAttribute('aria-live', 'polite');
     const tell = (text: string) => void (dialog.text.textContent = text);
     const end = (text: string, label: string) => {
+      if (picker) picker.el.hidden = true;
       tell(text);
       dialog.setButtons([{ label, value: 'close', primary: true }]);
       dialog.buttons.get('close')?.focus({ preventScroll: true });
@@ -125,6 +132,7 @@ function offer(client: Client, kind: Kind): void {
     const download = async () => {
       if (started) return;
       started = true;
+      picker?.setDisabled(true);
       dialog.buttons.get('download')?.setAttribute('aria-disabled', 'true');
       if (!client.acked()) tell('Sending your last changes…');
       try {
@@ -132,7 +140,7 @@ function offer(client: Client, kind: Kind): void {
         if (stop.signal.aborted) return;
         tell(`${kind.built}${client.host ? '' : ' on the host machine'}…`);
         const mb = (bytes: number) => (bytes / MB).toFixed(1);
-        const { made, blob } = await fetchZip(client, kind, stop.signal, (made, read) => tell(`Downloading ${made.name}: ${mb(read)} of ${mb(made.size)} MB`));
+        const { made, blob } = await fetchZip(client, kind, stop.signal, (made, read) => tell(`Downloading ${made.name}: ${mb(read)} of ${mb(made.size)} MB`), picker?.get());
         if (stop.signal.aborted) return;
         const url = URL.createObjectURL(blob);
         const a = make('a');
@@ -160,13 +168,13 @@ function offer(client: Client, kind: Kind): void {
       }
     };
     const off = client.on('state', () => client.connection === 'ended' && !done && dialog.close(null));
-    void dialog.open(touch ? 'download' : 'cancel').then(() => {
+    void dialog.open(prompt ? 'download' : 'cancel').then(() => {
       off();
       stop.abort();
       dialog.el.remove();
       busy = false;
     });
-    if (!touch) void download();
+    if (!prompt) void download();
   };
   client.shell.define({
     id: kind.id,

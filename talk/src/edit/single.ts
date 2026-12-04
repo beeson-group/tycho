@@ -1,6 +1,6 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { decodeAttr, tokenize, type Attr } from '../editor/tokens.ts';
+import { decodeAttr, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
 import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
@@ -159,7 +159,8 @@ export const singleOf = (...args: Parameters<typeof build>) =>
     throw e;
   });
 
-async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true): Promise<Built> {
+async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true, mode?: 'dark' | 'light'): Promise<Built> {
+  if (mode) html = withTheme(html, mode);
   const tokens = tokenize(html);
   const missing: string[] = [];
   const external: string[] = [];
@@ -319,7 +320,7 @@ async function build(root: string, html: string, tex: string | null, limit: numb
     }
   }
 
-  const boot: (string | Buffer | Found)[] = ['<script>window.beesonFiles = {'];
+  const boot: (string | Buffer | Found)[] = [mode ? `<script>window.beesonMode = ${JSON.stringify(mode)}; window.beesonFiles = {` : '<script>window.beesonFiles = {'];
   for (const [key, content] of files) boot.push(`${JSON.stringify(key)}: "data:text/javascript;base64,`, content, '",');
   boot.push('};</script>');
   edits.push({ start: Math.max(0, head), end: Math.max(0, head), parts: boot });

@@ -109,8 +109,10 @@ export function toggle(at?: { x: number; y: number }): void {
 
 export function initTheme(): void {
   const asked = new URLSearchParams(location.search).get('theme');
-  let theme: Theme = 'dark';
+  const fixed = (window as { beesonMode?: unknown }).beesonMode;
+  let theme: Theme = isTheme(root.dataset.theme) ? root.dataset.theme : 'dark';
   if (isTheme(asked)) { theme = asked; pinned = true; }
+  else if (isTheme(fixed)) { theme = fixed; pinned = true; }
   else {
     try {
       const saved = localStorage.getItem(KEY);

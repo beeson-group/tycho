@@ -240,8 +240,8 @@ describe('Edit > Undo with a typed value', () => {
       await page.evaluate(`void window.BeesonEditor.exec('file.export.pptx'); true`);
       await wait(page);
       const shown = await page.evaluate(`(() => { const d = document.querySelector('dialog.beeson-edit-dialog.pptx'); return d && d.open ? { text: d.textContent, code: d.querySelector('code')?.textContent ?? null } : null; })()`);
-      assert.ok(shown, 'the card of PowerPoint... is not open');
-      assert.equal(shown.code, 'npm run pptx -- talk-r17.html');
+      assert.ok(shown, 'the dialog of PowerPoint... is not open');
+      assert.equal(shown.code, 'npm run pptx -- --mode dark talk-r17.html');
       assert.match(shown.text, /saved talk-r17\.html/);
       assert.doesNotMatch(shown.text, /index\.html/);
       assert.doesNotMatch(shown.text, /i\.e\. \//, `the card names a folder from the address: ${js(shown.text)}`);

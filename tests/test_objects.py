@@ -54,11 +54,13 @@ def test_arrays_resolve_from_a_data_container_under_their_sha256():
     writer = ContainerWriter()
     arrays = [np.array(v["values"], dtype=v["dtype"]) for v in VECTORS["arrays"]]
     references = [ty.array_reference(a) for a in arrays]
-    for a, ref in zip(arrays, references, strict=True):
-        writer.add_array(ref["sha256"], a)
+    for name, a in {ref["sha256"]: a for a, ref in zip(arrays, references, strict=True)}.items():
+        writer.add_array(name, a + 0.0)
     container = Container(writer.to_bytes())
     for a, ref in zip(arrays, references, strict=True):
         np.testing.assert_array_equal(ty.resolve_array(ref, container), a)
+    negative = next(i for i, a in enumerate(arrays) if np.signbit(a).any() and not (a < 0).any())
+    assert not np.signbit(ty.resolve_array(references[negative], container)).any()
     with pytest.raises(ObjectError, match=r"^object-array: .* not as its reference says"):
         ty.resolve_array({**references[0], "shape": [18]}, container)
     with pytest.raises(ObjectError, match=r"^object-array: the data container lacks"):
@@ -154,3 +156,17 @@ def test_a_link_whose_inflated_text_is_above_the_limit_is_refused():
     with pytest.raises(ObjectError, match=r"^object-link: "):
         ty.decode_link(_link_of(text.ljust(ty.LINK_TEXT_LIMIT + 1)))
     assert ty.LINK_TEXT_LIMIT == 16 * 2**20
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf], ids=["nan", "infinity", "negative infinity"])
+def test_an_array_reference_refuses_a_value_that_is_not_finite(value):
+    with pytest.raises(ObjectError, match=r"^object-array: "):
+        ty.array_reference(np.array([1.0, value]))
+
+
+def test_an_array_reference_keeps_an_integer_array_and_does_not_change_the_given_array():
+    array = np.array([-0.0, 2.0], dtype=np.float32)
+    assert ty.array_reference(array) == ty.array_reference(np.array([0.0, 2.0], dtype=np.float32))
+    assert np.signbit(array[0])
+    integers = np.array([-1, 0, 3], dtype=np.int32)
+    assert ty.array_reference(integers)["sha256"] == hashlib.sha256(integers.astype("<i4").tobytes()).hexdigest()

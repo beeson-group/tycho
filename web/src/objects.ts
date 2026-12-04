@@ -374,11 +374,15 @@ export async function decodeLink(link: string): Promise<TychoObject[]> {
 }
 
 /**
- * The reference to `array` as stored in a data container, whose SHA-256 is taken of its little-endian bytes in C order. Store the array under the name
- * `reference.sha256`, so that {@link resolveArray} finds it.
+ * The reference to `array` as stored in a data container, whose SHA-256 is taken of its little-endian bytes in C order. In an array of a floating dtype, -0
+ * is written as +0 before, and NaN and the infinities are refused with rule `object-array`. Store the array under the name `reference.sha256` with the same
+ * values, so that {@link resolveArray} finds it.
  */
 export function arrayReference(array: ArrayInput): ArrayReference {
-  const { dtype, shape, data } = new MemoryArrays({ array }).array('array');
+  const { dtype, shape, data: given } = new MemoryArrays({ array }).array('array');
+  const float = given instanceof Float32Array || given instanceof Float64Array;
+  if (float && !given.every(Number.isFinite)) fail('object-array', 'the array holds NaN or an infinity, which a reference does not take');
+  const data = float ? given.map((x) => x + 0) : given;
   return { sha256: hex(sha256(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))), dtype, shape: [...shape] };
 }
 

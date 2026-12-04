@@ -340,13 +340,19 @@ def decode_link(link: str) -> list[dict[str, Any]]:
 def array_reference(array: Any, dtype: str | None = None) -> dict[str, Any]:
     """The reference ``{"sha256", "dtype", "shape"}`` to ``array`` as stored in a data container (rule `array-dtype`).
 
-    The SHA-256 is taken of the little-endian bytes in C order. Store the array under the name ``reference["sha256"]``, e.g. with
-    ``writer.add_array(reference["sha256"], array, dtype)``, so that :func:`resolve_array` finds it.
+    The SHA-256 is taken of the little-endian bytes in C order. In an array of a floating dtype, -0 is written as +0 before, and
+    NaN and the infinities are refused with rule `object-array`. Store the array under the name ``reference["sha256"]`` with the
+    same values, e.g. with ``writer.add_array(reference["sha256"], array + 0.0, dtype)`` for a floating dtype, so that
+    :func:`resolve_array` finds it.
     """
     try:
         stored = stored_array(array, dtype)
     except ContainerError as exc:
         _fail("object-array", str(exc))
+    if stored.dtype.kind == "f":
+        if not np.isfinite(stored).all():
+            _fail("object-array", "the array holds NaN or an infinity, which a reference does not take")
+        stored = (stored + 0.0).astype(stored.dtype)
     return {"sha256": hashlib.sha256(stored.tobytes()).hexdigest(), "dtype": stored.dtype.name, "shape": [int(n) for n in stored.shape]}
 
 

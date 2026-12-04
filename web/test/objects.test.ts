@@ -129,11 +129,23 @@ describe('array references', () => {
   it('resolve from a data container under their SHA-256', async () => {
     const refs = arrays.map((a) => arrayReference(a));
     const container = await Container.parse(
-      encodeTyd(refs.map((r, i) => ({ name: r.sha256, dtype: 'float64', shape: r.shape, values: Array.from(arrays[i]!.data) }))),
+      encodeTyd(refs.map((r, i) => ({ name: r.sha256, dtype: 'float64', shape: r.shape, values: Array.from(arrays[i]!.data, (x) => x + 0) }))),
     );
-    refs.forEach((r, i) => expect(Array.from(resolveArray(r, container).data)).toEqual(Array.from(arrays[i]!.data)));
+    refs.forEach((r, i) => expect(Array.from(resolveArray(r, container).data)).toEqual(Array.from(arrays[i]!.data, (x) => x + 0)));
     expect(await ruleOf(() => resolveArray({ ...refs[0]!, shape: [18] }, container))).toBe('object-array');
     expect(await ruleOf(() => resolveArray({ ...refs[0]!, sha256: '0'.repeat(64) }, container))).toBe('object-array');
+  });
+
+  it.each([NaN, Infinity, -Infinity])('refuse %s', async (value) => {
+    expect(await ruleOf(() => arrayReference(Float64Array.of(1, value)))).toBe('object-array');
+  });
+
+  it('keep an integer array and do not change the given array', () => {
+    const array = Float32Array.of(-0, 2);
+    expect(arrayReference(array)).toEqual(arrayReference(Float32Array.of(0, 2)));
+    expect(Object.is(array[0], -0)).toBe(true);
+    const integers = Int32Array.of(-1, 0, 3);
+    expect(arrayReference(integers).sha256).toBe(createHash('sha256').update(new Uint8Array(integers.buffer)).digest('hex'));
   });
 
   it('refuse an array whose bytes do not match its SHA-256', async () => {

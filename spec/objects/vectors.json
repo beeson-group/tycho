@@ -215,6 +215,32 @@
       "shape": [
         3
       ]
+    },
+    {
+      "name": "negative zero, written as positive zero",
+      "dtype": "float64",
+      "values": [
+        -0.0,
+        1.0,
+        0.0
+      ],
+      "sha256": "17550ce418055ff4cd54b803e704300eac4212c3edcef00f92f1e6e506a5b069",
+      "shape": [
+        3
+      ]
+    },
+    {
+      "name": "positive zero, the same reference as negative zero",
+      "dtype": "float64",
+      "values": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sha256": "17550ce418055ff4cd54b803e704300eac4212c3edcef00f92f1e6e506a5b069",
+      "shape": [
+        3
+      ]
     }
   ],
   "refused": [

@@ -7,7 +7,7 @@ from scipy.integrate import solve_ivp
 
 import pytycho as ty
 
-MU = 0.01215
+MU = 0.01215058560962404
 DU = 384400.0
 Z_START, Z_END, STEPS = 8000.0, 40000.0, 40
 RICHARDSON_1980_SEED = (0.8234, 0.1332)

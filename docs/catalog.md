@@ -55,6 +55,7 @@ Its numbers are written as JSON numbers, which are read as binary64.
 | `systems` | The systems, as a list |
 | `branches` | The branches, as a list |
 | `excluded` | The members of the input that were left out of the release, as a list |
+| `corrected` | The members of the input that were corrected for the release, as a list |
 | `locator` | The SHA-256 of the bytes of the 1,024 locator files of the release, concatenated in the order of their names |
 | `objects` | The SHA-256 of the bytes of the object files of the release, concatenated in the order of their identifiers |
 
@@ -74,8 +75,9 @@ Each entry of `systems` is a JSON object with the keys below.
 | `mass_ratio` | The mass ratio as JPL reports it, e.g. `0.01215058560962404` |
 | `system` | The block `system` of every object of the system, as described on the [Objects](objects.md#an-object) page |
 
-The system object is `{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": <mass_ratio>}, "system": <system>}`, and it is stored at `object/<identifier>.tyo`.
-The identifier of the Earth–Moon system is `496d4szddkmqk17aabv0krv3k9yb7wms`.
+The system object is `{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": <mass_ratio>, "primary": <primary_naif>, "secondary": <secondary_naif>}, "system": <system>}`, and it is stored at `object/<identifier>.tyo`.
+Its `<primary_naif>` and `<secondary_naif>` are the NAIF ID codes of the block `system`.
+The identifier of the Earth–Moon system is `crwfj8z31617c89kf0nbg8x2m2a0fstj`.
 
 ### Branches
 
@@ -113,6 +115,21 @@ With `[1, 3, 5]`, an orbit is reflected in the xz plane with time reversed, as t
 Each entry of `excluded` is `{"path": <path>, "row": <row>, "reason": <text>}`.
 In it, a member of a stored branch of the input that was left out of the release is given by its row in the input, together with the reason, e.g. that the member does not close with the mass ratio of its system.
 The rows of the release are counted after the excluded members are removed, and a mirrored branch is without the members that are removed from its partner.
+
+### Corrected members
+
+Each entry of `corrected` is `{"path": <path>, "row": <row>, "moved": <distance>}`.
+In it, a member of a stored branch of the input that is a [candidate](glossary.md#candidate) with the mass ratio of its system is given by its row in the input.
+In the release, the state and the period of the member are those of the periodic orbit nearest to it, and its Jacobi constant and its stability index are computed from them.
+`moved` is the Euclidean distance between the state of the input and the state of the release, in normalized units.
+The source of a corrected member is the source that the input gives.
+
+A member is corrected only when four conditions are met by the nearest periodic orbit.
+It is not a candidate.
+Its stability index is within 0.5 percent of the one of the input.
+The Euclidean distance between its state and the state of the input, i.e. `moved`, is at most a tenth of the Euclidean distance between the state of the input and the state of the nearer of the rows before and after it in the input.
+Its [distance](guide/periodic-orbits.md#distance) to the nearest member of the release before it and to the nearest one after it is above `SAME_ORBIT_TOLERANCE`.
+A member for which one of the conditions is not met is excluded, with this condition as its reason.
 
 ## Blobs
 
@@ -175,7 +192,7 @@ Two members of two branches have the same identifier when their recipes are equa
 
 The locator of a release maps the identifier of each member to its branch and its row, for every member of every branch, mirrored branches included.
 It is split into 1,024 files by the first two characters of the identifier, i.e. by its first 10 bits.
-The file of an identifier is `<release>/locator/<first two characters>.bin`, e.g. `2026.12/locator/49.bin` for the identifier `496d4szddkmqk17aabv0krv3k9yb7wms`.
+The file of an identifier is `<release>/locator/<first two characters>.bin`, e.g. `2026.12/locator/cr.bin` for the identifier `crwfj8z31617c89kf0nbg8x2m2a0fstj`.
 Every one of the 1,024 files is written, and a file without entries is empty.
 
 A locator file is a sequence of entries of 9 bytes each, without a header.
@@ -263,5 +280,5 @@ The state is given as 6 numbers per member, one member after another, and the st
 `manifest` is meant for the tools of the site as well, which fill their menus of systems and branches from it.
 
 The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
-The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded members.
+The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded and without corrected members.
 A case of a failure with `corrupt` is run after the last byte of the named file is flipped.

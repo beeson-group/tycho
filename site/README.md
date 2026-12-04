@@ -27,6 +27,8 @@ The steps in `STEPS` of `build.py` are run in order.
 A step whose input is missing raises `Skipped`, its reason is printed, and the next step is run.
 The input of the step `catalog` is `examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd`, which is downloaded as the `README.md` of that example describes.
 The step fails when the release that it writes differs from the release pinned in `catalog/releases.json`.
+The step leaves out the members of `catalog/excluded.json`, and gives the members of `catalog/corrected.json` the state, the period, the Jacobi constant, and the stability index that are stored there, as [the catalog](../docs/catalog.md#corrected-members) describes.
+Both files are written by `uv run python site/catalog/correct.py`, in which the nearest periodic orbit of every member of either file is computed again from the input with the propagator of pytycho, in about 3 minutes on 10 cores.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.
 The workflow of the site never passes `--sample`.
 

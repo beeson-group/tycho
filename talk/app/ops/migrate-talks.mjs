@@ -148,7 +148,7 @@ async function unsafeEntriesWithoutGit(dir, env) {
   }
 }
 
-export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.2', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
+export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.9.0-beta.3', title, kind = 'talk', commit = false, templateRoot = TEMPLATE_ROOT, env = process.env }) {
   const src = realOrResolved(sourceDir);
   const dst = realOrResolved(destDir);
   if (!existsSync(join(src, 'index.html'))) throw new Error(`index.html not found in ${src}`);
@@ -256,14 +256,14 @@ function invokedDirectly() {
 if (invokedDirectly()) {
   const flags = parseFlags(process.argv.slice(2));
   if (!flags.source || !flags.dest) {
-    console.error('Usage: migrate-talks.mjs --source <dir> --dest <new dir> [--theme-version 0.9.0-beta.2] [--title "Title"] [--commit]');
+    console.error('Usage: migrate-talks.mjs --source <dir> --dest <new dir> [--theme-version 0.9.0-beta.3] [--title "Title"] [--commit]');
     process.exit(1);
   }
   try {
     const result = await migrateTalkFolder({
       sourceDir: String(flags.source),
       destDir: String(flags.dest),
-      themeVersion: String(flags['theme-version'] || '0.9.0-beta.2'),
+      themeVersion: String(flags['theme-version'] || '0.9.0-beta.3'),
       title: typeof flags.title === 'string' ? flags.title : undefined,
       commit: flags.commit === true,
     });

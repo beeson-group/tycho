@@ -2,7 +2,7 @@
 
 The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page and its variant for a slide of a talk are built, and where their input is downloaded from, is described below under [Building the page](#building-the-page).
 
-[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch, the equations of motion of the circular restricted three-body problem (CR3BP), and an integrator. The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
+[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch and their orbits in the circular restricted three-body problem (CR3BP). The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
 
 ## Importing the module
 
@@ -33,18 +33,17 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. A branch that is the mirror image of another branch is computed from it at its first use. |
 | `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
-| `propagate` | A state propagated over a duration, as described below. `derivative` and `jacobi` are the equations of motion and the Jacobi constant. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
-| `TOLERANCE`, `PARAMETERS` | The default tolerance of `propagate`, and the parameters by which members are filtered. |
+| `PARAMETERS` | The parameters by which members are filtered. |
 
 ## Integrator
 
-In `propagate`, a state is propagated with the 5(4) pair of [Dormand and Prince](<https://doi.org/10.1016/0771-050X(80)90013-3>) in adaptive steps. One number is taken as the relative and as the absolute tolerance.
+In `tycho.propagate` of the runtime, and in `propagate` of pytycho, a state is propagated with the 5(4) pair of [Dormand and Prince](<https://doi.org/10.1016/0771-050X(80)90013-3>) in adaptive steps. The relative and the absolute tolerance are equal by default.
 
-The default tolerance, $10^{-12}$, was chosen from the measurements below. For them, nine members of every branch of JPL's catalog, spread evenly over the branch, were propagated over one period. These are 2430 orbits in the 7 systems. The closure of an orbit is the distance between its first and its last position, in the nondimensional length unit DU, which JPL calls LU. The times were measured in Node on one laptop, and are meant for comparing the rows.
+The default tolerance, $10^{-12}$ or `INTEGRATOR_TOLERANCE`, was chosen from the measurements below. For them, nine members of every branch of JPL's catalog, spread evenly over the branch, were propagated over one period. These are 2430 orbits in the 7 systems. The closure of an orbit is the distance between its first and its last position, in the nondimensional length unit DU, which JPL calls LU. The times were measured in Node on one laptop, and are meant for comparing the rows.
 
 | Tolerance | Steps, mean | Time per orbit, mean | Closure, median | Closure, 99% of the orbits |
 | --- | --- | --- | --- | --- |
@@ -56,7 +55,7 @@ The default tolerance, $10^{-12}$, was chosen from the measurements below. For t
 
 With $10^{-12}$, 99% of the orbits are closed to less than $10^{-8}$ DU, and the slowest orbit of the sample takes about 3 ms. The largest closure is $10^{-5}$ at every tolerance from $10^{-10}$ on. It is the closure of one member of the Sun-Earth axial family at L5, whose initial state in JPL's data is not closer to a periodic orbit. The value of `jacobi` differs from the Jacobi constant in JPL's data by at most $7 \times 10^{-15}$.
 
-The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method propagated 37 orbits at a tolerance of $10^{-13}$. Of them, 23 are members of JPL's catalog and 14 are members that PyDyLAN added, and all 7 systems are among them. After half a period and after one period, every entry of the state of `propagate` differs from the one of PyDyLAN by less than $3 \times 10^{-10}$. The orbits are in `web/test/periodic-orbit-catalog.pydylan.json`, and the test of the module holds the difference below $10^{-9}$.
+The integrator is also compared with PyDyLAN, whose Dormand-Prince 8(7) method propagated 37 orbits at a tolerance of $10^{-13}$. Of them, 23 are members of JPL's catalog and 14 are members that PyDyLAN added, and all 7 systems are among them. After half a period and after one period, every entry of the state of `propagate` differs from the one of PyDyLAN by less than $3 \times 10^{-10}$. The orbits are in `web/test/periodic-orbit-catalog.pydylan.json`, and `web/test/cr3bp.test.ts` and `tests/test_cr3bp.py` hold the difference below $10^{-9}$.
 
 ## Sampling
 
@@ -142,7 +141,7 @@ The folder `sample` holds a few of JPL's answers of the Earth-Moon system, trimm
 
 ### Slide
 
-With `--slide`, the script writes only `periodic-orbit-catalog-slide.html`, a page for a slide of a talk. Its `<tycho-viewer minimal="slide">` is written in its HTML, so that a host page can set `autoplay` and `noexport` on it. The page does not hold the catalog, the side panel, or `page.js`. The viewer shows the branch `SLIDE` in the colors of the dark page, in the rotating frame. Its camera looks from where the camera of the page looks at first, and it frames the family in a panel of 16:9. The `SLIDE_MEMBERS` members that the page previews are drawn faint. They are taken from the members that the page built with the same `--members` and `--rule` keeps. The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock. The script integrates these members with the integrator of `bifurcations.py` and samples them as the page does. It reads the colors, the clock, the tolerances, and the numbers of samples from `page.js` and `catalog.js`.
+With `--slide`, the script writes only `periodic-orbit-catalog-slide.html`, a page for a slide of a talk. Its `<tycho-viewer minimal="slide">` is written in its HTML, so that a host page can set `autoplay` and `noexport` on it. The page does not hold the catalog, the side panel, or `page.js`. The viewer shows the branch `SLIDE` in the colors of the dark page, in the rotating frame. Its camera looks from where the camera of the page looks at first, and it frames the family in a panel of 16:9. The `SLIDE_MEMBERS` members that the page previews are drawn faint. They are taken from the members that the page built with the same `--members` and `--rule` keeps. The current member of the page is drawn bold, with a head that goes around it once in each loop of the clock. The script propagates and samples these members with `propagate` of pytycho, which takes the same steps as the runtime. It reads the colors, the clock, the tolerances, and the numbers of samples from `page.js`.
 
 ### Preview
 

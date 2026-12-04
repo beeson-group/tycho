@@ -21,6 +21,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+import pytycho as ty
 from pytycho.container import Container
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -427,7 +428,7 @@ def test_the_module_of_the_page_is_parsed_by_node():
     command = ["node", "--check", "--input-type=module"]
     result = subprocess.run(command, input=joined, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
-    twice = subprocess.run(command, input=joined + "\nconst { TOLERANCE } = {};\n", text=True, capture_output=True, check=False)
+    twice = subprocess.run(command, input=joined + "\nconst { PARAMETERS } = {};\n", text=True, capture_output=True, check=False)
     assert "has already been declared" in twice.stderr
 
 
@@ -563,9 +564,12 @@ def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(t
         build.literal("ODD")
 
 
-def test_a_member_of_the_slide_is_not_sampled_at_an_absolute_tolerance_that_the_integrator_cannot_take():
-    with pytest.raises(SystemExit, match="atol"):
-        build.sampled(np.array([0.8, 0, 0, 0, 0.1, 0]), 3.0, 0.01215, {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160})
+def test_a_member_of_the_slide_is_sampled_as_the_page_samples_it_with_the_propagator_of_pytycho():
+    state, options = np.array([0.8, 0, 0, 0, 0.1, 0]), {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160}
+    positions, time = build.sampled(state, 3.0, 0.01215, options)
+    run = ty.propagate(state, 0.01215, 3.0, rtol=1e-9, atol=1e-12, min_samples=96, max_samples=160)
+    assert positions.tolist() == run.states[:, :3].tolist()
+    assert time.tolist() == run.time.tolist()
 
 
 def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():

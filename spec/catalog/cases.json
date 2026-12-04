@@ -390,12 +390,14 @@
   },
   {
    "address": "earth-moon",
-   "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms",
+   "identifier": "crwfj8z31617c89kf0nbg8x2m2a0fstj",
    "object": {
     "kind": "system",
     "recipe": {
      "model": "cr3bp/1",
-     "mass_ratio": 0.01215058560962404
+     "mass_ratio": 0.01215058560962404,
+     "primary": 399,
+     "secondary": 301
     },
     "system": {
      "primary": "Earth",
@@ -408,13 +410,15 @@
    }
   },
   {
-   "address": "496d4szddkmqk17aabv0krv3k9yb7wms",
-   "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms",
+   "address": "crwfj8z31617c89kf0nbg8x2m2a0fstj",
+   "identifier": "crwfj8z31617c89kf0nbg8x2m2a0fstj",
    "object": {
     "kind": "system",
     "recipe": {
      "model": "cr3bp/1",
-     "mass_ratio": 0.01215058560962404
+     "mass_ratio": 0.01215058560962404,
+     "primary": 399,
+     "secondary": 301
     },
     "system": {
      "primary": "Earth",

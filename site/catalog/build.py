@@ -56,7 +56,8 @@ def system_entry(meta: dict[str, Any]) -> dict[str, Any]:
         "length_km": meta["lunit"],
         "time_s": meta["tunit"],
     }
-    obj = {"kind": "system", "recipe": {"model": MODEL, "mass_ratio": meta["mass_ratio"]}, "system": block}
+    recipe = {"model": MODEL, "mass_ratio": meta["mass_ratio"], "primary": block["primary_naif"], "secondary": block["secondary_naif"]}
+    obj = {"kind": "system", "recipe": recipe, "system": block}
     return {"name": meta["id"], "identifier": ty.identifier(obj), "mass_ratio": meta["mass_ratio"], "system": block, "object": obj}
 
 

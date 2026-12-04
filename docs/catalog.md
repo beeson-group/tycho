@@ -74,8 +74,9 @@ Each entry of `systems` is a JSON object with the keys below.
 | `mass_ratio` | The mass ratio as JPL reports it, e.g. `0.01215058560962404` |
 | `system` | The block `system` of every object of the system, as described on the [Objects](objects.md#an-object) page |
 
-The system object is `{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": <mass_ratio>}, "system": <system>}`, and it is stored at `object/<identifier>.tyo`.
-The identifier of the Earth–Moon system is `496d4szddkmqk17aabv0krv3k9yb7wms`.
+The system object is `{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": <mass_ratio>, "primary": <primary_naif>, "secondary": <secondary_naif>}, "system": <system>}`, and it is stored at `object/<identifier>.tyo`.
+Its `<primary_naif>` and `<secondary_naif>` are the NAIF ID codes of the block `system`.
+The identifier of the Earth–Moon system is `crwfj8z31617c89kf0nbg8x2m2a0fstj`.
 
 ### Branches
 
@@ -175,7 +176,7 @@ Two members of two branches have the same identifier when their recipes are equa
 
 The locator of a release maps the identifier of each member to its branch and its row, for every member of every branch, mirrored branches included.
 It is split into 1,024 files by the first two characters of the identifier, i.e. by its first 10 bits.
-The file of an identifier is `<release>/locator/<first two characters>.bin`, e.g. `2026.12/locator/49.bin` for the identifier `496d4szddkmqk17aabv0krv3k9yb7wms`.
+The file of an identifier is `<release>/locator/<first two characters>.bin`, e.g. `2026.12/locator/cr.bin` for the identifier `crwfj8z31617c89kf0nbg8x2m2a0fstj`.
 Every one of the 1,024 files is written, and a file without entries is empty.
 
 A locator file is a sequence of entries of 9 bytes each, without a header.

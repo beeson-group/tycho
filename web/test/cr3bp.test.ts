@@ -41,6 +41,7 @@ function norm(values: ArrayLike<number>): number {
 const shared = JSON.parse(readFileSync(new URL('../../spec/objects/orbits.json', import.meta.url), 'utf-8')) as Shared;
 
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
+const passesBelowTheSurfaceOfTheMoon = fixture.branches.find((b) => b.key === 'earth-moon/dpo')!.rows[0]!;
 
 function positionClosure(orbit: { time: Float64Array; states: Float64Array }): number {
   const last = 6 * (orbit.time.length - 1);
@@ -82,13 +83,31 @@ describe('the libration points and the stability index', () => {
     }
   });
 
-  it('give the stability index of JPL within 0.5 percent, as the eigenvalues of NumPy for the same matrix do, for every member', () => {
+  it('give the stability index of JPL within 0.5 percent, as the eigenvalues of NumPy for the same matrix do, for every member that stays away from the Moon', () => {
     for (const b of fixture.branches) {
       for (const row of b.rows) {
+        if (row === passesBelowTheSurfaceOfTheMoon) continue;
         const index = stabilityIndex(monodromy([row, row[7]!, massRatio(b.key)]).matrix);
         expect(Math.abs(index - row[8]!) / row[8]!, b.key).toBeLessThan(5e-3);
       }
     }
+  });
+
+  it('give the stability index of JPL within 10 percent for the member that passes 0.004 DU from the Moon, whose index changes by 7 percent with the last bit of its state', () => {
+    const row = passesBelowTheSurfaceOfTheMoon;
+    const mu = massRatio('earth-moon/dpo');
+    const orbit = propagate(row, mu, row[7]!, { rtol: CHECK_TOLERANCE, atol: CHECK_TOLERANCE });
+    let closest = Infinity;
+    for (let r = 0; r < orbit.time.length; r++)
+      closest = Math.min(closest, Math.hypot(orbit.states[6 * r]! - 1 + mu, orbit.states[6 * r + 1]!, orbit.states[6 * r + 2]!));
+    expect(closest).toBeLessThan(0.004);
+    const indices = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((ulps) => {
+      const state = row.slice(0, 6);
+      state[0] = state[0]! * (1 + ulps * Number.EPSILON);
+      return stabilityIndex(monodromy([state, row[7]!, mu]).matrix);
+    });
+    expect((Math.max(...indices) - Math.min(...indices)) / row[8]!).toBeGreaterThan(0.02);
+    for (const index of indices) expect(Math.abs(index - row[8]!) / row[8]!).toBeLessThan(0.1);
   });
 
   it('gives 1 for a matrix whose eigenvalues lie on the unit circle', () => {

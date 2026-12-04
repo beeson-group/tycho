@@ -1352,4 +1352,27 @@ describe('the editor on a phone', () => {
     assert.ok(open.slide.width > 0.85 * open.width, `the slide is ${Math.round(open.slide.width)} px wide beside an open inspector, on a screen of ${open.width} px`);
     assert.deepEqual(page.errors, []);
   });
+
+  test('on a phone, Notes of a tall saved height and Format leave the slide on the screen above the status bar (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, client: `localStorage.setItem('beeson-pane', '550')`, page: { width: 599, height: 844, mobile: true } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate(`window.BeesonEditor.exec('view.notes')`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.waitFor(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().height > 0`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const boxes = await page.evaluate(`Object.fromEntries(['.beeson-edit-canvas', '.beeson-edit-pane', '.beeson-edit-inspector', '.beeson-edit-bottom'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }]; }))`);
+    assert.ok(boxes['.beeson-edit-canvas'].height >= 150, `the slide canvas is ${boxes['.beeson-edit-canvas'].height} px tall: ${JSON.stringify(boxes)}`);
+    assert.ok(boxes['.beeson-edit-pane'].height > 0 && boxes['.beeson-edit-inspector'].height > 0, JSON.stringify(boxes));
+    assert.ok(boxes['.beeson-edit-bottom'].bottom <= 844, `the status bar ends at ${boxes['.beeson-edit-bottom'].bottom} px`);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('a phone leaves the saved choice of the Format pane as it was (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, client: `if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('beeson-inspector', '1'); }`, page: { width: 390, height: 844, mobile: true } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    assert.equal((await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked, false);
+    assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '1');
+    assert.deepEqual(page.errors, []);
+  });
 });

@@ -56,7 +56,7 @@ html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) body > .b
 @media ${PHONE} {
   html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: 0px; }
   html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments):not(.beeson-history) { --ed-insp-row: 45%; }
-  html.beeson-editor body.reveal-viewport { grid-template-rows: auto minmax(0, 1fr) var(--ed-notes-row) var(--ed-insp-row) 28px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
+  html.beeson-editor body.reveal-viewport { grid-template-rows: auto minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) 28px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
@@ -216,7 +216,7 @@ export function install(app: App): void {
       reopen = yielded;
       yielded = null;
     }
-    if (started && !app.readOnly) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
+    if (started && !app.readOnly && !phone()) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
     if (reopen) void app.commands.run(reopen).catch(fail);
   }
   const fail = (e: unknown) => app.fail(e);

@@ -14,8 +14,8 @@
     "edit": "node theme/edit.mjs",
     "relay": "node scripts/relay.mjs"
   },
-  "author": "Beeson group, Princeton University",
-  "license": "MIT",
+  "author": "The Tycho Talk Authors",
+  "license": "AGPL-3.0-only",
   "type": "commonjs",
   "devDependencies": {
     "@fontsource/stix-two-text": "^5.3.0",

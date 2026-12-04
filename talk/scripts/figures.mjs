@@ -1,13 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PX_PER_PT = 3.6;
 const PT_PER_BP = 72.27 / 72;
-export const STYLE = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles', 'beeson-tikz.sty');
+const STYLES = ['..', '../..'].map((up) => join(dirname(fileURLToPath(import.meta.url)), up, 'styles', 'beeson-tikz.sty'));
+export const STYLE = STYLES.find((path) => existsSync(path)) ?? STYLES[0];
 const WRAPPER = 'beeson-figure';
 const SOURCE = 'beeson-figure-source';
 const PREAMBLE = 'beeson-figure-preamble';

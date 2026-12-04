@@ -110,6 +110,7 @@ Gallery <gallery>
 Scene reference <reference>
 Scene format <format>
 Objects <objects>
+Catalog <catalog>
 API <api/index>
 Glossary <glossary>
 Agents <agents>

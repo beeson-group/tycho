@@ -20,12 +20,14 @@ The steps in `STEPS` of `build.py` are run in order.
 | `sources` | Every file of `site/` apart from `build.py`, this file, and `_build/` |
 | `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
 | `hero` | `hero/scene.tys` and `hero/data.tyd`, the scene of the viewer of the landing page, drawn from the members of JPL's L1 halo family in `examples/periodic-orbit-catalog/sample/` |
-| `catalog` | `catalog/`, the catalog of periodic orbits |
+| `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes |
 | `o` | `o/`, the page of an object |
 | `tools` | The landing page, without the entries of the tools whose folder was not built |
 
 A step whose input is missing raises `Skipped`, its reason is printed, and the next step is run.
-The steps `catalog` and `o` do not have a builder yet, and they are always skipped.
+The input of the step `catalog` is `examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd`, which is downloaded as the `README.md` of that example describes.
+The step fails when the release that it writes differs from the release pinned in `catalog/releases.json`.
+The catalog does not have a page yet, and the step `o` does not have a builder yet and is always skipped.
 The builder of a tool is expected to write `<folder>/index.html` into the output.
 On the landing page, the entry of each tool is an `<li data-folder="<folder>">` of the list of tools, and it is removed by the step `tools` while `<folder>/index.html` is missing, so that a dead link is never deployed.
 

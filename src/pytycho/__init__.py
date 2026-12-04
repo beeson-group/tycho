@@ -1,5 +1,6 @@
 __version__ = "0.5.0"
 
+from .catalog import get, query
 from .container import Container, ContainerWriter
 from .html import build_embed, build_html, write_html
 from .objects import (
@@ -95,6 +96,7 @@ __all__ = [
     "evenly_spaced",
     "fade",
     "follow",
+    "get",
     "grid",
     "identifier",
     "inset_box",
@@ -109,6 +111,7 @@ __all__ = [
     "nyquist",
     "parameter_layer",
     "points",
+    "query",
     "read",
     "reference",
     "resolve_array",

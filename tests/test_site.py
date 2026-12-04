@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import importlib.util
+import json
 import re
 import runpy
 from html.parser import HTMLParser
@@ -14,6 +16,7 @@ import pytycho as ty
 import pytycho.html
 
 ROOT = Path(__file__).resolve().parents[1]
+CATALOG_INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data")
 PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
 
@@ -52,6 +55,7 @@ def site(tmp_path, monkeypatch):
     runtime = tmp_path / "tycho.js"
     runtime.write_text("var tycho = {};", encoding="utf-8")
     monkeypatch.setattr(module, "RUNTIME", runtime)
+    monkeypatch.setattr(module, "CATALOG_INPUT", tmp_path / "missing.tyd")
     return module
 
 
@@ -61,6 +65,7 @@ def built(tmp_path_factory):
     runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
     runtime.write_text("var tycho = {};", encoding="utf-8")
     module.RUNTIME = runtime
+    module.CATALOG_INPUT = runtime.with_name("missing.tyd")
     out = tmp_path_factory.mktemp("site")
     return out, module.build(out)
 
@@ -102,7 +107,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
 
 def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypatch):
     def catalog(out: Path) -> None:
-        (out / "catalog").mkdir()
+        (out / "catalog").mkdir(exist_ok=True)
         (out / "catalog" / "index.html").write_text("<!doctype html>", encoding="utf-8")
 
     without_hero(site, monkeypatch, catalog=catalog)
@@ -113,6 +118,28 @@ def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypa
     assert 'href="o/"' not in page
     source = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
     assert len(re.findall(r"<li data-folder=", source)) == 2
+
+
+def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
+    out, _skipped = built
+    assert [p for p in (out / "catalog").rglob("*") if p.is_file()] == []
+
+
+@pytest.mark.skipif(
+    not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
+)
+def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(site, "CATALOG_INPUT", CATALOG_INPUT)
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert site.build(out) == ["o"]
+    pinned = (ROOT / "site" / "catalog" / "releases.json").read_bytes()
+    assert (out / "catalog" / "releases.json").read_bytes() == pinned
+    release = json.loads(pinned)["releases"][-1]
+    manifest = (out / "catalog" / release["release"] / "manifest.json").read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == release["manifest"]
+    assert not (out / "catalog" / "excluded.json").exists()
+    assert 'href="catalog/"' not in (out / "index.html").read_text(encoding="utf-8")
 
 
 def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monkeypatch, capsys):

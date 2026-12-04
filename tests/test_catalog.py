@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+import pytycho as ty
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+builder = _load("site_catalog_build", ROOT / "site" / "catalog" / "build.py")
+pack = _load("periodic_orbit_catalog_pack_for_the_catalog", EXAMPLE / "pack.py")
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture(scope="module")
+def sample_input(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("input") / "sample-input.tyd"
+    with contextlib.redirect_stdout(io.StringIO()):
+        pack.pack(EXAMPLE / "sample", None, path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def no_exclusions(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("excluded") / "excluded.json"
+    path.write_text('{"2026.12": []}\n', encoding="utf-8")
+    return path
+
+
+@pytest.fixture(scope="module")
+def catalog(tmp_path_factory, sample_input, no_exclusions) -> Path:
+    root = tmp_path_factory.mktemp("catalog") / "catalog"
+    builder.build(root, sample_input, excluded=no_exclusions, releases=None)
+    return root
+
+
+def _manifest(root: Path) -> dict:
+    return json.loads((root / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+
+
+def _branch(manifest: dict, path: str) -> dict:
+    return next(b for b in manifest["branches"] if b["path"] == path)
+
+
+def test_two_builds_give_the_same_bytes(tmp_path, catalog, sample_input, no_exclusions):
+    again = tmp_path / "catalog"
+    builder.build(again, sample_input, excluded=no_exclusions, releases=None)
+    assert _files(again) == _files(catalog)
+
+
+def test_every_file_of_the_release_is_pinned_by_the_manifest_or_by_its_name(catalog):
+    releases = json.loads((catalog / "releases.json").read_text(encoding="utf-8"))
+    assert releases == {
+        "format": "tycho-releases",
+        "version": "1.0",
+        "releases": [{"release": "2026.12", "manifest": releases["releases"][0]["manifest"], "doi": None}],
+    }
+    manifest_bytes = (catalog / "2026.12" / "manifest.json").read_bytes()
+    assert hashlib.sha256(manifest_bytes).hexdigest() == releases["releases"][0]["manifest"]
+    manifest = _manifest(catalog)
+    locator = sorted((catalog / "2026.12" / "locator").iterdir())
+    assert len(locator) == 1024
+    assert hashlib.sha256(b"".join(p.read_bytes() for p in locator)).hexdigest() == manifest["locator"]
+    objects = sorted((catalog / "object").iterdir())
+    assert hashlib.sha256(b"".join(p.read_bytes() for p in objects)).hexdigest() == manifest["objects"]
+    expected = {s["identifier"] for s in manifest["systems"]} | {b["identifier"] for b in manifest["branches"]}
+    assert {p.stem for p in objects} == expected
+    for blob in (catalog / "blob").iterdir():
+        assert hashlib.sha256(blob.read_bytes()).hexdigest() == blob.stem
+    assert {b["blob"] for b in manifest["branches"]} == {p.stem for p in (catalog / "blob").iterdir()}
+
+
+def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sample_input):
+    manifest = _manifest(catalog)
+    assert manifest["format"] == "tycho-catalog"
+    assert manifest["release"] == "2026.12"
+    assert manifest["input"] == hashlib.sha256(sample_input.read_bytes()).hexdigest()
+    assert manifest["sources"] == ["JPL", "PyDyLAN"]
+    assert manifest["excluded"] == []
+    (system,) = manifest["systems"]
+    assert system["name"] == "earth-moon"
+    assert system["mass_ratio"] == 0.01215058560962404
+    assert system["identifier"] == "496d4szddkmqk17aabv0krv3k9yb7wms"
+    assert [b["path"] for b in manifest["branches"]] == [
+        "earth-moon/lyapunov/L1",
+        "earth-moon/halo/L1/N",
+        "earth-moon/halo/L1/S",
+        "earth-moon/vertical/L4",
+        "earth-moon/vertical/L5",
+    ]
+    north, south = _branch(manifest, "earth-moon/halo/L1/N"), _branch(manifest, "earth-moon/halo/L1/S")
+    assert south["mirror"] == {"of": "earth-moon/halo/L1/N", "negate": [2, 5]}
+    assert south["blob"] == north["blob"]
+    assert south["identifier"] != north["identifier"]
+    assert _branch(manifest, "earth-moon/vertical/L5")["mirror"] == {"of": "earth-moon/vertical/L4", "negate": [1, 3, 5]}
+    assert "mirror" not in north
+    assert north["count"] == 41
+
+
+def test_the_family_object_resolves_against_the_blob_of_its_branch(catalog):
+    manifest = _manifest(catalog)
+    north = _branch(manifest, "earth-moon/halo/L1/N")
+    (family,) = ty.read(catalog / "object" / f"{north['identifier']}.tyo")
+    assert ty.identifier(family) == north["identifier"]
+    blob = ty.Container.read(catalog / "blob" / f"{north['blob']}.tyd")
+    state = ty.resolve_array(family["recipe"]["state"], blob)
+    period = ty.resolve_array(family["recipe"]["period"], blob)
+    assert state.shape == (41, 6)
+    assert [float(period.min()), float(period.max())] == north["period"]
+    assert ty.resolve_array(family["parameters"]["jacobi"], blob).shape == (41,)
+    assert family["source"] == {"name": "JPL"}
+    assert family["system"]["primary"] == "Earth"
+    assert blob.meta["columns"]["state"] == family["recipe"]["state"]["sha256"]
+
+
+def test_query_returns_valid_periodic_orbits_of_one_branch(catalog):
+    orbits = ty.query("earth-moon", "halo", 1, "N", catalog=str(catalog))
+    assert len(orbits) == 41
+    for orbit in orbits:
+        ty.validate_object(orbit)
+        assert orbit["kind"] == "periodic-orbit"
+        assert orbit["recipe"]["mass_ratio"] == 0.01215058560962404
+        assert set(orbit["parameters"]) == {"jacobi", "stability"}
+        assert orbit["source"] == {"name": "JPL"}
+        assert orbit["system"]["secondary"] == "Moon"
+
+
+def test_query_bounds_are_inclusive(catalog):
+    orbits = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)
+    periods = sorted(o["recipe"]["period"] for o in orbits)
+    low, high = periods[3], periods[10]
+    kept = ty.query("earth-moon", "halo", 1, "N", periodmin=low, periodmax=high, catalog=catalog)
+    assert sorted(o["recipe"]["period"] for o in kept) == periods[3:11]
+    jacobi = sorted(o["parameters"]["jacobi"] for o in orbits)
+    assert len(ty.query("earth-moon", "halo", 1, "N", jacobimin=jacobi[-1], catalog=catalog)) == 1
+    stability = sorted(o["parameters"]["stability"] for o in orbits)
+    assert len(ty.query("earth-moon", "halo", 1, "N", stabmax=stability[0], catalog=catalog)) == 1
+    assert ty.query("earth-moon", "halo", 1, "N", periodmin=periods[-1] + 1, catalog=catalog) == []
+
+
+def test_query_without_a_branch_matches_every_branch_of_the_family(catalog):
+    both = ty.query("earth-moon", "halo", "1", catalog=catalog)
+    assert len(both) == 82
+    assert len(ty.query("earth-moon", "vertical", catalog=catalog)) == 82
+    with pytest.raises(LookupError, match="earth-moon/halo/L2"):
+        ty.query("earth-moon", "halo", 2, catalog=catalog)
+
+
+def test_members_of_a_mirrored_branch_are_computed_from_their_partner(catalog):
+    north = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)
+    south = ty.query("earth-moon", "halo", 1, "S", catalog=catalog)
+    for n, s in zip(north, south, strict=True):
+        assert s["recipe"]["state"] == [v * m for v, m in zip(n["recipe"]["state"], [1, 1, -1, 1, 1, -1], strict=True)]
+        assert s["recipe"]["period"] == n["recipe"]["period"]
+        assert s["parameters"] == n["parameters"]
+        assert ty.identifier(s) != ty.identifier(n)
+    l4 = ty.query("earth-moon", "vertical", 4, catalog=catalog)
+    l5 = ty.query("earth-moon", "vertical", 5, catalog=catalog)
+    assert l5[7]["recipe"]["state"] == [v * m for v, m in zip(l4[7]["recipe"]["state"], [1, -1, 1, -1, 1, -1], strict=True)]
+
+
+def test_get_finds_a_member_by_its_bare_identifier_through_the_locator(catalog):
+    for family, libr, branch in (("halo", 1, "S"), ("vertical", 5, None), ("lyapunov", 1, None)):
+        orbits = ty.query("earth-moon", family, libr, branch, catalog=catalog)
+        for orbit in (orbits[0], orbits[17], orbits[-1]):
+            assert ty.get(ty.identifier(orbit), catalog=catalog) == orbit
+
+
+def test_get_takes_an_address_a_name_and_a_link(catalog):
+    manifest = _manifest(catalog)
+    north = _branch(manifest, "earth-moon/halo/L1/N")
+    orbit = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)[5]
+    digest = ty.identifier(orbit)
+    assert ty.get(f"{digest}@2026.12/earth-moon/halo/L1/N", catalog=catalog) == orbit
+    assert ty.get(f"{digest}@2026.12", catalog=catalog) == orbit
+    assert ty.get(f"https://tycho.observer/o/#{digest}@2026.12/earth-moon/halo/L1/N", catalog=catalog) == orbit
+    assert ty.get(digest, release="2026.12", catalog=catalog) == orbit
+    family = ty.get("earth-moon/halo/L1/N", catalog=catalog)
+    assert family["kind"] == "family"
+    assert ty.identifier(family) == north["identifier"]
+    assert ty.get(north["identifier"], catalog=catalog) == family
+    assert ty.get("earth-moon/halo/L1/N@2026.12", catalog=catalog) == family
+    system = ty.get("earth-moon", catalog=catalog)
+    assert system["kind"] == "system"
+    assert ty.get("496d4szddkmqk17aabv0krv3k9yb7wms", catalog=catalog) == system
+
+
+def test_get_refuses_what_the_release_does_not_have(catalog):
+    with pytest.raises(LookupError):
+        ty.get("0" * 32, catalog=catalog)
+    with pytest.raises(LookupError):
+        ty.get("earth-moon/halo/L9/N", catalog=catalog)
+    with pytest.raises(LookupError):
+        ty.get("0" * 32, release="2027.01", catalog=catalog)
+    with pytest.raises(ValueError, match="release"):
+        ty.get("0" * 32 + "@2026.12", release="2027.01", catalog=catalog)
+
+
+def test_a_file_whose_sha256_differs_from_its_pin_is_refused(tmp_path, catalog):
+    copy = tmp_path / "catalog"
+    for name, data in _files(catalog).items():
+        (copy / name).parent.mkdir(parents=True, exist_ok=True)
+        (copy / name).write_bytes(data)
+    manifest = copy / "2026.12" / "manifest.json"
+    manifest.write_bytes(manifest.read_bytes().replace(b'"2026.12"', b'"2026.13"', 1))
+    with pytest.raises(ValueError, match="SHA-256"):
+        ty.query("earth-moon", "halo", 1, "N", catalog=copy)
+
+
+def test_excluded_members_are_left_out_and_listed_in_the_manifest(tmp_path, catalog, sample_input):
+    excluded = tmp_path / "excluded.json"
+    reason = "It does not close with the mass ratio of JPL."
+    excluded.write_text(json.dumps({"2026.12": [{"path": "earth-moon/halo/L1/N", "row": 3, "reason": reason}]}), encoding="utf-8")
+    root = tmp_path / "catalog"
+    builder.build(root, sample_input, excluded=excluded, releases=None)
+    manifest = _manifest(root)
+    assert manifest["excluded"] == [{"path": "earth-moon/halo/L1/N", "row": 3, "reason": reason}]
+    assert _branch(manifest, "earth-moon/halo/L1/N")["count"] == 40
+    assert _branch(manifest, "earth-moon/halo/L1/S")["count"] == 40
+    before = ty.query("earth-moon", "halo", 1, None, catalog=catalog)
+    after = ty.query("earth-moon", "halo", 1, None, catalog=root)
+    assert after == before[:3] + before[4:44] + before[45:]
+    with pytest.raises(LookupError):
+        ty.get(ty.identifier(before[3]), catalog=root)
+    assert ty.get(ty.identifier(before[4]), catalog=root) == before[4]
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"path": "earth-moon/halo/L1/S", "row": 0, "reason": "x"}, "mirrored"),
+        ({"path": "earth-moon/halo/L1/N", "row": 41, "reason": "x"}, "row"),
+        ({"path": "earth-moon/halo/L7/N", "row": 0, "reason": "x"}, "branch"),
+        ({"path": "earth-moon/halo/L1/N", "row": 0, "reason": ""}, "reason"),
+    ],
+)
+def test_an_exclusion_that_does_not_name_a_stored_member_is_refused(tmp_path, sample_input, entry, message):
+    excluded = tmp_path / "excluded.json"
+    excluded.write_text(json.dumps({"2026.12": [entry]}), encoding="utf-8")
+    with pytest.raises(SystemExit, match=message):
+        builder.build(tmp_path / "catalog", sample_input, excluded=excluded, releases=None)
+
+
+def test_a_build_that_does_not_reproduce_the_pinned_manifest_fails(tmp_path, sample_input, no_exclusions):
+    releases = tmp_path / "releases.json"
+    releases.write_text(
+        json.dumps({"format": "tycho-releases", "version": "1.0", "releases": [{"release": "2026.12", "manifest": "0" * 64, "doi": None}]})
+    )
+    with pytest.raises(SystemExit, match="does not reproduce"):
+        builder.build(tmp_path / "catalog", sample_input, excluded=no_exclusions, releases=releases)
+
+
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
+)
+def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
+    started = time.perf_counter()
+    root = tmp_path / "catalog"
+    summary = builder.build(root)
+    elapsed = time.perf_counter() - started
+    manifest = _manifest(root)
+    excluded = len(json.loads(builder.EXCLUDED.read_text(encoding="utf-8"))["2026.12"])
+    assert len(manifest["systems"]) == 7
+    assert len(manifest["branches"]) == 270
+    assert sum("mirror" in b for b in manifest["branches"]) == 61
+    assert len(list((root / "blob").iterdir())) == 209
+    assert len(list((root / "object").iterdir())) == 7 + 270
+    stored = sum(b["count"] for b in manifest["branches"] if "mirror" not in b)
+    assert stored == 685922 - excluded
+    total = sum(b["count"] for b in manifest["branches"])
+    assert sum(p.stat().st_size for p in (root / "2026.12" / "locator").iterdir()) == 9 * total
+    assert (root / "releases.json").read_bytes() == builder.RELEASES.read_bytes()
+    earth_moon = next(s for s in manifest["systems"] if s["name"] == "earth-moon")
+    assert earth_moon["identifier"] == "496d4szddkmqk17aabv0krv3k9yb7wms"
+    orbits = ty.query("earth-moon", "halo", 1, "S", catalog=root)
+    assert ty.get(ty.identifier(orbits[1234]), catalog=root) == orbits[1234]
+    print(f"built release 2026.12 in {elapsed:.1f} s, {summary['bytes']:,} bytes in {summary['files']} files")

@@ -119,17 +119,19 @@ The rows of the release are counted after the excluded members are removed, and 
 ### Corrected members
 
 Each entry of `corrected` is `{"path": <path>, "row": <row>, "moved": <distance>}`.
-In it, a member of a stored branch of the input that is a [candidate](glossary.md#candidate) with the mass ratio of its system is given by its row in the input.
+In it, a member of a stored branch of the input that is a [candidate](glossary.md#candidate) with the mass ratio of its system, or whose mirror image is, is given by its row in the input.
+The mirror image of a member of the partner of a mirrored branch is the member of the mirrored branch in the same row.
 In the release, the state and the period of the member are those of the periodic orbit nearest to it, and its Jacobi constant and its stability index are computed from them.
 `moved` is the Euclidean distance between the state of the input and the state of the release, in normalized units.
 The source of a corrected member is the source that the input gives.
 
 A member is corrected only when four conditions are met by the nearest periodic orbit.
-It is not a candidate.
+It is not a candidate, and neither is its mirror image when the branch is the partner of a mirrored branch.
 Its stability index is within 0.5 percent of the one of the input.
 The Euclidean distance between its state and the state of the input, i.e. `moved`, is at most a tenth of the Euclidean distance between the state of the input and the state of the nearer of the rows before and after it in the input.
 Its [distance](guide/periodic-orbits.md#distance) to the nearest member of the release before it and to the nearest one after it is above `SAME_ORBIT_TOLERANCE`.
 A member for which one of the conditions is not met is excluded, with this condition as its reason.
+The reason opens with the mirror image in place of the member when only the mirror image is a candidate.
 
 ## Blobs
 

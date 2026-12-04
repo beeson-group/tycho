@@ -29,6 +29,7 @@ The input of the step `catalog` is `examples/periodic-orbit-catalog/periodic-orb
 The step fails when the release that it writes differs from the release pinned in `catalog/releases.json`.
 The step leaves out the members of `catalog/excluded.json`, and gives the members of `catalog/corrected.json` the state, the period, the Jacobi constant, and the stability index that are stored there, as [the catalog](../docs/catalog.md#corrected-members) describes.
 Both files are written by `uv run python site/catalog/correct.py`, in which the nearest periodic orbit of every member of either file is computed again from the input with the propagator of pytycho, in about 3 minutes on 10 cores.
+For a member of the partner of a mirrored branch, the mirror image of the nearest periodic orbit is taken with `NEGATE` of `build.py`, and it must not be a candidate either.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.
 The workflow of the site never passes `--sample`.
 

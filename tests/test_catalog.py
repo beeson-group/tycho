@@ -352,13 +352,13 @@ def test_the_corrector_gives_the_periodic_orbit_nearest_to_a_member_that_does_no
     state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
     period = orbit["recipe"]["period"]
     assert cr3bp.is_candidate((state, period, mass_ratio))
-    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"], 1e-3)
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"], 1e-3, [])
     member = corrector.corrected_member(task)
     assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio))
     assert max(abs(a - b) for a, b in zip(member["state"], orbit["recipe"]["state"], strict=True)) < 1e-6
     assert member["jacobi"] == pytest.approx(cr3bp.jacobi(member["state"], mass_ratio), rel=1e-15)
     assert member["stability"] == pytest.approx(orbit["parameters"]["stability"], rel=1e-4)
-    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"], 1e-3))
+    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"], 1e-3, []))
     assert other == {"path": "earth-moon/halo/L1/N", "row": 20, "reason": corrector.OTHER_ORBIT}
 
 
@@ -367,10 +367,10 @@ def test_the_corrector_leaves_out_a_member_whose_nearest_periodic_orbit_is_far_f
     mass_ratio = orbit["recipe"]["mass_ratio"]
     state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
     task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, orbit["recipe"]["period"], orbit["parameters"]["stability"])
-    moved = sum((a - b) ** 2 for a, b in zip(corrector.corrected_member((*task, 1e-3))["state"], state, strict=True)) ** 0.5
+    moved = sum((a - b) ** 2 for a, b in zip(corrector.corrected_member((*task, 1e-3, []))["state"], state, strict=True)) ** 0.5
     assert 1e-8 < moved < 1e-6
-    assert "state" in corrector.corrected_member((*task, 1.01 * moved / corrector.SHIFT_LIMIT))
-    assert corrector.corrected_member((*task, 0.99 * moved / corrector.SHIFT_LIMIT)) == {
+    assert "state" in corrector.corrected_member((*task, 1.01 * moved / corrector.SHIFT_LIMIT, []))
+    assert corrector.corrected_member((*task, 0.99 * moved / corrector.SHIFT_LIMIT, [])) == {
         "path": "earth-moon/halo/L1/N",
         "row": 20,
         "reason": corrector.FAR,

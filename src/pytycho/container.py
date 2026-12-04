@@ -158,11 +158,47 @@ class ContainerWriter:
         return self._arrays
 
     def add_array(self, name: str, array: Any, dtype: str | None = None, *, chunk_rows: int | None = None) -> str:
-        """Stores ``array`` under ``name``, and returns the name.
+        """Add a NumPy-compatible array to the data container.
 
-        ``dtype`` is the stored dtype. Without it the dtype of ``array`` is kept (rule `array-dtype`).
-        ``chunk_rows`` is the number of rows in a chunk of an encoded array. The default chunk
-        holds about 1 MiB of the array's raw bytes, and at least one row.
+        Parameters
+        ----------
+        name : str
+            Nonempty name for the array. It must be unique within the writer.
+        array : array_like
+            Array data with at least one dimension. Scalar values are rejected.
+        dtype : str or None, optional
+            Stored dtype. Supported values are listed in :data:`DTYPES`.
+            If omitted, preserve the dtype of ``array`` when it is supported.
+        chunk_rows : int or None, optional
+            Number of rows per encoded chunk. If omitted, use chunks of roughly
+            1 MiB with at least one row per chunk.
+
+        Returns
+        -------
+        str
+            The supplied array name.
+
+        Raises
+        ------
+        ContainerError
+            If ``name`` is empty or already used, ``chunk_rows`` is not a
+            positive integer, or ``array`` cannot be stored at the requested
+            dtype without an invalid cast or unsupported shape.
+        TypeError
+            If ``dtype`` is not a valid dtype name.
+        ValueError
+            If ``array`` cannot be converted to a rectangular NumPy array.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from pytycho import Container, ContainerWriter
+        >>> writer = ContainerWriter()
+        >>> writer.add_array("positions", np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float32))
+        'positions'
+        >>> Container(writer.to_bytes()).array("positions")
+        array([[0., 1.],
+               [1., 0.]], dtype=float32)
         """
         if not isinstance(name, str) or not name:
             raise ContainerError(f"container: the array name {name!r} is not a nonempty string")
@@ -211,7 +247,32 @@ class ContainerWriter:
         }
 
     def to_bytes(self) -> bytes:
-        """The whole data container, as bytes."""
+        """Serialize the container and all added arrays to bytes.
+
+        Returns
+        -------
+        bytes
+            A complete version 2 TyCHO data container.
+
+        Raises
+        ------
+        ContainerError
+            If a metadata value is NaN or infinity, or otherwise cannot be
+            encoded in the JSON header.
+        TypeError
+            If metadata contains a value that JSON cannot serialize.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from pytycho import ContainerWriter
+        >>> writer = ContainerWriter(generator="example", meta={"units": "TU"})
+        >>> writer.add_array("time", np.array([0.0, 1.0]))
+        'time'
+        >>> data = writer.to_bytes()
+        >>> data[:4]
+        b'TYCD'
+        """
         try:
             header = json.dumps(self.header(), separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:
@@ -221,7 +282,22 @@ class ContainerWriter:
         return head + b"".join(self._parts)
 
     def write(self, path: str | os.PathLike[str]) -> None:
-        """Writes the container to ``path``."""
+        """Write the container to a file.
+
+        Parameters
+        ----------
+        path : str or os.PathLike[str]
+            Destination file. An existing file is overwritten.
+
+        Raises
+        ------
+        OSError
+            If the file cannot be opened or written.
+        ContainerError
+            If metadata cannot be encoded in the JSON header.
+        TypeError
+            If metadata contains a value that JSON cannot serialize.
+        """
         with open(path, "wb") as fh:
             fh.write(self.to_bytes())
 

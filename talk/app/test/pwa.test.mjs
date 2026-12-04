@@ -364,7 +364,7 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   assert.match(await phone.evaluate(`getComputedStyle(document.querySelector('.admin .table td[data-label]'), '::before').content`), /Theme/);
 });
 
-test('the Git drawer says only what holds, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
+test('the Git drawer and its diff say only what holds, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -396,6 +396,9 @@ test('the Git drawer says only what holds, the Share dialog follows an accepted 
   await ask({ type: 'slides:command', id: 'git' });
   await page.waitFor(`/1 changed file/.test(${TEXT})`, 10_000);
   assert.deepEqual(await page.evaluate(`[...document.querySelector('.dialog .list').querySelectorAll('.mono')].map((e) => e.textContent)`), ['notes.txt']);
+  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Show diff').click()`);
+  await page.waitFor(`!!document.querySelector('.dialog pre.code')?.textContent`, 10_000);
+  assert.doesNotMatch(await page.evaluate(`document.querySelector('.dialog pre.code').textContent`), /project\.json|tex\.js/);
   await close();
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { method: 'POST', cookie: owner, body: { login: 'ada', role: 'editor' } })).status, 200);

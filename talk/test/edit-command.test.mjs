@@ -161,12 +161,20 @@ test('the edit command serves a session and writes every edit into index.html', 
     assert.equal(fetched.status, 200);
     assert.equal(fetched.text, DECK);
     assert.equal(fetched.headers['x-session-version'], `${epoch}.0`);
-    assert.equal(fetched.headers['cache-control'], 'no-store');
+    assert.equal(fetched.headers['cache-control'], 'no-store, no-transform');
     assert.equal((await raw(port, 'GET', `${base}index.html?edit&session&v=other.0`, { headers: { 'sec-fetch-mode': 'cors' } })).status, 409);
     const back = (await post(port, api('hello'), { ...ann, v: `${epoch}.0` })).json();
     assert.equal(back.text, undefined);
     assert.equal(back.ops.length, n);
     assert.equal((await post(port, api('hello'), { ...ann, v: `other.0` })).json().text, await current());
+  });
+
+  await t.test('a proxy is told to keep every byte of the page and of the files of the talk, e.g. the email obfuscation of Cloudflare', async () => {
+    for (const path of ['index.html', 'index.html?edit', 'media/plot.png']) {
+      const served = await raw(port, 'GET', `${base}${path}`);
+      assert.equal(served.status, 200, path);
+      assert.match(served.headers['cache-control'], /(^|, )no-transform(,|$)/, path);
+    }
   });
 
   await t.test('a media upload is given a clean name, a free name, and a capped size', async () => {

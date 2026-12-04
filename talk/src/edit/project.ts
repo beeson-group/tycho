@@ -872,14 +872,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const query = new URLSearchParams(request.query);
       const found = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
       if (found === null) return error(404, 'there is no such version');
-      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...extra }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
     }
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
       const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
       const v = new URLSearchParams(request.query).get('v');
       if (navigation && v !== authority.version) {
-        return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store', ...extra } };
+        return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store, no-transform', ...extra } };
       }
       if (v !== null) {
         const n = authority.reach(v);
@@ -894,7 +894,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
-    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'x-session-version': version, ...extra }, body };
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra }, body };
   }
 
   async function handle(request: Request, rest: string, caller?: Caller): Promise<Response> {

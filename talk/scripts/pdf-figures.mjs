@@ -25,7 +25,7 @@ export function deckPdfFigures(html) {
   return figures;
 }
 
-const themeOf = (dir) => (existsSync(join(dir, 'theme', 'beeson.css')) ? join(dir, 'theme') : join(import.meta.dirname, '..', 'theme'));
+const themeOf = (dir) => [join(dir, 'theme'), join(import.meta.dirname, '..', 'theme'), join(import.meta.dirname, '..')].find((theme) => existsSync(join(theme, 'beeson.css')));
 
 export function pdfFigureStatus(deck) {
   const dir = dirname(resolve(deck));

@@ -171,6 +171,74 @@ textarea {
   padding: 0;
 }
 
+.btn[aria-busy="true"] {
+  color: var(--muted);
+  cursor: progress;
+}
+
+.btn.primary[aria-busy="true"] {
+  color: var(--on-ink);
+  opacity: 0.7;
+}
+
+.btn[aria-busy="true"]::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::before,
+  .result.busy::before {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.5;
+  }
+}
+
+.result {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.result::before {
+  content: "✓ ";
+}
+
+.result.error {
+  color: var(--error);
+}
+
+.result.busy::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.8s linear infinite;
+}
+
+.result.error::before {
+  content: "⚠ ";
+}
+
 .field {
   width: 100%;
   min-width: 0;
@@ -200,6 +268,10 @@ textarea.field {
 
 .row > .field {
   flex: 1;
+}
+
+.row.wrap {
+  flex-wrap: wrap;
 }
 
 .stack {

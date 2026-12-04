@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 const command = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test;
 const options = command.split(' ').slice(1);
+const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8').replaceAll('\r\n', '\n');
 const absolute = options.map((option, k) => (!option.endsWith('.mjs') ? option : options[k - 1] === '--import' ? pathToFileURL(resolve(option)).href : resolve(option)));
 
 function run(file, env = {}, cwd = undefined) {
@@ -189,13 +190,11 @@ test('a test file that does not end fails after 15 to 30 minutes', () => {
 
 test('the test job is not ended before the second run of a test file that reached its limit', () => {
   const file = Number(/^--test-timeout=(\d+)$/.exec(options.find((option) => option.startsWith('--test-timeout')) ?? '')?.[1]);
-  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const job = Number(/^  test:\n(?:.*\n)*?    timeout-minutes: (\d+)$/m.exec(workflow)?.[1]);
   assert.ok(job * 60000 >= 2 * file + 1200000, `the limit of the test job is ${job} min, and that of a test file ${file / 60000} min`);
 });
 
 test('the test step of the talk workflow is the test command with the shard of its job', () => {
-  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const step = /^ +(?:- )?run: (node .* scripts\/test\.mjs .*)$/m.exec(workflow)?.[1];
   const shards = /^ +shard: \[([\d, ]+)\]$/m.exec(workflow)?.[1].split(',').map(Number);
   assert.deepEqual(shards, shards?.map((_, k) => k + 1), 'the shards of the matrix are not 1 to their number');
@@ -203,7 +202,6 @@ test('the test step of the talk workflow is the test command with the shard of i
 });
 
 test('the pass job needs every other job of the talk workflow, and is run after a failed job but not in a cancelled round', () => {
-  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const jobs = workflow.slice(workflow.search(/^jobs:$/m));
   const names = [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((row) => row[1]);
   const pass = jobs.slice(jobs.search(/^  pass:$/m)).split(/^  [\w-]+:$/m)[1];

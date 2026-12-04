@@ -1,7 +1,7 @@
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, type PendingInvite, type Project, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
-import { ago, Dialog, Menu, Segmented, Toast, useMenu } from './ui.tsx';
+import { Action, ago, Dialog, failure, Menu, Segmented, Toast, useMenu } from './ui.tsx';
 
 type Props = {
   user: User;
@@ -25,17 +25,15 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [note, setNote] = useState('');
+  const [tileNotes, setTileNotes] = useState<Record<string, { text: string; error?: boolean; busy?: boolean }>>({});
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newKind, setNewKind] = useState<'talk' | 'poster'>('talk');
   const [newTemplate, setNewTemplate] = useState<'blank' | 'demo'>('blank');
-  const [creating, setCreating] = useState(false);
   const [menuFor, setMenuFor] = useState<Project | null>(null);
   const tileMenu = useMenu();
 
   const load = async () => {
-    setError('');
     try {
       const data = await api.dashboard();
       setProjects(data.projects);
@@ -53,48 +51,64 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     void load();
   }, []);
 
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreating(true);
-    try {
-      const { project } = await api.createProject({ title: newTitle.trim() || 'Your Title', kind: newKind, template: newTemplate });
-      setShowNew(false);
-      setNewTitle('');
-      onOpenProject(project.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The talk could not be created');
-    } finally {
-      setCreating(false);
-    }
+  const create = async () => {
+    const { project } = await api.createProject({ title: newTitle.trim() || 'Your Title', kind: newKind, template: newTemplate });
+    setShowNew(false);
+    setNewTitle('');
+    onOpenProject(project.id);
+    return 'Created, opening it';
   };
 
   const respond = async (projectId: string, action: 'accept' | 'decline') => {
-    try {
-      await api.respondInvite(projectId, action);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The invitation could not be answered');
-    }
+    await api.respondInvite(projectId, action);
+    await load();
+    return null;
   };
 
-  const duplicate = async (p: Project) => {
+  const onTile = async (p: Project, doing: string, run: () => Promise<string>, failed: string) => {
+    setTileNotes((n) => ({ ...n, [p.id]: { text: doing, busy: true } }));
+    let note: { text: string; error?: boolean };
     try {
-      await api.duplicateProject(p.id, `${p.title} (Copy)`);
-      await load();
-      setNote(`Duplicated ${p.title}`);
+      note = { text: await run() };
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The talk could not be duplicated');
+      note = { text: failure(err, failed), error: true };
     }
+    setTileNotes((n) => ({ ...n, [p.id]: note }));
+    if (!note.error)
+      window.setTimeout(
+        () =>
+          setTileNotes((n) => {
+            const { [p.id]: _, ...rest } = n;
+            return rest;
+          }),
+        4000,
+      );
   };
 
-  const remove = async (p: Project) => {
+  const duplicate = (p: Project) =>
+    onTile(
+      p,
+      'Duplicating…',
+      async () => {
+        await api.duplicateProject(p.id, `${p.title} (Copy)`);
+        await load();
+        return `Duplicated as ${p.title} (Copy)`;
+      },
+      'The talk could not be duplicated',
+    );
+
+  const remove = (p: Project) => {
     if (!window.confirm(`Delete “${p.title}” and all its files?`)) return;
-    try {
-      await api.deleteProject(p.id);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The talk could not be deleted');
-    }
+    return onTile(
+      p,
+      'Deleting…',
+      async () => {
+        await api.deleteProject(p.id);
+        await load();
+        return 'Deleted';
+      },
+      'The talk could not be deleted',
+    );
   };
 
   const mine = projects.filter((p) => p.ownerId === user.id);
@@ -138,12 +152,12 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
                 {inv.invitedBy} shared <strong>{inv.title}</strong> with you as {ROLE_NAMES[inv.role]}.
               </p>
               <div className="row">
-                <button type="button" className="btn" onClick={() => void respond(inv.projectId, 'decline')}>
+                <Action run={() => respond(inv.projectId, 'decline')} failed="The invitation could not be declined">
                   Decline
-                </button>
-                <button type="button" className="btn primary" onClick={() => void respond(inv.projectId, 'accept')}>
+                </Action>
+                <Action className="btn primary" run={() => respond(inv.projectId, 'accept')} failed="The invitation could not be accepted">
                   Accept
-                </button>
+                </Action>
               </div>
             </div>
           ))}
@@ -165,6 +179,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
         <div className="grid">
           {sorted.map((p) => {
             const extra = notes(p);
+            const tile = tileNotes[p.id];
             return (
               <article className="tile" key={p.id}>
                 <Thumb project={p} onOpen={() => onOpenProject(p.id)} />
@@ -185,10 +200,16 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
                   >
                     ⋯
                   </button>
-                  <span className="meta">
-                    Edited {ago(p.updatedAt)}
-                    {extra.length > 0 && <span className="note">, {extra.join(', ').toLowerCase()}</span>}
-                  </span>
+                  {tile ? (
+                    <span className={`meta result${tile.error ? ' error' : ''}${tile.busy ? ' busy' : ''}`} role={tile.error ? 'alert' : 'status'}>
+                      {tile.text}
+                    </span>
+                  ) : (
+                    <span className="meta">
+                      Edited {ago(p.updatedAt)}
+                      {extra.length > 0 && <span className="note">, {extra.join(', ').toLowerCase()}</span>}
+                    </span>
+                  )}
                 </div>
               </article>
             );
@@ -199,7 +220,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
       {tileMenu.anchor && menuFor && <Menu anchor={tileMenu.anchor} label={`Actions on ${menuFor.title}`} onClose={tileMenu.close} items={tileItems(menuFor)} />}
 
       {showNew && (
-        <Dialog title="New talk" onClose={() => setShowNew(false)} onSubmit={create}>
+        <Dialog title="New talk" onClose={() => setShowNew(false)} onSubmit={(e) => e.preventDefault()}>
           <input className="field" name="title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Your Title" aria-label="Title" />
           <div className="choices">
             <span className="muted">Start from</span>
@@ -211,14 +232,14 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
             <button type="button" className="btn" onClick={() => setShowNew(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn primary" disabled={creating}>
+            <Action type="submit" className="btn primary" run={create} failed="The talk could not be created">
               Create
-            </button>
+            </Action>
           </div>
         </Dialog>
       )}
 
-      {error ? <Toast text={error} error onDone={() => setError('')} /> : note ? <Toast text={note} onDone={() => setNote('')} /> : null}
+      {error && <Toast text={error} error onDone={() => setError('')} />}
     </Shell>
   );
 }

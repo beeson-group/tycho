@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Authority, Disk, start } from '../theme/edit.mjs';
-import { appendOwnFile, readOwnFile } from '../src/edit/disk.ts';
+import { appendOwnFile, openOwnSync, readOwnFile } from '../src/edit/disk.ts';
 import { DECK, post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -58,6 +58,65 @@ test('a file of the session is neither read nor appended to through a linked par
     assert.throws(() => readOwnFile(linked), { code: 'ELOOP' });
     assert.throws(() => appendOwnFile(linked, 'c\n'), { code: 'ELOOP' });
   } else assert.equal(readOwnFile(linked), 'a\nb\n');
+});
+
+test('a file of the session is neither read nor appended to through a link without O_NOFOLLOW, as on Windows', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'outside.json'), 'secret\n');
+  symlinkSync(join(dir, 'outside.json'), join(dir, 'linked.json'));
+  const append = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT;
+  assert.throws(() => openOwnSync(join(dir, 'linked.json'), fs.constants.O_RDONLY, 0), { code: 'ELOOP' });
+  assert.throws(() => openOwnSync(join(dir, 'linked.json'), append, 0), { code: 'ELOOP' });
+  assert.equal(readFileSync(join(dir, 'outside.json'), 'utf8'), 'secret\n');
+  const fd = openOwnSync(join(dir, 'new.jsonl'), append, 0);
+  writeSync(fd, 'a\n');
+  closeSync(fd);
+  closeSync(openOwnSync(join(dir, 'new.jsonl'), append, 0));
+  assert.equal(readFileSync(join(dir, 'new.jsonl'), 'utf8'), 'a\n');
+});
+
+test('without O_NOFOLLOW, a file swapped for a link after it was examined is refused, and a file replaced by another file is opened', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides swap-')));
+  const lstat = fs.lstatSync;
+  t.after(() => {
+    fs.lstatSync = lstat;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const file = join(dir, 'people.json');
+  const afterLstat = (swap) => {
+    let swapped = false;
+    fs.lstatSync = (...args) => {
+      const stats = lstat(...args);
+      if (!swapped && args[0] === file) {
+        swapped = true;
+        swap();
+      }
+      return stats;
+    };
+    syncBuiltinESMExports();
+  };
+  writeFileSync(join(dir, 'outside.json'), 'secret\n');
+  writeFileSync(file, 'old\n');
+  afterLstat(() => {
+    rmSync(file);
+    symlinkSync(join(dir, 'outside.json'), file);
+  });
+  assert.throws(() => openOwnSync(file, fs.constants.O_RDONLY, 0), { code: 'ELOOP' });
+  rmSync(file);
+  writeFileSync(file, 'old\n');
+  afterLstat(() => {
+    writeFileSync(join(dir, 'next.json'), 'new\n');
+    renameSync(join(dir, 'next.json'), file);
+  });
+  const fd = openOwnSync(file, fs.constants.O_RDONLY, 0);
+  try {
+    assert.equal(readFileSync(fd, 'utf8'), 'new\n');
+  } finally {
+    closeSync(fd);
+  }
+  assert.equal(readFileSync(join(dir, 'outside.json'), 'utf8'), 'secret\n');
 });
 
 test('a backward jump of the wall clock does not hold back the writes while typing goes on', { timeout: 60_000 }, async (t) => {

@@ -20,7 +20,7 @@ test('the theme is built in a folder with a space in its name', (t) => {
   const root = copy(t);
   execFileSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'pipe', cwd: root });
 
-  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js']) {
+  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-git.js']) {
     assert.ok(readFileSync(join(root, file), 'utf8') === readFileSync(resolve(file), 'utf8'), `${file} is not built from the current source, run npm run build`);
   }
 });
@@ -133,6 +133,17 @@ test('theme/edit.mjs is under 292 kB and starts nothing when it is imported', ()
 test('theme/session.js is under 292 kB', () => {
   const size = statSync(resolve('theme/session.js')).size;
   assert.ok(size < 292 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
+});
+
+test('theme/session.js holds none of the Git pane of the web app, which theme/session-git.js holds', () => {
+  const mark = 'Commit and Sync';
+  assert.ok(!readFileSync(resolve('theme/session.js'), 'utf8').includes(mark));
+  assert.ok(readFileSync(resolve('theme/session-git.js'), 'utf8').includes(mark));
+});
+
+test('theme/session-git.js is under 16 kB', () => {
+  const size = statSync(resolve('theme/session-git.js')).size;
+  assert.ok(size < 16 * 1024, `theme/session-git.js is ${Math.round(size / 1024)} kB`);
 });
 
 test('theme/session-history.js is under 44 kB', () => {

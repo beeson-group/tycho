@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { themeFiles } from '../app/server/themes.ts';
 
@@ -92,6 +93,11 @@ function fakeRoot(t, files) {
     'styles/beeson-tikz.sty': '',
     'theme/beeson.js': '',
     'theme/vendor/reveal/reveal.js': '',
+    'src/package.json': '',
+    'scripts/check.mjs': '',
+    'scripts/export-pdf.mjs': '',
+    'scripts/export-pptx.mjs': '',
+    'scripts/tex.mjs': '',
   };
   for (const [path, text] of Object.entries({ ...base, ...files })) {
     if (text === null) continue;
@@ -125,3 +131,118 @@ test('a path longer than 100 bytes is split into the ustar prefix, and a path th
   assert.notEqual(failing.status, 0);
   assert.match(failing.stderr, /does not fit/, failing.stderr);
 });
+
+const COMMANDS = ['check', 'export-pdf', 'export-pptx', 'tex'];
+const BUILD_ONLY = ['bundle.mjs', 'test.mjs', 'vendor.mjs'];
+
+function unpacked(t) {
+  const tmp = mkdtempSync(join(tmpdir(), 'talk-bundle-tooling-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  bundle(resolve('.'), join(tmp, 'dist'));
+  const talk = join(tmp, 'talk');
+  const entries = untar(readFileSync(join(tmp, 'dist', ASSET)), talk);
+  return {
+    talk,
+    paths: entries.filter((e) => e.type === '0').map((e) => e.path),
+  };
+}
+
+test('the theme bundle carries the scripts of check, pdf, pptx, and tex, and the modules of src/ that they load, without tests and without build scripts', (t) => {
+  const { talk, paths } = unpacked(t);
+  for (const name of COMMANDS) assert.ok(paths.includes(`theme/scripts/${name}.mjs`), `the archive has theme/scripts/${name}.mjs`);
+  assert.ok(paths.includes('theme/src/package.json'), 'the modules of src/ are read as ES modules');
+  const tooling = paths.filter((p) => p.startsWith('theme/scripts/') || p.startsWith('theme/src/'));
+  for (const path of tooling) {
+    const source = path.slice('theme/'.length);
+    assert.ok(readFileSync(join(talk, path)).equals(readFileSync(source)), `${path} is a copy of ${source}`);
+    assert.doesNotMatch(path, /node_modules|\.test\.|\/test\//, `${path} is not a test or a package`);
+    assert.doesNotMatch(path, /^theme\/src\/.+\//, `${path} is not in a folder of src/`);
+  }
+  for (const name of BUILD_ONLY) assert.ok(!paths.includes(`theme/scripts/${name}`), `the archive does not have theme/scripts/${name}`);
+});
+
+test('the scripts in the bundle take the TikZ style from styles/ of the talk', async (t) => {
+  const { talk } = unpacked(t);
+  const { STYLE } = await import(pathToFileURL(join(talk, 'theme/scripts/figures.mjs')).href);
+  assert.equal(STYLE, join(realpathSync(talk), 'styles', 'beeson-tikz.sty'));
+});
+
+test('the scripts in the bundle read the tones of the theme they are in for a deck in a folder without theme/', async (t) => {
+  const { talk } = unpacked(t);
+  mkdirSync(join(talk, 'drafts'));
+  writeFileSync(join(talk, 'drafts', 'deck.html'), '<img data-pdf="plot.pdf" src="plot.png">');
+  const { pdfFigureStatus } = await import(pathToFileURL(join(talk, 'theme/scripts/pdf-figures.mjs')).href);
+  assert.deepEqual(pdfFigureStatus(join(talk, 'drafts', 'deck.html')).map((figure) => figure.state), ['no source']);
+});
+
+const DECK = `<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Thin talk</title>
+<link rel="stylesheet" href="theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="theme/beeson.css">
+<script src="tex.js"></script>
+<script src="theme/mathjax-config.js"></script>
+<script src="theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+  <div class="slides">
+    <section>
+      <h2>A thin talk</h2>
+      <p>The state \\(\\vb{x}\\) is propagated<cite data-key="koon2000"></cite>.</p>
+      <p class="fragment" data-fragment-index="1">The second step.</p>
+    </section>
+  </div>
+</div>
+<script src="theme/vendor/reveal/reveal.js"></script>
+<script src="theme/vendor/reveal/notes.js"></script>
+<script src="theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>
+`;
+
+function runIn(dir, script, args) {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [script, ...args], { cwd: dir });
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    child.once('close', (status) => done({ status, output }));
+  });
+}
+
+test(
+  'tex, check, pdf, and pptx run from the unpacked theme bundle in a talk folder outside the checkout, without node_modules',
+  { timeout: 900000 },
+  async (t) => {
+    const { talk } = unpacked(t);
+    writeFileSync(join(talk, 'index.html'), DECK);
+    writeFileSync(join(talk, 'preamble.tex'), '\\newcommand{\\vb}[1]{\\boldsymbol{#1}}\n');
+    cpSync(resolve('test/pages/tex/references.bib'), join(talk, 'references.bib'));
+
+    const tex = await runIn(talk, 'theme/scripts/tex.mjs', []);
+    assert.equal(tex.status, 0, tex.output);
+    assert.match(readFileSync(join(talk, 'tex.js'), 'utf8'), /koon2000/);
+
+    const check = await runIn(talk, 'theme/scripts/check.mjs', ['--themes', 'dark']);
+    assert.equal(check.status, 0, check.output);
+    assert.ok(
+      readdirSync(join(talk, 'check')).some((name) => name.endsWith('.png')),
+      check.output,
+    );
+
+    const pdf = await runIn(talk, 'theme/scripts/export-pdf.mjs', []);
+    assert.equal(pdf.status, 0, pdf.output);
+    assert.equal(readFileSync(join(talk, 'slides.pdf')).subarray(0, 5).toString('latin1'), '%PDF-');
+    assert.match(pdf.output, /2 pages for 2 steps/);
+
+    const pptx = await runIn(talk, 'theme/scripts/export-pptx.mjs', ['--still']);
+    assert.equal(pptx.status, 0, pptx.output);
+    assert.equal(readFileSync(join(talk, 'slides.pptx')).subarray(0, 2).toString('latin1'), 'PK');
+  },
+);

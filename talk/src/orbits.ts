@@ -28,7 +28,7 @@ function bandsOf(s: Trajectory): Uint32Array | null {
   return out;
 }
 
-export const MU = 0.01215;
+export const MU = 0.01215058560962404;
 const NEAR = 0.15;
 const DURATION = 12;
 const LOOP = 9;

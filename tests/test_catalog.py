@@ -482,6 +482,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert stored == 685922 - excluded
     corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
+    assert (excluded, len(corrected)) == (2, 712)
     mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
     for member in {e["path"]: e for e in corrected}.values():
         assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio[member["path"].split("/")[0]]))

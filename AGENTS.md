@@ -128,6 +128,6 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 
 To release, follow the skill in `.agents/skills/release/SKILL.md`.
 
-## Sibling repository
+## Tycho Talk
 
-slides (`https://github.com/beeson-group/slides.git`) is the group's template for talks as HTML slides. A TyCHO viewer can be put on one of its slides. Read its `AGENTS.md` before you change it.
+Tycho Talk, in `talk/`, is the group's tool for talks as HTML slides. A TyCHO viewer can be put on one of its slides. Tycho Talk is a second work with a license of its own, as described in `LICENSING.md`. Read `talk/AGENTS.md` before you change a file in `talk/`. Talks are made from the template in `https://github.com/beeson-group/tycho-talk.git`.

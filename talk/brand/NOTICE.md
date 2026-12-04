@@ -1,6 +1,6 @@
 # Brand files
 
-The marks in this folder are trademarks of Princeton University and of the Beeson group, and every file in it is outside the AGPL-3.0 license in the `LICENSE` file at the root of this repository.
+The marks in this folder are trademarks of Princeton University and of the Beeson group, and every file in it is outside the AGPL-3.0 license of Tycho Talk, whose text is in the `LICENSE` file beside this folder.
 
 - `logo.png` is the logo of the Beeson group, and `favicon-32x32.png`, `favicon-192x192.png`, and `apple-touch-icon-180x180.png` are the same logo as the icon of the browser tab, as on claudiovestini.com.
 - `lockup-dark.png` and `lockup-light.png` are the Princeton Engineering lockups for dark and light backgrounds, respectively.

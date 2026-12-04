@@ -1,0 +1,1 @@
+{"format":"tycho-objects","version":"1.0","objects":[{"kind":"system","recipe":{"model":"cr3bp/1","mass_ratio":0.01215058560962404},"system":{"primary":"Earth","secondary":"Moon","primary_naif":399,"secondary_naif":301,"length_km":389703.264829278,"time_s":382981.289129055}}]}

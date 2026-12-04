@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import importlib.util
 import io
@@ -14,6 +15,9 @@ import pytycho as ty
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
+SHARED = ROOT / "spec" / "catalog"
+CASES = json.loads((SHARED / "cases.json").read_text(encoding="utf-8"))
+FIXTURE = SHARED / CASES["catalog"]
 
 
 def _load(name: str, path: Path):
@@ -269,6 +273,48 @@ def test_a_build_that_does_not_reproduce_the_pinned_manifest_fails(tmp_path, sam
     )
     with pytest.raises(SystemExit, match="does not reproduce"):
         builder.build(tmp_path / "catalog", sample_input, excluded=no_exclusions, releases=releases)
+
+
+def test_the_shared_fixture_is_the_build_of_the_committed_sample(catalog):
+    assert _files(FIXTURE) == _files(catalog)
+
+
+def _release(case: dict) -> dict:
+    return {"release": case["release"]} if "release" in case else {}
+
+
+@pytest.mark.parametrize("case", CASES["get"], ids=lambda c: c["address"][-40:])
+def test_get_returns_the_object_of_each_shared_case(case):
+    found = ty.get(case["address"], catalog=FIXTURE, **_release(case))
+    assert ty.identifier(found) == case["identifier"]
+    assert found == case["object"]
+
+
+@pytest.mark.parametrize("case", CASES["query"], ids=lambda c: json.dumps(c["parameters"]))
+def test_query_returns_the_identifiers_of_each_shared_case_in_order(case):
+    parameters = dict(case["parameters"])
+    found = ty.query(parameters.pop("sys"), parameters.pop("family"), catalog=FIXTURE, **parameters, **_release(case))
+    assert [ty.identifier(o) for o in found] == case["identifiers"]
+
+
+@pytest.mark.parametrize("case", CASES["failures"], ids=lambda c: f"{c['rule']} {json.dumps(c.get('get') or c.get('query'))}")
+def test_each_shared_failure_is_raised_under_its_rule(tmp_path, case):
+    root = FIXTURE
+    if "corrupt" in case:
+        root = tmp_path / "catalog"
+        for name, data in _files(FIXTURE).items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        corrupt = root / case["corrupt"]
+        data = corrupt.read_bytes()
+        corrupt.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    parameters = dict(case.get("query", {}))
+    if "get" in case:
+        run = functools.partial(ty.get, case["get"], catalog=root, **_release(case))
+    else:
+        run = functools.partial(ty.query, parameters.pop("sys"), parameters.pop("family"), catalog=root, **parameters, **_release(case))
+    with pytest.raises((LookupError, ValueError), match=f"^{case['rule']}: "):
+        run()
 
 
 @pytest.mark.skipif(

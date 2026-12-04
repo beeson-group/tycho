@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import pytycho as ty
@@ -351,14 +352,49 @@ def test_the_corrector_gives_the_periodic_orbit_nearest_to_a_member_that_does_no
     state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
     period = orbit["recipe"]["period"]
     assert cr3bp.is_candidate((state, period, mass_ratio))
-    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"])
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"], 1e-3)
     member = corrector.corrected_member(task)
     assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio))
     assert max(abs(a - b) for a, b in zip(member["state"], orbit["recipe"]["state"], strict=True)) < 1e-6
     assert member["jacobi"] == pytest.approx(cr3bp.jacobi(member["state"], mass_ratio), rel=1e-15)
     assert member["stability"] == pytest.approx(orbit["parameters"]["stability"], rel=1e-4)
-    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"]))
+    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"], 1e-3))
     assert other == {"path": "earth-moon/halo/L1/N", "row": 20, "reason": corrector.OTHER_ORBIT}
+
+
+def test_the_corrector_leaves_out_a_member_whose_nearest_periodic_orbit_is_far_from_it_in_the_spacing_of_the_input(catalog):
+    orbit = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)[20]
+    mass_ratio = orbit["recipe"]["mass_ratio"]
+    state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, orbit["recipe"]["period"], orbit["parameters"]["stability"])
+    moved = sum((a - b) ** 2 for a, b in zip(corrector.corrected_member((*task, 1e-3))["state"], state, strict=True)) ** 0.5
+    assert 1e-8 < moved < 1e-6
+    assert "state" in corrector.corrected_member((*task, 1.01 * moved / corrector.SHIFT_LIMIT))
+    assert corrector.corrected_member((*task, 0.99 * moved / corrector.SHIFT_LIMIT)) == {
+        "path": "earth-moon/halo/L1/N",
+        "row": 20,
+        "reason": corrector.FAR,
+    }
+
+
+def test_the_corrector_tells_the_same_orbit_from_another_point_on_it_and_not_its_neighbor(catalog):
+    orbits = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)
+    mass_ratio = orbits[20]["recipe"]["mass_ratio"]
+    state, period = orbits[20]["recipe"]["state"], orbits[20]["recipe"]["period"]
+    later = cr3bp.propagate(state, mass_ratio, 0.3 * period)[1][-1].tolist()
+    assert corrector.same_orbit((mass_ratio, state, period, later, period))
+    assert not corrector.same_orbit((mass_ratio, state, period, orbits[21]["recipe"]["state"], orbits[21]["recipe"]["period"]))
+
+
+@pytest.mark.parametrize(("growth", "angle"), [(1.0, 0.7), (3.0, 0.0), (3.0, 0.7), (40.0, 2.5)])
+def test_the_stability_index_of_the_corrector_is_the_one_of_the_largest_eigenvalue(growth, angle):
+    turn = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    matrix = np.zeros((6, 6))
+    matrix[:2, :2] = growth * turn
+    matrix[2:4, 2:4] = turn / growth
+    matrix[4:, 4:] = [[1.0, 0.25], [0.0, 1.0]]
+    mixed = np.linalg.solve(np.vander(np.arange(1.0, 7.0)), matrix @ np.vander(np.arange(1.0, 7.0)))
+    assert corrector.stability_index(mixed) == pytest.approx((growth + 1 / growth) / 2, rel=1e-6)
 
 
 def test_the_corrector_writes_the_corrected_and_the_excluded_members(tmp_path, sample_input):
@@ -484,7 +520,8 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
     assert (excluded, len(corrected)) == (2, 712)
     mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
-    for member in {e["path"]: e for e in corrected}.values():
+    one_member_of_each_branch = {e["path"]: e for e in corrected}.values()
+    for member in one_member_of_each_branch:
         assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio[member["path"].split("/")[0]]))
     total = sum(b["count"] for b in manifest["branches"])
     assert sum(p.stat().st_size for p in (root / "2026.12" / "locator").iterdir()) == 9 * total

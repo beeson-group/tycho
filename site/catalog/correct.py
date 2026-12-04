@@ -23,16 +23,16 @@ CORRECTED = HERE / "corrected.json"
 RELEASE = "2026.12"
 ITERATIONS = 20
 GOAL = 0.01
-MARGIN = 0.5
 STABILITY_TOLERANCE = 0.005
-SPACING_FACTOR = 3.0
+SHIFT_LIMIT = 0.1
 NOT_CLOSED = "The member does not close with the mass ratio of its system, and the corrector does not close it."
 OTHER_ORBIT = (
     "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it has another stability index."
 )
 DUPLICATE = "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it is the orbit of a neighbor."
-OFF_THE_FAMILY = (
-    "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it does not lie between its neighbors."
+FAR = (
+    "The member does not close with the mass ratio of its system, "
+    "and the periodic orbit nearest to it is farther from it than a tenth of the distance to its neighbors."
 )
 
 
@@ -83,31 +83,25 @@ def stability_index(matrix: np.ndarray) -> float:
     return (largest + 1 / largest) / 2
 
 
-def corrected_member(task: tuple[str, int, float, list[float], float, float]) -> dict[str, Any]:
-    path, row, mass_ratio, state, period, stability = task
+def corrected_member(task: tuple[str, int, float, list[float], float, float, float]) -> dict[str, Any]:
+    path, row, mass_ratio, state, period, stability, spacing = task
     try:
-        x, t, matrix, ratio = nearest_periodic_orbit(state, period, mass_ratio)
+        x, t, matrix, _ = nearest_periodic_orbit(state, period, mass_ratio)
     except ValueError:
         return {"path": path, "row": row, "reason": NOT_CLOSED}
-    orbit = (x, t, mass_ratio)
-    if ratio > MARGIN or cr3bp.is_candidate(orbit):
+    if cr3bp.is_candidate((x, t, mass_ratio)):
         return {"path": path, "row": row, "reason": NOT_CLOSED}
     index = stability_index(matrix)
     if abs(index - stability) > STABILITY_TOLERANCE * stability:
         return {"path": path, "row": row, "reason": OTHER_ORBIT}
+    if float(np.linalg.norm(x - state)) > SHIFT_LIMIT * spacing:
+        return {"path": path, "row": row, "reason": FAR}
     return {"path": path, "row": row, "state": x.tolist(), "period": t, "jacobi": float(cr3bp.jacobi(x, mass_ratio)), "stability": index}
 
 
-def neighbor_reason(task: tuple[float, list[float], float, list[float], list[tuple[list[float], float, list[float]]]]) -> str | None:
-    mass_ratio, state, period, before, neighbors = task
-    for other, other_period, other_before in neighbors:
-        if cr3bp.distance((state, period, mass_ratio), (other, other_period, mass_ratio)) <= cr3bp.SAME_ORBIT_TOLERANCE:
-            return DUPLICATE
-        spacing = float(np.linalg.norm(np.subtract(before, other_before)))
-        apart = float(np.linalg.norm(np.subtract(state, other)))
-        if not spacing / SPACING_FACTOR <= apart <= spacing * SPACING_FACTOR:
-            return OFF_THE_FAMILY
-    return None
+def same_orbit(task: tuple[float, list[float], float, list[float], float]) -> bool:
+    mass_ratio, state, period, other, other_period = task
+    return cr3bp.distance((state, period, mass_ratio), (other, other_period, mass_ratio)) <= cr3bp.SAME_ORBIT_TOLERANCE
 
 
 def listed(path: Path, release: str) -> list[dict[str, Any]]:
@@ -142,6 +136,11 @@ def correct(source: Path, release: str, excluded: Path, corrected: Path, process
     columns = {
         path: {name: container.array(f"{path}/{name}") for name in ("state", "period", "stability")} for path in {m[0] for m in members}
     }
+
+    def spacing(path: str, row: int) -> float:
+        states = columns[path]["state"]
+        return min((float(np.linalg.norm(states[row] - states[r])) for r in (row - 1, row + 1) if 0 <= r < len(states)), default=math.inf)
+
     tasks = [
         (
             path,
@@ -150,30 +149,37 @@ def correct(source: Path, release: str, excluded: Path, corrected: Path, process
             columns[path]["state"][row].tolist(),
             float(columns[path]["period"][row]),
             float(columns[path]["stability"][row]),
+            spacing(path, row),
         )
         for path, row in members
     ]
     results = {(r["path"], r["row"]): r for r in mapped(corrected_member, tasks, processes)}
-    closed = {key: r for key, r in results.items() if "state" in r}
-    left_out = {key for key in results if key not in closed}
 
-    def member(path: str, row: int) -> tuple[list[float], float, list[float]]:
-        before = columns[path]["state"][row].tolist()
-        if (path, row) in closed:
-            return closed[(path, row)]["state"], closed[(path, row)]["period"], before
-        return before, float(columns[path]["period"][row]), before
+    def stored(path: str, row: int) -> tuple[list[float], float]:
+        member = results.get((path, row))
+        if member is None:
+            return columns[path]["state"][row].tolist(), float(columns[path]["period"][row])
+        return member["state"], member["period"]
 
-    checks = []
-    for path, row in closed:
-        count = len(columns[path]["period"])
-        below = next((r for r in range(row - 1, -1, -1) if (path, r) not in left_out), None)
-        above = next((r for r in range(row + 1, count) if (path, r) not in left_out), None)
-        state, period, before = member(path, row)
-        neighbors = [member(path, r) for r in (below, above) if r is not None]
-        checks.append((mass_ratio[branches[path]["system"]], state, period, before, neighbors))
-    for key, reason in zip(closed, mapped(neighbor_reason, checks, processes), strict=True):
-        if reason is not None:
-            results[key] = {"path": key[0], "row": key[1], "reason": reason}
+    while True:
+        pairs = []
+        for (path, row), member in results.items():
+            if "state" not in member:
+                continue
+            count = len(columns[path]["period"])
+            below = next((r for r in range(row - 1, -1, -1) if "reason" not in results.get((path, r), {})), None)
+            above = next((r for r in range(row + 1, count) if "reason" not in results.get((path, r), {})), None)
+            pairs += [
+                ((path, row), (mass_ratio[branches[path]["system"]], *stored(path, row), *stored(path, r)))
+                for r in (below, above)
+                if r is not None
+            ]
+        same = mapped(same_orbit, [task for _, task in pairs], processes)
+        duplicates = {key for (key, _), found in zip(pairs, same, strict=True) if found}
+        if not duplicates:
+            break
+        for path, row in duplicates:
+            results[(path, row)] = {"path": path, "row": row, "reason": DUPLICATE}
     kept = [results[key] for key in results if "state" in results[key]]
     out = [results[key] for key in results if "state" not in results[key]]
     written(corrected, release, kept)

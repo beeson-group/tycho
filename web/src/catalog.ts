@@ -87,9 +87,10 @@ export interface CatalogBranch {
 
 /**
  * The manifest of a release, i.e. its systems and its branches in order, the names of the sources of the members, and `source`, the catalog of JPL from
- * which the release was built. `excluded` lists the members of the input that were left out of the release, and `corrected` those whose state was moved onto the nearest periodic orbit. `input`, `locator`, and `objects` are the
- * SHA-256 of the input of the build, of all the locator files, and of all the object files of the release. They pin the release as a whole, and
- * {@link get}, {@link query}, and {@link members} do not check them, since each reads only a few files of the release.
+ * which the release was built. `excluded` lists the members of the input that were left out of the release, and `corrected` those whose state was moved
+ * onto the nearest periodic orbit. `input`, `locator`, and `objects` are the SHA-256 of the input of the build, of all the locator files, and of all the
+ * object files of the release. They pin the release as a whole, and {@link get}, {@link query}, and {@link members} do not check them, since each reads
+ * only a few files of the release.
  */
 export interface Manifest {
   format: 'tycho-catalog';

@@ -127,8 +127,8 @@ The source of a corrected member is the source that the input gives.
 A member is corrected only when four conditions are met by the nearest periodic orbit.
 It is not a candidate.
 Its stability index is within 0.5 percent of the one of the input.
-Its [distance](guide/periodic-orbits.md#distance) to the member before it and to the member after it is above `SAME_ORBIT_TOLERANCE`.
-The Euclidean distance between its state and the state of each of these two members is between a third of and three times the same distance in the input.
+The Euclidean distance between its state and the state of the input, i.e. `moved`, is at most a tenth of the Euclidean distance between the state of the input and the state of the nearer of the rows before and after it in the input.
+Its [distance](guide/periodic-orbits.md#distance) to the nearest member of the release before it and to the nearest one after it is above `SAME_ORBIT_TOLERANCE`.
 A member for which one of the conditions is not met is excluded, with this condition as its reason.
 
 ## Blobs

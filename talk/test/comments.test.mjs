@@ -31,7 +31,7 @@ test('each bundle that npm run build writes opens with its legal banner', () => 
     .map((f) => `theme/${f}`)
     .filter((f) => BUNDLES.test(f));
   assert.equal(bundles.length, 9);
-  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho-talk\./, file);
+  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho\/tree\/main\/talk\. /, file);
 });
 
 test('a comment is found in a script, but not in its strings, regular expressions, or template literals', () => {

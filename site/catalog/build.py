@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -19,6 +20,8 @@ ROOT = HERE.parents[1]
 INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
 RELEASES = HERE / "releases.json"
 EXCLUDED = HERE / "excluded.json"
+CORRECTED = HERE / "corrected.json"
+CORRECTION = ("state", "period", "jacobi", "stability")
 RELEASE = "2026.12"
 SOURCES = ["JPL", "PyDyLAN"]
 CREDIT = "Data: NASA/JPL Solar System Dynamics"
@@ -83,6 +86,56 @@ def exclusions(path: Path, release: str, branches: dict[str, dict[str, Any]], co
     return sorted(entries, key=lambda e: (list(branches).index(e["path"]), e["row"]))
 
 
+def finite(value: Any) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def corrections(
+    path: Path, release: str, branches: dict[str, dict[str, Any]], count: dict[str, int], left_out: list[dict[str, Any]]
+) -> dict[str, dict[int, dict[str, Any]]]:
+    entries = json.loads(path.read_text(encoding="utf-8")).get(release, [])
+    excluded = {(e["path"], e["row"]) for e in left_out}
+    found: dict[str, dict[int, dict[str, Any]]] = {}
+    for entry in entries:
+        where = f"{path}: {entry}"
+        if set(entry) != {"path", "row", *CORRECTION}:
+            raise SystemExit(f"{where} does not have the keys path, row, state, period, jacobi, and stability")
+        branch = branches.get(entry["path"])
+        if branch is None:
+            raise SystemExit(f"{where} does not name a branch of the input")
+        if branch["mirror_of"]:
+            raise SystemExit(f"{where} names a mirrored branch. Correct the member of {branch['mirror_of']}, its partner")
+        if type(entry["row"]) is not int or not 0 <= entry["row"] < count[entry["path"]]:
+            raise SystemExit(f"{where} does not name a row of the {count[entry['path']]} of the branch")
+        if not isinstance(entry["state"], list) or len(entry["state"]) != 6 or not all(map(finite, entry["state"])):
+            raise SystemExit(f"{where} does not give a state of 6 numbers")
+        if not finite(entry["period"]) or not entry["period"] > 0:
+            raise SystemExit(f"{where} does not give a positive period")
+        if not finite(entry["jacobi"]) or not finite(entry["stability"]):
+            raise SystemExit(f"{where} does not give a Jacobi constant and a stability index")
+        if (entry["path"], entry["row"]) in excluded:
+            raise SystemExit(f"{where} names an excluded member")
+        if entry["row"] in found.setdefault(entry["path"], {}):
+            raise SystemExit(f"{where} names a member twice")
+        found[entry["path"]][entry["row"]] = entry
+    return found
+
+
+def corrected_columns(
+    columns: dict[str, np.ndarray], changed: dict[int, dict[str, Any]], key: str
+) -> tuple[dict[str, np.ndarray], list[dict[str, Any]]]:
+    columns = {name: np.array(columns[name]) for name in COLUMNS}
+    moved = []
+    for row, entry in sorted(changed.items()):
+        before = columns["state"][row].tolist()
+        moved.append(
+            {"path": key, "row": row, "moved": math.sqrt(sum((a - b) * (a - b) for a, b in zip(entry["state"], before, strict=True)))}
+        )
+        for name in CORRECTION:
+            columns[name][row] = entry[name]
+    return columns, moved
+
+
 def blob_of(columns: dict[str, np.ndarray]) -> tuple[bytes, dict[str, dict[str, Any]]]:
     references = {name: ty.array_reference(columns[name]) for name in COLUMNS}
     writer = ty.ContainerWriter(generator=GENERATOR, meta={"columns": {name: r["sha256"] for name, r in references.items()}}, raw=True)
@@ -135,7 +188,7 @@ def locator(identifiers: list[tuple[int, list[str]]]) -> list[bytes]:
     return [entries[bounds[p] : bounds[p + 1]].tobytes() for p in range(1024)]
 
 
-def release_files(source: Path, release: str, excluded: Path) -> dict[str, bytes]:
+def release_files(source: Path, release: str, excluded: Path, corrected: Path) -> dict[str, bytes]:
     data = source.read_bytes()
     container = ty.Container(data)
     meta = container.meta["catalog"]
@@ -143,6 +196,8 @@ def release_files(source: Path, release: str, excluded: Path) -> dict[str, bytes
     entries = {b["key"]: b for b in meta["branches"]}
     count = {key: b["count"] for key, b in entries.items()}
     left_out = exclusions(excluded, release, entries, count)
+    changed = corrections(corrected, release, entries, count, left_out)
+    moved: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
     stored: dict[str, dict[str, np.ndarray]] = {}
     branches, identifiers = [], []
@@ -156,7 +211,11 @@ def release_files(source: Path, release: str, excluded: Path) -> dict[str, bytes
         else:
             keep = np.ones(b["count"], dtype=bool)
             keep[[e["row"] for e in left_out if e["path"] == key]] = False
-            columns = {name: np.ascontiguousarray(container.array(f"{key}/{name}")[keep]) for name in COLUMNS}
+            columns = {name: container.array(f"{key}/{name}") for name in COLUMNS}
+            if key in changed:
+                columns, rows = corrected_columns(columns, changed[key], key)
+                moved += rows
+            columns = {name: np.ascontiguousarray(columns[name][keep]) for name in COLUMNS}
             stored[key] = columns
             content, references = blob_of(columns)
             blob = sha256(content)
@@ -194,6 +253,7 @@ def release_files(source: Path, release: str, excluded: Path) -> dict[str, bytes
         "systems": list(systems.values()),
         "branches": branches,
         "excluded": left_out,
+        "corrected": moved,
         "locator": sha256(b"".join(shards)),
         "objects": sha256(b"".join(files[name] for name in objects)),
     }
@@ -209,11 +269,17 @@ def releases_text(release: str, manifest: str, pinned: dict[str, Any] | None) ->
 
 
 def build(
-    root: Path, source: Path = INPUT, *, release: str = RELEASE, excluded: Path = EXCLUDED, releases: Path | None = RELEASES
+    root: Path,
+    source: Path = INPUT,
+    *,
+    release: str = RELEASE,
+    excluded: Path = EXCLUDED,
+    corrected: Path = CORRECTED,
+    releases: Path | None = RELEASES,
 ) -> dict[str, Any]:
     if not source.is_file():
         raise FileNotFoundError(f"{source} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
-    files = release_files(source, release, excluded)
+    files = release_files(source, release, excluded, corrected)
     manifest = sha256(files[f"{release}/manifest.json"])
     if releases is None:
         files["releases.json"] = releases_text(release, manifest, None)
@@ -242,7 +308,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     started = time.perf_counter()
     if args.pin:
-        files = release_files(args.input, args.release, EXCLUDED)
+        files = release_files(args.input, args.release, EXCLUDED, CORRECTED)
         pinned = json.loads(RELEASES.read_text(encoding="utf-8")) if RELEASES.is_file() else None
         RELEASES.write_bytes(releases_text(args.release, sha256(files[f"{args.release}/manifest.json"]), pinned))
     summary = build(args.out, args.input, release=args.release)

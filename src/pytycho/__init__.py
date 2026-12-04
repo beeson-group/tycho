@@ -1,4 +1,4 @@
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 from .container import Container, ContainerWriter
 from .html import build_embed, build_html, write_html

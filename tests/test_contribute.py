@@ -135,6 +135,7 @@ def test_a_valid_periodic_orbit_is_opened_as_a_pull_request_with_the_author_as_c
     assert f"(https://tycho.observer/o/{ty.encode_link([halo])})" in body
     assert f"\n\n![Figure of the contribution]({IMAGE})\n\n{VIDEO}\n\n" in body
     assert "is not a candidate, its Jacobi constant is not given, and it is a new orbit" in body
+    assert f"closes to {ty.closure(halo['recipe']):.3g} after one period" in body
     assert URL in runner.comment()
 
 
@@ -268,20 +269,58 @@ def test_a_candidate_is_refused(submit):
     assert not runner.named("git", "push")
 
 
+def collinear_point(mass_ratio, low, high):
+    for _ in range(200):
+        middle = (low + high) / 2
+        if ty.derivative([middle, 0, 0, 0, 0, 0], mass_ratio)[3] > 0:
+            high = middle
+        else:
+            low = middle
+    return [low, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
 @pytest.mark.parametrize("period", [1e-300, 1e-11])
-def test_an_orbit_that_stays_at_its_initial_state_is_refused(submit, period):
+def test_an_orbit_too_short_to_leave_its_initial_state_is_refused(submit, period):
     point = {"kind": "periodic-orbit", "recipe": {**ORBITS["earth-moon-halo"]["recipe"], "period": period}}
     assert not ty.is_candidate(point["recipe"])
     runner = submit(form(text(point)))
     assert runner.code == 0
-    assert "stays within 1e-09 of its initial state over its period" in runner.comment()
+    assert "is a point and not an orbit" in runner.comment()
     assert not runner.named("git", "push")
+
+
+@pytest.mark.parametrize("period", [1.0, 6.28, 20.0])
+def test_an_equilibrium_point_with_a_period_is_refused(submit, period):
+    mass_ratio = ORBITS["earth-moon-halo"]["recipe"]["mass_ratio"]
+    recipe = {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": collinear_point(mass_ratio, 0.7, 0.95), "period": period}
+    assert 0.83 < recipe["state"][0] < 0.84
+    runner = submit(form(text({"kind": "periodic-orbit", "recipe": recipe})))
+    assert runner.code == 0
+    assert "is a point and not an orbit" in runner.comment()
+    assert not runner.named("git", "push")
+
+
+def test_an_arc_that_is_not_a_candidate_but_misses_its_initial_state_is_left_to_a_maintainer(submit):
+    arc = {"kind": "periodic-orbit", "recipe": {**ORBITS["earth-moon-halo"]["recipe"], "period": 30.0}}
+    assert not ty.is_candidate(arc["recipe"])
+    assert ty.closure(arc["recipe"]) > 1e-3
+    runner = submit(form(text(arc)))
+    assert runner.code == 0
+    (_, body), *_ = runner.named("gh", "pr", "create")
+    assert "more than 0.001, although it is not a candidate, and a maintainer verifies it by hand" in body
+    assert "it is a new orbit" not in body
 
 
 def test_an_object_already_contributed_is_refused(submit):
     halo = orbit("earth-moon-halo")
     runner = submit(form(text(halo)), existing=[halo])
     assert f"`{ty.identifier(halo)}` is already in `contributions/`" in runner.comment()
+
+
+def test_an_object_already_contributed_is_said_so_while_its_branch_is_still_there(submit):
+    halo = orbit("earth-moon-halo")
+    runner = submit(form(text(halo)), existing=[halo], runner=Runner(branches=[ty.identifier(halo)]))
+    assert "is already in `contributions/`" in runner.comment()
 
 
 def test_an_object_in_the_pull_request_of_another_contribution_is_refused(submit):
@@ -366,6 +405,37 @@ def test_a_branch_that_cannot_be_made_is_said_in_a_comment_on_the_issue(submit, 
     assert "could not be opened. A maintainer looks into it." in runner.comment()
     assert not runner.named("gh", "pr", "create")
     assert "the command failed" in capsys.readouterr().err
+
+
+def test_an_opened_pull_request_is_not_said_to_have_failed_when_its_comment_fails(submit):
+    runner = Runner(failing=["gh", "issue", "comment"])
+    with pytest.raises(subprocess.CalledProcessError):
+        submit(form(text(orbit("earth-moon-halo"))), runner=runner)
+    assert runner.named("gh", "pr", "create")
+    assert ["Thank you!" in data for _, data in runner.named("gh", "issue", "comment")] == [True]
+
+
+def test_a_branch_that_cannot_be_deleted_is_named_in_the_comment(submit):
+    halo = orbit("earth-moon-halo")
+    runner = submit(form(text(halo)), runner=Runner(refuse="refused", failing=["git", "push", "origin", "--delete"]))
+    assert runner.code == 1
+    assert f"Its branch `contribution/{ty.identifier(halo)}` could not be deleted" in runner.comment()
+
+
+def test_the_description_of_the_pull_request_fits_in_a_pull_request(submit):
+    systems = [{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": (k + 1) / 5000}} for k in range(2000)]
+    figures = "\n".join(f"![orbit]({IMAGE[:-4]}{k:04x})" for k in range(40))
+    runner = submit(form(files=f"[orbit.json]({ATTACHED})\n{figures}"), fetch=lambda _: text(*systems).encode())
+    assert runner.code == 0
+    (_, body), *_ = runner.named("gh", "pr", "create")
+    assert len(body) <= 65536
+    assert "cut after 2000 characters" in body
+    assert body.count("![Figure of the contribution]") == 10
+    long = "x" * 21000
+    runner = submit(form(text(orbit("earth-moon-halo")), author=long, credit=long, method=long, files=figures[:1000]))
+    (_, body), *_ = runner.named("gh", "pr", "create")
+    assert len(body) <= 65536
+    assert json.loads((submit.folder / f"{ty.identifier(orbit('earth-moon-halo'))}.credit.json").read_text())["author"] == long
 
 
 def test_an_issue_of_a_bot_is_refused(submit):

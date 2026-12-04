@@ -27,6 +27,8 @@ OBJECT_LIMIT = 2**20
 JACOBI_TOLERANCE = 1e-9
 CHECK_SECONDS = 600
 QUOTE_LIMIT = 2000
+MEDIA_LIMIT = 10
+CLOSURE_LIMIT = 1e-3
 HEADINGS = ("Object", "Author", "Credit", "Method", "Files", "License")
 NO_RESPONSE = "_No response_"
 LICENSE = re.compile(r"^- \[[xX]\] I agree to publish the data of this object under \[CC BY 4\.0\]", re.MULTILINE)
@@ -187,17 +189,26 @@ def _recomputed(obj: Mapping[str, Any], others: Sequence[Mapping[str, Any]]) -> 
             f"The periodic orbit `{ident}` is a candidate, i.e. it does not close after one period when it is computed again "
             "with the integrator of pytycho. Correct it, and open a new issue with the form."
         )
-    path = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"]).states
-    if not float(np.max(np.linalg.norm(path - path[0], axis=1))) > ty.SAME_ORBIT_TOLERANCE:
+    rate = float(np.linalg.norm(ty.derivative(recipe["state"], recipe["mass_ratio"])))
+    if not rate * recipe["period"] > ty.SAME_ORBIT_TOLERANCE:
         raise Refused(
-            f"The periodic orbit `{ident}` stays within {ty.SAME_ORBIT_TOLERANCE:g} of its initial state over its period, "
-            "hence it is a point and not an orbit."
+            f"The periodic orbit `{ident}` is a point and not an orbit: the rate of change of its initial state times its period "
+            f"is at most {ty.SAME_ORBIT_TOLERANCE:g}, as at an equilibrium point or with a period near zero."
         )
     same = _same_orbit(obj, others)
     if same is not None:
         raise Refused(f"The periodic orbit `{ident}` is the same orbit as `{same}`, which is already in `contributions/`.")
+    closure = ty.closure(recipe)
+    if not closure <= CLOSURE_LIMIT:
+        return (
+            f"`{ident}`, a periodic orbit, closes only to {closure:.3g} after one period, more than {CLOSURE_LIMIT:g}, "
+            "although it is not a candidate, and a maintainer verifies it by hand."
+        )
     agrees = "agrees with the one computed from its state" if jacobi is not None else "is not given"
-    return f"`{ident}`, a periodic orbit, is not a candidate, its Jacobi constant {agrees}, and it is a new orbit."
+    return (
+        f"`{ident}`, a periodic orbit, closes to {closure:.3g} after one period, is not a candidate, "
+        f"its Jacobi constant {agrees}, and it is a new orbit."
+    )
 
 
 def check(objects: Sequence[Mapping[str, Any]], existing: Sequence[Mapping[str, Any]], seconds: float = CHECK_SECONDS) -> list[str]:
@@ -250,7 +261,7 @@ def check_folder(folder: Path = FOLDER) -> list[str]:
 def _media(files: str) -> list[str]:
     images = [m[1] or m[2] for m in IMAGE.finditer(files)]
     videos = [m[1] for m in VIDEO.finditer(files) if m[1] not in images]
-    return [f"![Figure of the contribution]({url})" for url in dict.fromkeys(images)] + list(dict.fromkeys(videos))
+    return ([f"![Figure of the contribution]({url})" for url in dict.fromkeys(images)] + list(dict.fromkeys(videos)))[:MEDIA_LIMIT]
 
 
 def _link(objects: Sequence[Mapping[str, Any]], ident: str) -> str:
@@ -285,9 +296,9 @@ def decide(
             raise Refused("The `.json` file in the field Files could not be downloaded.") from None
     objects = parse(data)
     ident = ty.identifier(objects[0])
+    notes = check(objects, stored(folder), seconds)
     if pending(ident):
         raise Refused(f"The object `{ident}` is already in the pull request of another contribution.")
-    notes = check(objects, stored(folder), seconds)
     number, login, user = int(issue["number"]), issue["user"]["login"], int(issue["user"]["id"])
     if not LOGIN.fullmatch(login) or user <= 0:
         raise Refused("The issue was not opened by a person, and a contribution names the person who opened it as co-author.")
@@ -301,19 +312,26 @@ def decide(
     }
     trailer = f"Co-authored-by: {login} <{user}+{login}@users.noreply.github.com>"
     title = f"feat(contributions): add the object {ident} of #{number}"
-    checks = "\n".join(f"- {note}" for note in notes)
-    sections = "\n\n".join(f"### {name}\n\n{fenced(form[name]) if form[name] else NO_RESPONSE}" for name in ("Author", "Credit", "Method"))
-    body = "\n\n".join(
-        [
-            f"Closes #{number}",
-            f"The object `{ident}` was contributed by @{login} under CC BY 4.0. {_link(objects, ident)}",
-            *_media(form["Files"]),
-            "### Checks",
-            f"{checks}\n- The objects were compared with `contributions/`, and not with the releases of the catalog.",
-            sections,
-        ]
-    )
-    return Contribution(ident, objects, credit, title, f"{title}\n\n{trailer}\n", body + "\n")
+
+    def described(shown: Callable[[str], str]) -> str:
+        checks = shown("\n".join(f"- {note}" for note in notes))
+        sections = (f"### {name}\n\n{fenced(shown(form[name])) if form[name] else NO_RESPONSE}" for name in ("Author", "Credit", "Method"))
+        return (
+            "\n\n".join(
+                [
+                    f"Closes #{number}",
+                    f"The object `{ident}` was contributed by @{login} under CC BY 4.0. {_link(objects, ident)}",
+                    *_media(form["Files"]),
+                    "### Checks",
+                    f"{checks}\n- The objects were compared with `contributions/`, and not with the releases of the catalog.",
+                    *sections,
+                ]
+            )
+            + "\n"
+        )
+
+    body = described(str)
+    return Contribution(ident, objects, credit, title, f"{title}\n\n{trailer}\n", body if len(body) <= BODY_LIMIT else described(cut))
 
 
 def _run(args: Sequence[str], *, input: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -322,14 +340,18 @@ def _run(args: Sequence[str], *, input: str | None = None, check: bool = True) -
 
 def publish(made: Contribution, number: int, repository: str, base: str, folder: Path, run: Run) -> int:
     try:
-        return _published(made, number, repository, base, folder, run)
+        url = _opened(made, number, repository, base, folder, run)
     except subprocess.CalledProcessError as exc:
         comment(number, repository, run, NOT_OPENED)
         print(exc.stderr, file=sys.stderr)
         return 1
+    if url is None:
+        return 1
+    comment(number, repository, run, f"Thank you! The pull request {url} adds the object. A maintainer reviews and merges it.")
+    return 0
 
 
-def _published(made: Contribution, number: int, repository: str, base: str, folder: Path, run: Run) -> int:
+def _opened(made: Contribution, number: int, repository: str, base: str, folder: Path, run: Run) -> str | None:
     branch = f"contribution/{made.identifier}"
     tyo, credit = folder / f"{made.identifier}.tyo", folder / f"{made.identifier}.credit.json"
     run(["gh", "auth", "setup-git"])
@@ -349,12 +371,11 @@ def _published(made: Contribution, number: int, repository: str, base: str, fold
         if NOT_PERMITTED in opened.stderr:
             print(f"::error::Turn on the setting {SETTING} of the repository, under Settings, Actions, General.")
         print(opened.stderr, file=sys.stderr)
-        run(["git", "push", "origin", "--delete", branch])
-        comment(number, repository, run, NOT_OPENED)
-        return 1
-    url = opened.stdout.strip().splitlines()[-1]
-    comment(number, repository, run, f"Thank you! The pull request {url} adds the object. A maintainer reviews and merges it.")
-    return 0
+        deleted = run(["git", "push", "origin", "--delete", branch], check=False).returncode == 0
+        left = "" if deleted else f" Its branch `{branch}` could not be deleted, and the object is refused while the branch is there."
+        comment(number, repository, run, NOT_OPENED + left)
+        return None
+    return opened.stdout.strip().splitlines()[-1]
 
 
 def comment(number: int, repository: str, run: Run, text: str) -> None:

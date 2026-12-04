@@ -219,7 +219,7 @@ describe('the keys of PowerPoint in the show', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Presenter View says that the browser blocked the show tab, and Open Show opens it (${platform})`, async (t) => {
+    test(`Presenter View says that the browser blocked the show tab, and Return on Open Show opens it at the slide shown (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await page.evaluate(`(() => { const real = window.open; window.__blocked = 1; window.open = function (...a) { if (window.__blocked-- > 0) return null; const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
       await press(page, 'Alt+Enter');
@@ -231,7 +231,8 @@ describe('the keys of PowerPoint in the show', () => {
       assert.match(blocked.text, /pop-ups/, 'Presenter View does not say how to open the show');
       assert.equal(blocked.button, true, 'Presenter View has no button to open the show');
       await press(page, 'ArrowRight');
-      await click(page, `${DISPLAY} button.open-show`);
+      await page.evaluate(`document.querySelector('${DISPLAY} button.open-show').focus()`);
+      await press(page, 'Enter');
       await page.waitFor(`!!${TAB}?.Reveal?.isReady()`, 20000);
       await page.waitFor(`${TAB}.Reveal.getIndices().h === 2`, 5000);
       await page.waitFor(`${said}.audience === 'The show is open in a separate tab' && !${said}.text`, 5000);
@@ -239,6 +240,23 @@ describe('the keys of PowerPoint in the show', () => {
       await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
       assert.equal(await page.evaluate(tabClosed), true, 'Esc leaves the show tab open');
       await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
+  for (const platform of PLATFORMS) {
+    test(`a slide number typed in the show tab of Presenter View goes to its slide, numbered without the title and section slides (#332) (${platform})`, async (t) => {
+      const page = await load(t, platform, 0);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+      await page.waitFor(`!!${TAB}?.Reveal?.isReady() && document.querySelector('${DISPLAY} .audience').textContent === 'The show is open in a separate tab'`, 20000);
+      const key = (k, code) => page.evaluate(`(() => { const w = ${TAB}; w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: ${js(k)}, keyCode: ${code}, bubbles: true, cancelable: true })); return true; })()`);
+      await key('5', 53);
+      await key('Enter', 13);
+      await page.waitFor(`${TAB}.Reveal.getIndices().h === 7`, 5000);
+      await page.waitFor(`/Slide 5 of 9/.test(document.querySelector('${DISPLAY} .shot.current').previousElementSibling.textContent)`, 5000);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
       assert.deepEqual(page.errors, []);
     });
   }

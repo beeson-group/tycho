@@ -10,6 +10,13 @@ export const CHECK_TOLERANCE = 1e-14;
  */
 export const CLOSURE_TOLERANCE = 1e-10;
 
+/**
+ * The largest {@link closure} of a periodic orbit of the catalog, relative to its extent. The extent is the largest distance of the
+ * positions of the samples of {@link propagate} at {@link CHECK_TOLERANCE} over one period from the initial position. A periodic orbit
+ * whose closure is larger is a candidate, as {@link isCandidate} tells.
+ */
+export const EXTENT_TOLERANCE = 1e-2;
+
 /** The largest {@link distance} of two periodic orbits that are the same orbit. */
 export const SAME_ORBIT_TOLERANCE = 1e-9;
 
@@ -356,24 +363,39 @@ export function closure(orbit: PeriodicOrbitLike): number {
  */
 export function monodromy(orbit: PeriodicOrbitLike): Monodromy {
   const { state, period, mass_ratio } = periodicOrbit(orbit);
+  const { y } = withVariations(state, period, mass_ratio, false);
+  return { state: y.slice(0, 6), matrix: y.slice(6) };
+}
+
+function withVariations(state: ArrayLike<number>, period: number, massRatio: number, keep: boolean): Steps & { y: Float64Array } {
   const y = new Float64Array(42);
   for (let i = 0; i < 6; i++) {
     y[i] = state[i]!;
     y[6 + 7 * i] = 1;
   }
-  integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, false);
-  return { state: y.slice(0, 6), matrix: y.slice(6) };
+  return { y, ...integrate(y, variational, massRatio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep) };
+}
+
+function fromPosition(a: ArrayLike<number>, at: number, b: ArrayLike<number>): number {
+  const dx = a[at]! - b[0]!;
+  const dy = a[at + 1]! - b[1]!;
+  const dz = a[at + 2]! - b[2]!;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /**
  * Whether a periodic orbit is a candidate, i.e. whether its {@link closure} is above {@link CLOSURE_TOLERANCE} times the Frobenius norm
- * of its monodromy matrix. A periodic orbit is a candidate as well when it cannot be propagated over its period.
+ * of its monodromy matrix, or above {@link EXTENT_TOLERANCE} times its extent. A periodic orbit is a candidate as well when it cannot be
+ * propagated over its period. The steps are those of {@link monodromy}.
  */
 export function isCandidate(orbit: PeriodicOrbitLike): boolean {
-  const { state } = periodicOrbit(orbit);
+  const { state, period, mass_ratio } = periodicOrbit(orbit);
   try {
-    const after = monodromy(orbit);
-    return !(apart(after.state, state) <= CLOSURE_TOLERANCE * norm(after.matrix));
+    const { y, steps, dense } = withVariations(state, period, mass_ratio, true);
+    let extent = fromPosition(y, 0, state);
+    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 32 * j + 2, state));
+    const closure = apart(y, state);
+    return !(closure <= CLOSURE_TOLERANCE * norm(y.subarray(6)) && closure <= EXTENT_TOLERANCE * extent);
   } catch {
     return true;
   }

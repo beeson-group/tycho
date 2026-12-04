@@ -34,7 +34,7 @@ Avoid "view switch", "projection switch", and "2d/3d toggle".
 
 ## Candidate
 
-A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
+A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix, or `EXTENT_TOLERANCE` times its extent. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
 
 Avoid "guess" and "arc".
 
@@ -111,6 +111,10 @@ The trajectory sets over which a slider ranges, whose values of the slider's par
 ## Evaluator
 
 The pure function of the runtime that returns what each panel draws at a frame index. It is held to the answers of the conformance corpus.
+
+## Extent
+
+The largest distance of the positions of a periodic orbit over one period from its initial position. The positions are those of the samples of `propagate` at `CHECK_TOLERANCE`, hence pytycho and the runtime give the same extent.
 
 ## Family
 

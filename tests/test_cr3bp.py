@@ -16,7 +16,8 @@ SHARED = json.loads((ROOT / "spec" / "objects" / "orbits.json").read_text())
 
 
 def test_each_tolerance_is_one_constant():
-    assert (ty.INTEGRATOR_TOLERANCE, ty.CHECK_TOLERANCE, ty.CLOSURE_TOLERANCE, ty.SAME_ORBIT_TOLERANCE) == (1e-12, 1e-14, 1e-10, 1e-9)
+    tolerances = (ty.INTEGRATOR_TOLERANCE, ty.CHECK_TOLERANCE, ty.CLOSURE_TOLERANCE, ty.EXTENT_TOLERANCE, ty.SAME_ORBIT_TOLERANCE)
+    assert tolerances == (1e-12, 1e-14, 1e-10, 1e-2, 1e-9)
 
 
 @pytest.mark.parametrize("orbit", REFERENCE["orbits"], ids=lambda o: f"{o['system']}/{o['family']}/{o['period']!r}")
@@ -79,10 +80,17 @@ def _norm(values: list[float]) -> float:
     return math.sqrt(total)
 
 
+def _extent(recipe):
+    states = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"], rtol=ty.CHECK_TOLERANCE, atol=ty.CHECK_TOLERANCE).states
+    x, y, z = recipe["state"][:3]
+    return max(math.sqrt((s[0] - x) * (s[0] - x) + (s[1] - y) * (s[1] - y) + (s[2] - z) * (s[2] - z)) for s in states.tolist())
+
+
 @pytest.mark.parametrize("name", SHARED["orbits"])
-def test_closure_the_monodromy_norm_and_candidates_of_the_shared_cases_to_the_last_bit(name):
+def test_closure_the_monodromy_norm_the_extent_and_candidates_of_the_shared_cases_to_the_last_bit(name):
     orbit = SHARED["orbits"][name]
     assert _norm(ty.monodromy(orbit["recipe"])[1].ravel().tolist()) == orbit["monodromy_norm"]
+    assert _extent(orbit["recipe"]) == orbit["extent"]
     assert ty.closure(orbit["recipe"]) == orbit["closure"]
     assert ty.is_candidate(orbit["recipe"]) is orbit["candidate"]
 

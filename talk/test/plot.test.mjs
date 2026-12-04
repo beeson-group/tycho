@@ -93,15 +93,19 @@ test('a panel with a cell is placed in it, and the other panels share the row wi
   const page = await browser.newPage();
   await page.goto(deckUrl('test/pages/plot-steps.html', '', '/1'));
   await page.waitFor(deckSettled);
-  const boxes = await page.evaluate(`(() => {
+  const laid = (s) => page.evaluate(`(() => {
     const view = Beeson.plots.find((p) => p.el.dataset.plot === 'data');
-    view.reload(${JSON.stringify(JSON.stringify(spec))});
+    view.reload(${JSON.stringify(JSON.stringify(s))});
     view.fit();
     const area = view.el.querySelector('.plot-area');
     const corners = [...view.el.querySelectorAll('.plot-axes > path:first-child')].map((a) => /^M([\\d.]+) ([\\d.]+)V([\\d.]+)H([\\d.]+)$/.exec(a.getAttribute('d')).slice(1).map(Number));
     return { W: area.offsetWidth, H: area.offsetHeight, corners };
   })()`);
+  const boxes = await laid(spec);
   assert.deepEqual(boxes.corners, [[140, 60, 220, 380], [0, 0, boxes.H, boxes.W]]);
+  assert.deepEqual(cells([], 1000, 56), []);
+  spec.panels[1].cell = [500, 0, 200, 100];
+  assert.deepEqual((await laid(spec)).corners, [[140, 60, 220, 380], [500, 0, 100, 700]]);
 });
 
 test('a plot opened at its slide is laid out again once the labels of its tabs are typeset', { timeout: 60000 }, async (t) => {

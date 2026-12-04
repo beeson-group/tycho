@@ -16,7 +16,7 @@ Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment s
 
 ## Deployment on macOS
 
-1. Install app dependencies and build the web client (`npm --prefix app ci && npm --prefix app run build`).
+1. In `talk/` of a clone of `beeson-group/tycho`, build the theme and the web client (`npm ci && npm run vendor && npm run build && npm --prefix app ci && npm --prefix app run build`).
 2. Install TinyTeX without root privileges so the server can run sandboxed TikZ compilation.
 
 ```sh
@@ -42,6 +42,8 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.tycho-talk-
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.tycho-talk-backup.plist
 curl -fsS http://127.0.0.1:8787/api/health
 ```
+
+To update the server, pull the clone and run `node app/ops/deploy.mjs` in its `talk/` folder, or `node app/ops/deploy.mjs --dry-run` to print the steps without a change. The clone is then built, its LaunchAgents are written, and those already loaded are reloaded. When `/api/health` does not answer with the theme version of the clone within 60 s, the previous LaunchAgents are written back and reloaded. The theme of the version served until then is kept as a release in `TYCHO_TALK_THEMES_DIR`, by default `themes/` in the data folder, for the projects pinned to it. To move the server from another clone, run the same command in the new clone, and the clone named in the installed LaunchAgent of the server is taken as the previous one.
 
 ## Offline editing
 

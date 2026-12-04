@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- pytycho and the runtime propagate periodic orbits of the CR3BP, and give their Jacobi constant, monodromy matrix, closure, and distance, and whether an orbit is a candidate (#199). `catalog.js` of the periodic orbit catalog propagates its orbits with the runtime.
+
 ### Fixed
 
 - `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.

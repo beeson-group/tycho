@@ -24,6 +24,10 @@ The control in the header of a panel that names the camera of the panel and list
 
 Avoid "view switch", "projection switch", and "2d/3d toggle".
 
+## Candidate
+
+A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.

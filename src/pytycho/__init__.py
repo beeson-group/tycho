@@ -2,6 +2,7 @@ __version__ = "0.5.0"
 
 from .container import Container, ContainerWriter
 from .html import build_embed, build_html, write_html
+from .links import Contribution, contribute, show
 from .objects import (
     ObjectError,
     array_reference,
@@ -64,6 +65,7 @@ from .scene import (
 __all__ = [
     "Container",
     "ContainerWriter",
+    "Contribution",
     "ObjectError",
     "Scene",
     "SceneError",
@@ -87,6 +89,7 @@ __all__ = [
     "channel",
     "clock_time",
     "clock_value",
+    "contribute",
     "decode_link",
     "encode_link",
     "entry",
@@ -112,6 +115,7 @@ __all__ = [
     "resolve_array",
     "roc_status",
     "rotation",
+    "show",
     "split",
     "sub",
     "sup",

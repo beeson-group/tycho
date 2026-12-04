@@ -753,7 +753,7 @@ export async function startAppServer(
             res.writeHead(200, {
               'Content-Type': 'text/html; charset=utf-8',
               'Content-Length': String(bytes.length),
-              'Cache-Control': 'no-store',
+              'Cache-Control': 'no-store, no-transform',
               'Content-Security-Policy': RAW_CSP,
               'x-slides-version': String(session!.authority.version),
               'x-slides-sha256': sha256(bytes),
@@ -778,7 +778,7 @@ export async function startAppServer(
           res.writeHead(200, {
             'Content-Type': MIME[extname(file.rel).toLowerCase()] ?? 'application/octet-stream',
             'Content-Length': String(file.size),
-            'Cache-Control': 'no-store',
+            'Cache-Control': 'no-store, no-transform',
             'Content-Security-Policy': RAW_CSP,
           });
           stream.pipe(res);

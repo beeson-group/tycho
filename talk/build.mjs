@@ -135,3 +135,16 @@ const history = await build({
 });
 writeApart(history, 'theme/session-history.js', { from: inputsOf(session), shared: ['src/editor/tokens.ts', 'src/session/protocol.ts', 'src/session/slides.ts', 'src/session/client/dom.ts', 'src/session/client/labels.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/history.ts', write: false });
 writeApart(history, 'theme/session-history.js', sessionToEditor);
+
+const git = await build({
+  ...common,
+  absWorkingDir: fileURLToPath(root),
+  entryPoints: ['src/session/client/git-pane.ts'],
+  outfile: fileURLToPath(new URL('theme/session-git.js', root)),
+  minifySyntax: true,
+  metafile: true,
+  write: false,
+  banner: { js: `/*! session-git.js ${version}, the Git and GitHub pane of the synchronous editor of the beeson theme in the web app. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
+});
+writeApart(git, 'theme/session-git.js', { from: inputsOf(session), shared: ['src/session/client/dom.ts'], allowed: 'may share with theme/session.js only src/session/client/dom.ts, and reaches the app only through the host that src/session/client/embed.ts gives it', write: false });
+writeApart(git, 'theme/session-git.js', sessionToEditor);

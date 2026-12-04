@@ -57,8 +57,9 @@ export function install(app: App): void {
   const which = make('button', 'which');
   which.type = 'button';
   which.title = 'List the texts that cannot be edited';
+  which.setAttribute('aria-label', which.title);
   which.hidden = true;
-  which.append(icon('warning', 14), make('span', 'name', 'Which?'));
+  which.append(icon('warning', 14));
   const autosave = make('button', 'autosave');
   autosave.type = 'button';
   autosave.title = 'Save the edits into the file after each change';

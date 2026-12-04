@@ -439,6 +439,19 @@ test('raw previews are sandboxed, and decks on the shared origin get a protectiv
   assert.match(page.data, /theme\/vendor\/reveal\/reveal\.js/);
 });
 
+test('a proxy is told to keep every byte of the deck and of the files that the editor and the CLI read, e.g. the email obfuscation of Cloudflare', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Proxied' } })).data.project;
+  assert.equal((await put(base, `/api/projects/${project.id}/files/media/plot.png`, owner.cookie, 'png')).status, 200);
+  for (const path of [`/api/projects/${project.id}/files/index.html?raw=1`, `/api/projects/${project.id}/files/media/plot.png?raw=1`, `/p/${project.id}/index.html`, `/p/${project.id}/index.html?edit&session`, `/p/${project.id}/media/plot.png`]) {
+    const res = await fetch(`${base}${path}`, { headers: { cookie: owner.cookie, 'sec-fetch-mode': 'cors' } });
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('cache-control') ?? '', /(^|, )no-transform(,|$)/, path);
+  }
+});
+
 test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token mints no other, and OAuth binds to the provider id', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;

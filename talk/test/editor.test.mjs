@@ -978,8 +978,9 @@ test('the texts that cannot be edited are listed on a card from the toolbar', as
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
-  const which = `[...document.querySelectorAll('.beeson-edit-header button')].find((b) => b.textContent === 'Which?')`;
+  const which = `document.querySelector('.beeson-edit-header button.which')`;
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
+  assert.deepEqual(await page.evaluate(`({ text: ${which}.textContent, label: ${which}.getAttribute('aria-label'), title: ${which}.title })`), { text: '', label: 'List the texts that cannot be edited', title: 'List the texts that cannot be edited' });
   assert.equal(await page.evaluate(`!${which} || ${which}.hidden`), true);
   const changed = deckText.replace('<h2>Show your steps one at a time</h2>', '<h2>Another heading</h2>');
   const problems = (await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(changed)})`)).problems;

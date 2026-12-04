@@ -300,10 +300,6 @@ The one trajectory that a panel follows, at whose current sample the bodies and 
 
 Avoid "driver" and "context".
 
-## Release
-
-The files of the catalog as they were published at one year and month, e.g. `2026.12`, which are never changed afterward.
-
 ## Revolution
 
 One traversal of a periodic trajectory. A loop may run several revolutions of every periodic trajectory.

@@ -199,7 +199,7 @@ function install(host: GitHost): { open(): void } {
   const foot = make('div', 'acts');
   foot.append(action('Fetch', async () => {
     const v = await load(true);
-    return v?.fetchError ? null : v && v.behind ? `${plural(v.behind, 'commit')} to pull` : 'Up to date';
+    return !v || v.fetchError ? null : v.behind ? `${plural(v.behind, 'commit')} to pull` : 'Up to date';
   }, 'plain').el);
 
   pane.append(head, status, fetchError, conflict, commitBox, changesBox, linkBox, make('h3', '', 'History'), commits, foot);

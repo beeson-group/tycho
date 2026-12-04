@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ function filesBelow(dir: string): Map<string, Uint8Array> {
 const FILES = filesBelow(fixture);
 const fetched: string[] = [];
 const corrupted = new Map<string, string>();
+const replaced = new Map<string, Map<string, Uint8Array>>();
 let roots = 0;
 
 function rootFor(corrupt?: string): string {
@@ -46,7 +48,7 @@ async function serve(input: RequestInfo | URL): Promise<Response> {
   fetched.push(url);
   const root = url.slice(0, url.indexOf('/catalog/') + '/catalog/'.length);
   const path = url.slice(root.length);
-  const bytes = FILES.get(path);
+  const bytes = replaced.get(root)?.get(path) ?? FILES.get(path);
   if (!bytes) return new Response('not found', { status: 404 });
   const served = bytes.slice();
   if (corrupted.get(root) === path) served[served.length - 1]! ^= 1;
@@ -126,6 +128,25 @@ describe('the requests of the catalog client', () => {
 
   it('refuses an unknown key of a query', async () => {
     expect(await ruleOf(() => query({ sys: 'earth-moon', family: 'halo', periodMin: 1 } as Query, { catalog: rootFor() }))).toBe('catalog-query');
+  });
+
+  it('refuses a manifest with a branch whose system it does not list', async () => {
+    const root = rootFor();
+    const text = (path: string) => new TextDecoder().decode(FILES.get(path)!);
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const manifest = JSON.parse(text('2026.12/manifest.json')) as { systems: { name: string }[] };
+    manifest.systems = manifest.systems.filter((s) => s.name !== 'earth-moon');
+    const releases = JSON.parse(text('releases.json')) as { releases: { manifest: string }[] };
+    releases.releases.at(-1)!.manifest = createHash('sha256').update(bytes(manifest)).digest('hex');
+    replaced.set(
+      root,
+      new Map([
+        ['2026.12/manifest.json', bytes(manifest)],
+        ['releases.json', bytes(releases)],
+      ]),
+    );
+    expect(await ruleOf(() => query({ sys: 'earth-moon', family: 'halo' }, { catalog: root }))).toBe('catalog-file');
+    expect(await ruleOf(() => members('earth-moon/halo/L1/N', { catalog: root }))).toBe('catalog-file');
   });
 
   it('refuses a catalog that cannot be fetched', async () => {

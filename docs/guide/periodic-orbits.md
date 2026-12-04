@@ -46,7 +46,7 @@ An orbit is a candidate when its closure exceeds `CLOSURE_TOLERANCE`, which is $
 
 This norm is large for a long unstable arc, for a small arc beside a collinear point, and for an arc with a close approach to a body.
 Such an arc may miss its initial state grossly and still close within this tolerance.
-The closure of an orbit is therefore also compared with its [extent](../glossary.md#extent), which is taken from the steps of the propagation of the monodromy matrix.
+The closure of an orbit is therefore also compared with its [extent](../glossary.md#extent).
 An orbit is a candidate when its closure exceeds `EXTENT_TOLERANCE`, which is $10^{-2}$, times its extent.
 An equilibrium point, whose closure and extent are zero, is not a candidate.
 An orbit that cannot be propagated over its period, e.g. through a body, is a candidate as well.

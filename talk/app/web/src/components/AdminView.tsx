@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { api, copyText, type ListedProject, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
-import { Toast, ago } from './ui.tsx';
+import { Action, Toast, ago, failure } from './ui.tsx';
 
 type Props = {
   user: User;
@@ -20,63 +20,53 @@ export function AdminView({ user, onGo, onLogout }: Props) {
   const [lastInviteUrl, setLastInviteUrl] = useState('');
   const [error, setError] = useState('');
 
+  const [reassigned, setReassigned] = useState<{ id: string; text: string; error: boolean } | null>(null);
+
   const load = async () => {
-    setError('');
-    try {
-      const [u, p, a, i] = await Promise.all([api.adminUsers(), api.adminProjects(), api.adminAllowlist(), api.adminInvites()]);
-      setUsers(u.users);
-      setProjects(p.projects);
-      setAllowlist(a.allowlist);
-      setInvites(i.invites);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The lab could not be loaded');
-    }
+    const [u, p, a, i] = await Promise.all([api.adminUsers(), api.adminProjects(), api.adminAllowlist(), api.adminInvites()]);
+    setUsers(u.users);
+    setProjects(p.projects);
+    setAllowlist(a.allowlist);
+    setInvites(i.invites);
   };
 
   useEffect(() => {
-    void load();
+    load().catch((err) => setError(failure(err, 'The lab could not be loaded')));
   }, []);
 
   const toggleStatus = async (u: User) => {
-    try {
-      await api.adminSetUserStatus(u.id, u.status === 'active' ? 'disabled' : 'active');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Status update failed');
-    }
+    await api.adminSetUserStatus(u.id, u.status === 'active' ? 'disabled' : 'active');
+    await load();
+    return u.status === 'active' ? 'Disabled' : 'Enabled';
   };
 
-  const reassign = async (projectId: string, newOwnerId: string) => {
+  const reassign = async (p: ListedProject, newOwnerId: string) => {
     if (!newOwnerId) return;
+    setReassigned({ id: p.id, text: 'Moving…', error: false });
     try {
-      await api.adminReassign(projectId, newOwnerId);
+      await api.adminReassign(p.id, newOwnerId);
       await load();
+      setReassigned({ id: p.id, text: 'Owner changed', error: false });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reassignment failed');
+      setReassigned({ id: p.id, text: failure(err, 'The owner could not be changed'), error: true });
     }
   };
 
-  const addAllow = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!allowLogin.trim()) return;
-    try {
-      await api.adminAddAllowlist(allowLogin.trim(), allowNote.trim() || undefined);
-      setAllowLogin('');
-      setAllowNote('');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Allowlist update failed');
-    }
+  const addAllow = async () => {
+    if (!allowLogin.trim()) throw new Error('Type a GitHub username first');
+    const login = allowLogin.trim();
+    await api.adminAddAllowlist(login, allowNote.trim() || undefined);
+    setAllowLogin('');
+    setAllowNote('');
+    await load();
+    return `@${login} can sign in`;
   };
 
   const makeInvite = async () => {
-    try {
-      const res = await api.adminCreateInvite(inviteUses, 14);
-      setLastInviteUrl(res.url);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invite creation failed');
-    }
+    const res = await api.adminCreateInvite(inviteUses, 14);
+    setLastInviteUrl(res.url);
+    await load();
+    return 'Link created, copy it below';
   };
 
   return (
@@ -99,7 +89,7 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                   <td>{p.title}</td>
                   <td>
                     {p.sharedWith.length ? (
-                      <select className="field" value={p.ownerId} onChange={(e) => void reassign(p.id, e.target.value)} aria-label={`Owner of ${p.title}`}>
+                      <select className="field" value={p.ownerId} disabled={reassigned?.id === p.id && reassigned.text === 'Moving…'} onChange={(e) => void reassign(p, e.target.value)} aria-label={`Owner of ${p.title}`}>
                         {[{ id: p.ownerId, name: p.ownerName, login: p.ownerLogin }, ...p.sharedWith].map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.name} (@{u.login})
@@ -108,6 +98,11 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                       </select>
                     ) : (
                       `${p.ownerName} (@${p.ownerLogin})`
+                    )}
+                    {reassigned?.id === p.id && (
+                      <span className={`result${reassigned.error ? ' error' : ''}`} role={reassigned.error ? 'alert' : 'status'}>
+                        {reassigned.text}
+                      </span>
                     )}
                   </td>
                   <td className="mono" data-label="Theme">{p.themeVersion}</td>
@@ -138,9 +133,9 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                   <td className="mono">@{u.login}</td>
                   <td>{u.role === 'admin' ? 'Admin' : 'Member'}</td>
                   <td>
-                    <button type="button" className={`btn plain${u.status === 'active' ? ' danger' : ''}`} onClick={() => void toggleStatus(u)}>
+                    <Action className={`btn plain${u.status === 'active' ? ' danger' : ''}`} run={() => toggleStatus(u)} failed="The account could not be changed">
                       {u.status === 'active' ? 'Disable' : 'Enable'}
-                    </button>
+                    </Action>
                   </td>
                 </tr>
               ))}
@@ -151,12 +146,12 @@ export function AdminView({ user, onGo, onLogout }: Props) {
 
       <section>
         <h2>GitHub logins outside the organization</h2>
-        <form className="row" onSubmit={addAllow}>
+        <form className="row wrap" onSubmit={(e) => e.preventDefault()}>
           <input className="field" value={allowLogin} onChange={(e) => setAllowLogin(e.target.value)} placeholder="Username" aria-label="GitHub username" />
           <input className="field" value={allowNote} onChange={(e) => setAllowNote(e.target.value)} placeholder="Note" aria-label="Note" />
-          <button type="submit" className="btn">
+          <Action type="submit" run={addAllow} failed="The login could not be added">
             Add
-          </button>
+          </Action>
         </form>
         {allowlist.length > 0 && (
           <div className="table">
@@ -167,9 +162,9 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                     <td className="mono">@{a.login}</td>
                     <td className="muted">{a.note}</td>
                     <td style={{ textAlign: 'right' }}>
-                      <button type="button" className="btn plain danger" onClick={() => void api.adminRemoveAllowlist(a.id).then(load, (err: Error) => setError(err.message || 'The login could not be removed'))}>
+                      <Action className="btn plain danger" run={() => api.adminRemoveAllowlist(a.id).then(load)} failed="The login could not be removed">
                         Remove
-                      </button>
+                      </Action>
                     </td>
                   </tr>
                 ))}
@@ -181,25 +176,22 @@ export function AdminView({ user, onGo, onLogout }: Props) {
 
       <section>
         <h2>Invite links</h2>
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void makeInvite();
-          }}
-        >
-          <input className="field" type="number" min={1} max={50} style={{ flex: '0 0 72px' }} value={inviteUses} onChange={(e) => setInviteUses(Number(e.target.value) || 1)} aria-label="Uses" />
-          <span className="muted">uses</span>
-          <button type="submit" className="btn">
+        <p className="muted">A sign-up link lets people outside the organization of the lab on GitHub sign in, without adding each login above. It works for 14 days.</p>
+        <form className="row wrap" onSubmit={(e) => e.preventDefault()}>
+          <label className="row" style={{ flex: '0 1 auto' }}>
+            <span>People who can sign up with this link</span>
+            <input className="field" type="number" min={1} max={50} style={{ flex: '0 0 72px' }} value={inviteUses} onChange={(e) => setInviteUses(Number(e.target.value) || 1)} />
+          </label>
+          <Action type="submit" run={makeInvite} failed="The link could not be created">
             Create link
-          </button>
+          </Action>
         </form>
         {lastInviteUrl && (
           <form className="row" onSubmit={(e) => e.preventDefault()}>
             <input className="field mono" readOnly value={lastInviteUrl} aria-label="Invite link" />
-            <button type="button" className="btn" onClick={() => void copyText(lastInviteUrl).catch((err: Error) => setError(err.message))}>
+            <Action run={() => copyText(lastInviteUrl).then(() => 'Copied')} failed="The link could not be copied">
               Copy
-            </button>
+            </Action>
           </form>
         )}
         {invites.length > 0 && (
@@ -214,9 +206,9 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       {!i.revoked && (
-                        <button type="button" className="btn plain danger" onClick={() => void api.adminRevokeInvite(i.id).then(load, (err: Error) => setError(err.message || 'The invite could not be revoked'))}>
+                        <Action className="btn plain danger" run={() => api.adminRevokeInvite(i.id).then(load)} failed="The link could not be revoked">
                           Revoke
-                        </button>
+                        </Action>
                       )}
                     </td>
                   </tr>

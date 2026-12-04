@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 const NOTE_MS = 4000;
 
@@ -161,7 +161,66 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   );
 }
 
-type ToastProps = { text: string; error?: boolean; onDone: () => void };
+export type Outcome = string | null | void;
+
+export const failure = (err: unknown, fallback: string): string => (err instanceof Error && err.message ? err.message : fallback);
+
+type ActionProps = {
+  run: () => Promise<Outcome> | Outcome;
+  children: ReactNode;
+  className?: string;
+  type?: 'button' | 'submit';
+  disabled?: boolean;
+  title?: string;
+  label?: string;
+  done?: string;
+  failed?: string;
+};
+
+export function Action({ run, children, className = 'btn', type = 'button', disabled, title, label, done = 'Done', failed = 'That did not work' }: ActionProps) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ text: string; error: boolean } | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!result || result.error) return;
+    const timer = window.setTimeout(() => setResult(null), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  const click = async (ev: MouseEvent<HTMLButtonElement>) => {
+    ev.preventDefault();
+    if (busy || disabled) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      const out = await run();
+      if (live.current && out !== null) setResult({ text: out || done, error: false });
+    } catch (err) {
+      if (live.current) setResult({ text: failure(err, failed), error: true });
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type={type} className={className} disabled={disabled} aria-busy={busy || undefined} aria-label={label} title={title} onClick={(ev) => void click(ev)}>
+        {children}
+      </button>
+      {result && (
+        <span className={`result${result.error ? ' error' : ''}`} role={result.error ? 'alert' : 'status'}>
+          {result.text}
+        </span>
+      )}
+    </>
+  );
+}
+
+type ToastProps ={ text: string; error?: boolean; onDone: () => void };
 
 export function Toast({ text, error, onDone }: ToastProps) {
   const done = useLatest(onDone);

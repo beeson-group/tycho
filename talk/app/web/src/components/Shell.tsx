@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, copyText, type User } from '../api.ts';
-import { ago, Dialog, initials, Menu, useMenu } from './ui.tsx';
+import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx';
 
 type Token = { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number };
 
@@ -77,40 +77,36 @@ function CliTokens({ onClose }: { onClose: () => void }) {
   const [created, setCreated] = useState('');
 
   const load = async () => setList((await api.listCliTokens()).tokens);
-  const attempt = (what: string, run: () => Promise<void>) => {
-    setError('');
-    run().catch((err) => setError(err instanceof Error ? err.message : what));
-  };
-  useEffect(() => attempt('The tokens could not be loaded', load), []);
+  useEffect(() => {
+    load().catch((err) => setError(failure(err, 'The tokens could not be loaded')));
+  }, []);
 
-  const create = (e: FormEvent) => {
-    e.preventDefault();
-    attempt('The token could not be created', async () => {
-      setCreated((await api.createCliToken(name.trim() || 'Laptop')).token);
-      setName('');
-      await load();
-    });
+  const create = async () => {
+    setCreated((await api.createCliToken(name.trim() || 'Laptop')).token);
+    setName('');
+    await load();
+    return 'Created, copy it below';
   };
 
   return (
-    <Dialog title="CLI tokens" onClose={onClose} onSubmit={create}>
+    <Dialog title="CLI tokens" onClose={onClose} onSubmit={(e) => e.preventDefault()}>
       <p className="muted">
         A token signs in the <code className="mono">tycho-talk</code> command on a laptop, with <code className="mono">tycho-talk login</code>.
       </p>
       <div className="row">
         <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" aria-label="Token name" />
-        <button type="submit" className="btn">
+        <Action type="submit" run={create} failed="The token could not be created">
           Create
-        </button>
+        </Action>
       </div>
       {created && (
         <div className="stack">
           <p className="muted">Copy the token now. It is not shown again.</p>
           <div className="row">
             <input className="field mono" readOnly value={created} aria-label="New token" />
-            <button type="button" className="btn" onClick={() => void copyText(created).catch((err: Error) => setError(err.message))}>
+            <Action run={() => copyText(created).then(() => 'Copied')} failed="The token could not be copied">
               Copy
-            </button>
+            </Action>
           </div>
         </div>
       )}
@@ -122,9 +118,9 @@ function CliTokens({ onClose }: { onClose: () => void }) {
               <span className="grow">{t.name}</span>
               <span className="muted">{t.revoked ? 'Revoked' : t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}</span>
               {!t.revoked && (
-                <button type="button" className="btn plain danger" onClick={() => attempt('The token could not be revoked', () => api.revokeCliToken(t.id).then(load))}>
+                <Action className="btn plain danger" run={() => api.revokeCliToken(t.id).then(load)} failed="The token could not be revoked">
                   Revoke
-                </button>
+                </Action>
               )}
             </div>
           ))}

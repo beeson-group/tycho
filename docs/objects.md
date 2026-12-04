@@ -227,12 +227,14 @@ An object longer than 1 MiB is refused.
 The checks below are made with the integrator of pytycho.
 
 - The text is a valid `.tyo` text, and its objects do not refer to arrays.
-- No object has the identifier of an object in `contributions/`, or of an object in an open pull request of another contribution.
+- The identifier of each object is not the one of an object in `contributions/`.
+- The identifier of the first object is not the one of a branch `contribution/<identifier>` of another contribution.
 - A periodic orbit is not a candidate, as `is_candidate` tells.
+- A periodic orbit leaves its initial state by more than `SAME_ORBIT_TOLERANCE` over its period, hence it is not a point.
 - The Jacobi constant of a periodic orbit, when its parameters give one, differs by at most 1e-9 from the one computed from its state.
 - A periodic orbit is not the same orbit as another one in `contributions/` or in the contribution, i.e. their `distance` is larger than `SAME_ORBIT_TOLERANCE`.
 
-Objects that fail a check are refused, and so are forms without an author and forms whose license box is not ticked.
+Objects that fail a check are refused, and so are forms without an author, forms whose license box is not ticked, and issues that a bot opened.
 The reason is then written in a comment on the issue, and nothing is opened.
 An object attached as a `.zip`, or one that refers to arrays, is added by hand by a maintainer, as is said in a comment on the issue.
 Systems, and periodic orbits that are not checked within 10 minutes, are verified by hand by a maintainer, as is said in the pull request.
@@ -252,3 +254,5 @@ The same checks are then made on every file in `contributions/` by `tests/test_c
 
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests" of the repository, under Settings, Actions, General.
 Without this setting, the workflow fails with the name of the setting, its branch is deleted, and a comment on the issue says that a maintainer looks into it.
+The same comment is written when the branch cannot be made or pushed.
+A maintainer who closes the pull request of a contribution without a merge deletes its branch, since the object is refused while the branch is there.

@@ -1,0 +1,380 @@
+import { isDtype, MemoryArrays, base64ToBytes, type ArrayInput, type DataArray, type DataStore, type Dtype } from './container.js';
+import { fail } from './errors.js';
+
+/** A reference to an array of a data container, stored there under the name `sha256`, i.e. the SHA-256 of its little-endian bytes in C order. */
+export interface ArrayReference {
+  sha256: string;
+  dtype: Dtype;
+  shape: number[];
+}
+
+/** The names of the bodies of a system, their NAIF ID codes, and the units of length and time, in km and in s. */
+export interface ObjectSystem {
+  primary?: string;
+  secondary?: string;
+  primary_naif?: number;
+  secondary_naif?: number;
+  length_km?: number;
+  time_s?: number;
+}
+
+/**
+ * An object, i.e. one astrodynamics result such as a periodic orbit. Its identifier is computed from `kind` and `recipe` alone. `parameters` are the
+ * numbers reported with it, `source` is where it comes from, and `samples` are references to sampled arrays.
+ */
+export interface TychoObject {
+  kind: string;
+  recipe: Record<string, unknown>;
+  parameters?: Record<string, number | ArrayReference>;
+  source?: Record<string, unknown>;
+  system?: ObjectSystem;
+  samples?: Record<string, ArrayReference>;
+}
+
+const FORMAT = 'tycho-objects';
+const VERSION = '1.0';
+const MODEL = 'cr3bp/1';
+const FROZEN_KINDS = ['system', 'periodic-orbit', 'family'];
+const LINK = '#tyo=';
+const OBJECT_KEYS = ['kind', 'recipe', 'parameters', 'source', 'system', 'samples'];
+const RECIPE_KEYS: Record<string, string[]> = {
+  system: ['mass_ratio', 'model'],
+  'periodic-orbit': ['mass_ratio', 'model', 'period', 'state'],
+  family: ['mass_ratio', 'model', 'period', 'state'],
+};
+const SYSTEM_KEYS: Record<string, 'name' | 'integer' | 'positive'> = {
+  primary: 'name',
+  secondary: 'name',
+  primary_naif: 'integer',
+  secondary_naif: 'integer',
+  length_km: 'positive',
+  time_s: 'positive',
+};
+const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
+const LARGEST = Number.MAX_SAFE_INTEGER;
+
+const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isNumber = (x: unknown): x is number => typeof x === 'number';
+const isFinite = (x: unknown): x is number => Number.isFinite(x);
+const isInteger = (x: unknown): x is number => Number.isSafeInteger(x);
+const isCount = (x: unknown): x is number => isInteger(x) && x >= 0;
+const sameKeys = (o: Record<string, unknown>, keys: string[]): boolean => Object.keys(o).sort().join() === [...keys].sort().join();
+
+const K = Uint32Array.from(
+  '428a2f98 71374491 b5c0fbcf e9b5dba5 3956c25b 59f111f1 923f82a4 ab1c5ed5 d807aa98 12835b01 243185be 550c7dc3 72be5d74 80deb1fe 9bdc06a7 c19bf174 e49b69c1 efbe4786 0fc19dc6 240ca1cc 2de92c6f 4a7484aa 5cb0a9dc 76f988da 983e5152 a831c66d b00327c8 bf597fc7 c6e00bf3 d5a79147 06ca6351 14292967 27b70a85 2e1b2138 4d2c6dfc 53380d13 650a7354 766a0abb 81c2c92e 92722c85 a2bfe8a1 a81a664b c24b8b70 c76c51a3 d192e819 d6990624 f40e3585 106aa070 19a4c116 1e376c08 2748774c 34b0bcb5 391c0cb3 4ed8aa4a 5b9cca4f 682e6ff3 748f82ee 78a5636f 84c87814 8cc70208 90befffa a4506ceb bef9a3f7 c67178f2'
+    .split(' ')
+    .map((h) => parseInt(h, 16)),
+);
+
+export function sha256(message: Uint8Array): Uint8Array {
+  const bits = message.length * 8;
+  const padded = new Uint8Array(Math.ceil((message.length + 9) / 64) * 64);
+  padded.set(message);
+  padded[message.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bits / 2 ** 32));
+  view.setUint32(padded.length - 4, bits >>> 0);
+  const h = Uint32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
+  const w = new Uint32Array(64);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  for (let at = 0; at < padded.length; at += 64) {
+    for (let t = 0; t < 16; t++) w[t] = view.getUint32(at + 4 * t);
+    for (let t = 16; t < 64; t++) {
+      const a = w[t - 15]!;
+      const b = w[t - 2]!;
+      w[t] = w[t - 16]! + (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) + w[t - 7]! + (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10));
+    }
+    let [a, b, c, d, e, f, g, k] = Array.from(h);
+    for (let t = 0; t < 64; t++) {
+      const t1 = (k! + (rotr(e!, 6) ^ rotr(e!, 11) ^ rotr(e!, 25)) + ((e! & f!) ^ (~e! & g!)) + K[t]! + w[t]!) >>> 0;
+      const t2 = ((rotr(a!, 2) ^ rotr(a!, 13) ^ rotr(a!, 22)) + ((a! & b!) ^ (a! & c!) ^ (b! & c!))) >>> 0;
+      [k, g, f, e, d, c, b, a] = [g, f, e, (d! + t1) >>> 0, c, b, a, (t1 + t2) >>> 0];
+    }
+    [a, b, c, d, e, f, g, k].forEach((x, i) => (h[i] = h[i]! + x!));
+  }
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  h.forEach((x, i) => outView.setUint32(4 * i, x));
+  return out;
+}
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+function canonicalString(s: string, where: string): string {
+  if (s.startsWith('=')) fail('object-canonical', `${where}: the string ${JSON.stringify(s)} begins with =, which marks a number in canonical bytes`);
+  if (!/^[ !#-[\]-~]*$/.test(s)) fail('object-canonical', `${where}: the string ${JSON.stringify(s)} holds a character outside printable ASCII, a ", or a \\`);
+  return `"${s}"`;
+}
+
+function canonicalNumber(x: number, where: string): string {
+  if (!Number.isFinite(x)) fail('object-canonical', `${where}: ${x} is not a finite number`);
+  if (Math.abs(x) > LARGEST) fail('object-canonical', `${where}: ${x} is above 2**53 - 1 in magnitude`);
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x + 0);
+  return `"=${hex(new Uint8Array(view.buffer))}"`;
+}
+
+function canonical(v: unknown, where: string): string {
+  if (Array.isArray(v)) return `[${v.map((x, i) => canonical(x, `${where}[${i}]`)).join(',')}]`;
+  if (isObject(v)) {
+    const keys = Object.keys(v);
+    for (const key of keys) canonicalString(key, where);
+    return `{${keys
+      .sort()
+      .map((k) => `"${k}":${canonical(v[k], `${where}.${k}`)}`)
+      .join(',')}}`;
+  }
+  if (typeof v === 'string') return canonicalString(v, where);
+  if (isNumber(v)) return canonicalNumber(v, where);
+  fail('object-canonical', `${where}: ${String(v)} is not an object, an array, a string, or a number`);
+}
+
+/**
+ * The canonical bytes of the kind and the recipe of `object`, from which its identifier is computed. Every other key is left out, and the kind may be any
+ * string. It throws a TychoError of rule `object-canonical` on a value that cannot be written, e.g. a boolean, a NaN, or a string outside printable ASCII.
+ */
+export function canonicalBytes(object: TychoObject): Uint8Array {
+  if (!isObject(object) || typeof object.kind !== 'string' || !isObject(object.recipe))
+    fail('object-canonical', 'the object lacks a string kind or an object recipe');
+  return new TextEncoder().encode(canonical({ kind: object.kind, recipe: object.recipe }, 'object'));
+}
+
+/**
+ * The identifier of `object`, i.e. the first 160 bits of the SHA-256 of its {@link canonicalBytes}, as 32 characters of the lowercase Crockford base32
+ * alphabet `0123456789abcdefghjkmnpqrstvwxyz`, 5 bits each, the most significant first.
+ */
+export function identifier(object: TychoObject): string {
+  const digest = sha256(canonicalBytes(object));
+  let out = '';
+  for (let i = 0; i < 32; i++) {
+    const bit = 5 * i;
+    const pair = (digest[bit >> 3]! << 8) | (digest[(bit >> 3) + 1] ?? 0);
+    out += ALPHABET[(pair >> (11 - (bit & 7))) & 31];
+  }
+  return out;
+}
+
+function checkReference(ref: unknown, where: string): asserts ref is ArrayReference {
+  if (!isObject(ref) || !sameKeys(ref, ['sha256', 'dtype', 'shape'])) {
+    fail('object-array', `${where} is not an array reference, i.e. an object with the keys sha256, dtype, and shape`);
+  }
+  if (typeof ref.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(ref.sha256)) {
+    fail('object-array', `${where} has sha256 ${JSON.stringify(ref.sha256)}, not 64 lowercase hexadecimal digits`);
+  }
+  if (!isDtype(ref.dtype)) fail('object-array', `${where} has dtype ${JSON.stringify(ref.dtype)}, which a data container does not store`);
+  const shape = ref.shape;
+  if (!Array.isArray(shape) || shape.length === 0 || !shape.every(isCount)) {
+    fail('object-array', `${where} has shape ${JSON.stringify(shape)}, not a nonempty list of counts`);
+  }
+}
+
+function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
+  const keys = RECIPE_KEYS[kind]!;
+  if (!sameKeys(recipe, keys)) fail('object-recipe', `the recipe of a ${kind} has the keys ${Object.keys(recipe).sort().join(', ')}, not ${keys.join(', ')}`);
+  if (recipe.model !== MODEL) fail('object-recipe', `the model ${JSON.stringify(recipe.model)} is not "${MODEL}"`);
+  const mu = recipe.mass_ratio;
+  if (!isNumber(mu) || !(mu > 0 && mu <= 0.5)) fail('object-recipe', `the mass ratio ${JSON.stringify(mu)} is not a number in (0, 0.5]`);
+  const { state, period } = recipe;
+  if (kind === 'periodic-orbit') {
+    if (!Array.isArray(state) || state.length !== 6 || !state.every(isNumber)) fail('object-recipe', 'the state is not a list of 6 numbers');
+    if (!isNumber(period) || !(period > 0)) fail('object-recipe', `the period ${JSON.stringify(period)} is not a positive number`);
+  } else if (kind === 'family') {
+    checkReference(state, 'the state');
+    checkReference(period, 'the period');
+    const rows = state.shape[0]!;
+    if (state.dtype !== 'float64' || state.shape.length !== 2 || state.shape[1] !== 6 || rows < 1) {
+      fail('object-recipe', `the state of a family is ${state.dtype} of shape [${state.shape.join(', ')}], not float64 of shape [n, 6]`);
+    }
+    if (period.dtype !== 'float64' || period.shape.length !== 1 || period.shape[0] !== rows) {
+      fail('object-recipe', `the period of a family is ${period.dtype} of shape [${period.shape.join(', ')}], not float64 of shape [${rows}]`);
+    }
+  }
+}
+
+function checkJson(v: unknown, where: string): void {
+  if (Array.isArray(v)) for (const item of v) checkJson(item, where);
+  else if (isObject(v)) for (const item of Object.values(v)) checkJson(item, where);
+  else if (!(v === null || typeof v === 'string' || typeof v === 'boolean' || isFinite(v))) {
+    fail('object-envelope', `${where}: ${String(v)} is not a value that JSON text holds`);
+  }
+}
+
+function checkBlocks(object: Record<string, unknown>): void {
+  for (const name of ['parameters', 'source', 'system', 'samples']) {
+    if (name in object && !isObject(object[name])) fail('object-envelope', `the block ${name} is not an object`);
+  }
+  checkJson(object.source ?? {}, 'the block source');
+  for (const [name, v] of Object.entries((object.parameters ?? {}) as Record<string, unknown>)) {
+    if (isObject(v)) checkReference(v, `the parameter ${name}`);
+    else if (!isFinite(v)) fail('object-envelope', `the parameter ${name} is ${JSON.stringify(v)}, not a finite number or an array reference`);
+  }
+  for (const [name, v] of Object.entries((object.samples ?? {}) as Record<string, unknown>)) checkReference(v, `the sample ${name}`);
+  for (const [name, v] of Object.entries((object.system ?? {}) as Record<string, unknown>)) {
+    const need = Object.hasOwn(SYSTEM_KEYS, name) ? SYSTEM_KEYS[name] : undefined;
+    if (need === undefined) fail('object-envelope', `the block system has the key ${JSON.stringify(name)}, not one of ${Object.keys(SYSTEM_KEYS).join(', ')}`);
+    const ok = need === 'name' ? typeof v === 'string' : need === 'integer' ? isInteger(v) : isFinite(v) && v > 0;
+    if (!ok) fail('object-envelope', `the key ${name} of the block system is ${JSON.stringify(v)}, not a ${need === 'name' ? 'string' : `${need} number`}`);
+  }
+}
+
+/**
+ * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`, `periodic-orbit`, and
+ * `family` (rule `object-kind`), and the recipe must be the frozen recipe of its kind for the model `cr3bp/1` (rule `object-recipe`).
+ */
+export function validateObject(object: unknown): asserts object is TychoObject {
+  if (!isObject(object)) fail('object-envelope', 'an object is not a JSON object');
+  const extra = Object.keys(object).filter((k) => !OBJECT_KEYS.includes(k));
+  if (extra.length > 0) fail('object-envelope', `the object has the keys ${extra.join(', ')}, not among ${OBJECT_KEYS.join(', ')}`);
+  if (typeof object.kind !== 'string' || !isObject(object.recipe)) fail('object-envelope', 'the object lacks a string kind or an object recipe');
+  if (!FROZEN_KINDS.includes(object.kind))
+    fail('object-kind', `the kind ${JSON.stringify(object.kind)} is not one of the frozen kinds ${FROZEN_KINDS.join(', ')}`);
+  canonicalBytes(object as unknown as TychoObject);
+  checkRecipe(object.kind, object.recipe);
+  checkBlocks(object);
+}
+
+function envelopeText(objects: readonly TychoObject[]): string {
+  for (const object of objects) validateObject(object);
+  return JSON.stringify({ format: FORMAT, version: VERSION, objects });
+}
+
+function duplicateKey(text: string): string | undefined {
+  const stack: (Set<string> | null)[] = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const keys = stack.at(-1);
+      if (keys && expectKey) {
+        const key = JSON.parse(text.slice(i, j + 1)) as string;
+        if (keys.has(key)) return key;
+        keys.add(key);
+        expectKey = false;
+      }
+      i = j;
+    } else if (c === '{') {
+      stack.push(new Set());
+      expectKey = true;
+    } else if (c === '[') {
+      stack.push(null);
+    } else if (c === '}' || c === ']') {
+      stack.pop();
+    } else if (c === ',') {
+      expectKey = !!stack.at(-1);
+    }
+  }
+  return undefined;
+}
+
+function hasNonfinite(v: unknown): boolean {
+  if (typeof v === 'number') return !Number.isFinite(v);
+  if (Array.isArray(v)) return v.some(hasNonfinite);
+  return isObject(v) && Object.values(v).some(hasNonfinite);
+}
+
+function parse(text: string): TychoObject[] {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(text);
+  } catch (e) {
+    fail('object-json', `the text is not JSON: ${(e as Error).message}`);
+  }
+  const twice = duplicateKey(text);
+  if (twice !== undefined) fail('object-json', `an object has the key ${JSON.stringify(twice)} twice`);
+  if (hasNonfinite(envelope)) fail('object-json', 'a number is not finite as a binary64');
+  if (!isObject(envelope) || !sameKeys(envelope, ['format', 'version', 'objects'])) {
+    fail('object-envelope', 'the file is not an object with the keys format, version, and objects');
+  }
+  if (envelope.format !== FORMAT) fail('object-envelope', `the format ${JSON.stringify(envelope.format)} is not "${FORMAT}"`);
+  if (envelope.version !== VERSION) fail('object-envelope', `the version ${JSON.stringify(envelope.version)} is not "${VERSION}"`);
+  if (!Array.isArray(envelope.objects)) fail('object-envelope', 'objects is not a list');
+  for (const object of envelope.objects) validateObject(object);
+  return envelope.objects as TychoObject[];
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch (e) {
+    fail('object-json', `the text is not UTF-8: ${(e as Error).message}`);
+  }
+}
+
+/**
+ * The objects of a `.tyo` file, given as its text, a `Blob` such as a `File`, or its bytes. The file must be UTF-8 JSON without a duplicate key (rule
+ * `object-json`), of the form `{"format": "tycho-objects", "version": "1.0", "objects": [...]}` (rule `object-envelope`). Every object is checked with
+ * {@link validateObject}.
+ */
+export async function read(source: string | Blob | ArrayBuffer | ArrayBufferView): Promise<TychoObject[]> {
+  if (typeof source === 'string') return parse(source);
+  if (source instanceof Blob) return parse(decodeUtf8(new Uint8Array(await source.arrayBuffer())));
+  const bytes = ArrayBuffer.isView(source) ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : new Uint8Array(source);
+  return parse(decodeUtf8(bytes));
+}
+
+/** A `.tyo` file of `objects`, after each is checked with {@link validateObject}. */
+export function write(objects: readonly TychoObject[]): Blob {
+  return new Blob([envelopeText(objects) + '\n'], { type: 'application/json' });
+}
+
+async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const response = new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(stream));
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/**
+ * The fragment `#tyo=` followed by the base64url of the zlib-compressed `.tyo` text of `objects`, without padding. The objects travel in a link when this
+ * fragment is appended to the URL of a page. A `.tyo` file is exchanged instead when the link would be longer than about 1,800 characters.
+ */
+export async function encodeLink(objects: readonly TychoObject[]): Promise<string> {
+  const packed = await pipe(new TextEncoder().encode(envelopeText(objects)), new CompressionStream('deflate'));
+  let binary = '';
+  for (const b of packed) binary += String.fromCharCode(b);
+  return LINK + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The objects of a link, i.e. of the text after `#tyo=` in `link`, which may be a whole URL or its fragment. It throws a TychoError of rule `object-link` on
+ * a link without `#tyo=`, on text that is not base64url without padding, and on bytes that do not inflate. The inflated text is checked as {@link read}
+ * checks a file.
+ */
+export async function decodeLink(link: string): Promise<TychoObject[]> {
+  const at = link.indexOf(LINK);
+  if (at < 0) fail('object-link', `the link does not hold ${LINK}`);
+  const payload = link.slice(at + LINK.length);
+  if (!/^[A-Za-z0-9_-]*$/.test(payload) || payload.length % 4 === 1) fail('object-link', 'the text after #tyo= is not base64url without padding');
+  const packed = base64ToBytes(payload.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (payload.length % 4)) % 4));
+  let bytes: Uint8Array;
+  try {
+    bytes = await pipe(packed, new DecompressionStream('deflate'));
+  } catch (e) {
+    fail('object-link', `the bytes after #tyo= do not inflate: ${(e as Error).message}`);
+  }
+  return parse(decodeUtf8(bytes));
+}
+
+/**
+ * The reference to `array` as stored in a data container, whose SHA-256 is taken of its little-endian bytes in C order. Store the array under the name
+ * `reference.sha256`, so that {@link resolveArray} finds it.
+ */
+export function arrayReference(array: ArrayInput): ArrayReference {
+  const { dtype, shape, data } = new MemoryArrays({ array }).array('array');
+  return { sha256: hex(sha256(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))), dtype, shape: [...shape] };
+}
+
+/** The array of `store` named by the SHA-256 of `reference`, after its dtype, its shape, and its SHA-256 are checked (rule `object-array`). */
+export function resolveArray(reference: ArrayReference, store: DataStore): DataArray {
+  checkReference(reference, 'the reference');
+  if (!store.has(reference.sha256)) fail('object-array', `the data container lacks the array ${reference.sha256}`);
+  const array = store.array(reference.sha256);
+  if (array.dtype !== reference.dtype || array.shape.join() !== reference.shape.join()) {
+    fail('object-array', `the array ${reference.sha256} is ${array.dtype} of shape [${array.shape.join(', ')}], not as its reference says`);
+  }
+  const { data } = array;
+  if (hex(sha256(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))) !== reference.sha256) {
+    fail('object-array', `the bytes of the array ${reference.sha256} do not have this SHA-256`);
+  }
+  return array;
+}

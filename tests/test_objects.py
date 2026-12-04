@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import pytycho as ty
+from pytycho.container import Container, ContainerWriter
+from pytycho.objects import ObjectError, canonical_bytes
+
+VECTORS = json.loads((Path(__file__).resolve().parents[1] / "spec" / "objects" / "vectors.json").read_text(encoding="utf-8"))
+VALID = [v["object"] for v in VECTORS["identifiers"] if v["valid"]]
+
+
+def rule_of(exc: pytest.ExceptionInfo[ObjectError]) -> str:
+    return str(exc.value).split(":")[0]
+
+
+@pytest.mark.parametrize("vector", VECTORS["identifiers"], ids=lambda v: v["name"])
+def test_identifier_vector(vector):
+    assert canonical_bytes(vector["object"]).decode("ascii") == vector["canonical"]
+    assert hashlib.sha256(vector["canonical"].encode("ascii")).hexdigest() == vector["sha256"]
+    assert ty.identifier(vector["object"]) == vector["identifier"]
+
+
+@pytest.mark.parametrize("vector", VECTORS["identifiers"], ids=lambda v: v["name"])
+def test_only_frozen_kinds_and_recipes_are_valid(vector):
+    if vector["valid"]:
+        ty.validate_object(vector["object"])
+    else:
+        with pytest.raises(ObjectError):
+            ty.validate_object(vector["object"])
+
+
+def test_blocks_outside_the_recipe_do_not_change_the_identifier():
+    obj = VALID[1]
+    bare = {"kind": obj["kind"], "recipe": obj["recipe"]}
+    assert ty.identifier(bare) == ty.identifier(obj)
+    assert ty.identifier({**obj, "parameters": {"jacobi": 3.0}}) == ty.identifier(obj)
+
+
+@pytest.mark.parametrize("vector", VECTORS["arrays"], ids=lambda v: v["name"])
+def test_array_reference_vector(vector):
+    reference = ty.array_reference(np.array(vector["values"], dtype=vector["dtype"]))
+    assert reference == {"sha256": vector["sha256"], "dtype": vector["dtype"], "shape": vector["shape"]}
+
+
+def test_arrays_resolve_from_a_data_container_under_their_sha256():
+    writer = ContainerWriter()
+    arrays = [np.array(v["values"], dtype=v["dtype"]) for v in VECTORS["arrays"]]
+    references = [ty.array_reference(a) for a in arrays]
+    for a, ref in zip(arrays, references, strict=True):
+        writer.add_array(ref["sha256"], a)
+    container = Container(writer.to_bytes())
+    for a, ref in zip(arrays, references, strict=True):
+        np.testing.assert_array_equal(ty.resolve_array(ref, container), a)
+    with pytest.raises(ObjectError, match=r"^object-array: .* not as its reference says"):
+        ty.resolve_array({**references[0], "shape": [18]}, container)
+    with pytest.raises(ObjectError, match=r"^object-array: the data container lacks"):
+        ty.resolve_array({**references[0], "sha256": "0" * 64}, container)
+
+
+def test_an_array_whose_bytes_do_not_match_its_sha256_is_refused():
+    writer = ContainerWriter()
+    writer.add_array("0" * 64, np.zeros(3))
+    with pytest.raises(ObjectError, match=r"^object-array: the bytes"):
+        ty.resolve_array({"sha256": "0" * 64, "dtype": "float64", "shape": [3]}, Container(writer.to_bytes()))
+
+
+@pytest.mark.parametrize("case", VECTORS["refused"], ids=lambda c: c["name"])
+def test_refused_file(case):
+    with pytest.raises(ObjectError) as exc:
+        ty.read(case["text"].encode("utf-8"))
+    assert rule_of(exc) == case["rule"]
+
+
+def test_objects_are_written_to_and_read_from_a_file(tmp_path):
+    path = tmp_path / "objects.tyo"
+    ty.write(path, VALID)
+    assert ty.read(path) == VALID
+    assert json.loads(path.read_text(encoding="utf-8"))["format"] == "tycho-objects"
+
+
+def test_an_object_of_a_kind_that_is_not_frozen_is_not_written(tmp_path):
+    with pytest.raises(ObjectError, match=r"^object-kind: "):
+        ty.write(tmp_path / "objects.tyo", [VECTORS["identifiers"][0]["object"]])
+
+
+@pytest.mark.parametrize("case", VECTORS["links"], ids=lambda c: c["name"])
+def test_link_vector(case):
+    assert ty.decode_link(case["link"]) == case["objects"]
+
+
+@pytest.mark.parametrize("case", VECTORS["refused_links"], ids=lambda c: c["name"])
+def test_refused_link(case):
+    with pytest.raises(ObjectError) as exc:
+        ty.decode_link(case["link"])
+    assert rule_of(exc) == case["rule"]
+
+
+def test_objects_travel_in_a_link():
+    link = ty.encode_link(VALID)
+    assert link.startswith("#tyo=")
+    assert ty.decode_link("https://tycho.observer/o/" + link) == VALID
+
+
+def test_canonical_bytes_refuse_a_value_that_json_text_cannot_hold():
+    with pytest.raises(ObjectError, match=r"^object-canonical: "):
+        canonical_bytes({"kind": "x", "recipe": {"a": float("nan")}})
+    with pytest.raises(ObjectError, match=r"^object-canonical: "):
+        canonical_bytes({"kind": "x", "recipe": {1: 2}})
+
+
+@pytest.mark.parametrize(
+    "value", [float("inf"), float("nan"), b"x", {1: 2}, [object()]], ids=["infinity", "nan", "bytes", "integer key", "nested"]
+)
+def test_a_value_of_the_block_source_that_json_text_cannot_hold_is_refused(tmp_path, value):
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.write(tmp_path / "x.tyo", [{**VALID[0], "source": {"x": value}}])
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.encode_link([{**VALID[0], "source": {"x": value}}])
+
+
+def test_numpy_scalars_are_written_as_json_numbers(tmp_path):
+    obj = {
+        **VALID[0],
+        "parameters": {"jacobi": np.float32(3.0), "count": np.int64(7)},
+        "source": {"flag": np.bool_(True), "n": np.int32(2)},
+    }
+    ty.write(tmp_path / "x.tyo", [obj])
+    (back,) = ty.read(tmp_path / "x.tyo")
+    assert back["parameters"] == {"jacobi": 3.0, "count": 7}
+    assert back["source"] == {"flag": True, "n": 2}

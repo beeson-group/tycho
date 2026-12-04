@@ -1,0 +1,149 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { Container } from '../src/container';
+import { TychoError } from '../src/errors';
+import {
+  arrayReference,
+  canonicalBytes,
+  decodeLink,
+  encodeLink,
+  identifier,
+  read,
+  resolveArray,
+  sha256,
+  validateObject,
+  write,
+  type TychoObject,
+} from '../src/objects';
+import { encodeTyd } from './helpers';
+
+interface Vectors {
+  identifiers: { name: string; object: TychoObject; valid: boolean; canonical: string; sha256: string; identifier: string }[];
+  arrays: { name: string; dtype: 'float64'; values: number[] | number[][]; sha256: string; shape: number[] }[];
+  refused: { name: string; text: string; rule: string }[];
+  links: { name: string; link: string; objects: TychoObject[] }[];
+  refused_links: { name: string; link: string; rule: string }[];
+}
+
+const VECTORS = JSON.parse(readFileSync(new URL('../../spec/objects/vectors.json', import.meta.url), 'utf8')) as Vectors;
+const VALID = VECTORS.identifiers.filter((v) => v.valid).map((v) => v.object);
+
+const ruleOf = async (f: () => unknown): Promise<string> => {
+  try {
+    await f();
+  } catch (e) {
+    if (e instanceof TychoError) return e.rule;
+    throw e;
+  }
+  return 'no error';
+};
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+describe('sha256', () => {
+  it('gives the known answers of the empty message, "abc", and a message of two blocks', () => {
+    const ascii = (s: string) => new TextEncoder().encode(s);
+    expect(hex(sha256(ascii('')))).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(hex(sha256(ascii('abc')))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(hex(sha256(ascii('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')))).toBe(
+      '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+    );
+  });
+
+  it('agrees with node:crypto on every length from 0 to 300 bytes', () => {
+    const data = Uint8Array.from({ length: 300 }, (_, i) => (i * 131 + 7) % 256);
+    for (let n = 0; n <= 300; n++) expect(hex(sha256(data.subarray(0, n)))).toBe(createHash('sha256').update(data.subarray(0, n)).digest('hex'));
+  });
+});
+
+describe('identifiers', () => {
+  it.each(VECTORS.identifiers)('$name', (v) => {
+    expect(new TextDecoder().decode(canonicalBytes(v.object))).toBe(v.canonical);
+    expect(hex(sha256(new TextEncoder().encode(v.canonical)))).toBe(v.sha256);
+    expect(identifier(v.object)).toBe(v.identifier);
+  });
+
+  it.each(VECTORS.identifiers)('$name is valid only when its kind and its recipe are frozen', async (v) => {
+    expect(await ruleOf(() => validateObject(v.object))).toEqual(v.valid ? 'no error' : expect.stringMatching(/^object-/));
+  });
+
+  it('do not depend on the blocks outside the recipe', () => {
+    const obj = VALID[1]!;
+    expect(identifier({ kind: obj.kind, recipe: obj.recipe })).toBe(identifier(obj));
+    expect(identifier({ ...obj, parameters: { jacobi: 3 } })).toBe(identifier(obj));
+  });
+
+  it('refuse a value that JSON text cannot hold', async () => {
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: NaN } }))).toBe('object-canonical');
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: undefined } }))).toBe('object-canonical');
+  });
+});
+
+describe('array references', () => {
+  const arrays = VECTORS.arrays.map((v) => ({ data: Float64Array.from(v.values.flat()), shape: v.shape }));
+
+  it.each(VECTORS.arrays.map((v, i) => [v.name, v, i] as const))('%s', (_, v, i) => {
+    expect(arrayReference(arrays[i]!)).toEqual({ sha256: v.sha256, dtype: v.dtype, shape: v.shape });
+  });
+
+  it('resolve from a data container under their SHA-256', async () => {
+    const refs = arrays.map((a) => arrayReference(a));
+    const container = await Container.parse(
+      encodeTyd(refs.map((r, i) => ({ name: r.sha256, dtype: 'float64', shape: r.shape, values: Array.from(arrays[i]!.data) }))),
+    );
+    refs.forEach((r, i) => expect(Array.from(resolveArray(r, container).data)).toEqual(Array.from(arrays[i]!.data)));
+    expect(await ruleOf(() => resolveArray({ ...refs[0]!, shape: [18] }, container))).toBe('object-array');
+    expect(await ruleOf(() => resolveArray({ ...refs[0]!, sha256: '0'.repeat(64) }, container))).toBe('object-array');
+  });
+
+  it('refuse an array whose bytes do not match its SHA-256', async () => {
+    const container = await Container.parse(encodeTyd([{ name: '0'.repeat(64), dtype: 'float64', shape: [3], values: [0, 0, 0] }]));
+    expect(await ruleOf(() => resolveArray({ sha256: '0'.repeat(64), dtype: 'float64', shape: [3] }, container))).toBe('object-array');
+  });
+});
+
+describe('.tyo files', () => {
+  it.each(VECTORS.refused)('refuse $name', async (c) => {
+    expect(await ruleOf(() => read(c.text))).toBe(c.rule);
+    expect(await ruleOf(() => read(new TextEncoder().encode(c.text)))).toBe(c.rule);
+  });
+
+  it('are written and read back', async () => {
+    const blob = write(VALID);
+    expect(JSON.parse(await blob.text()).format).toBe('tycho-objects');
+    expect(await read(blob)).toEqual(VALID);
+  });
+
+  it.each([
+    ['an infinity', Infinity],
+    ['a NaN', NaN],
+    ['undefined', undefined],
+    ['a function', () => 0],
+    ['a nested NaN', [{ a: NaN }]],
+  ])('are not written with %s in the block source', async (_name, value) => {
+    const object = { ...VALID[0]!, source: { x: value } };
+    expect(await ruleOf(() => write([object]))).toBe('object-envelope');
+    expect(await ruleOf(() => encodeLink([object]))).toBe('object-envelope');
+  });
+
+  it('are not written with an object of a kind that is not frozen', async () => {
+    expect(await ruleOf(() => write([VECTORS.identifiers[0]!.object]))).toBe('object-kind');
+  });
+});
+
+describe('links', () => {
+  it.each(VECTORS.links)('decode $name', async (c) => {
+    expect(await decodeLink(c.link)).toEqual(c.objects);
+  });
+
+  it.each(VECTORS.refused_links)('refuse $name', async (c) => {
+    expect(await ruleOf(() => decodeLink(c.link))).toBe(c.rule);
+  });
+
+  it('carry objects there and back', async () => {
+    const link = await encodeLink(VALID);
+    expect(link.startsWith('#tyo=')).toBe(true);
+    expect(await decodeLink(`https://tycho.observer/o/${link}`)).toEqual(VALID);
+  });
+});

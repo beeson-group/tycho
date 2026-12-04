@@ -1,6 +1,6 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { decodeAttr, tokenize, type Attr } from '../editor/tokens.ts';
+import { decodeAttr, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
 import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
@@ -160,6 +160,7 @@ export const singleOf = (...args: Parameters<typeof build>) =>
   });
 
 async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true, mode?: 'dark' | 'light'): Promise<Built> {
+  if (mode) html = withTheme(html, mode);
   const tokens = tokenize(html);
   const missing: string[] = [];
   const external: string[] = [];
@@ -267,19 +268,8 @@ async function build(root: string, html: string, tex: string | null, limit: numb
 
   if (!admit(Buffer.byteLength(html) + BLOCK)) throw new Busy();
   let head = -1;
-  let themed = false;
   for (const t of tokens) {
     if (t.type !== 'start') continue;
-    if (mode && !themed && t.name === 'html') {
-      themed = true;
-      const existing = t.attrs.find((a) => a.name === 'data-theme');
-      if (existing) {
-        if (existing.value !== mode) edits.push({ start: existing.start, end: existing.end, parts: [`data-theme="${mode}"`] });
-      } else {
-        const at = t.selfClosing ? t.end - 2 : t.end - 1;
-        edits.push({ start: at, end: at, parts: [` data-theme="${mode}"`] });
-      }
-    }
     if (head < 0 && t.name !== 'html') head = t.name === 'head' ? t.end : t.start;
     const names = t.name === 'link' && LINKED.test((attr(t.attrs, 'rel') ?? '').trim().split(/\s+/)[0] ?? '') ? ['href'] : (LOADED[t.name] ?? []);
     const style = t.name === 'link' && /(^|\s)stylesheet(\s|$)/i.test(attr(t.attrs, 'rel') ?? '');

@@ -4,11 +4,11 @@ import { pair, renderDeck, type Pairing } from '../render.ts';
 import { mathLookup } from '../math.ts';
 import { coverSentences } from '../overflow.ts';
 import { make, store, stored } from '../ui/dom.ts';
-import { currentMode, Dialog, host, modePicker, type ExportMode } from '../ui/dialog.ts';
+import { currentMode, Dialog, host, modePicker } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
 import { forget, loadRecents, pageOf, recentsOfPage, remember, type Recent } from './recent.ts';
 import { startShow, writeDeck } from '../show.ts';
-import { tokenize } from '../tokens.ts';
+import { withTheme } from '../tokens.ts';
 
 type PickerOptions = { types?: { description: string; accept: Record<string, string[]> }[]; multiple?: boolean; suggestedName?: string };
 type Pickers = {
@@ -235,7 +235,7 @@ export function install(app: App): void {
     onButton: (value) => {
       if (value !== 'export') return;
       try {
-        htmlText = withHtmlMode(render(), htmlMode.get());
+        htmlText = withTheme(render(), htmlMode.get());
       } catch (error) {
         fail(error);
         return;
@@ -696,18 +696,6 @@ export function install(app: App): void {
     if (!app.session && app.state === 'loaded') app.markDirty();
   });
   window.addEventListener('beforeunload', (ev) => { if (app.dirty && !app.session) ev.preventDefault(); });
-}
-
-export function withHtmlMode(html: string, mode: ExportMode): string {
-  const tag = tokenize(html).find((t) => t.type === 'start' && t.name === 'html');
-  if (!tag || tag.type !== 'start') return html;
-  const existing = tag.attrs.find((a) => a.name === 'data-theme');
-  if (existing) {
-    if (existing.value === mode) return html;
-    return `${html.slice(0, existing.start)}data-theme="${mode}"${html.slice(existing.end)}`;
-  }
-  const at = tag.selfClosing ? tag.end - 2 : tag.end - 1;
-  return `${html.slice(0, at)} data-theme="${mode}"${html.slice(at)}`;
 }
 
 export function keepSlide(app: App): void {

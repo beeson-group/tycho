@@ -167,6 +167,14 @@ test('the scripts in the bundle take the TikZ style from styles/ of the talk', a
   assert.equal(STYLE, join(realpathSync(talk), 'styles', 'beeson-tikz.sty'));
 });
 
+test('the scripts in the bundle read the tones of the theme they are in for a deck in a folder without theme/', async (t) => {
+  const { talk } = unpacked(t);
+  mkdirSync(join(talk, 'drafts'));
+  writeFileSync(join(talk, 'drafts', 'deck.html'), '<img data-pdf="plot.pdf" src="plot.png">');
+  const { pdfFigureStatus } = await import(pathToFileURL(join(talk, 'theme/scripts/pdf-figures.mjs')).href);
+  assert.deepEqual(pdfFigureStatus(join(talk, 'drafts', 'deck.html')).map((figure) => figure.state), ['no source']);
+});
+
 const DECK = `<!doctype html>
 <html lang="en" data-theme="dark">
 <head>

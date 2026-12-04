@@ -3,11 +3,6 @@ import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntr
 import { Dialog, Segmented, Toast } from './ui.tsx';
 
 const SERVER_FILES = new Set(['project.json', 'tex.js']);
-const withoutServerFiles = (diff: string) =>
-  diff
-    .split(/^(?=diff --git )/m)
-    .filter((part) => ![...SERVER_FILES].some((file) => part.startsWith(`diff --git a/${file} `)))
-    .join('');
 
 type Props = {
   projectId: string;
@@ -511,7 +506,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     if (next) {
       try {
         const res = await api.gitDiff(projectId);
-        setGitDiffText(withoutServerFiles(res.diff) || 'No working tree changes.');
+        setGitDiffText(res.diff || 'No working tree changes.');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load git diff');
       }

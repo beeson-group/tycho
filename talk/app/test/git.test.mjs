@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
-import { collectCoAuthors, createAppJwt, gitEnv, githubHooks, recordCommitCursor } from '../server/git.ts';
+import { collectCoAuthors, createAppJwt, gitDiff, gitEnv, githubHooks, recordCommitCursor } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 
@@ -284,6 +284,25 @@ test('the environment of git holds no secret of the server', () => {
     if (before === undefined) delete process.env.SLIDES_GITHUB_APP_PRIVATE_KEY;
     else process.env.SLIDES_GITHUB_APP_PRIVATE_KEY = before;
   }
+});
+
+test('the diff of the Git drawer leaves out project.json and tex.js before it is cut to its size limit', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-diff-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q');
+  for (const file of ['index.html', 'project.json', 'tex.js']) writeFileSync(join(dir, file), 'one\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'start');
+  writeFileSync(join(dir, 'tex.js'), 'x'.repeat(300 * 1024));
+  writeFileSync(join(dir, 'project.json'), 'two\n');
+  writeFileSync(join(dir, 'index.html'), 'two\n');
+  mkdirSync(join(dir, 'figures'));
+  writeFileSync(join(dir, 'figures', 'tex.js'), 'kept\n');
+  const { diff, truncated } = await gitDiff(dir);
+  assert.equal(truncated, false);
+  assert.match(diff, /diff --git a\/index\.html /);
+  assert.match(diff, /figures\/tex\.js/);
+  assert.doesNotMatch(diff, /a\/(project\.json|tex\.js) /);
 });
 
 async function gitServer(t, dataDir, extra = {}) {

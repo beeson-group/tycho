@@ -437,12 +437,14 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (route === 'single') {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
+      const asked = query.get('mode');
+      if (asked !== null && asked !== 'dark' && asked !== 'light') return error(400, 'mode must be dark or light');
       dropZip(client);
       const texOut = deriveTex(root, authority.text, managed);
       let built;
       let reserved = 0;
       try {
-        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true));
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true), asked ?? undefined);
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);

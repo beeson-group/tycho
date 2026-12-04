@@ -79,12 +79,12 @@ export async function showFirstFrames(page, recordings) {
     })))`);
 }
 
-export async function recordScenes(browser, deck, boxes) {
+export async function recordScenes(browser, deck, boxes, mode) {
   const recordings = new Map();
   if (!boxes.size) return recordings;
   const page = await browser.newPage();
   try {
-    await page.goto(deckUrl(deck));
+    await page.goto(deckUrl(deck, mode ? `theme=${mode}` : ''));
     await page.waitFor(deckSettled);
     await page.evaluate(FULL_RANGE);
     for (const [id, { width, height, name }] of boxes) {

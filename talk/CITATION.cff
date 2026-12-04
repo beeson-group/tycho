@@ -3,7 +3,7 @@ message: "If you use slides, please cite it as below."
 title: "slides"
 abstract: "An all-in-one tool for building HTML slides, built on reveal.js"
 type: software
-license: MIT
+license: AGPL-3.0-only
 repository-code: "https://github.com/beeson-group/tycho-talk"
 authors:
   - given-names: Claudio

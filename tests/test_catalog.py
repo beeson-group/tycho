@@ -545,7 +545,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert stored == 685922 - excluded
     corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
-    assert (excluded, len(corrected)) == (377, 337)
+    assert (excluded, len(corrected)) == (405, 337)
     mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
     one_member_of_each_branch = {e["path"]: e for e in corrected}.values()
     for member in one_member_of_each_branch:

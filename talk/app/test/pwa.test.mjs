@@ -356,6 +356,10 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   await page.waitFor(`!!${ITEM('CLI tokens…')}`, 5000);
   await page.evaluate(`${ITEM('CLI tokens…')}.click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('CLI tokens')`, 5000);
+  await page.evaluate(`document.querySelector('input[aria-label="Token name"]').focus()`);
+  await page.send('Input.insertText', { text: 'Desk' });
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
+  await page.waitFor(`!!document.querySelector('input[aria-label="New token"]')?.value`, 5000);
 
   const phone = await browser.newPage({ width: 390, height: 844 });
   await phone.goto(`${running.url}/admin`);

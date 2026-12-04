@@ -12,7 +12,7 @@ npm --prefix app run build
 SLIDES_DEV_AUTH=1 SLIDES_ADMIN_LOGINS=you npm --prefix app run dev:server
 ```
 
-Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for a deployment example with caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings, and read `app/server/config.ts` for all optional variables. The tile of a talk on the dashboard shows its first slide, drawn in a warm Chrome tab after each change of the deck.
+Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for a deployment example with caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings, and read `app/server/config.ts` for all optional variables. The tile of a talk on the dashboard shows its first slide, drawn in a warm Chrome tab after each change of a file of the talk.
 
 ## Deployment on macOS
 

@@ -4,13 +4,12 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from '../../scripts/slide-problems.mjs';
-import { deriveTex } from '../../src/edit/tex.ts';
 import { classesOf, tokenize } from '../../src/editor/tokens.ts';
 import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ProjectPool } from './pool.ts';
-import { offline } from './exports.ts';
+import { offline, projectTex } from './exports.ts';
 import { resolveTheme } from './themes.ts';
 
 export type VerifyProblem = {
@@ -324,8 +323,7 @@ export class WarmVerifier {
 
   async thumbnail(root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Promise<Buffer> {
     const html = readFileSync(join(root, 'index.html'), 'utf8');
-    const derived = deriveTex(root, html);
-    const tex = derived.sources && !derived.unread.length ? derived.text : null;
+    const tex = projectTex(root, html);
     const resolved = resolveTheme(this.config, themeVersion);
     await this.acquire();
     let staged: { deck: string; cleanup: () => void } | null = null;
@@ -372,8 +370,7 @@ export class WarmVerifier {
     const slides = source.leaves;
     const totalSlides = slides.length;
     let hashes = slides.map(hashOf);
-    const derived = deriveTex(session.root, html);
-    const tex = derived.sources && !derived.unread.length ? derived.text : null;
+    const tex = projectTex(session.root, html);
     const stamp = `${options.themeVersion}:${inputsStamp(session.root, tex)}:${hashOf(source.frame)}`;
     let known = this.known.get(options.projectId);
     if (known && known.stamp !== stamp) known = undefined;
@@ -524,24 +521,27 @@ export class Thumbs {
   private readonly render: (root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean) => Promise<Buffer>;
   private readonly log: (message: string) => void;
   private readonly busy = new Set<string>();
-  private readonly failed = new Map<string, string>();
+  private readonly retryMs: number;
+  private readonly failed = new Map<string, { stamp: string; at: number }>();
 
-  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}) {
+  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 60_000) {
     this.dir = dir;
     this.render = render;
     this.log = log;
+    this.retryMs = retryMs;
   }
 
   get(projectId: string, root: string, themeVersion: string, mode: 'dark' | 'light', poster = false): Buffer | null {
     const deck = statSync(join(root, 'index.html'), { throwIfNoEntry: false });
     if (!deck) return null;
-    const stamp = `${themeVersion}:${deck.mtimeMs}:${deck.size}`;
+    const stamp = `${themeVersion}:${deck.mtimeMs}:${deck.size}:${inputsStamp(root, null)}`;
     const name = `${basename(projectId)}-${mode}`;
     const file = join(this.dir, `${name}.jpg`);
     try {
       if (readFileSync(`${file}.stamp`, 'utf8') === stamp) return readFileSync(file);
     } catch {}
-    if (!this.busy.has(name) && this.failed.get(name) !== stamp) {
+    const failed = this.failed.get(name);
+    if (!this.busy.has(name) && (failed?.stamp !== stamp || Date.now() - failed.at >= this.retryMs)) {
       this.busy.add(name);
       this.render(root, themeVersion, mode, poster)
         .then((image) => {
@@ -551,7 +551,7 @@ export class Thumbs {
           writeFileSync(`${file}.stamp`, stamp);
         })
         .catch((e) => {
-          this.failed.set(name, stamp);
+          this.failed.set(name, { stamp, at: Date.now() });
           this.log(`the thumbnail of ${projectId} was not drawn: ${(e as Error).message}`);
         })
         .finally(() => this.busy.delete(name));

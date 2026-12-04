@@ -94,6 +94,8 @@ A kind and a recipe have canonical bytes and an identifier also when the kind is
   A boolean, `null`, a NaN, and an infinity are refused, and so is a number whose magnitude is above 2^53 - 1.
   A key or a string is refused when it begins with `=`, or when one of its characters is `"`, `\`, or outside the printable ASCII range from U+0020 to U+007E.
   An escape is thus never written in canonical bytes.
+  In the runtime, an array with a hole or an `undefined` entry is refused, and so is an object that is not a plain object, e.g. a typed array, a `Map`, or a `Date`.
+  In pytycho, an ndarray is refused, hence a state is given as a list in both.
 
 ## The .tyo file
 

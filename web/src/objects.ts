@@ -53,7 +53,8 @@ const SYSTEM_KEYS: Record<string, 'name' | 'integer' | 'positive'> = {
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
 const LARGEST = Number.MAX_SAFE_INTEGER;
 
-const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isObject = (x: unknown): x is Record<string, unknown> =>
+  x !== null && typeof x === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(x) as object | null);
 const isNumber = (x: unknown): x is number => typeof x === 'number';
 const isFinite = (x: unknown): x is number => Number.isFinite(x);
 const isInteger = (x: unknown): x is number => Number.isSafeInteger(x);
@@ -115,7 +116,7 @@ function canonicalNumber(x: number, where: string): string {
 }
 
 function canonical(v: unknown, where: string): string {
-  if (Array.isArray(v)) return `[${v.map((x, i) => canonical(x, `${where}[${i}]`)).join(',')}]`;
+  if (Array.isArray(v)) return `[${Array.from(v, (x, i) => canonical(x, `${where}[${i}]`)).join(',')}]`;
   if (isObject(v)) {
     const keys = Object.keys(v);
     for (const key of keys) canonicalString(key, where);
@@ -163,7 +164,7 @@ function checkReference(ref: unknown, where: string): asserts ref is ArrayRefere
   }
   if (!isDtype(ref.dtype)) fail('object-array', `${where} has dtype ${JSON.stringify(ref.dtype)}, which a data container does not store`);
   const shape = ref.shape;
-  if (!Array.isArray(shape) || shape.length === 0 || !shape.every(isCount)) {
+  if (!Array.isArray(shape) || shape.length === 0 || !Array.from(shape).every(isCount)) {
     fail('object-array', `${where} has shape ${JSON.stringify(shape)}, not a nonempty list of counts`);
   }
 }
@@ -176,7 +177,7 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   if (!isNumber(mu) || !(mu > 0 && mu <= 0.5)) fail('object-recipe', `the mass ratio ${JSON.stringify(mu)} is not a number in (0, 0.5]`);
   const { state, period } = recipe;
   if (kind === 'periodic-orbit') {
-    if (!Array.isArray(state) || state.length !== 6 || !state.every(isNumber)) fail('object-recipe', 'the state is not a list of 6 numbers');
+    if (!Array.isArray(state) || state.length !== 6 || !Array.from(state).every(isNumber)) fail('object-recipe', 'the state is not a list of 6 numbers');
     if (!isNumber(period) || !(period > 0)) fail('object-recipe', `the period ${JSON.stringify(period)} is not a positive number`);
   } else if (kind === 'family') {
     checkReference(state, 'the state');

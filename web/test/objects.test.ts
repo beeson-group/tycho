@@ -78,6 +78,44 @@ describe('identifiers', () => {
     expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: NaN } }))).toBe('object-canonical');
     expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: undefined } }))).toBe('object-canonical');
   });
+
+  it('refuse an array with a hole or an undefined entry', async () => {
+    const orbit = VALID[1]!;
+    const holed = [...(orbit.recipe.state as number[])];
+    delete holed[2];
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: holed } }))).toBe('object-canonical');
+    expect(await ruleOf(() => validateObject({ ...orbit, recipe: { ...orbit.recipe, state: holed } }))).toBe('object-canonical');
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: [1, undefined] } }))).toBe('object-canonical');
+    const family = VALID.find((v) => v.kind === 'family')!;
+    const state = family.recipe.state as Record<string, unknown>;
+    const shape = [1, 1, 6];
+    delete shape[1];
+    expect(await ruleOf(() => validateObject({ ...family, recipe: { ...family.recipe, state: { ...state, shape } } }))).toBe('object-canonical');
+    expect(await ruleOf(() => validateObject({ ...family, samples: { x: { ...state, shape } } }))).toBe('object-array');
+    expect(await ruleOf(() => write([{ ...VALID[0]!, source: { x: holed } }]))).toBe('object-envelope');
+  });
+
+  it.each([
+    ['a typed array', Float64Array.from([1, 2])],
+    ['a Map', new Map()],
+    ['a Date', new Date(0)],
+    ['a Number object', new Number(1)],
+    ['an object with a prototype', Object.create({ a: 1 }) as object],
+  ])('refuse %s, which is not a plain object', async (_name, value) => {
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: value } }))).toBe('object-canonical');
+    expect(await ruleOf(() => write([{ ...VALID[0]!, source: { x: value } }]))).toBe('object-envelope');
+  });
+
+  it('refuse a typed array as the state of a periodic orbit, as pytycho refuses an ndarray', async () => {
+    const orbit = VALID[1]!;
+    const state = Float64Array.from(orbit.recipe.state as number[]);
+    expect(await ruleOf(() => validateObject({ ...orbit, recipe: { ...orbit.recipe, state } }))).toBe('object-canonical');
+  });
+
+  it('accept an object without a prototype', () => {
+    const recipe = Object.assign(Object.create(null) as Record<string, unknown>, VALID[0]!.recipe);
+    expect(identifier({ kind: 'system', recipe })).toBe(identifier(VALID[0]!));
+  });
 });
 
 describe('array references', () => {

@@ -134,3 +134,9 @@ def test_numpy_scalars_are_written_as_json_numbers(tmp_path):
     (back,) = ty.read(tmp_path / "x.tyo")
     assert back["parameters"] == {"jacobi": 3.0, "count": 7}
     assert back["source"] == {"flag": True, "n": 2}
+
+
+def test_an_ndarray_as_the_state_of_a_periodic_orbit_is_refused_as_the_runtime_refuses_a_typed_array():
+    orbit = VALID[1]
+    with pytest.raises(ObjectError, match=r"^object-canonical: "):
+        ty.validate_object({**orbit, "recipe": {**orbit["recipe"], "state": np.array(orbit["recipe"]["state"])}})

@@ -135,6 +135,36 @@
       "canonical": "{\"kind\":\"family\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"state\":{\"dtype\":\"float64\",\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"shape\":[\"=4008000000000000\",\"=4018000000000000\"]}}}",
       "sha256": "17663b0d431362032fc1b461a9f079ab59837bfdbb2f2ae7fd1315a5bee729d0",
       "identifier": "2xk3p3a32dh06by1phgtkw3sndcr6yzx"
+    },
+    {
+      "name": "Earth-Moon L1 northern halo orbit of the design of Fable",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": [
+            0.5967041870754796,
+            2.3663796834060744e-24,
+            0.7878938775227553,
+            -1.920633361912574e-12,
+            0.39625738442298,
+            2.6386733836860685e-12
+          ],
+          "period": 3.028005407697335
+        },
+        "parameters": {
+          "jacobi": 2.21083072983166,
+          "stability": 151.455483460993
+        },
+        "source": {
+          "name": "JPL"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":\"=4008395ae6315e9e\",\"state\":[\"=3fe31833611c03b1\",\"=3b06e2df50220000\",\"=3fe9366d3895b940\",\"=bd80e4e1c0b16ae0\",\"=3fd95c47eeb94af0\",\"=3d8735c3a4d2dfe6\"]}}",
+      "sha256": "50c4f36b40eb4884cab47ecb1693d49be84d38f6cbfce8eb23a6d5dd3f66aea5",
+      "identifier": "a32f6tt0xd489jnmfv5hd4ymkfm4te7p"
     }
   ],
   "arrays": [

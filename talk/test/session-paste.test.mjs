@@ -172,7 +172,7 @@ test('a copy from a deck whose address has session, which no edit command serves
   const a = await openDeck(browser, `${stat.origin}/${A}?${QUERY}&session`, A);
   await a.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'This page is not served by an edit command')`);
   assert.deepEqual(await a.evaluate(DIALOG_SHOWN), {
-    text: 'The deck is edited without a session. Double-click Edit.command (macOS), Edit.cmd (Windows), or Edit.sh (Linux) in the talk folder, or run npm run edit there, and open the address that it prints.',
+    text: 'The deck is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
     buttons: ['OK'],
   });
   await a.evaluate(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'OK').click()`);

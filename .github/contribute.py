@@ -344,8 +344,8 @@ def publish(made: Contribution, number: int, repository: str, base: str, folder:
     try:
         url = _opened(made, number, repository, base, folder, run)
     except subprocess.CalledProcessError as exc:
-        comment(number, repository, run, NOT_OPENED)
         print(exc.stderr, file=sys.stderr)
+        comment(number, repository, run, NOT_OPENED)
         return 1
     if url is None:
         return 1

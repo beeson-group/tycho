@@ -429,6 +429,18 @@ def test_a_branch_that_cannot_be_made_is_said_in_a_comment_on_the_issue(submit, 
     assert "the command failed" in capsys.readouterr().err
 
 
+def test_the_error_of_a_branch_that_cannot_be_made_is_printed_when_the_comment_fails_as_well(submit, capsys):
+    class WithoutComments(Runner):
+        def __call__(self, args, *, input=None, check=True):
+            if args[:3] == ["gh", "issue", "comment"]:
+                raise subprocess.CalledProcessError(1, args, "", "the comment failed")
+            return super().__call__(args, input=input, check=check)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        submit(form(text(orbit("earth-moon-halo"))), runner=WithoutComments(failing=["git", "push"]))
+    assert "the command failed" in capsys.readouterr().err
+
+
 def test_an_opened_pull_request_is_not_said_to_have_failed_when_its_comment_fails(submit):
     runner = Runner(failing=["gh", "issue", "comment"])
     with pytest.raises(subprocess.CalledProcessError):

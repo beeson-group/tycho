@@ -238,9 +238,9 @@ function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void })
     const timer = window.setTimeout(() => {
       setWaiting(false);
       setAttempt((n) => n + 1);
-    }, 3000);
+    }, attempt < 20 ? 3000 : 30000);
     return () => window.clearTimeout(timer);
-  }, [waiting]);
+  }, [waiting, attempt]);
   const mode = useSyncExternalStore(onScheme, () => LIGHT.matches) ? 'light' : 'dark';
   return (
     <button type="button" className={`thumb${p.kind === 'poster' ? ' poster' : ''}${shown ? ' drawn' : ''}`} onClick={onOpen} aria-label={`Open ${p.title}`}>
@@ -251,7 +251,7 @@ function Thumb({ project: p, onOpen }: { project: Project; onOpen: () => void })
         onLoad={() => setShown(true)}
         onError={() => {
           setShown(false);
-          if (attempt < 20) setWaiting(true);
+          setWaiting(true);
         }}
       />
       {!shown && <strong>{p.title}</strong>}

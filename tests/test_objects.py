@@ -116,6 +116,8 @@ def test_canonical_bytes_refuse_a_value_that_json_text_cannot_hold():
         canonical_bytes({"kind": "x", "recipe": {"a": float("nan")}})
     with pytest.raises(ObjectError, match=r"^object-canonical: "):
         canonical_bytes({"kind": "x", "recipe": {1: 2}})
+    with pytest.raises(ObjectError, match=r"^object-canonical: "):
+        canonical_bytes({"kind": "x", "recipe": {"a": 10**5000}})
 
 
 @pytest.mark.parametrize(
@@ -170,3 +172,15 @@ def test_an_array_reference_keeps_an_integer_array_and_does_not_change_the_given
     assert np.signbit(array[0])
     integers = np.array([-1, 0, 3], dtype=np.int32)
     assert ty.array_reference(integers)["sha256"] == hashlib.sha256(integers.astype("<i4").tobytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "block",
+    [{"parameters": {"x": 10**400}}, {"source": {"x": 10**400}}, {"source": {"x": [-(10**5000)]}}, {"system": {"length_km": 10**400}}],
+    ids=["parameter", "source", "source of 5,000 digits", "system"],
+)
+def test_an_integer_beyond_binary64_is_refused_as_the_runtime_refuses_an_infinity(tmp_path, block):
+    obj = {**VALID[0], **block}
+    for write in (ty.validate_object, lambda o: ty.write(tmp_path / "x.tyo", [o]), lambda o: ty.encode_link([o])):
+        with pytest.raises(ObjectError, match=r"^object-envelope: "):
+            write(obj)

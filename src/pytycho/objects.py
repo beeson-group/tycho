@@ -64,7 +64,17 @@ def _is_number(v: Any) -> bool:
 
 
 def _is_finite(v: Any) -> bool:
-    return _is_number(v) and -math.inf < v < math.inf
+    try:
+        return _is_number(v) and math.isfinite(float(v))
+    except OverflowError:
+        return False
+
+
+def _shown(v: Any) -> str:
+    try:
+        return repr(v)
+    except ValueError:
+        return "an integer of more digits than Python converts to text"
 
 
 def _is_integer(v: Any) -> bool:
@@ -85,7 +95,7 @@ def _string(s: str, where: str) -> str:
 
 def _number(v: Any, where: str) -> str:
     if isinstance(v, numbers.Integral) and abs(int(v)) > _LARGEST:
-        _fail("object-canonical", f"{where}: the integer {v} is above 2**53 - 1 in magnitude")
+        _fail("object-canonical", f"{where}: the integer {_shown(v)} is above 2**53 - 1 in magnitude")
     x = float(v)
     if not math.isfinite(x):
         _fail("object-canonical", f"{where}: {x} is not a finite number")
@@ -107,7 +117,7 @@ def _canonical(v: Any, where: str) -> str:
         return f'"{_string(v, where)}"'
     if _is_number(v):
         return f'"{_number(v, where)}"'
-    _fail("object-canonical", f"{where}: {v!r} is not an object, an array, a string, or a number")
+    _fail("object-canonical", f"{where}: {_shown(v)} is not an object, an array, a string, or a number")
 
 
 def canonical_bytes(obj: Mapping[str, Any]) -> bytes:
@@ -180,7 +190,7 @@ def _check_json(v: Any, where: str) -> None:
         for item in v:
             _check_json(item, where)
     elif not (v is None or isinstance(v, (str, bool, np.bool_)) or _is_finite(v)):
-        _fail("object-envelope", f"{where}: {v!r} is not a value that JSON text holds")
+        _fail("object-envelope", f"{where}: {_shown(v)} is not a value that JSON text holds")
 
 
 def _check_blocks(obj: Mapping[str, Any]) -> None:
@@ -192,7 +202,7 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
         if isinstance(v, Mapping):
             _check_reference(v, f"the parameter {name}")
         elif not _is_finite(v):
-            _fail("object-envelope", f"the parameter {name} is {v!r}, not a finite number or an array reference")
+            _fail("object-envelope", f"the parameter {name} is {_shown(v)}, not a finite number or an array reference")
     for name, v in obj.get("samples", {}).items():
         _check_reference(v, f"the sample {name}")
     for name, v in obj.get("system", {}).items():
@@ -202,7 +212,8 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
         ok = isinstance(v, str) if need == "name" else _is_integer(v) if need == "integer" else _is_finite(v) and v > 0
         if not ok:
             _fail(
-                "object-envelope", f"the key {name} of the block system is {v!r}, not a {'string' if need == 'name' else need + ' number'}"
+                "object-envelope",
+                f"the key {name} of the block system is {_shown(v)}, not a {'string' if need == 'name' else need + ' number'}",
             )
 
 
@@ -255,12 +266,8 @@ def _parse(data: bytes) -> list[dict[str, Any]]:
         return x
 
     def integer(text: str) -> int:
-        n = int(text)
-        try:
-            float(n)
-        except OverflowError:
-            _fail("object-json", f"the number {text} is not finite as a binary64")
-        return n
+        finite(text)
+        return int(text)
 
     def constant(name: str) -> Any:
         _fail("object-json", f"{name} is not JSON")

@@ -112,6 +112,7 @@ The numbers of the file are written as JSON numbers.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
+  In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.
 - `object-recipe`. An object is refused when its recipe does not have the keys of its kind, when its model is not `cr3bp/1`, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
 - `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.

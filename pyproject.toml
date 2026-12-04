@@ -93,6 +93,7 @@ extend-select = ["E", "W", "B", "I", "ARG", "C4", "EXE", "ICN", "ISC", "NPY", "P
 ignore = ["PLC0415", "PLR09", "PLR2004"]
 
 [tool.ruff.lint.per-file-ignores]
+".github/**" = ["T20"]
 "tests/**" = ["T20"]
 "examples/**" = ["T20"]
 "site/**" = ["T20"]

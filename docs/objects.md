@@ -223,3 +223,47 @@ ty.show(orbit)
 made = ty.contribute(orbit, "contribution")
 print(made.files, made.link)
 ```
+
+### After the form is submitted
+
+Each issue whose title starts with `Object ` is taken by the workflow `.github/workflows/contribute.yml`, in which `.github/contribute.py` is run.
+The object is read from the field Object.
+When this field is empty, the one `.json` file in the field Files is downloaded from the hosts on which GitHub keeps the attachments of issues.
+An object longer than 1 MiB is refused.
+The checks below are made with the integrator of pytycho.
+
+- The text is a valid `.tyo` text, and its objects do not refer to arrays.
+- The identifier of each object is not the one of an object in `contributions/`.
+- A periodic orbit is not a candidate, as `is_candidate` tells.
+- A periodic orbit is not a point, i.e. the norm of the derivative of its state, times its period, is larger than `SAME_ORBIT_TOLERANCE`.
+  An equilibrium point, and a state with a period near zero, are refused by this check, although neither is a candidate.
+- The Jacobi constant of a periodic orbit, when its parameters give one, differs by at most 1e-9 from the one computed from its state.
+- A periodic orbit is not the same orbit as another one in `contributions/` or in the contribution, i.e. their `distance` is larger than `SAME_ORBIT_TOLERANCE`.
+- The identifier of the first object is not the one of a branch `contribution/<identifier>` of another contribution.
+
+Objects that fail a check are refused, and so are forms without an author, forms whose license box is not ticked, and issues that a bot opened.
+The reason is then written in a comment on the issue, and nothing is opened.
+An object attached as a `.zip`, or one that refers to arrays, is added by hand by a maintainer, as is said in a comment on the issue.
+Systems, and periodic orbits that are not checked within 10 minutes, are verified by hand by a maintainer, as is said in the pull request.
+So is a periodic orbit whose closure is larger than a hundredth of its extent, i.e. of the largest distance of its positions from the initial one.
+The tolerance of `is_candidate` grows with the norm of the monodromy matrix, hence a long unstable arc, a small arc beside a collinear point, or an arc with a close approach to a body may not be a candidate.
+
+Otherwise, the objects are written to `contributions/<identifier>.tyo`, where the identifier is that of the first object.
+The fields Author, Credit, and Method, the login of the author of the issue, the number of the issue, and the license are written to `contributions/<identifier>.credit.json`.
+Both files are committed with the author of the issue as co-author.
+A pull request into the default branch is then opened, and the issue is closed when it is merged.
+Its description shows the link of the objects on the object tool, the figure and the video of the field Files, the result of each check with the closure of each periodic orbit, and the fields Author, Credit, and Method as code.
+At most 10 figures and videos are shown, and the checks and the fields are cut after 2000 characters each when the description would be longer than a pull request holds.
+The link of the pull request is written in a comment on the issue.
+The figure and the video are not committed.
+A maintainer merges the pull request when an author is named and the objects are not in a release of the catalog, which is not searched by the workflow.
+
+The workflows of `pull_request`, e.g. CI, are not started by a pull request that a workflow opens, hence the result of the checks is written into its description.
+CI is started once a maintainer pushes to the branch of the pull request, or closes and reopens it.
+The same checks are then made on every file in `contributions/` by `tests/test_contribute.py`.
+
+The workflow needs the setting "Allow GitHub Actions to create and approve pull requests" of the repository, under Settings, Actions, General.
+Without this setting, the workflow fails with the name of the setting, its branch is deleted, and a comment on the issue says that a maintainer looks into it.
+A branch that could not be deleted is named in this comment.
+The same comment is written when the branch cannot be made or pushed.
+A maintainer who closes the pull request of a contribution without a merge deletes its branch, since the object is refused while the branch is there.

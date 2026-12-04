@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as catalogClient from '../src/catalog.js';
 import * as cr3bp from '../src/cr3bp.js';
+import { identifier } from '../src/objects.js';
 import {
   Branch,
   Catalog,
   Slot,
   branchName,
   curveDistance,
+  librationPoints,
   orbitCurve,
   resample,
   splineCurve,
@@ -16,7 +19,7 @@ import {
   units,
 } from '../../examples/periodic-orbit-catalog/catalog.js';
 
-Object.assign(globalThis, { tycho: cr3bp });
+Object.assign(globalThis, { tycho: { ...cr3bp, ...catalogClient, identifier } });
 
 interface Fixture {
   systems: { id: string; mass_ratio: number; lunit: number; tunit: number; L: number[][] }[];
@@ -392,6 +395,55 @@ describe('a sketch compared with the members', () => {
       const same = curveDistance(north, other, 3);
       expect(same.mean).toBeLessThan(1e-12);
       expect(same.largest).toBeLessThan(1e-12);
+    }
+  });
+});
+
+describe('a catalog over a release', () => {
+  const root = new URL('../../spec/catalog/fixture/', import.meta.url);
+  const fetched: string[] = [];
+  beforeAll(() =>
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      fetched.push(String(input));
+      try {
+        return new Response(new Uint8Array(readFileSync(new URL(String(input)))));
+      } catch {
+        return new Response('', { status: 404 });
+      }
+    }),
+  );
+  afterAll(() => vi.unstubAllGlobals());
+
+  it('names the systems, the families, and the branches of the manifest, and fetches no blob before a branch is loaded', async () => {
+    const made = await Catalog.open(root.href);
+    expect(made.release.name).toBe('2026.12');
+    expect(made.systems.map((s: { id: string; name: string }) => [s.id, s.name])).toEqual([['earth-moon', 'Earth-Moon']]);
+    expect(made.families.map((f: { name: string }) => f.name)).toContain('Halo');
+    expect(made.records.get('earth-moon/halo/L1/S')).toMatchObject({ family: 'halo', libr: 1, branch: 'S', mirror_of: 'earth-moon/halo/L1/N' });
+    expect(() => made.branch('earth-moon/halo/L1/N')).toThrow(/not loaded/);
+    expect(fetched.filter((url) => url.includes('/blob/'))).toEqual([]);
+  });
+
+  it('loads a branch with its Jacobi constants and the counts of its sources, and links each member to its object', async () => {
+    const made = await Catalog.open(root.href);
+    await made.load('earth-moon/halo/L1/S');
+    const slot = new Slot(made, { system: 'earth-moon', family: 'halo', libr: 1, branch: 'S' });
+    const columns = await catalogClient.members('earth-moon/halo/L1/S', { catalog: root.href });
+    expect(slot.branch.count).toBe(columns.count);
+    expect(slot.branch.jacobi).toBe(columns.jacobi);
+    expect(slot.record.jpl + slot.record.added).toBe(columns.count);
+    const address = made.address(slot.record.key, slot.member)!;
+    expect(address).toMatch(/^[0-9a-z]{32}@2026\.12\/earth-moon\/halo\/L1\/S$/);
+    const object = await catalogClient.get(address, { catalog: root.href });
+    expect(identifier(object)).toBe(address.slice(0, 32));
+    expect(object.recipe.state).toEqual(slot.branch.member(slot.member).state);
+  });
+
+  it('puts the libration points where the catalog of JPL puts them', () => {
+    for (const system of fixture.systems) {
+      librationPoints(system.mass_ratio).forEach((point: number[], k: number) =>
+        point.forEach((v, j) => expect(Math.abs(v - system.L[k]![j]!), `L${k + 1}`).toBeLessThan(1e-9)),
+      );
     }
   });
 });

@@ -533,9 +533,7 @@ def test_the_slide_is_framed_without_the_false_warnings_of_matmul_on_apple_silic
 
 def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():
     page = (HERE / "page.js").read_text(encoding="utf-8")
-    slot = re.search(
-        r"new Slot\(catalog, \{\s*system: [^\n]*'([\w-]+)' :[^\n]*\n\s*family: '(\w+)',\s*libr: (\d+),\s*branch: '(\w+)',", page
-    )
+    slot = re.search(r"const first = \{\s*system: [^\n]*'([\w-]+)' :[^\n]*\n\s*family: '(\w+)',\s*libr: (\d+),\s*branch: '(\w+)',", page)
     assert slot is not None
     assert {"system": slot[1], "family": slot[2], "libr": int(slot[3]), "branch": slot[4]} == build.SLIDE
     assert re.search(rf"^const view = \{{.*?^  count: {build.SLIDE_MEMBERS},$", page, re.MULTILINE | re.DOTALL)

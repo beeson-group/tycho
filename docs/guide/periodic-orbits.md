@@ -11,6 +11,8 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | `monodromy` | `monodromy` | The state after one period and the monodromy matrix |
 | `closure` | `closure` | How far the state after one period lies from the initial state |
 | `is_candidate` | `isCandidate` | Whether an orbit is a [candidate](../glossary.md#candidate) |
+| | `stabilityIndex` | The stability index of an orbit, from its monodromy matrix |
+| | `librationPoints` | The five libration points of a mass ratio |
 | `distance` | `distance` | How far apart two periodic orbits are |
 
 ## Propagation
@@ -43,6 +45,13 @@ The closure of an orbit is therefore compared with this norm.
 An orbit is a candidate when its closure exceeds `CLOSURE_TOLERANCE`, which is $10^{-10}$, times this norm.
 An orbit that cannot be propagated over its period, e.g. through a body, is a candidate as well.
 Whether an orbit is a candidate is computed when it is asked for, and never stored.
+
+## Stability index and libration points
+
+The stability index of an orbit is $\frac{1}{2}(|\lambda| + 1/|\lambda|)$, where $\lambda$ is the eigenvalue of the largest magnitude of its monodromy matrix.
+It is 1 when every eigenvalue lies on the unit circle.
+In the runtime, `stabilityIndex` computes it from the matrix that `monodromy` returns.
+`librationPoints` gives the five libration points of a mass ratio as `[x, y, z]`, in the order L1 to L5.
 
 ## Distance
 

@@ -168,6 +168,47 @@ export function curveDistance(a, b, dimension = 2) {
   return { mean: (meanA + meanB) / 2, largest: Math.max(largestA, largestB) };
 }
 
+export const FAMILIES = [
+  ['lyapunov', 'Lyapunov', true],
+  ['halo', 'Halo', false],
+  ['vertical', 'Vertical', false],
+  ['axial', 'Axial', false],
+  ['longp', 'Long period', true],
+  ['short', 'Short period', true],
+  ['butterfly', 'Butterfly', false],
+  ['dragonfly', 'Dragonfly', false],
+  ['dro', 'Distant retrograde', true],
+  ['dpo', 'Distant prograde', true],
+  ['lpo', 'Low prograde', true],
+  ['resonant', 'Resonant', true],
+].map(([id, name, planar]) => ({ id, name, planar }));
+
+const RADII = {
+  'sun-earth': [695700, 6378],
+  'sun-mars': [695700, 3389.5],
+  'earth-moon': [6378.1366, 1737.1],
+  'mars-phobos': [3396.19, 11.267],
+  'jupiter-europa': [71492, 1560.8],
+  'saturn-enceladus': [60268, 252.1],
+  'saturn-titan': [60268, 2574.7],
+};
+
+export function librationPoints(mu) {
+  const collinear = (x) => {
+    for (let k = 0; k < 50; k++) {
+      const r1 = Math.abs(x + mu);
+      const r2 = Math.abs(x - 1 + mu);
+      const f = x - ((1 - mu) * (x + mu)) / r1 ** 3 - (mu * (x - 1 + mu)) / r2 ** 3;
+      const step = f / (1 + (2 * (1 - mu)) / r1 ** 3 + (2 * mu) / r2 ** 3);
+      x -= step;
+      if (Math.abs(step) < 1e-15) break;
+    }
+    return [x, 0, 0];
+  };
+  const hill = Math.cbrt(mu / 3);
+  return [collinear(1 - mu - hill), collinear(1 - mu + hill), collinear(-1 - (5 * mu) / 12), [0.5 - mu, Math.sqrt(3) / 2, 0], [0.5 - mu, -Math.sqrt(3) / 2, 0]];
+}
+
 const BRANCH_NAMES = { N: 'Northern', S: 'Southern', E: 'Eastern', W: 'Western' };
 
 export function branchName(id) {
@@ -176,7 +217,7 @@ export function branchName(id) {
 }
 
 export class Branch {
-  constructor(record, system, state, period, stability, source) {
+  constructor(record, system, state, period, stability, source, jacobi) {
     this.record = record;
     this.key = record.key;
     this.system = system;
@@ -186,7 +227,7 @@ export class Branch {
     this.period = period;
     this.stability = stability;
     this.source = source;
-    this.jacobi = Float64Array.from({ length: this.count }, (_, i) => tycho.jacobi(state, this.mu, 6 * i));
+    this.jacobi = jacobi ?? Float64Array.from({ length: this.count }, (_, i) => tycho.jacobi(state, this.mu, 6 * i));
   }
 
   member(i) {
@@ -312,9 +353,10 @@ export function statesCsv(orbit, unit) {
 }
 
 export class Catalog {
-  constructor(container) {
+  constructor(container, release) {
     const meta = container.header.meta.catalog;
     this.container = container;
+    this.release = release;
     this.meta = meta;
     this.systems = meta.systems;
     this.families = meta.families;
@@ -336,6 +378,81 @@ export class Catalog {
     this.loaded = new Map();
   }
 
+  static async open(catalog, release) {
+    const manifest = await tycho.manifest({ catalog, release });
+    const systems = manifest.systems.map(({ name, identifier, mass_ratio, system }) => {
+      const [radius_primary, radius_secondary] = RADII[name] ?? [0, 0];
+      const { primary, secondary, length_km: lunit, time_s: tunit } = system;
+      const L = librationPoints(mass_ratio);
+      return {
+        id: name,
+        name: `${primary}-${secondary}`,
+        primary,
+        secondary,
+        mass_ratio,
+        lunit,
+        tunit,
+        radius_primary,
+        radius_secondary,
+        L,
+        identifier,
+        system,
+      };
+    });
+    const present = new Set(manifest.branches.map((b) => b.path.split('/')[1]));
+    const known = new Set(FAMILIES.map((f) => f.id));
+    const families = [
+      ...FAMILIES.filter((f) => present.has(f.id)),
+      ...[...present].filter((id) => !known.has(id)).map((id) => ({ id, name: id, planar: false })),
+    ];
+    const branches = manifest.branches.map((b) => ({
+      key: b.path,
+      identifier: b.identifier,
+      count: b.count,
+      limits: { period: b.period, jacobi: b.jacobi, stability: b.stability },
+      mirror_of: b.mirror?.of ?? null,
+    }));
+    const { title, address, retrieved, credit } = manifest.source;
+    const meta = { title, address, retrieved, credit, systems, families, branches };
+    return new Catalog({ header: { meta: { catalog: meta } } }, { name: manifest.release, catalog, sources: manifest.sources });
+  }
+
+  async load(key) {
+    if (this.release === undefined || this.loaded.has(key)) return;
+    const record = this.records.get(key);
+    if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
+    const m = await tycho.members(key, { catalog: this.release.catalog, release: this.release.name });
+    let added = 0;
+    for (const code of m.source) if (m.sources[code] !== 'JPL') added++;
+    record.jpl = m.count - added;
+    record.added = added;
+    this.loaded.set(key, new Branch(record, this.system(record.system), m.state, m.period, m.stability, m.source, m.jacobi));
+  }
+
+  find(want) {
+    let candidates = [...this.records.values()];
+    for (const key of ['system', 'family', 'libr', 'branch']) {
+      const matching = candidates.filter((r) => r[key] === want[key]);
+      if (matching.length > 0) candidates = matching;
+      else if (key === 'system') throw new Error(`the catalog does not have a system ${want.system}`);
+    }
+    return candidates[0];
+  }
+
+  address(key, i) {
+    if (this.release === undefined) return null;
+    const branch = this.branch(key);
+    const system = this.system(branch.record.system);
+    const object = {
+      kind: 'periodic-orbit',
+      recipe: { model: 'cr3bp/1', mass_ratio: system.mass_ratio, state: Array.from(branch.state.subarray(6 * i, 6 * i + 6)), period: branch.period[i] },
+      parameters: { jacobi: branch.jacobi[i], stability: branch.stability[i] },
+      source: { name: this.release.sources[branch.source[i]] },
+      system: { ...system.system },
+    };
+    return `${tycho.identifier(object)}@${this.release.name}/${key}`;
+  }
+
   system(id) {
     const system = this.systems.find((s) => s.id === id);
     if (system === undefined) throw new Error(`the catalog does not have a system ${id}`);
@@ -351,6 +468,7 @@ export class Catalog {
     if (branch !== undefined) return branch;
     const record = this.records.get(key);
     if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
+    if (this.release !== undefined) throw new Error(`the branch ${key} is not loaded yet`);
     const system = this.system(record.system);
     if (record.mirror_of === null) {
       const get = (name) => this.container.array(`${key}/${name}`).data;
@@ -394,14 +512,7 @@ export class Slot {
   }
 
   choose(wish) {
-    const want = { ...(this.record ?? {}), ...wish };
-    let candidates = [...this.catalog.records.values()];
-    for (const key of ['system', 'family', 'libr', 'branch']) {
-      const matching = candidates.filter((r) => r[key] === want[key]);
-      if (matching.length > 0) candidates = matching;
-      else if (key === 'system') throw new Error(`the catalog does not have a system ${want.system}`);
-    }
-    const record = candidates[0];
+    const record = this.catalog.find({ ...(this.record ?? {}), ...wish });
     if (record === this.record) return;
     this.record = record;
     this.ranges = {};

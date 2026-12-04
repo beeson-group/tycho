@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070a">
+<title>Object · TyCHO</title>
+<meta name="description" content="One object of TyCHO, read from its link, drawn, and offered as a download.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="object.css">
+<script src="../tycho.js" defer></script>
+<script src="object.js" type="module"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="mark" href="../">TyCHO</a>
+  <nav aria-label="Elsewhere">
+    <a href="https://pytycho.readthedocs.io/">Docs</a>
+    <a href="https://github.com/beeson-group/tycho">GitHub</a>
+  </nav>
+</header>
+
+<main class="object">
+  <div class="stage" id="stage">
+    <tycho-viewer id="viewer" minimal autoplay noexport theme="dark" hidden></tycho-viewer>
+    <label class="drop" id="drop">
+      <span>Drop a .tyo file here</span>
+      <span class="button">Choose a file</span>
+      <input type="file" id="file" accept=".tyo,application/json">
+    </label>
+  </div>
+
+  <aside class="side">
+    <h1>Object</h1>
+    <div class="pick">
+      <label for="pick">Shown</label>
+      <select id="pick" disabled><option>–</option></select>
+    </div>
+    <dl class="facts">
+      <div class="wide"><dt>Identifier</dt><button type="button" class="small" id="copy-identifier" disabled>Copy</button><dd><code id="identifier">–</code></dd></div>
+      <div><dt>Kind</dt><dd><span id="kind">–</span><span class="candidate" id="candidate" hidden>candidate<button type="button" class="info" id="candidate-info" aria-label="About candidates" data-tip="A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds 1e−10 times the Frobenius norm of its monodromy matrix. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed on this page, and never read from the file."></button></span></dd></div>
+      <div><dt>System</dt><dd id="system">–</dd></div>
+      <div><dt>Mass ratio, μ</dt><dd id="mass-ratio">–</dd></div>
+      <div><dt>Members</dt><dd id="members">–</dd></div>
+      <div><dt>Period, T [TU]</dt><dd id="period">–</dd></div>
+      <div><dt>Jacobi constant, C</dt><dd id="jacobi">–</dd></div>
+      <div><dt>Stability index</dt><dd id="stability">–</dd></div>
+      <div><dt>Source</dt><dd id="source">–</dd></div>
+      <div><dt>Release</dt><dd id="release">–</dd></div>
+      <div><dt>Path</dt><dd id="path">–</dd></div>
+    </dl>
+    <div class="actions">
+      <button type="button" id="download" disabled>Download .tyo</button>
+      <button type="button" id="copy-link" disabled>Copy link</button>
+      <button type="button" id="figure" disabled>Save PNG</button>
+      <button type="button" id="contribute" disabled>Contribute</button>
+    </div>
+    <form class="open" id="open">
+      <label for="address">Identifier, address, or link</label>
+      <div class="row">
+        <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="egn1g3ar…@2026.12/earth-moon/halo/L1/N">
+        <button type="submit">Open</button>
+      </div>
+      <p class="example">Example: <a id="example" href="#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N">an Earth–Moon L1 northern halo orbit</a></p>
+    </form>
+    <p class="status" id="status" role="status"></p>
+  </aside>
+</main>
+
+<div class="tip" id="tip" role="tooltip" hidden></div>
+
+<footer class="foot">
+  <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+</footer>
+</body>
+</html>

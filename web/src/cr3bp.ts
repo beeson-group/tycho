@@ -425,3 +425,75 @@ export function distance(a: PeriodicOrbitLike, b: PeriodicOrbitLike): number {
   const states = Math.min(fromCurve(second.state, first), fromCurve(first.state, second));
   return Math.max(Math.abs(first.period - second.period), states);
 }
+
+function collinear(mu: number, x: number): number {
+  for (let iteration = 0; iteration < 50; iteration++) {
+    const r1 = Math.abs(x + mu);
+    const r2 = Math.abs(x - 1 + mu);
+    const f = x - ((1 - mu) * (x + mu)) / r1 ** 3 - (mu * (x - 1 + mu)) / r2 ** 3;
+    const step = f / (1 + (2 * (1 - mu)) / r1 ** 3 + (2 * mu) / r2 ** 3);
+    x -= step;
+    if (Math.abs(step) < 1e-15) break;
+  }
+  return x;
+}
+
+/**
+ * The five libration points of the CR3BP with the mass ratio `massRatio`, as `[x, y, z]` in the rotating frame, in the order L1 to L5. L1 lies between the
+ * primary and the secondary, L2 beyond the secondary, and L3 beyond the primary. L4 leads the secondary at positive y, and L5 trails it.
+ */
+export function librationPoints(massRatio: number): number[][] {
+  const mu = massRatio;
+  const hill = Math.cbrt(mu / 3);
+  const x = [collinear(mu, 1 - mu - hill), collinear(mu, 1 - mu + hill), collinear(mu, -1 - (5 * mu) / 12)];
+  const h = Math.sqrt(3) / 2;
+  return [
+    [x[0]!, 0, 0],
+    [x[1]!, 0, 0],
+    [x[2]!, 0, 0],
+    [0.5 - mu, h, 0],
+    [0.5 - mu, -h, 0],
+  ];
+}
+
+/**
+ * The stability index of a periodic orbit, i.e. the half of `|lambda| + 1 / |lambda|`, where `lambda` is the eigenvalue of the largest magnitude of its
+ * monodromy matrix. The matrix is given by rows, as {@link monodromy} returns it. The eigenvalues of a monodromy matrix of the CR3BP come in reciprocal
+ * pairs, and one pair is 1 and 1. The sums `lambda + 1 / lambda` of the two other pairs are computed from the traces of the matrix and of its square. The
+ * index is 1 when every eigenvalue lies on the unit circle.
+ */
+export function stabilityIndex(matrix: ArrayLike<number>): number {
+  let trace = 0;
+  let squared = 0;
+  for (let i = 0; i < 6; i++) {
+    trace += matrix[7 * i]!;
+    for (let k = 0; k < 6; k++) squared += matrix[6 * i + k]! * matrix[6 * k + i]!;
+  }
+  const sum = trace - 2;
+  const product = (sum * sum - squared - 2) / 2;
+  const discriminant = sum * sum - 4 * product;
+  const root = Math.sqrt(Math.abs(discriminant));
+  const sums: [number, number][] =
+    discriminant >= 0
+      ? [
+          [(sum + root) / 2, 0],
+          [(sum - root) / 2, 0],
+        ]
+      : [
+          [sum / 2, root / 2],
+          [sum / 2, -root / 2],
+        ];
+  let largest = 1;
+  for (const [re, im] of sums) {
+    const [dRe, dIm] = complexSqrt(re * re - im * im - 4, 2 * re * im);
+    for (const sign of [1, -1]) largest = Math.max(largest, Math.hypot((re + sign * dRe) / 2, (im + sign * dIm) / 2));
+  }
+  return (largest + 1 / largest) / 2;
+}
+
+function complexSqrt(re: number, im: number): [number, number] {
+  const r = Math.hypot(re, im);
+  const a = Math.sqrt(Math.max(0, (r + re) / 2));
+  const b = Math.sqrt(Math.max(0, (r - re) / 2));
+  return [a, im < 0 ? -b : b];
+}

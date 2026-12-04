@@ -11,8 +11,10 @@ export {
   distance,
   isCandidate,
   jacobi,
+  librationPoints,
   monodromy,
   propagate,
+  stabilityIndex,
 } from './cr3bp.js';
 export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
@@ -23,8 +25,8 @@ export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LIN
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';
-export { CATALOG, get, members, query } from './catalog.js';
-export type { CatalogOptions, Members, Query } from './catalog.js';
+export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
+export type { CatalogBranch, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
 export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';

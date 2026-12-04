@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
-import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
+import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
 
 const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
@@ -178,6 +178,12 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     if (id === fileRequest.current) void openFile(path);
     return `Saved ${path}`;
   };
+
+  useEffect(() => {
+    if (!uploadNote || uploadNote.busy || uploadNote.error) return;
+    const timer = window.setTimeout(() => setUploadNote(null), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [uploadNote]);
 
   const uploadFile = async (ev: ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
-const NOTE_MS = 4000;
+export const NOTE_MS = 4000;
 
 function useLatest<T>(value: T) {
   const ref = useRef(value);

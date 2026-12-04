@@ -42,7 +42,7 @@ def test_show_puts_the_objects_in_the_link_of_the_page_or_in_a_file(case, tmp_pa
         assert ty.decode_link(link) == case["objects"]
         assert list(tmp_path.iterdir()) == []
     else:
-        with pytest.warns(UserWarning, match="drop it on the page"):
+        with pytest.warns(UserWarning, match="drop the file on it"):
             link = ty.show(case["objects"], site=case["site"])
         assert link == page
         assert ty.read(tmp_path / f"{ty.identifier(case['objects'][0])}.tyo") == case["objects"]

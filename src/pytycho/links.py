@@ -1,4 +1,4 @@
-"""The page of objects on the site, opened with :func:`show`, and their contribution to the catalog, prepared with :func:`contribute`.
+"""The object tool of the site, opened with :func:`show`, and their contribution to the catalog, prepared with :func:`contribute`.
 
 Both calls are described on the page Showing and contributing objects of the docs.
 """
@@ -47,12 +47,12 @@ def _page(site: str) -> str:
 
 
 def show(objects: Iterable[Mapping[str, Any]], path: str | os.PathLike[str] | None = None, *, site: str = SITE, browse: bool = True) -> str:
-    """The link of the page of ``objects`` on the site, ``<site>o/#tyo=...``, which is opened in the browser unless ``browse`` is false.
+    """The link of ``objects`` on the object tool of the site, ``<site>o/#tyo=...``, opened in the browser unless ``browse`` is false.
 
     The objects are written into the fragment of the link with :func:`encode_link`. A link longer than ``LINK_LIMIT``, i.e. 1,800
     characters, is not built. The objects are then written to the ``.tyo`` file at ``path``, by default ``<identifier>.tyo`` in the
-    current directory, where the identifier is that of the first object. The page ``<site>o/`` is returned and opened without
-    the objects, and a :class:`UserWarning` is issued with the path of the file to drop on this page. The site is
+    current directory, where the identifier is that of the first object. The object tool ``<site>o/`` is returned and opened without
+    the objects, and a :class:`UserWarning` is issued with the path of the file to drop on this tool. The site is
     ``https://tycho.observer/`` unless ``site`` is given.
 
     Raises :class:`~pytycho.ObjectError` on an invalid object, and :class:`ValueError` on an empty list.
@@ -65,7 +65,7 @@ def show(objects: Iterable[Mapping[str, Any]], path: str | os.PathLike[str] | No
         link = _page(site)
         warnings.warn(
             f"the link of the objects would be longer than {LINK_LIMIT} characters, hence they are written to {target}. "
-            f"Open {link} and drop it on the page",
+            f"Open {link} and drop the file on it",
             UserWarning,
             stacklevel=2,
         )
@@ -95,7 +95,7 @@ def contribute(
     file is returned as ``attach``, and a :class:`UserWarning` is issued with its path, to be dragged into the field Files of the
     form. The form is opened in the browser unless ``browse`` is false. The author fills in the other fields and submits it.
 
-    A contribution needs a figure or a video of the objects, which pytycho DOES NOT draw. Open the page of the objects with
+    A contribution needs a figure or a video of the objects, which pytycho DOES NOT draw. Open the objects on the object tool with
     :func:`show`, and save a picture or a video there with the export of the viewer.
     """
     objects = _checked(objects)

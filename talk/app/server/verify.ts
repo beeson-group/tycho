@@ -524,7 +524,7 @@ export class Thumbs {
   private readonly retryMs: number;
   private readonly failed = new Map<string, { stamp: string; at: number }>();
 
-  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 60_000) {
+  constructor(dir: string, render: Thumbs['render'], log: (message: string) => void = () => {}, retryMs = 30_000) {
     this.dir = dir;
     this.render = render;
     this.log = log;

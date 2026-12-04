@@ -11,8 +11,10 @@ export {
   distance,
   isCandidate,
   jacobi,
+  librationPoints,
   monodromy,
   propagate,
+  stabilityIndex,
 } from './cr3bp.js';
 export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';

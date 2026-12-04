@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Fixed
+
+- `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.
+
 ## [0.5.0] - 2026-12-03
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.4.1.

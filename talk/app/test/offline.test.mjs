@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -100,14 +100,14 @@ test('tycho-talk open writes the theme, the brand, and the TikZ style of the pin
   assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'styles')), false);
 });
 
-test('tycho-talk open writes every file that a commit of the project holds, and the Files drawer lists the same files', async () => {
+test('tycho-talk open writes every file that a commit of the project holds but the videos over 10 MiB, and the Files drawer lists the same files', async () => {
   const { project, dir, remote, opened } = await makeProject(true, 'demo');
   const served = srv.pool.projectDir(project.id);
   const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));
   assert.ok(committed.includes('demo/figure-dark.png') && committed.includes('demo/broucke-sample.js'));
   assert.deepEqual((await get(srv.url, cookie, `/api/projects/${project.id}/files`)).files.map((f) => f.path), committed);
   const large = opened.skipped.map((s) => s.path);
-  assert.deepEqual(large, ['demo/clip-dark.mp4', 'demo/clip-light.mp4']);
+  assert.deepEqual(large, committed.filter((rel) => rel.endsWith('.mp4') && statSync(join(REPO_ROOT, rel)).size > 10 * 2 ** 20));
   for (const rel of committed.filter((r) => !large.includes(r))) assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(served, rel))), rel);
 
   const quiet = await syncProjectCommand(dir, env);

@@ -19,7 +19,16 @@ export const listAllProjects = query({
     for (const p of projects) {
       if (p.archived) continue;
       const owner = await ctx.db.get(p.ownerId);
-      out.push({ id: p._id, title: p.title, kind: p.kind, ownerId: p.ownerId, themeVersion: p.themeVersion, createdAt: p.createdAt, updatedAt: p.updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' });
+      const shares = await ctx.db
+        .query('memberships')
+        .withIndex('by_project', (q) => q.eq('projectId', p._id))
+        .collect();
+      const sharedWith = [];
+      for (const m of shares) {
+        const member = m.status === 'accepted' ? await ctx.db.get(m.userId) : null;
+        if (member?.status === 'active') sharedWith.push({ id: member._id, name: member.name, login: member.login });
+      }
+      out.push({ id: p._id, title: p.title, kind: p.kind, ownerId: p.ownerId, themeVersion: p.themeVersion, createdAt: p.createdAt, updatedAt: p.updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '', sharedWith });
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   },
@@ -67,7 +76,8 @@ export const reassignProjectOwner = mutation({
       .query('memberships')
       .withIndex('by_project_user', (q) => q.eq('projectId', args.projectId).eq('userId', args.newOwnerId))
       .first();
-    if (existing) await ctx.db.delete(existing._id);
+    if (existing?.status !== 'accepted') throw new Error('the talk must be shared with its new owner');
+    await ctx.db.delete(existing._id);
     await ctx.db.patch(args.projectId, { ownerId: args.newOwnerId, updatedAt: Date.now() });
     return { ok: true };
   },

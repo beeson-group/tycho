@@ -259,12 +259,12 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   assert.equal(disabledMe.data.user, null);
 
   const ryneMe = await jsonReq(base, '/api/auth/me', { cookie: ryneCookie });
-  const reassign = await jsonReq(base, `/api/admin/projects/${projectId}/reassign`, {
-    method: 'POST',
-    cookie: ryneCookie,
-    body: { newOwnerId: ryneMe.data.user.id },
-  });
-  assert.equal(reassign.status, 200);
+  const toRyne = () => jsonReq(base, `/api/admin/projects/${projectId}/reassign`, { method: 'POST', cookie: ryneCookie, body: { newOwnerId: ryneMe.data.user.id } });
+  const unshared = await toRyne();
+  assert.deepEqual([unshared.status, unshared.data.error], [400, 'the talk must be shared with its new owner']);
+  await shareAccepted(base, claudioCookie, projectId, 'ryne', ryneCookie, 'viewer');
+  assert.equal((await toRyne()).status, 200);
+  assert.equal((await jsonReq(base, `/api/projects/${projectId}`, { cookie: ryneCookie })).data.project.role, 'owner');
   const claudioAfterReassign = await jsonReq(base, `/api/projects/${projectId}`, { cookie: claudioCookie });
   assert.equal(claudioAfterReassign.status, 404);
   assert.ok(claudioId);
@@ -1050,7 +1050,7 @@ test('both stores revoke a missing invite as a no-op, and keep the email and ava
   assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
 });
 
-const ADMIN_LIST_KEYS = ['createdAt', 'id', 'kind', 'ownerId', 'ownerLogin', 'ownerName', 'themeVersion', 'title', 'updatedAt'];
+const ADMIN_LIST_KEYS = ['createdAt', 'id', 'kind', 'ownerId', 'ownerLogin', 'ownerName', 'sharedWith', 'themeVersion', 'title', 'updatedAt'];
 
 test('in both stores an admin reaches a talk only as its owner or through a share, and lists every talk without a way to read it', async () => {
   const files = new FileStore();
@@ -1074,11 +1074,14 @@ test('in both stores an admin reaches a talk only as its owner or through a shar
   assert.deepEqual((await files.listDashboard('a')).projects, []);
   const [listed] = await files.listAllProjects('a');
   assert.deepEqual(Object.keys(listed).sort(), ADMIN_LIST_KEYS);
-  assert.deepEqual([listed.title, listed.ownerLogin], ['Orbits', 'claudio']);
+  assert.deepEqual([listed.title, listed.ownerLogin, listed.sharedWith], ['Orbits', 'claudio', []]);
+  await assert.rejects(files.reassignProjectOwner('a', talk.id, admin.id), /the talk must be shared with its new owner/);
 
   await files.shareProject('c', talk.id, 'ryne', 'viewer');
+  await assert.rejects(files.reassignProjectOwner('a', talk.id, admin.id), /the talk must be shared with its new owner/);
   await files.respondInvite('a', talk.id, 'accept');
   assert.equal((await files.getAccess('a', talk.id)).role, 'viewer');
+  assert.deepEqual((await files.listAllProjects('a'))[0].sharedWith, [{ id: admin.id, name: 'ryne', login: 'ryne' }]);
   await assert.rejects(files.updateProject('a', talk.id, { title: 'Taken' }), /editor permission required/);
   await files.reassignProjectOwner('a', talk.id, admin.id);
   assert.equal((await files.getAccess('a', talk.id)).role, 'owner');
@@ -1107,8 +1110,18 @@ test('in both stores an admin reaches a talk only as its owner or through a shar
   assert.deepEqual((await listDashboard._handler(ctx, { tokenHash: 'a' })).projects, []);
   const [row] = await listAllProjects._handler(ctx, { tokenHash: 'a' });
   assert.deepEqual(Object.keys(row).sort(), ADMIN_LIST_KEYS);
-  assert.deepEqual([row.title, row.ownerLogin], ['Orbits', 'claudio']);
+  assert.deepEqual([row.title, row.ownerLogin, row.sharedWith], ['Orbits', 'claudio', []]);
+  await assert.rejects(reassignProjectOwner._handler(ctx, { tokenHash: 'a', projectId: 'projects1', newOwnerId: 'users1' }), /the talk must be shared with its new owner/);
 
+  const share = { _id: 'memberships1', projectId: 'projects1', userId: 'users1', role: 'viewer', status: 'pending' };
+  (await db.query('memberships').collect()).push(share);
+  await assert.rejects(reassignProjectOwner._handler(ctx, { tokenHash: 'a', projectId: 'projects1', newOwnerId: 'users1' }), /the talk must be shared with its new owner/);
+  share.status = 'accepted';
+  assert.deepEqual((await listAllProjects._handler(ctx, { tokenHash: 'a' }))[0].sharedWith, [{ id: 'users1', name: 'Ryne', login: 'ryne' }]);
+  db.delete = async (id) => {
+    const rows = await db.query('memberships').collect();
+    rows.splice(rows.findIndex((r) => r._id === id), 1);
+  };
   await reassignProjectOwner._handler(ctx, { tokenHash: 'a', projectId: 'projects1', newOwnerId: 'users1' });
   assert.equal((await getAccess._handler(ctx, asAdmin)).role, 'owner');
 });

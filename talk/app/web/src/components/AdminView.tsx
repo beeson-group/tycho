@@ -79,8 +79,6 @@ export function AdminView({ user, onGo, onLogout }: Props) {
     }
   };
 
-  const activeUsers = users.filter((u) => u.status === 'active');
-
   return (
     <Shell user={user} section="admin" onGo={onGo} onLogout={onLogout}>
       <section>
@@ -100,13 +98,17 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                 <tr key={p.id}>
                   <td>{p.title}</td>
                   <td>
-                    <select className="field" value={p.ownerId} onChange={(e) => void reassign(p.id, e.target.value)} aria-label={`Owner of ${p.title}`}>
-                      {activeUsers.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name} (@{u.login})
-                        </option>
-                      ))}
-                    </select>
+                    {p.sharedWith.length ? (
+                      <select className="field" value={p.ownerId} onChange={(e) => void reassign(p.id, e.target.value)} aria-label={`Owner of ${p.title}`}>
+                        {[{ id: p.ownerId, name: p.ownerName, login: p.ownerLogin }, ...p.sharedWith].map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} (@{u.login})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      `${p.ownerName} (@${p.ownerLogin})`
+                    )}
                   </td>
                   <td className="mono" data-label="Theme">{p.themeVersion}</td>
                   <td data-label="Updated">{ago(p.updatedAt)}</td>

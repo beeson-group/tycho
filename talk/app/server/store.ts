@@ -38,7 +38,11 @@ export type ProjectRecord = {
   updatedAt: number;
 };
 
-export type ListedProject = Pick<ProjectRecord, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'createdAt' | 'updatedAt'> & { ownerName: string; ownerLogin: string };
+export type ListedProject = Pick<ProjectRecord, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'createdAt' | 'updatedAt'> & {
+  ownerName: string;
+  ownerLogin: string;
+  sharedWith: { id: string; name: string; login: string }[];
+};
 
 export type ShownProject = Pick<ProjectRecord, 'id' | 'slug' | 'title' | 'kind' | 'themeVersion' | 'showLinkEnabled'>;
 
@@ -191,6 +195,7 @@ const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, tit
 
 const CLI_TOUCH_MS = 60_000;
 
+const UNSHARED_OWNER = 'the talk must be shared with its new owner';
 export const AMBIGUOUS_LOGIN = 'several active accounts use this login, an admin has to disable the stale ones first';
 
 function clean<T>(raw: unknown): T {
@@ -271,6 +276,10 @@ export class FileStore implements AppStore {
     const user = this.activeUser(tokenHash);
     if (user.role !== 'admin') throw new Error('admin permission required');
     return user;
+  }
+
+  private sharedWith(projectId: string, userId: string): boolean {
+    return this.state.memberships.some((m) => m.projectId === projectId && m.userId === userId && m.status === 'accepted');
   }
 
   private roleOf(user: UserRecord, projectId: string): Exclude<Role, 'show'> | null {
@@ -614,7 +623,10 @@ export class FileStore implements AppStore {
       .filter((p) => !p.archived)
       .map(({ id, title, kind, ownerId, themeVersion, createdAt, updatedAt }) => {
         const owner = this.state.users.find((u) => u.id === ownerId);
-        return { id, title, kind, ownerId, themeVersion, createdAt, updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '' };
+        const sharedWith = this.state.users
+          .filter((u) => u.status === 'active' && this.sharedWith(id, u.id))
+          .map((u) => ({ id: u.id, name: u.name, login: u.login }));
+        return { id, title, kind, ownerId, themeVersion, createdAt, updatedAt, ownerName: owner?.name ?? 'Unknown', ownerLogin: owner?.login ?? '', sharedWith };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
@@ -639,6 +651,7 @@ export class FileStore implements AppStore {
     if (!target) throw new Error('new owner must be active');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
+    if (!this.sharedWith(projectId, newOwnerId)) throw new Error(UNSHARED_OWNER);
     this.state.memberships = this.state.memberships.filter((m) => !(m.projectId === projectId && m.userId === newOwnerId));
     project.ownerId = newOwnerId;
     project.updatedAt = Date.now();

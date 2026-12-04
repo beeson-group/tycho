@@ -27,7 +27,12 @@ export type Project = {
   role: ProjectRole;
 };
 
-export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & { createdAt: number; ownerName: string; ownerLogin: string };
+export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 'themeVersion' | 'updatedAt'> & {
+  createdAt: number;
+  ownerName: string;
+  ownerLogin: string;
+  sharedWith: { id: string; name: string; login: string }[];
+};
 
 export type PendingInvite = {
   projectId: string;

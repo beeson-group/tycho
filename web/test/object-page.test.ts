@@ -213,6 +213,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
 
   it.each([
     ['#tyo=not-a-link', 'The link could not be read'],
+    ['#tyo=eNqrVkrLL8pNLFGyUiqpTM7I181PykpNLilW0lEqSy0qzszPA8oY6hkA-TAZq-jYWgAP5BJR', 'No object is in the link.'],
     ['#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', 'is not in the catalog'],
     ['#earth-moon/halo/L9/N', 'is neither a system nor a family of the catalog'],
   ])(

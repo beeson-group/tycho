@@ -545,6 +545,11 @@ async function membersOf(shown) {
 
 async function show(found, what) {
   const load = ++page.loads;
+  if (found.length === 0) {
+    clear();
+    say(`No object is in ${what}.`);
+    return;
+  }
   page.shown = found.map((f) => ({
     identifier: tycho.identifier(f.object),
     ...f,

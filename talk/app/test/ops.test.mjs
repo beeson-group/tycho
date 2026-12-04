@@ -62,32 +62,32 @@ const trackedIn = (bare) => execFileSync('git', ['--git-dir', bare, 'ls-tree', '
 test('renderLaunchAgents runs node with argv and an env file, and gives all three jobs the same data folder', () => {
   const plists = renderLaunchAgents({
     repoRoot: '/srv/slides',
-    dataDir: '/srv/slides-data',
+    dataDir: '/srv/tycho-talk-data',
     envFile: '/srv/config/server.env',
     nodeBin: '/opt/homebrew/bin/node',
     convexBin: '/opt/homebrew/bin/convex-local-backend',
     logDir: '/srv/logs',
   });
-  assert.deepEqual(Object.keys(plists).sort(), ['org.beeson.slides-backup.plist', 'org.beeson.slides-convex.plist', 'org.beeson.slides-server.plist']);
+  assert.deepEqual(Object.keys(plists).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-convex.plist', 'org.beeson.tycho-talk-server.plist']);
   const args = (xml) => [...xml.split('<key>ProgramArguments</key>')[1].split('</array>')[0].matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
-  assert.deepEqual(args(plists['org.beeson.slides-server.plist']), ['/opt/homebrew/bin/node', '--experimental-strip-types', '--env-file=/srv/config/server.env', '/srv/slides/app/server/main.ts']);
-  assert.deepEqual(args(plists['org.beeson.slides-backup.plist']), ['/opt/homebrew/bin/node', '--env-file=/srv/config/server.env', '/srv/slides/app/ops/backup.mjs']);
-  assert.equal(args(plists['org.beeson.slides-convex.plist'])[0], '/opt/homebrew/bin/convex-local-backend');
-  assert.match(plists['org.beeson.slides-backup.plist'], /<key>Hour<\/key>\s*<integer>3<\/integer>/);
+  assert.deepEqual(args(plists['org.beeson.tycho-talk-server.plist']), ['/opt/homebrew/bin/node', '--experimental-strip-types', '--env-file=/srv/config/server.env', '/srv/slides/app/server/main.ts']);
+  assert.deepEqual(args(plists['org.beeson.tycho-talk-backup.plist']), ['/opt/homebrew/bin/node', '--env-file=/srv/config/server.env', '/srv/slides/app/ops/backup.mjs']);
+  assert.equal(args(plists['org.beeson.tycho-talk-convex.plist'])[0], '/opt/homebrew/bin/convex-local-backend');
+  assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>Hour<\/key>\s*<integer>3<\/integer>/);
   for (const xml of Object.values(plists)) {
     assert.doesNotMatch(xml, /\/bin\/sh/);
-    assert.match(xml, /<key>EnvironmentVariables<\/key>\s*<dict>\s*<key>SLIDES_DATA_DIR<\/key>\s*<string>\/srv\/slides-data<\/string>/);
+    assert.match(xml, /<key>EnvironmentVariables<\/key>\s*<dict>\s*<key>TYCHO_TALK_DATA_DIR<\/key>\s*<string>\/srv\/tycho-talk-data<\/string>/);
     assert.doesNotMatch(xml, /lab-host\.example\.ts\.net/);
   }
-  assert.match(plists['org.beeson.slides-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
+  assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
 });
 
 test('the data folder of the LaunchAgents wins over the one in the env file', (t) => {
   const root = scratch(t, 'envfile');
   const envFile = join(root, 'server.env');
-  writeFileSync(envFile, 'SLIDES_DATA_DIR=/from/the/file\nSLIDES_PUBLIC_URL=https://lab-host.example.ts.net:8443\n');
-  const out = execFileSync(process.execPath, [`--env-file=${envFile}`, '-e', 'console.log(process.env.SLIDES_DATA_DIR, process.env.SLIDES_PUBLIC_URL)'], {
-    env: { ...process.env, SLIDES_DATA_DIR: '/from/the/plist' },
+  writeFileSync(envFile, 'TYCHO_TALK_DATA_DIR=/from/the/file\nTYCHO_TALK_PUBLIC_URL=https://lab-host.example.ts.net:8443\n');
+  const out = execFileSync(process.execPath, [`--env-file=${envFile}`, '-e', 'console.log(process.env.TYCHO_TALK_DATA_DIR, process.env.TYCHO_TALK_PUBLIC_URL)'], {
+    env: { ...process.env, TYCHO_TALK_DATA_DIR: '/from/the/plist' },
     encoding: 'utf8',
   });
   assert.equal(out.trim(), '/from/the/plist https://lab-host.example.ts.net:8443');
@@ -95,13 +95,13 @@ test('the data folder of the LaunchAgents wins over the one in the env file', (t
 
 test('a backup refuses an unset, blank, or missing data folder', (t) => {
   const root = scratch(t, 'nodata');
-  assert.throws(() => runBackup({ env: {} }), /SLIDES_DATA_DIR is not set/);
-  assert.throws(() => runBackup({ env: { SLIDES_DATA_DIR: '   ' } }), /SLIDES_DATA_DIR is not set/);
-  assert.throws(() => runBackup({ dataDir: '', env: {} }), /SLIDES_DATA_DIR is not set/);
+  assert.throws(() => runBackup({ env: {} }), /TYCHO_TALK_DATA_DIR is not set/);
+  assert.throws(() => runBackup({ env: { TYCHO_TALK_DATA_DIR: '   ' } }), /TYCHO_TALK_DATA_DIR is not set/);
+  assert.throws(() => runBackup({ dataDir: '', env: {} }), /TYCHO_TALK_DATA_DIR is not set/);
   assert.throws(() => runBackup({ dataDir: join(root, 'missing'), env: {} }), /does not exist/);
-  const res = spawnSync(process.execPath, [BACKUP_CLI, '--dry-run'], { env: { ...process.env, SLIDES_DATA_DIR: '' }, encoding: 'utf8', cwd: root });
+  const res = spawnSync(process.execPath, [BACKUP_CLI, '--dry-run'], { env: { ...process.env, TYCHO_TALK_DATA_DIR: '' }, encoding: 'utf8', cwd: root });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /SLIDES_DATA_DIR is not set/);
+  assert.match(res.stderr, /TYCHO_TALK_DATA_DIR is not set/);
 });
 
 test('runBackup snapshots metadata and session history to git while skipping large videos and exports', (t) => {
@@ -124,16 +124,16 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   assert.doesNotMatch(tracked, /out\.pdf/);
 });
 
-test('the stage folder is read from SLIDES_BACKUP_STAGE_DIR', (t) => {
+test('the stage folder is read from TYCHO_TALK_BACKUP_STAGE_DIR', (t) => {
   const root = scratch(t, 'stage');
   const dataDir = dataFolder(root);
   const bare = bareRemote(root);
   const stageDir = join(root, 'from-env');
   const bin = join(root, 'bin');
-  fakeBin(bin, 'git', `case "$*" in *commit*) ls -d "${stageDir}"/slides-backup-git-* > "${join(root, 'seen')}";; esac\nexec "${execFileSync('which', ['git'], { encoding: 'utf8' }).trim()}" "$@"`);
-  const res = runBackup({ dataDir, gitRemote: bare, env: { ...withFakes(bin), SLIDES_BACKUP_STAGE_DIR: stageDir } });
+  fakeBin(bin, 'git', `case "$*" in *commit*) ls -d "${stageDir}"/tycho-talk-backup-git-* > "${join(root, 'seen')}";; esac\nexec "${execFileSync('which', ['git'], { encoding: 'utf8' }).trim()}" "$@"`);
+  const res = runBackup({ dataDir, gitRemote: bare, env: { ...withFakes(bin), TYCHO_TALK_BACKUP_STAGE_DIR: stageDir } });
   assert.equal(res.metadataGit, 'pushed');
-  assert.match(readFileSync(join(root, 'seen'), 'utf8'), /from-env\/slides-backup-git-/);
+  assert.match(readFileSync(join(root, 'seen'), 'utf8'), /from-env\/tycho-talk-backup-git-/);
 });
 
 test('a sqlite3 failure records an error and never commits a copy of the live database', (t) => {
@@ -201,7 +201,7 @@ test('failed restic and rsync runs are recorded, git still runs, and the command
   assert.match(trackedIn(bare), /store\.json/);
 
   const cli = spawnSync(process.execPath, [BACKUP_CLI], {
-    env: { ...env, SLIDES_DATA_DIR: dataDir, SLIDES_BACKUP_SSH_TARGET: 'backup@lab-host.example.ts.net:slides', SLIDES_RESTIC_REPOSITORY: '', SLIDES_BACKUP_GITHUB_REPO: '' },
+    env: { ...env, TYCHO_TALK_DATA_DIR: dataDir, TYCHO_TALK_BACKUP_SSH_TARGET: 'backup@lab-host.example.ts.net:slides', TYCHO_TALK_RESTIC_REPOSITORY: '', TYCHO_TALK_BACKUP_GITHUB_REPO: '' },
     encoding: 'utf8',
   });
   assert.equal(cli.status, 1);

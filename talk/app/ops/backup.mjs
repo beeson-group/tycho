@@ -113,7 +113,7 @@ export function stageMetadataSnapshot(dataDir, destDir, env = process.env, dbSna
 }
 
 export function dataDirOf(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) throw new Error('SLIDES_DATA_DIR is not set');
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('TYCHO_TALK_DATA_DIR is not set');
   const dataDir = resolve(raw);
   if (!existsSync(dataDir) || !statSync(dataDir).isDirectory()) throw new Error(`the data directory does not exist: ${dataDir}`);
   return realpathSync(dataDir);
@@ -141,12 +141,12 @@ export function mirrorArgs(dataDir, maxBytes = MIRROR_MAX_BYTES) {
 
 export function runBackup(options = {}) {
   const env = options.env ?? process.env;
-  const dataDir = dataDirOf(options.dataDir ?? env.SLIDES_DATA_DIR);
-  const sshTarget = options.sshTarget ?? env.SLIDES_BACKUP_SSH_TARGET ?? '';
-  const resticRepo = options.resticRepo ?? env.SLIDES_RESTIC_REPOSITORY ?? '';
-  const gitRemote = options.gitRemote ?? env.SLIDES_BACKUP_GITHUB_REPO ?? '';
-  const stageBase = resolve(options.stageDir || env.SLIDES_BACKUP_STAGE_DIR || tmpdir());
-  const maxBytes = Number(options.maxBytes ?? env.SLIDES_UPLOAD_MAX_BYTES) || MIRROR_MAX_BYTES;
+  const dataDir = dataDirOf(options.dataDir ?? env.TYCHO_TALK_DATA_DIR);
+  const sshTarget = options.sshTarget ?? env.TYCHO_TALK_BACKUP_SSH_TARGET ?? '';
+  const resticRepo = options.resticRepo ?? env.TYCHO_TALK_RESTIC_REPOSITORY ?? '';
+  const gitRemote = options.gitRemote ?? env.TYCHO_TALK_BACKUP_GITHUB_REPO ?? '';
+  const stageBase = resolve(options.stageDir || env.TYCHO_TALK_BACKUP_STAGE_DIR || tmpdir());
+  const maxBytes = Number(options.maxBytes ?? env.TYCHO_TALK_UPLOAD_MAX_BYTES) || MIRROR_MAX_BYTES;
   const dryRun = options.dryRun === true;
   const summary = { restic: 'skipped', rsync: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, sqliteFailed: false, errors: [] };
   const args = mirrorArgs(dataDir, maxBytes);
@@ -195,16 +195,16 @@ export function runBackup(options = {}) {
 
   if (gitRemote) {
     mkdirSync(stageBase, { recursive: true });
-    const stage = mkdtempSync(join(stageBase, 'slides-backup-git-'));
+    const stage = mkdtempSync(join(stageBase, 'tycho-talk-backup-git-'));
     try {
       const remoteUrl = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(gitRemote) ? `https://github.com/${gitRemote}.git` : gitRemote;
       const gitEnv = {
         ...env,
         GIT_TERMINAL_PROMPT: '0',
-        GIT_AUTHOR_NAME: 'Slides Backup',
-        GIT_AUTHOR_EMAIL: 'slides-backup@users.noreply.github.com',
-        GIT_COMMITTER_NAME: 'Slides Backup',
-        GIT_COMMITTER_EMAIL: 'slides-backup@users.noreply.github.com',
+        GIT_AUTHOR_NAME: 'Tycho Talk Backup',
+        GIT_AUTHOR_EMAIL: 'tycho-talk-backup@users.noreply.github.com',
+        GIT_COMMITTER_NAME: 'Tycho Talk Backup',
+        GIT_COMMITTER_EMAIL: 'tycho-talk-backup@users.noreply.github.com',
       };
       const git = (...a) => execFileSync('git', ['-C', stage, ...a], { env: gitEnv, encoding: 'utf8', stdio: 'pipe' });
       if (!dryRun) {

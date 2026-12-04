@@ -32,7 +32,7 @@ before(async () => {
   const res = await send(srv.url, '', '/api/auth/dev-login', { login: 'cv', name: 'Claudio Vestini' });
   cookie = res.headers.get('set-cookie').split(';')[0];
   const { token } = await (await send(srv.url, cookie, '/api/auth/cli-tokens', { name: 'Laptop' })).json();
-  env = { ...process.env, SLIDES_CLI_CONFIG: join(root, 'credentials.json'), SLIDES_CLI_TOKEN: '' };
+  env = { ...process.env, TYCHO_TALK_CLI_CONFIG: join(root, 'credentials.json'), TYCHO_TALK_CLI_TOKEN: '' };
   await loginCommand({ serverUrl: srv.url, token }, env);
 });
 
@@ -273,8 +273,8 @@ test('without a terminal, the sync of a linked project waits for --branch, a pro
     assert.equal(clean.status, 0, clean.stderr);
   }
   const unreachable = 'http://127.0.0.1:9';
-  const saved = JSON.parse(readFileSync(env.SLIDES_CLI_CONFIG, 'utf8'));
-  writeFileSync(env.SLIDES_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
+  const saved = JSON.parse(readFileSync(env.TYCHO_TALK_CLI_CONFIG, 'utf8'));
+  writeFileSync(env.TYCHO_TALK_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
   const state = join(unlinked.dir, '.slides-sync', 'state.json');
   writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), serverUrl: unreachable }));
   const offline = await sync(unlinked.dir);

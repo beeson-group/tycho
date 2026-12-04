@@ -65,7 +65,7 @@ async function startLab(root) {
   const linked = await write(srv.url, alice.cookie, `/api/projects/${project.id}/show-link`, { enabled: true });
   assert.equal(linked.status, 200);
   const { showLinkToken } = await linked.json();
-  const env = { ...process.env, SLIDES_CLI_CONFIG: join(root, 'credentials.json'), SLIDES_CLI_TOKEN: '' };
+  const env = { ...process.env, TYCHO_TALK_CLI_CONFIG: join(root, 'credentials.json'), TYCHO_TALK_CLI_TOKEN: '' };
   const session = await srv.pool.get(project.id, project.slug, project.themeVersion);
   return { srv, alice, token, project, showLinkToken, env, session };
 }
@@ -119,7 +119,7 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
   const localDir = join(root, 'local-talk');
   const logged = await loginCommand({ serverUrl: srv.url, token }, env);
   assert.equal(logged.user.login, 'alice');
-  assert.equal(statSync(env.SLIDES_CLI_CONFIG).mode & 0o777, 0o600);
+  assert.equal(statSync(env.TYCHO_TALK_CLI_CONFIG).mode & 0o777, 0o600);
   assert.equal((await listProjectsCommand(env)).length, 1);
 
   const busy = join(root, 'busy');
@@ -305,7 +305,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   mkdirSync(join(dir, '.agents'));
   writeFileSync(
     join(dir, '.agents', 'hooks.json'),
-    JSON.stringify({ sound: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] }, 'beeson-slides': { enabled: false, timeoutMs: 5000, Stop: [{ type: 'command', command: 'say mine' }] } }),
+    JSON.stringify({ sound: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] }, 'tycho-talk': { enabled: false, timeoutMs: 5000, Stop: [{ type: 'command', command: 'say mine' }] } }),
   );
   const cli = '/opt/beeson/app/cli/slides.mjs';
   writeHarnessHooks(dir, cli);
@@ -332,7 +332,7 @@ test('the hooks are merged into the files of each harness, keep the settings of 
   }
   const agy = JSON.parse(readFileSync(join(dir, '.agents', 'hooks.json'), 'utf8'));
   assert.deepEqual(agy.sound, { enabled: true, Stop: [{ type: 'command', command: 'say done' }] });
-  const group = agy['beeson-slides'];
+  const group = agy['tycho-talk'];
   assert.equal(group.enabled, false);
   assert.equal(group.timeoutMs, 5000);
   assert.equal(group.PreToolUse.length, 1);
@@ -760,7 +760,7 @@ test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI pres
   const origin = `http://127.0.0.1:${fake.address().port}`;
   const credFile = join(root, 'race-creds.json');
   writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
-  const raceEnv = { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' };
+  const raceEnv = { ...process.env, TYCHO_TALK_CLI_CONFIG: credFile, TYCHO_TALK_CLI_TOKEN: '' };
   mkdirSync(join(work, '.slides-sync'), { recursive: true });
   writeFileSync(join(work, 'preamble.tex'), v1Body);
   writeFileSync(
@@ -803,7 +803,7 @@ test('open refuses an unsafe project slug when no folder is named', async (t) =>
   const origin = `http://127.0.0.1:${fake.address().port}`;
   const credFile = join(root, 'slug-creds.json');
   writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
-  await assert.rejects(openProjectCommand('p-bad', null, { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' }, { server: origin }), /unsafe project slug/);
+  await assert.rejects(openProjectCommand('p-bad', null, { ...process.env, TYCHO_TALK_CLI_CONFIG: credFile, TYCHO_TALK_CLI_TOKEN: '' }, { server: origin }), /unsafe project slug/);
 });
 
 test('verifier tracks parent vertical stack attributes, stops at .slides, and includes root tex.js in inputsStamp', () => {
@@ -883,7 +883,7 @@ test('a file replaced while the CLI records an upload or a 409 is never cached w
   const origin = `http://127.0.0.1:${fake.address().port}`;
   const credFile = join(root, 'replace-creds.json');
   writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
-  const replaceEnv = { ...process.env, SLIDES_CLI_CONFIG: credFile, SLIDES_CLI_TOKEN: '' };
+  const replaceEnv = { ...process.env, TYCHO_TALK_CLI_CONFIG: credFile, TYCHO_TALK_CLI_TOKEN: '' };
   const startFrom = (local) => {
     mkdirSync(join(work, '.slides-sync'), { recursive: true });
     writeFileSync(file, v1Body);

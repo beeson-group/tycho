@@ -188,9 +188,9 @@ function savedSha(answer) {
 }
 
 export function configPath(env = process.env) {
-  if (env.SLIDES_CLI_CONFIG) return resolve(env.SLIDES_CLI_CONFIG);
-  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'beeson-slides', 'credentials.json');
-  return join(homedir(), '.config', 'beeson-slides', 'credentials.json');
+  if (env.TYCHO_TALK_CLI_CONFIG) return resolve(env.TYCHO_TALK_CLI_CONFIG);
+  if (process.platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'tycho-talk', 'credentials.json');
+  return join(homedir(), '.config', 'tycho-talk', 'credentials.json');
 }
 
 export function normalizeOrigin(raw, allowInsecureHttp = false) {
@@ -802,12 +802,12 @@ export function writeHarnessHooks(dir, cliPath = CLI_PATH) {
     return { ...merged, version: data.version ?? 1 };
   });
   attempt('.agents/hooks.json', (data) => {
-    const { hooks } = eventHooks({ hooks: data['beeson-slides'] }, {
+    const { hooks } = eventHooks({ hooks: data['tycho-talk'] }, {
       PreToolUse: { matcher: '*', hooks: [run('antigravity', 'PreToolUse')] },
       PostToolUse: { matcher: '*', hooks: [run('antigravity', 'PostToolUse')] },
       Stop: run('antigravity', 'Stop'),
     });
-    return { ...data, 'beeson-slides': { enabled: true, ...hooks } };
+    return { ...data, 'tycho-talk': { enabled: true, ...hooks } };
   });
   return failed;
 }
@@ -877,13 +877,13 @@ async function askBranch({ repo, branch, files }) {
 
 async function tokenFrom(flags, env) {
   if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
-  if (env.SLIDES_CLI_TOKEN) return env.SLIDES_CLI_TOKEN.trim();
+  if (env.TYCHO_TALK_CLI_TOKEN) return env.TYCHO_TALK_CLI_TOKEN.trim();
   if (typeof flags.token === 'string') {
-    process.stderr.write('warning: --token leaves the token in the shell history, use --token-stdin or SLIDES_CLI_TOKEN\n');
+    process.stderr.write('warning: --token leaves the token in the shell history, use --token-stdin or TYCHO_TALK_CLI_TOKEN\n');
     return flags.token;
   }
   if (process.stdin.isTTY) return (await promptHidden('Token: ')).trim();
-  throw new Error('give the token with --token-stdin, SLIDES_CLI_TOKEN, or at the prompt');
+  throw new Error('give the token with --token-stdin, TYCHO_TALK_CLI_TOKEN, or at the prompt');
 }
 
 export async function loginCommand({ serverUrl, token, allowInsecureHttp = false }, env = process.env) {
@@ -1083,7 +1083,7 @@ function parseFlags(argv) {
 
 const USAGE = `Usage: slides <command>
 
-  login --server <url> [--token-stdin]   sign in with a personal token (or SLIDES_CLI_TOKEN, or the prompt)
+  login --server <url> [--token-stdin]   sign in with a personal token (or TYCHO_TALK_CLI_TOKEN, or the prompt)
   list [--server <url>]                  list your projects
   open <project> [dir] [--force]         download a project, named by its slug or its title, with its theme,
                                          its docs, and the agent hooks

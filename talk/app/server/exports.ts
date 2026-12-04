@@ -340,7 +340,7 @@ export class ExportQueue {
         try {
           built = await singleOf(root, html, tex, limit, resolved.overlays);
         } catch (e) {
-          if (e instanceof SingleTooLarge) throw new Error(`the single web page is ${e.bytes} bytes, over ${limit}, the limit of SLIDES_EXPORT_MAX_BYTES`);
+          if (e instanceof SingleTooLarge) throw new Error(`the single web page is ${e.bytes} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
           throw e;
         }
         if (!built) throw new Error('the single web page could not be built');
@@ -357,7 +357,7 @@ export class ExportQueue {
         try {
           zip = await zipOf(root, projectSlug, { html, bom: session.disk.bom, tex }, limit, () => true, resolved.overlays);
         } catch (e) {
-          if (e instanceof TooLarge) throw new Error(`the talk folder is ${e.bytes} bytes, over ${limit}, the limit of SLIDES_EXPORT_MAX_BYTES`);
+          if (e instanceof TooLarge) throw new Error(`the talk folder is ${e.bytes} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
           throw e;
         }
         if (!zip) throw new Error('archive builder busy');

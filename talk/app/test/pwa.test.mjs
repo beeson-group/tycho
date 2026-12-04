@@ -416,8 +416,10 @@ test('the Git pane of the cloud menu and its diff say only what holds, each of i
   assert.equal(await IN(`(() => { const b = [...${PANE}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Commit'); b.click(); return b.getAttribute('aria-busy'); })()`), 'true', 'Commit does not show that it is working');
   await page.waitFor(`/Committed Second/.test(${FRAME}.eval(${JSON.stringify(PANE_TEXT)}))`, 10_000);
   await inPane('/Second/');
+  await IN(`(() => { const i = ${PANE}.querySelector('input[aria-label="Commit message"]'); i.value = 'Third'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await press('Commit');
   await page.waitFor(`${FRAME}.eval(${JSON.stringify(`[...${PANE}.querySelectorAll('.result')].map((r) => r.textContent).join()`)}).includes('Nothing to commit')`, 10_000);
+  assert.equal(await IN(`${PANE}.querySelector('input[aria-label="Commit message"]').value`), 'Third', 'a commit with nothing to commit cleared the message');
   await press('Close');
   await page.waitFor(`!${FRAME}.eval(${JSON.stringify(PANE)})`, 5000);
 

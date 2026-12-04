@@ -17,7 +17,7 @@ export type GitView = {
   canEdit: boolean;
   canManage: boolean;
 };
-export type GitOutcome = { text: string | null; conflict?: string | null };
+export type GitOutcome = { text: string | null; conflict?: string | null; committed?: boolean };
 export type GitHost = {
   call<T>(op: string, args?: object): Promise<T>;
   relayout(): void;
@@ -149,7 +149,7 @@ function install(host: GitHost): { open(): void } {
   };
   const commit = (sync: boolean) => async () => {
     const o = await host.call<GitOutcome>('commit', { message: messageInput.value.trim(), sync });
-    if (o.text !== 'Nothing to commit') messageInput.value = '';
+    if (o.committed) messageInput.value = '';
     return outcome(o);
   };
   const commitAct = action('Commit', commit(false));
@@ -187,7 +187,8 @@ function install(host: GitHost): { open(): void } {
   branch.setAttribute('aria-label', 'Branch');
   const auto = make('select');
   auto.setAttribute('aria-label', 'Automatic backup');
-  for (const [value, text] of [[0, 'No backups'], [5, 'Every 5 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Every hour']] as const) auto.append(new Option(text, String(value)));
+  const every = (minutes: number) => (minutes ? (minutes === 60 ? 'Every hour' : `Every ${minutes} min`) : 'No backups');
+  for (const minutes of [0, 5, 15, 30, 60]) auto.append(new Option(every(minutes), String(minutes)));
   const save = action('Save', async () => outcome(await host.call<GitOutcome>('link', { repo: repo.value.trim(), branch: branch.value.trim() || 'main', autoBackupMinutes: Number(auto.value) })));
   link.addEventListener('submit', (ev) => ev.preventDefault());
   link.append(repo, branch, auto, save.el);
@@ -233,6 +234,7 @@ function install(host: GitHost): { open(): void } {
     linkBox.hidden = !v.canManage;
     if (document.activeElement !== repo) repo.value = v.repo;
     if (document.activeElement !== branch) branch.value = v.linkedBranch;
+    if (![...auto.options].some((o) => o.value === String(v.autoBackupMinutes))) auto.append(new Option(every(v.autoBackupMinutes), String(v.autoBackupMinutes)));
     auto.value = String(v.autoBackupMinutes);
     commits.replaceChildren(
       ...(v.commits.length

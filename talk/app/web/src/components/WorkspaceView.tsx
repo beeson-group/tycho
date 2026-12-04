@@ -419,7 +419,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
       const conflict = conflictOf(res.pull);
       const text = conflict ? `Kept your slides on ${res.pull!.conflictBranch}` : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
-      return { text, conflict };
+      return { text, conflict, committed: res.commit.committed };
     },
     pull: async () => {
       const res = await api.gitPull(projectId);
@@ -429,7 +429,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     link: async ({ repo, branch, autoBackupMinutes }) => {
       const target = typeof repo === 'string' ? repo.trim() : '';
       if (!window.confirm(target ? `Back up this talk to ${target} on GitHub?` : 'Unlink this talk from its GitHub repository?')) return { text: null };
-      if (target) await api.gitLink(projectId, { repo: target, branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: Number(autoBackupMinutes) || 0 });
+      if (target) await api.gitLink(projectId, { repo: target, branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined });
       else await api.gitUnlink(projectId);
       await loadMeta();
       return { text: target ? `Linked ${target}` : 'Unlinked' };

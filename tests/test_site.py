@@ -71,6 +71,17 @@ def built(tmp_path_factory):
     return out, module.build(out)
 
 
+@pytest.fixture(scope="module")
+def sampled(tmp_path_factory):
+    module = load_site()
+    runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
+    runtime.write_text("var tycho = {};", encoding="utf-8")
+    module.RUNTIME = runtime
+    module.CATALOG_INPUT = runtime.with_name("missing.tyd")
+    out = tmp_path_factory.mktemp("sampled")
+    return out, module.build(out, sample=True)
+
+
 def without_hero(site, monkeypatch, **replaced):
     steps = {"hero": lambda _out: None, **replaced}
     monkeypatch.setattr(site, "STEPS", tuple((name, steps.get(name, step)) for name, step in site.STEPS))
@@ -90,8 +101,9 @@ def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_view
     assert len(scene) + len(data) < 150_000, "the viewer of the landing page fetches more than a slow phone connection loads at once"
 
 
-def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_output(built):
-    out = built[0]
+@pytest.mark.parametrize("which", ["built", "sampled"])
+def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_output(which, request):
+    out = request.getfixturevalue(which)[0]
     pages = sorted(out.rglob("*.html"))
     assert pages
     for page in pages:
@@ -128,6 +140,27 @@ def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
     assert [p for p in (out / "catalog").rglob("*") if p.is_file()] == []
 
 
+def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(sampled):
+    out, skipped = sampled
+    assert skipped == []
+    folder = out / "catalog"
+    fixture = ROOT / "spec" / "catalog" / "fixture"
+    assert (folder / "releases.json").read_bytes() == (fixture / "releases.json").read_bytes()
+    for name in ("page.js", "catalog.js", "page.css"):
+        assert (folder / name).read_bytes() == (ROOT / "examples" / "periodic-orbit-catalog" / name).read_bytes()
+    single = (folder / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
+    assert 'id="catalog-data"' in single
+    assert "var tycho = {};" in single
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    assert f"<span data-bytes>, {len(single.encode()) / 1e6:.1f} MB</span>" in page
+    assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_sample_is_never_written_without_its_flag(built):
+    out, _skipped = built
+    assert not (out / "catalog" / "index.html").exists()
+
+
 @pytest.mark.skipif(
     not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
 )
@@ -142,7 +175,8 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     manifest = (out / "catalog" / release["release"] / "manifest.json").read_bytes()
     assert hashlib.sha256(manifest).hexdigest() == release["manifest"]
     assert not (out / "catalog" / "excluded.json").exists()
-    assert 'href="catalog/"' not in (out / "index.html").read_text(encoding="utf-8")
+    assert (out / "catalog" / "periodic-orbit-catalog.html").stat().st_size > 10_000_000
+    assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
 
 
 def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resolves(site, tmp_path, monkeypatch):

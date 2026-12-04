@@ -1,0 +1,54 @@
+:root[data-theme='dark'] {
+  --bg: #05070a;
+  --fg: #e9e6df;
+  --surface: #0b0e13;
+  --line: #1f242b;
+  --dim: #8d8d88;
+  --site: 48px;
+}
+
+.site {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: var(--site);
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+}
+
+.site a {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.site .home {
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+}
+
+.site .single {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 0.9375rem;
+}
+
+.site a:hover {
+  color: var(--fg);
+}
+
+#title h1 {
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+@media (min-width: 1001px) {
+  #first {
+    height: calc(100dvh - var(--site));
+  }
+}

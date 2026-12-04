@@ -250,6 +250,7 @@ In pytycho, `catalog` may also be a local folder, e.g. a downloaded release, and
 | `query(sys, family, libr, branch, **bounds)` | `query({sys, family, libr, branch, ...bounds})` | The periodic orbits of a query, in order |
 | | `members(path)` | The members of one branch as columns, i.e. typed arrays |
 | | `lookup(address)` | The object of `get`, the release in which it was found, and its path |
+| | `manifest()` | The manifest of a release, checked against its SHA-256 in `releases.json` |
 
 In the runtime, each function returns a promise, and every error is a `TychoError` whose `rule` is the name of the broken rule.
 In pytycho, an object that is not found raises a `LookupError`, a file that cannot be fetched an `OSError`, and any other broken rule a `ValueError`, each with a message that begins with the name of the rule.
@@ -259,6 +260,7 @@ The runtime fetches each file at most once per page and keeps it in memory, and 
 `members` is meant for the tools of the site that draw a whole family, since it does not build one object per member.
 It returns `path`, `release`, and `count`, the columns `state`, `period`, `jacobi`, `stability`, and `source` of the blob as typed arrays, `sources`, `massRatio`, and `system`.
 The state is given as 6 numbers per member, one member after another, and the state of a mirrored branch is computed from the blob of its partner.
+`manifest` is meant for the tools of the site as well, which fill their menus of systems and branches from it.
 
 The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
 The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded members.

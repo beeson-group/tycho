@@ -2,7 +2,7 @@
 
 The page of this example is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`. How the page and its variant for a slide of a talk are built, and where their input is downloaded from, is described below under [Building the page](#building-the-page).
 
-[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch and their orbits in the circular restricted three-body problem (CR3BP). The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css).
+[`catalog.js`](catalog.js) is the part of the page that another page can import. In it are the members of every family branch and their orbits in the circular restricted three-body problem (CR3BP). The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too. The DOM is not used in it, and nothing is imported. It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it. The rest of the page is [`page.js`](page.js) and [`page.css`](page.css). The same three files are the catalog tool of the site, described in `site/README.md`, in which `page.js` reads a release of the catalog in place of the embedded container.
 
 ## Importing the module
 
@@ -30,7 +30,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 
 | Export | Use |
 | --- | --- |
-| `Catalog` | The catalog over a parsed container, with `systems`, `families`, `system(id)`, `branches(system, family)`, and `branch(key)`. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. A branch that is the mirror image of another branch is computed from it at its first use. |
+| `Catalog` | The catalog over a parsed container, or over a release of the catalog of TyCHO with `await Catalog.open(root)`, with `systems`, `families`, `system(id)`, `branches(system, family)`, `find(wish)`, and `branch(key)`. The branch of a release is fetched with `await load(key)` before its first use, and `address(key, i)` gives the address of a member in the release. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. A branch that is the mirror image of another branch is computed from it at its first use. |
 | `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
@@ -38,6 +38,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
+| `FAMILIES`, `librationPoints(mu)` | The names of the families, and the five libration points of a mass ratio, for a release, whose manifest lacks them. |
 
 ## Integrator
 

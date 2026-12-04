@@ -32,6 +32,12 @@ interface Shared {
   orbits: Record<string, { recipe: PeriodicOrbit; closure: number; monodromy_norm: number; candidate: boolean }>;
   pairs: { a: string; b: string; same: boolean; infinite?: boolean }[];
 }
+function norm(values: ArrayLike<number>): number {
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) sum += values[i]! * values[i]!;
+  return Math.sqrt(sum);
+}
+
 const shared = JSON.parse(readFileSync(new URL('../../spec/objects/orbits.json', import.meta.url), 'utf-8')) as Shared;
 
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
@@ -226,11 +232,10 @@ describe('the closure of a periodic orbit', () => {
     expect([INTEGRATOR_TOLERANCE, CHECK_TOLERANCE, CLOSURE_TOLERANCE, SAME_ORBIT_TOLERANCE]).toEqual([1e-12, 1e-14, 1e-10, 1e-9]);
   });
 
-  it('gives the closure and the candidates of the shared cases', () => {
+  it('gives the closure, the monodromy norm, and the candidates of the shared cases to the last bit', () => {
     for (const [name, o] of Object.entries(shared.orbits)) {
-      const norm = Math.hypot(...monodromy(o.recipe).matrix);
-      expect(Math.abs(norm - o.monodromy_norm), name).toBeLessThanOrEqual(1e-3 * o.monodromy_norm);
-      expect(Math.abs(closure(o.recipe) - o.closure), name).toBeLessThanOrEqual(CHECK_TOLERANCE * norm + 1e-3 * o.closure);
+      expect(norm(monodromy(o.recipe).matrix), name).toBe(o.monodromy_norm);
+      expect(closure(o.recipe), name).toBe(o.closure);
       expect(isCandidate(o.recipe), name).toBe(o.candidate);
     }
   });
@@ -239,7 +244,7 @@ describe('the closure of a periodic orbit', () => {
     const { recipe } = shared.orbits['sun-earth-axial']!;
     const { states } = propagate(recipe.state, recipe.mass_ratio, recipe.period, { rtol: CHECK_TOLERANCE, atol: CHECK_TOLERANCE });
     const end = states.subarray(states.length - 6);
-    expect(closure(recipe)).toBe(Math.hypot(...Array.from(end, (v, i) => v - recipe.state[i]!)));
+    expect(closure(recipe)).toBe(norm(Array.from(end, (v, i) => v - recipe.state[i]!)));
   });
 
   it('takes a recipe or the state, the period, and the mass ratio', () => {

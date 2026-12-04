@@ -20,7 +20,8 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 A state is propagated with the 5(4) pair of [Dormand and Prince](<https://doi.org/10.1016/0771-050X(80)90013-3>) in adaptive steps.
 The relative and the absolute tolerance are both `INTEGRATOR_TOLERANCE`, which is $10^{-12}$, unless they are given.
 The error of a step is measured on the six entries of the state.
-pytycho and the runtime thus take the same steps, and their states differ by rounding only.
+The size of a step is computed with sums, products, quotients, and square roots only, which are rounded in the same way on every machine.
+pytycho and the runtime thus take the same steps and give the same states, closures, and monodromy matrices on every machine.
 
 The samples are the initial state and the end of every step.
 The number of samples is raised by `min_samples` and capped by `max_samples`, which the runtime calls `minSamples` and `maxSamples`.

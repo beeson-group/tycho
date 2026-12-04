@@ -1,5 +1,5 @@
 {
- "description": ["Periodic orbits of the circular restricted three-body problem, each as the recipe of an object of the kind periodic-orbit, and the answers that closure, the test for a candidate, and distance give for them in pytycho and in the runtime.", "The states of the orbits from another first point were propagated with the method DOP853 of SciPy at a tolerance of 1e-13, i.e. with another integrator than the one of TyCHO.", "The monodromy norm is the Frobenius norm of the monodromy matrix, and it is checked to 1e-3 of its value.", "The closure is checked to 1e-14 times the monodromy norm plus 1e-3 of its value, since an error of the integrator of 1e-14 grows by up to this norm over one period.", "The distance is checked only against the tolerance of the same orbit."],
+ "description": ["Periodic orbits of the circular restricted three-body problem, each as the recipe of an object of the kind periodic-orbit, and the answers that closure, the test for a candidate, and distance give for them in pytycho and in the runtime.", "The states of the orbits from another first point were propagated with the method DOP853 of SciPy at a tolerance of 1e-13, i.e. with another integrator than the one of TyCHO.", "The monodromy norm is the Frobenius norm of the monodromy matrix, summed by rows.", "The closure and the monodromy norm are checked for equality, since pytycho and the runtime give the same numbers on every machine.", "The distance is checked only against the tolerance of the same orbit."],
  "orbits": {
   "earth-moon-halo": {
    "description": "A member of the northern L1 halo family of the Earth-Moon system in JPL's catalog.",
@@ -9,8 +9,8 @@
     "state": [0.3051456856195553, 4.33921282032138e-24, 0.9438181513220232, -7.530740034535326e-13, 0.6867721328462906, 6.635305130888423e-13],
     "period": 3.088731476440285
    },
-   "closure": 3.88037e-11,
-   "monodromy_norm": 1888.97,
+   "closure": 4.007918719061844e-11,
+   "monodromy_norm": 1888.9691290977585,
    "candidate": false
   },
   "earth-moon-halo-later": {
@@ -21,8 +21,8 @@
     "state": [0.8709350475088261, 0.26018259173748637, 0.38640442488086757, 0.5167664296718442, -0.45131893439395004, -0.8708665310457734],
     "period": 3.088731476440285
    },
-   "closure": 4.5063e-11,
-   "monodromy_norm": 1712.93,
+   "closure": 4.4461135190448995e-11,
+   "monodromy_norm": 1712.9266448236822,
    "candidate": false
   },
   "earth-moon-halo-neighbor": {
@@ -33,8 +33,8 @@
     "state": [0.30549996728250933, 5.210541212224592e-24, 0.943699441936038, -9.786876024413769e-13, 0.686418477070173, 8.659054744151852e-13],
     "period": 3.088690835510402
    },
-   "closure": 4.32442e-11,
-   "monodromy_norm": 1887.97,
+   "closure": 4.4885631063052124e-11,
+   "monodromy_norm": 1887.9727085255322,
    "candidate": false
   },
   "earth-moon-halo-south": {
@@ -45,8 +45,8 @@
     "state": [0.3051456856195553, 4.33921282032138e-24, -0.9438181513220232, -7.530740034535326e-13, 0.6867721328462906, -6.635305130888423e-13],
     "period": 3.088731476440285
    },
-   "closure": 3.88037e-11,
-   "monodromy_norm": 1888.97,
+   "closure": 4.007918719061844e-11,
+   "monodromy_norm": 1888.9691290977585,
    "candidate": false
   },
   "earth-moon-halo-other-mass-ratio": {
@@ -57,8 +57,8 @@
     "state": [0.3051456856195553, 4.33921282032138e-24, 0.9438181513220232, -7.530740034535326e-13, 0.6867721328462906, 6.635305130888423e-13],
     "period": 3.088731476440285
    },
-   "closure": 0.0532905,
-   "monodromy_norm": 1875.01,
+   "closure": 0.05329048252500613,
+   "monodromy_norm": 1875.0053379737824,
    "candidate": true
   },
   "earth-moon-dro": {
@@ -69,8 +69,8 @@
     "state": [0.2186604697465689, 2.880543608036645e-23, 5.3466490109415205e-22, 5.400157475367342e-12, 2.5253182709502813, 1.801838405213219e-21],
     "period": 6.263043150067001
    },
-   "closure": 1.61988e-10,
-   "monodromy_norm": 6135.16,
+   "closure": 1.6148043169164595e-10,
+   "monodromy_norm": 6135.157408934498,
    "candidate": false
   },
   "earth-moon-resonant": {
@@ -81,8 +81,8 @@
     "state": [0.002408819753098206, 5.2183751990041324e-20, -6.814542639241355e-80, 5.974458149636297e-11, 11.542375330311808, -1.2052852739703684e-75],
     "period": 6.264940202072859
    },
-   "closure": 4.52204e-7,
-   "monodromy_norm": 743272000,
+   "closure": 4.365881474929238e-7,
+   "monodromy_norm": 743271970.8321102,
    "candidate": false
   },
   "earth-moon-resonant-later": {
@@ -93,8 +93,8 @@
     "state": [-0.37906669979537255, -0.8147564072006306, 7.514000197566374e-78, -0.7271213083150916, 0.08796896522834688, -3.09450281570908e-78],
     "period": 6.264940202072859
    },
-   "closure": 4.12522e-10,
-   "monodromy_norm": 49.5741,
+   "closure": 4.0556148194642947e-10,
+   "monodromy_norm": 49.57414582987432,
    "candidate": false
   },
   "sun-earth-axial": {
@@ -105,8 +105,8 @@
     "state": [0.539426029971933, 0.335568241049769, 0.8545, -0.4148358280209808, 3.282730841631029e-7, 0.1556563304018146],
     "period": 6.283187353508169
    },
-   "closure": 5.90038e-7,
-   "monodromy_norm": 44.2442,
+   "closure": 5.900384391297052e-7,
+   "monodromy_norm": 44.24416644571477,
    "candidate": true
   }
  },

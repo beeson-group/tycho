@@ -190,11 +190,12 @@ function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, du
       let e = 0;
       for (let j = 0; j < 7; j++) e += E[j]! * k[j]![i]!;
       const scale = atol + rtol * Math.max(Math.abs(y[i]!), Math.abs(next[i]!));
-      sum += ((h * e) / scale) ** 2;
+      const scaled = (h * e) / scale;
+      sum += scaled * scaled;
     }
     const error = Math.sqrt(sum / 6);
     if (!(error <= 1)) {
-      h /= Number.isFinite(error) ? Math.min(5, error ** 0.17 / 0.9) : 5;
+      h /= Number.isFinite(error) ? Math.min(5, power11Of64(error) / 0.9) : 5;
       rejected++;
       afterReject = true;
       if (!(h > 1e-14 * Math.max(1, t))) throw new Error(`the step of the integrator fell to ${h} at time ${t}`);
@@ -225,7 +226,7 @@ function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, du
     t = last ? duration : t + h;
     y.set(next);
     k[0]!.set(k[6]!);
-    const grow = 1 / Math.max(0.1, Math.min(5, error ** 0.17 / previousError ** 0.04 / 0.9));
+    const grow = 1 / Math.max(0.1, Math.min(5, power11Of64(error) / power5Of128(previousError) / 0.9));
     h *= afterReject ? Math.min(1, grow) : grow;
     previousError = Math.max(error, 1e-4);
     afterReject = false;
@@ -233,13 +234,36 @@ function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, du
   return { steps, rejected, dense };
 }
 
+function roots(x: number): [number, number, number, number, number] {
+  const eighth = Math.sqrt(Math.sqrt(Math.sqrt(x)));
+  const sixteenth = Math.sqrt(eighth);
+  const thirtySecond = Math.sqrt(sixteenth);
+  const sixtyFourth = Math.sqrt(thirtySecond);
+  return [eighth, sixteenth, thirtySecond, sixtyFourth, Math.sqrt(sixtyFourth)];
+}
+
+function power11Of64(x: number): number {
+  const [eighth, , thirtySecond, sixtyFourth] = roots(x);
+  return eighth * thirtySecond * sixtyFourth;
+}
+
+function power5Of128(x: number): number {
+  const [, , thirtySecond, , last] = roots(x);
+  return thirtySecond * last;
+}
+
+function power13Of64(x: number): number {
+  const [eighth, sixteenth, , sixtyFourth] = roots(x);
+  return eighth * sixteenth * sixtyFourth;
+}
+
 function firstStep(y: Float64Array, f0: Float64Array, mu: number, duration: number, rtol: number, atol: number): number {
   let d0 = 0;
   let d1 = 0;
   for (let i = 0; i < 6; i++) {
     const scale = atol + rtol * Math.abs(y[i]!);
-    d0 += (y[i]! / scale) ** 2;
-    d1 += (f0[i]! / scale) ** 2;
+    d0 += (y[i]! / scale) * (y[i]! / scale);
+    d1 += (f0[i]! / scale) * (f0[i]! / scale);
   }
   let h = d0 < 1e-10 || d1 < 1e-10 ? 1e-6 : 0.01 * Math.sqrt(d0 / d1);
   h = Math.min(h, duration);
@@ -248,10 +272,13 @@ function firstStep(y: Float64Array, f0: Float64Array, mu: number, duration: numb
   for (let i = 0; i < 6; i++) y1[i] = y[i]! + h * f0[i]!;
   derivative(y1, mu, f1);
   let d2 = 0;
-  for (let i = 0; i < 6; i++) d2 += ((f1[i]! - f0[i]!) / (atol + rtol * Math.abs(y[i]!))) ** 2;
+  for (let i = 0; i < 6; i++) {
+    const scaled = (f1[i]! - f0[i]!) / (atol + rtol * Math.abs(y[i]!));
+    d2 += scaled * scaled;
+  }
   d2 = Math.sqrt(d2) / h;
   const largest = Math.max(Math.sqrt(d1), d2);
-  const h1 = largest <= 1e-15 ? Math.max(1e-6, h * 1e-3) : (0.01 / largest) ** 0.2;
+  const h1 = largest <= 1e-15 ? Math.max(1e-6, h * 1e-3) : power13Of64(0.01 / largest);
   return Math.min(100 * h, h1, duration);
 }
 
@@ -304,7 +331,13 @@ function finalState(state: ArrayLike<number>, massRatio: number, duration: numbe
 
 function apart(a: ArrayLike<number>, b: ArrayLike<number>, at = 0): number {
   let sum = 0;
-  for (let i = 0; i < 6; i++) sum += (a[at + i]! - b[i]!) ** 2;
+  for (let i = 0; i < 6; i++) sum += (a[at + i]! - b[i]!) * (a[at + i]! - b[i]!);
+  return Math.sqrt(sum);
+}
+
+function norm(values: ArrayLike<number>): number {
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) sum += values[i]! * values[i]!;
   return Math.sqrt(sum);
 }
 
@@ -340,7 +373,7 @@ export function isCandidate(orbit: PeriodicOrbitLike): boolean {
   const { state } = periodicOrbit(orbit);
   try {
     const after = monodromy(orbit);
-    return !(apart(after.state, state) <= CLOSURE_TOLERANCE * Math.hypot(...after.matrix));
+    return !(apart(after.state, state) <= CLOSURE_TOLERANCE * norm(after.matrix));
   } catch {
     return true;
   }

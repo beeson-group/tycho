@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, parseEnv } from 'node:util';
+import { renderLaunchAgents } from './install-launchagents.mjs';
+
+const CONVEX = 'org.beeson.tycho-talk-convex';
+const SERVER = 'org.beeson.tycho-talk-server';
+const BACKUP = 'org.beeson.tycho-talk-backup';
+const LABELS = [CONVEX, SERVER, BACKUP];
+const MAIN = `${sep}${join('app', 'server', 'main.ts')}`;
+const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
+const OLD_CHECKOUT_SETTINGS = ['TYCHO_TALK_REPO_ROOT', 'TYCHO_TALK_WEB_DIST'];
+
+class Stop extends Error {}
+
+function run(program, args, { cwd, quiet = false } = {}) {
+  const res = spawnSync(program, args, { cwd, stdio: ['ignore', quiet ? 'ignore' : 'inherit', quiet ? 'ignore' : 'inherit'] });
+  if (res.error) throw new Stop(`${program} could not be run: ${res.error.message}`);
+  return res.status;
+}
+
+const real = (path) => (existsSync(path) ? realpathSync(path) : resolve(path));
+const inside = (root, path) => path === root || path.startsWith(root + sep);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function programArgs(xml) {
+  if (!xml) return [];
+  const array = xml.split('<key>ProgramArguments</key>')[1]?.split('</array>')[0] ?? '';
+  return [...array.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+}
+
+function versionOf(checkout) {
+  try {
+    const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
+    if (typeof version === 'string' && VERSION.test(version) && !version.includes('..')) return version;
+  } catch {}
+  throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of Tycho Talk.`);
+}
+
+function installRelease({ source, version, themesDir, dryRun, log }) {
+  const target = join(themesDir, version);
+  if (existsSync(join(target, 'theme'))) {
+    log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
+    return;
+  }
+  log(`Installing theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
+  if (existsSync(target)) throw new Stop(`${target} exists but does not hold theme/, hence it is not a release: move it away and run the deploy again.`);
+  if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
+    throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
+  if (dryRun) return;
+  const partial = join(themesDir, `.${version}.partial`);
+  rmSync(partial, { recursive: true, force: true });
+  mkdirSync(partial, { recursive: true });
+  for (const name of ['theme', 'brand']) {
+    if (existsSync(join(source, name))) cpSync(join(source, name), join(partial, name), { recursive: true, dereference: true });
+  }
+  renameSync(partial, target);
+}
+
+async function healthy(url, version, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = 'no answer';
+  for (;;) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) {
+        const body = await res.json();
+        last = `theme version ${body.themeVersion}`;
+        if (body.themeVersion === version) return { ok: true, last };
+      } else last = `status ${res.status}`;
+    } catch {}
+    const left = deadline - Date.now();
+    if (left <= 0) return { ok: false, last };
+    await sleep(Math.min(1000, left));
+  }
+}
+
+export async function deploy(options = {}) {
+  const log = options.log ?? console.log;
+  try {
+    return await steps(options, log);
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    log(e.message);
+    return 1;
+  }
+}
+
+async function steps(options, log) {
+  const checkout = real(options.checkout ?? join(fileURLToPath(import.meta.url), '..', '..', '..'));
+  const dataDir = resolve(options.dataDir ?? join(homedir(), 'tycho-talk-data'));
+  const envFile = resolve(options.envFile ?? join(homedir(), '.config', 'tycho-talk', 'server.env'));
+  const agentsDir = resolve(options.agentsDir ?? join(homedir(), 'Library', 'LaunchAgents'));
+  const healthUrl = options.healthUrl ?? 'http://127.0.0.1:8787/api/health';
+  const healthTimeoutMs = options.healthTimeoutMs ?? 60_000;
+  const npm = options.npm ?? 'npm';
+  const launchctl = options.launchctl ?? 'launchctl';
+  const dryRun = !!options.dryRun;
+  const domain = `gui/${options.uid ?? process.getuid()}`;
+
+  const installed = Object.fromEntries(
+    LABELS.map((label) => {
+      const file = join(agentsDir, `${label}.plist`);
+      return [label, existsSync(file) ? readFileSync(file, 'utf8') : null];
+    }),
+  );
+  const main = programArgs(installed[SERVER]).find((arg) => arg.endsWith(MAIN));
+  const previous = real(options.previous ?? (main ? main.slice(0, -MAIN.length) : checkout));
+  const version = versionOf(checkout);
+  const previousVersion = previous === checkout ? version : versionOf(previous);
+  log(
+    `Deploying ${checkout} at ${version} over the previous checkout ${previous} at ${previousVersion}, with the data in ${dataDir} and the settings in ${envFile}${dryRun ? ', as a dry run that changes nothing' : ''}`,
+  );
+
+  log(`Checking that ${envFile} does not point the server into the previous checkout`);
+  if (!existsSync(envFile) || !statSync(envFile).isFile()) throw new Stop(`The settings file ${envFile} does not exist.`);
+  const env = parseEnv(readFileSync(envFile, 'utf8'));
+  if (previous !== checkout) {
+    for (const name of OLD_CHECKOUT_SETTINGS) {
+      const value = env[name]?.trim();
+      if (value && inside(previous, real(resolve(checkout, value)))) {
+        throw new Stop(
+          `${name} in ${envFile} is ${value}, inside the previous checkout ${previous}, hence the server would keep reading the previous checkout: remove ${name} from the file and run the deploy again.`,
+        );
+      }
+    }
+  }
+  const themesDir = env.TYCHO_TALK_THEMES_DIR?.trim() ? resolve(checkout, env.TYCHO_TALK_THEMES_DIR.trim()) : join(dataDir, 'themes');
+
+  if (previous !== checkout && previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
+  else log(`The previous checkout serves ${version} as well, hence a release of an older theme is not needed`);
+
+  const app = join(checkout, 'app');
+  const builds = [
+    [checkout, ['ci']],
+    [checkout, ['run', 'vendor']],
+    [checkout, ['run', 'build']],
+    [app, ['ci']],
+    [app, ['run', 'build']],
+  ];
+  for (const [cwd, args] of builds) {
+    log(`Running npm ${args.join(' ')} in ${cwd}`);
+    if (!dryRun && run(npm, args, { cwd }) !== 0) throw new Stop(`npm ${args.join(' ')} failed in ${cwd}, hence the server was left as it was.`);
+  }
+
+  const nodeBin = programArgs(installed[SERVER])[0] ?? process.execPath;
+  const convexBin = programArgs(installed[CONVEX])[0];
+  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, ...(convexBin ? { convexBin } : {}) });
+  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`]]));
+  const changed = LABELS.filter((label) => installed[label] !== plists[label]);
+  log(changed.length ? `Writing the LaunchAgents ${changed.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
+  const write = (contents) => {
+    mkdirSync(agentsDir, { recursive: true });
+    for (const label of changed) {
+      const file = join(agentsDir, `${label}.plist`);
+      if (contents[label] === null) rmSync(file, { force: true });
+      else writeFileSync(file, contents[label], 'utf8');
+    }
+  };
+  if (!dryRun) write(plists);
+
+  log(`Reloading the loaded LaunchAgents in ${domain} with launchctl bootout and bootstrap`);
+  const loaded = LABELS.filter((label) => run(launchctl, ['print', `${domain}/${label}`], { quiet: true }) === 0);
+  const reloaded = loaded.filter((label) => label === SERVER || changed.includes(label));
+  for (const label of LABELS) {
+    if (reloaded.includes(label)) log(`  ${label}: bootout and bootstrap`);
+    else if (loaded.includes(label)) log(`  ${label}: unchanged, left running`);
+    else log(`  ${label}: not loaded, left alone`);
+  }
+  const reload = async () => {
+    for (const label of reloaded) {
+      run(launchctl, ['bootout', `${domain}/${label}`]);
+      let status = 1;
+      for (let attempt = 0; attempt < 10 && status !== 0; attempt++) {
+        if (attempt) await sleep(1000);
+        status = run(launchctl, ['bootstrap', domain, join(agentsDir, `${label}.plist`)]);
+      }
+      if (status !== 0) return label;
+    }
+    return null;
+  };
+
+  const failed = dryRun ? null : await reload();
+
+  if (!loaded.includes(SERVER)) log(`${SERVER} is not loaded, hence ${healthUrl} is not requested`);
+  else log(`Requesting ${healthUrl} until it answers with theme version ${version}, for at most ${Math.round(healthTimeoutMs / 1000)} s`);
+  if (!dryRun) {
+    const health = failed
+      ? { ok: false, last: `launchctl bootstrap of ${failed} failed` }
+      : loaded.includes(SERVER)
+        ? await healthy(healthUrl, version, healthTimeoutMs)
+        : { ok: true };
+    if (!health.ok) {
+      write(installed);
+      await reload();
+      log(
+        `The server did not answer with theme version ${version} (${health.last}), hence the LaunchAgents of the previous checkout ${previous} were written back and reloaded.`,
+      );
+      return 1;
+    }
+    if (health.last) log(`The server answers with ${health.last}`);
+  }
+
+  installRelease({ source: checkout, version, themesDir, dryRun, log });
+  return 0;
+}
+
+function invokedDirectly() {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
+  const { values } = parseArgs({
+    options: {
+      'data-dir': { type: 'string' },
+      'env-file': { type: 'string' },
+      previous: { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'agents-dir': { type: 'string' },
+      'health-url': { type: 'string' },
+    },
+  });
+  process.exitCode = await deploy({
+    dataDir: values['data-dir'],
+    envFile: values['env-file'],
+    previous: values.previous,
+    dryRun: values['dry-run'],
+    agentsDir: values['agents-dir'],
+    healthUrl: values['health-url'],
+  });
+}

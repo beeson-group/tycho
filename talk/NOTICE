@@ -1,0 +1,17 @@
+Tycho Talk
+Copyright 2026 The Tycho Talk Authors, listed in the file AUTHORS
+
+Licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only). A copy
+of the license is in the file LICENSE.
+
+Additional permission under section 7 of the license, the exception for talks:
+
+As a special exception, if you make a talk with Tycho Talk, i.e. a deck such as index.html
+together with its slides, speaker notes, figures, data, and media, and the talk includes or
+loads Tycho Talk or portions of it, e.g. the bundles of theme/, then Tycho Talk does not by
+itself cause the talk to be covered by the license. You may share the content of the talk
+under terms of your choice. The files of Tycho Talk included in the talk remain under the
+license. This exception does not invalidate any other reasons why the talk might be covered by
+the license. If you modify Tycho Talk, you may extend this exception to your version, but you
+are not obligated to do so. If you do not wish to do so, delete this exception from your
+version.

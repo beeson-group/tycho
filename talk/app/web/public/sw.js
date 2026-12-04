@@ -1,4 +1,5 @@
-const PREFIX = 'beeson-slides-';
+const PREFIX = 'tycho-talk-';
+const FORMER_PREFIX = 'beeson-slides-';
 const SHELL_CACHE = `${PREFIX}shell-v2`;
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/api/config'];
 
@@ -26,7 +27,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== SHELL_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith(PREFIX) || k.startsWith(FORMER_PREFIX)) && k !== SHELL_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

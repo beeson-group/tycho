@@ -55,33 +55,33 @@ export function renderLaunchAgents({
   const absEnv = resolve(envFile);
   const convexDb = join(absData, 'convex', 'db.sqlite3');
   const convexStorage = join(absData, 'convex', 'storage');
-  const envVars = { SLIDES_DATA_DIR: absData };
+  const envVars = { TYCHO_TALK_DATA_DIR: absData };
 
   return {
-    'org.beeson.slides-convex.plist': plistXml({
-      label: 'org.beeson.slides-convex',
+    'org.beeson.tycho-talk-convex.plist': plistXml({
+      label: 'org.beeson.tycho-talk-convex',
       programArgs: [convexBin, '--port', '3210', '--site-proxy-port', '3211', '--local-storage', convexStorage, convexDb],
       workingDirectory: join(absData, 'convex'),
-      logPath: join(logDir, 'slides-convex.log'),
-      errPath: join(logDir, 'slides-convex.log'),
+      logPath: join(logDir, 'tycho-talk-convex.log'),
+      errPath: join(logDir, 'tycho-talk-convex.log'),
       envVars,
       keepAlive: true,
     }),
-    'org.beeson.slides-server.plist': plistXml({
-      label: 'org.beeson.slides-server',
+    'org.beeson.tycho-talk-server.plist': plistXml({
+      label: 'org.beeson.tycho-talk-server',
       programArgs: [nodeBin, '--experimental-strip-types', `--env-file=${absEnv}`, join(absRepo, 'app', 'server', 'main.ts')],
       workingDirectory: absRepo,
-      logPath: join(logDir, 'slides-server.log'),
-      errPath: join(logDir, 'slides-server.log'),
+      logPath: join(logDir, 'tycho-talk-server.log'),
+      errPath: join(logDir, 'tycho-talk-server.log'),
       envVars,
       keepAlive: true,
     }),
-    'org.beeson.slides-backup.plist': plistXml({
-      label: 'org.beeson.slides-backup',
+    'org.beeson.tycho-talk-backup.plist': plistXml({
+      label: 'org.beeson.tycho-talk-backup',
       programArgs: [nodeBin, `--env-file=${absEnv}`, join(absRepo, 'app', 'ops', 'backup.mjs')],
       workingDirectory: absRepo,
-      logPath: join(logDir, 'slides-backup.log'),
-      errPath: join(logDir, 'slides-backup.log'),
+      logPath: join(logDir, 'tycho-talk-backup.log'),
+      errPath: join(logDir, 'tycho-talk-backup.log'),
       envVars: { ...envVars, PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin' },
       keepAlive: false,
       startCalendarInterval: { hour: 3, minute: 15 },
@@ -113,8 +113,8 @@ function invokedDirectly() {
 if (invokedDirectly()) {
   const flags = parseFlags(process.argv.slice(2));
   const repoRoot = resolve(String(flags['repo-root'] || join(fileURLToPath(import.meta.url), '..', '..', '..')));
-  const dataDir = resolve(String(flags['data-dir'] || join(homedir(), 'slides-data')));
-  const envFile = resolve(String(flags['env-file'] || join(homedir(), '.config', 'beeson-slides', 'server.env')));
+  const dataDir = resolve(String(flags['data-dir'] || join(homedir(), 'tycho-talk-data')));
+  const envFile = resolve(String(flags['env-file'] || join(homedir(), '.config', 'tycho-talk', 'server.env')));
   const agentsDir = resolve(String(flags['out-dir'] || join(homedir(), 'Library', 'LaunchAgents')));
   const plists = renderLaunchAgents({
     repoRoot,

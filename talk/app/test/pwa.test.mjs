@@ -58,7 +58,7 @@ async function signIn(base, login) {
 test('built PWA shell, manifest icons, service worker, config, and SPA routes are served cleanly', async (t) => {
   const running = await boot(t);
   const rootHtml = await (await fetch(`${running.url}/`)).text();
-  assert.match(rootHtml, /Beeson Slides/);
+  assert.match(rootHtml, /Tycho Talk/);
   assert.match(rootHtml, /manifest\.webmanifest/);
 
   const manifest = await (await fetch(`${running.url}/manifest.webmanifest`)).json();
@@ -441,7 +441,7 @@ test('a tab that is still loading is not reloaded when another tab announces its
   });
   await second.goto(`${running.url}/`);
   await second.waitFor('window.meAsked === true');
-  await first.evaluate(`fetch('/api/auth/me').then((r) => r.json()).then(({ user }) => new BroadcastChannel('beeson-slides-account').postMessage(user.id))`);
+  await first.evaluate(`fetch('/api/auth/me').then((r) => r.json()).then(({ user }) => new BroadcastChannel('tycho-talk-account').postMessage(user.id))`);
   await new Promise((done) => setTimeout(done, 1000));
   assert.equal(await second.evaluate(`sessionStorage.getItem('loads')`), '1');
   await second.evaluate('window.releaseMe()');
@@ -684,20 +684,22 @@ test('the service worker keeps the public shell and the config, removes the acco
     '/api/projects/p1': { body: '{}' },
     '/p/p1/theme/beeson.css': { body: 'css' },
   });
-  sw.store.set('beeson-slides-projects-v1', new FakeCache());
+  sw.store.set('tycho-talk-projects-v1', new FakeCache());
+  sw.store.set('tycho-talk-user-aaaaaaaaaaaaaaaa-v2', new FakeCache());
+  sw.store.set('beeson-slides-shell-v2', new FakeCache());
   sw.store.set('beeson-slides-user-aaaaaaaaaaaaaaaa-v2', new FakeCache());
   sw.store.set('someone-elses-cache', new FakeCache());
   await sw.dispatch('install');
   await sw.dispatch('activate');
-  assert.deepEqual([...sw.store.keys()].sort(), ['beeson-slides-shell-v2', 'someone-elses-cache']);
-  assert.ok(await sw.store.get('beeson-slides-shell-v2').match('/api/config'));
+  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v2']);
+  assert.ok(await sw.store.get('tycho-talk-shell-v2').match('/api/config'));
 
   delete sw.routes['/api/config'];
   const offlineConfig = await sw.get('/api/config');
   assert.equal(await offlineConfig.response.text(), '{"deckOrigin":null}');
 
   for (const path of ['/api/auth/me', '/api/projects', '/api/projects/p1', '/p/p1/theme/beeson.css', '/s/token/index.html', '/p/x/.session/events']) assert.equal((await sw.get(path)).responded, false, path);
-  assert.deepEqual([...sw.store.keys()].sort(), ['beeson-slides-shell-v2', 'someone-elses-cache']);
+  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v2']);
 });
 
 test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {

@@ -36,7 +36,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
       <aside className="side">
         <div className="brand">
           <img src="/brand/favicon-192x192.png" alt="" />
-          Beeson Slides
+          Tycho Talk
         </div>
         <nav aria-label="Talks">
           {item('all')}
@@ -95,7 +95,7 @@ function CliTokens({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="CLI tokens" onClose={onClose} onSubmit={create}>
       <p className="muted">
-        A token signs in the <code className="mono">slides</code> command on a laptop, with <code className="mono">slides login</code>.
+        A token signs in the <code className="mono">tycho-talk</code> command on a laptop, with <code className="mono">tycho-talk login</code>.
       </p>
       <div className="row">
         <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" aria-label="Token name" />

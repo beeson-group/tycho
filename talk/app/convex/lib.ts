@@ -11,7 +11,7 @@ export const mutation = mutationGeneric as MutationBuilder<DataModel, 'public'>;
 export type EffectiveRole = 'admin' | 'owner' | 'editor' | 'viewer';
 
 export function assertInternal(secret: string): void {
-  const expected = process.env.SLIDES_INTERNAL_SECRET ?? '';
+  const expected = process.env.TYCHO_TALK_INTERNAL_SECRET ?? '';
   if (!expected || secret !== expected) throw new Error('unauthorized internal call');
 }
 

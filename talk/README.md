@@ -15,7 +15,7 @@ Minus all the bloat.
 
 The slides (and editor) consist of a single [index.html](/index.html) file, which you open with a double click, from any machine (mobile too), without any requirements other than having a browser. They are themed to the [Beeson Group](https://beeson.princeton.edu/)'s colors. 
 
-PRE-RELEASE: The template is currently still in beta. View the most up to date version of the template at [beeson-group.github.io/slides](https://beeson-group.github.io/slides/).
+PRE-RELEASE: The template is currently still in beta. View the most up to date version of the template at [beeson-group.github.io/tycho-talk](https://beeson-group.github.io/tycho-talk/).
 
 ## Using this template
 
@@ -57,8 +57,8 @@ If you want to help us with improving this tool, here is how you can get set up:
 1. Install [git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) version 22 or later (which comes with npm), and [Google Chrome](https://www.google.com/chrome/) (used by tests and exports).
 2. Clone the repository, and move into it.
    ```sh
-   gh repo clone beeson-group/slides
-   cd slides
+   gh repo clone beeson-group/tycho-talk
+   cd tycho-talk
    ```
 3. Install dependencies. You should run the last command (`npm run build`) again after every change in `src/`.
    ```sh

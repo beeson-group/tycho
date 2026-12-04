@@ -64,7 +64,7 @@ function cookieOf(res) {
 }
 
 async function bootServer(t, extra = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'slides-app-test-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-test-'));
   const config = loadConfig(
     {},
     {
@@ -755,11 +755,11 @@ test('a show link loads its live script when the path of the repository holds a 
 test('an origin for show links needs its port, and differs from the dashboard and the decks', () => {
   const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false, publicUrl: 'https://slides.example.org:8443', deckPort: 9000, deckOrigin: 'https://slides.example.org:10000' };
   assert.deepEqual([loadConfig({}, base).showPort, loadConfig({}, base).showOrigin], [null, null]);
-  assert.throws(() => loadConfig({ SLIDES_SHOW_ORIGIN: 'https://slides.example.org' }, base), /SLIDES_SHOW_ORIGIN needs SLIDES_SHOW_PORT/);
+  assert.throws(() => loadConfig({ TYCHO_TALK_SHOW_ORIGIN: 'https://slides.example.org' }, base), /TYCHO_TALK_SHOW_ORIGIN needs TYCHO_TALK_SHOW_PORT/);
   for (const taken of ['https://slides.example.org:8443/', 'https://slides.example.org:10000']) {
-    assert.throws(() => loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: taken }, base), /SLIDES_SHOW_ORIGIN must differ from the origins of SLIDES_PUBLIC_URL and SLIDES_DECK_ORIGIN/);
+    assert.throws(() => loadConfig({ TYCHO_TALK_SHOW_PORT: '9001', TYCHO_TALK_SHOW_ORIGIN: taken }, base), /TYCHO_TALK_SHOW_ORIGIN must differ from the origins of TYCHO_TALK_PUBLIC_URL and TYCHO_TALK_DECK_ORIGIN/);
   }
-  const config = loadConfig({ SLIDES_SHOW_PORT: '9001', SLIDES_SHOW_ORIGIN: 'https://slides.example.org/' }, base);
+  const config = loadConfig({ TYCHO_TALK_SHOW_PORT: '9001', TYCHO_TALK_SHOW_ORIGIN: 'https://slides.example.org/' }, base);
   assert.deepEqual([config.showPort, config.showOrigin], [9001, 'https://slides.example.org']);
 });
 
@@ -777,12 +777,12 @@ test('a file of a project is not opened through a linked parent folder on macOS'
 
 test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {
   const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false };
-  assert.throws(() => loadConfig({}, base), /SLIDES_DECK_PORT and SLIDES_DECK_ORIGIN/);
-  assert.equal(loadConfig({ SLIDES_ALLOW_SHARED_DECK_ORIGIN: '1' }, base).allowSharedDeckOrigin, true);
+  assert.throws(() => loadConfig({}, base), /TYCHO_TALK_DECK_PORT and TYCHO_TALK_DECK_ORIGIN/);
+  assert.equal(loadConfig({ TYCHO_TALK_ALLOW_SHARED_DECK_ORIGIN: '1' }, base).allowSharedDeckOrigin, true);
   assert.equal(loadConfig({}, { ...base, deckPort: 9000 }).deckPort, 9000);
   assert.throws(
     () => loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://slides.example.org/' }),
-    /must differ from the origin of SLIDES_PUBLIC_URL/,
+    /must differ from the origin of TYCHO_TALK_PUBLIC_URL/,
   );
   assert.equal(loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://decks.example.org' }).deckOrigin, 'https://decks.example.org');
 });
@@ -1022,7 +1022,7 @@ function fakeDb(tables) {
 }
 
 test('both stores revoke a missing invite as a no-op, and keep the email and avatar of an account that signs in without them', async () => {
-  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
   const db = fakeDb({
     users: [{ _id: 'users1', provider: 'github', externalId: '7', login: 'ryne', name: 'Ryne', email: 'r@lab', avatarUrl: 'https://a/r', role: 'admin', status: 'active' }],
     sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
@@ -1042,7 +1042,7 @@ test('both stores revoke a missing invite as a no-op, and keep the email and ava
 });
 
 test('the Convex store refuses a used-up invite with its own message', async () => {
-  process.env.SLIDES_INTERNAL_SECRET = 'secret';
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
   const db = fakeDb({ invites: [{ _id: 'invites1', token: 'used', maxUses: 1, usedCount: 1, revoked: false }] });
   const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
   await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });

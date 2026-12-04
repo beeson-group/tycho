@@ -143,7 +143,7 @@ export async function finishGithubOAuth(
   const tokenJson = (await tokenRes.json()) as { access_token?: string; error_description?: string };
   if (!tokenJson.access_token) throw new Error(tokenJson.error_description || 'GitHub OAuth token exchange failed');
 
-  const ghHeaders = { Authorization: `Bearer ${tokenJson.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'beeson-slides-web' };
+  const ghHeaders = { Authorization: `Bearer ${tokenJson.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'tycho-talk-web' };
   const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
   if (!userRes.ok) throw new Error('GitHub user lookup failed');
   const profile = (await userRes.json()) as { id: number; login: string; name?: string | null; email?: string | null; avatar_url?: string | null };

@@ -59,7 +59,7 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 
 ## Before you hand work over
 
-- In a talk synced with the web app, run `slides check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
+- In a talk synced with the web app, run `tycho-talk check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
 - In a standalone local talk folder, run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes, and inspect the last page of each changed slide in `slides.pdf`, since `npm run check` does not fail on elements that overlap each other.
 - NEVER assume the failure was there before your change.
 
@@ -80,7 +80,7 @@ TyCHO (`https://github.com/beeson-group/tycho.git`) is the group's Python packag
 
 ## Changes to the template
 
-The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/slides, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
+The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/tycho-talk, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
 
 ## Web app rules of thumb
 

@@ -6,10 +6,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: contribution
-  cancel-in-progress: false
-
 jobs:
   contribute:
     name: Open a pull request from a contributed object

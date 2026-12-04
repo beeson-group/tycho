@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
+
 import pytycho as ty
 from pytycho.links import LINK_LIMIT, SITE
 
@@ -24,6 +26,7 @@ BODY_LIMIT = 65536
 OBJECT_LIMIT = 2**20
 JACOBI_TOLERANCE = 1e-9
 CHECK_SECONDS = 600
+QUOTE_LIMIT = 2000
 HEADINGS = ("Object", "Author", "Credit", "Method", "Files", "License")
 NO_RESPONSE = "_No response_"
 LICENSE = re.compile(r"^- \[[xX]\] I agree to publish the data of this object under \[CC BY 4\.0\]", re.MULTILINE)
@@ -38,6 +41,7 @@ LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 NOT_PERMITTED = "not permitted to create or approve pull requests"
 SETTING = "Allow GitHub Actions to create and approve pull requests"
+NOT_OPENED = "The pull request of this contribution could not be opened. A maintainer looks into it."
 
 
 class Refused(Exception):
@@ -63,6 +67,10 @@ class Contribution(NamedTuple):
 
 Run = Callable[..., subprocess.CompletedProcess]
 Fetch = Callable[[str], bytes]
+
+
+def cut(text: str) -> str:
+    return text if len(text) <= QUOTE_LIMIT else f"{text[:QUOTE_LIMIT]}\n(cut after {QUOTE_LIMIT} characters)"
 
 
 def fenced(text: str) -> str:
@@ -121,7 +129,7 @@ def parse(data: bytes) -> list[dict[str, Any]]:
     try:
         objects = ty.read(data)
     except ty.ObjectError as exc:
-        raise Refused("The object is not a valid `.tyo` text. pytycho says:\n\n" + fenced(str(exc))) from None
+        raise Refused("The object is not a valid `.tyo` text. pytycho says:\n\n" + fenced(cut(str(exc)))) from None
     if not objects:
         raise Refused("The `.tyo` text holds no object.")
     for obj in objects:
@@ -179,6 +187,12 @@ def _recomputed(obj: Mapping[str, Any], others: Sequence[Mapping[str, Any]]) -> 
             f"The periodic orbit `{ident}` is a candidate, i.e. it does not close after one period when it is computed again "
             "with the integrator of pytycho. Correct it, and open a new issue with the form."
         )
+    path = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"]).states
+    if not float(np.max(np.linalg.norm(path - path[0], axis=1))) > ty.SAME_ORBIT_TOLERANCE:
+        raise Refused(
+            f"The periodic orbit `{ident}` stays within {ty.SAME_ORBIT_TOLERANCE:g} of its initial state over its period, "
+            "hence it is a point and not an orbit."
+        )
     same = _same_orbit(obj, others)
     if same is not None:
         raise Refused(f"The periodic orbit `{ident}` is the same orbit as `{same}`, which is already in `contributions/`.")
@@ -220,9 +234,13 @@ def check_folder(folder: Path = FOLDER) -> list[str]:
             objects = parse((folder / f"{stem}.tyo").read_bytes())
             if stem != ty.identifier(objects[0]):
                 raise Refused(f"the name of the file is not `{ty.identifier(objects[0])}.tyo`, the identifier of its first object.")
-            credit = json.loads((folder / f"{stem}.credit.json").read_text(encoding="utf-8"))
-            if not str(credit.get("author", "")).strip():
-                raise Refused("its credit names no author.")
+            try:
+                credit = json.loads((folder / f"{stem}.credit.json").read_text(encoding="utf-8"))
+            except ValueError:
+                raise Refused("its credit is not a JSON text.") from None
+            author = credit.get("author") if isinstance(credit, dict) else None
+            if not isinstance(author, str) or not author.strip():
+                raise Refused("its credit is not an object that names an author.")
             check(objects, stored(folder, leave_out=stem), seconds=math.inf)
         except (Refused, OSError, ValueError) as exc:
             problems.append(f"{stem}.tyo: {exc}")
@@ -272,7 +290,7 @@ def decide(
     notes = check(objects, stored(folder), seconds)
     number, login, user = int(issue["number"]), issue["user"]["login"], int(issue["user"]["id"])
     if not LOGIN.fullmatch(login) or user <= 0:
-        raise ValueError(f"the author of the issue has the login {login!r} and the id {user}, which GitHub does not give")
+        raise Refused("The issue was not opened by a person, and a contribution names the person who opened it as co-author.")
     credit = {
         "author": form["Author"],
         "credit": form["Credit"],
@@ -303,6 +321,15 @@ def _run(args: Sequence[str], *, input: str | None = None, check: bool = True) -
 
 
 def publish(made: Contribution, number: int, repository: str, base: str, folder: Path, run: Run) -> int:
+    try:
+        return _published(made, number, repository, base, folder, run)
+    except subprocess.CalledProcessError as exc:
+        comment(number, repository, run, NOT_OPENED)
+        print(exc.stderr, file=sys.stderr)
+        return 1
+
+
+def _published(made: Contribution, number: int, repository: str, base: str, folder: Path, run: Run) -> int:
     branch = f"contribution/{made.identifier}"
     tyo, credit = folder / f"{made.identifier}.tyo", folder / f"{made.identifier}.credit.json"
     run(["gh", "auth", "setup-git"])
@@ -319,11 +346,11 @@ def publish(made: Contribution, number: int, repository: str, base: str, folder:
         check=False,
     )
     if opened.returncode != 0:
-        run(["git", "push", "origin", "--delete", branch])
-        comment(number, repository, run, "The pull request of this contribution could not be opened. A maintainer looks into it.")
         if NOT_PERMITTED in opened.stderr:
             print(f"::error::Turn on the setting {SETTING} of the repository, under Settings, Actions, General.")
         print(opened.stderr, file=sys.stderr)
+        run(["git", "push", "origin", "--delete", branch])
+        comment(number, repository, run, NOT_OPENED)
         return 1
     url = opened.stdout.strip().splitlines()[-1]
     comment(number, repository, run, f"Thank you! The pull request {url} adds the object. A maintainer reviews and merges it.")

@@ -1,18 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, copyText, type Project, type User } from '../api.ts';
+import { api, copyText, type ListedProject, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
-import { Toast } from './ui.tsx';
+import { Toast, ago } from './ui.tsx';
 
 type Props = {
   user: User;
   onGo: (section: Section) => void;
-  onOpenProject: (id: string) => void;
   onLogout: () => void;
 };
 
-export function AdminView({ user, onGo, onOpenProject, onLogout }: Props) {
+export function AdminView({ user, onGo, onLogout }: Props) {
   const [users, setUsers] = useState<User[]>([]);
-  const [projects, setProjects] = useState<(Project & { ownerName: string; ownerLogin: string })[]>([]);
+  const [projects, setProjects] = useState<ListedProject[]>([]);
   const [allowlist, setAllowlist] = useState<{ id: string; login: string; note?: string }[]>([]);
   const [invites, setInvites] = useState<{ id: string; token: string; maxUses: number; usedCount: number; revoked: boolean }[]>([]);
   const [allowLogin, setAllowLogin] = useState('');
@@ -93,7 +92,7 @@ export function AdminView({ user, onGo, onOpenProject, onLogout }: Props) {
                 <th>Title</th>
                 <th>Owner</th>
                 <th>Theme</th>
-                <th />
+                <th>Updated</th>
               </tr>
             </thead>
             <tbody>
@@ -110,11 +109,7 @@ export function AdminView({ user, onGo, onOpenProject, onLogout }: Props) {
                     </select>
                   </td>
                   <td className="mono" data-label="Theme">{p.themeVersion}</td>
-                  <td>
-                    <button type="button" className="btn plain" onClick={() => onOpenProject(p.id)}>
-                      Open
-                    </button>
-                  </td>
+                  <td data-label="Updated">{ago(p.updatedAt)}</td>
                 </tr>
               ))}
             </tbody>

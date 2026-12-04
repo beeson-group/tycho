@@ -1,0 +1,37 @@
+figure.facecolor: none
+axes.facecolor: none
+savefig.facecolor: none
+savefig.transparent: True
+savefig.dpi: 200
+figure.figsize: 8, 4.5
+figure.constrained_layout.use: True
+
+font.family: serif
+font.serif: Latin Modern Roman, cmr10, DejaVu Serif
+mathtext.fontset: cm
+axes.formatter.use_mathtext: True
+font.size: 18
+
+text.color: 141413
+axes.labelcolor: 141413
+axes.titlecolor: 141413
+axes.edgecolor: 55554f
+xtick.color: 55554f
+ytick.color: 55554f
+xtick.labelcolor: 141413
+ytick.labelcolor: 141413
+grid.color: e3e0d8
+
+lines.linewidth: 2.7
+axes.linewidth: 1.44
+grid.linewidth: 1.44
+xtick.major.width: 1.44
+ytick.major.width: 1.44
+xtick.minor.width: 1.08
+ytick.minor.width: 1.08
+
+axes.spines.top: False
+axes.spines.right: False
+legend.frameon: False
+
+axes.prop_cycle: cycler('color', ['E69F00', '56B4E9', '009E73', 'F0E442', '0072B2', 'D55E00', 'CC79A7', '000000'])

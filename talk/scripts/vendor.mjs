@@ -12,7 +12,7 @@ function copy(from, to) {
   cpSync(join(modules, from), join(out, to), { recursive: true });
 }
 
-for (const dir of ['reveal', 'fonts', 'mathjax', 'three']) rmSync(join(out, dir), { recursive: true, force: true });
+for (const dir of ['reveal', 'fonts', 'mathjax', 'three', 'tycho']) rmSync(join(out, dir), { recursive: true, force: true });
 
 copy('reveal.js/dist/reveal.js', 'reveal/reveal.js');
 copy('reveal.js/dist/reveal.css', 'reveal/reveal.css');
@@ -68,6 +68,9 @@ buildSync({
   logLevel: 'warning',
 });
 copy('three/LICENSE', 'three/LICENSE');
+
+copy('@beeson-group/tycho/dist/tycho.js', 'tycho/tycho.js');
+for (const file of ['LICENSE', 'NOTICE', 'AUTHORS', 'THIRD_PARTY_NOTICES.md']) copy(`@beeson-group/tycho/${file}`, `tycho/${file}`);
 
 rmSync(join(out, 'pdfjs'), { recursive: true, force: true });
 const pdfjs = JSON.parse(readFileSync(join(modules, 'pdfjs-dist/package.json'), 'utf8')).version;

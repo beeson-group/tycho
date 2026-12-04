@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-test('the tycho runtime and the Latin Modern faces, which are copied by hand, are kept when the vendor script is run', (t) => {
+test('the Latin Modern faces, which are committed, are kept when the vendor script is run, and the TyCHO runtime is copied from its npm package', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'scripts'));
@@ -21,7 +21,8 @@ test('the tycho runtime and the Latin Modern faces, which are copied by hand, ar
 
   execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
 
-  assert.ok(existsSync(runtime));
+  assert.deepEqual(readFileSync(runtime), readFileSync(resolve('node_modules/@beeson-group/tycho/dist/tycho.js')));
+  assert.ok(existsSync(join(root, 'theme/vendor/tycho/NOTICE')));
   assert.ok(existsSync(face));
   assert.ok(existsSync(join(root, 'theme/vendor/reveal/reveal.js')));
 });

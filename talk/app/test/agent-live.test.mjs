@@ -493,10 +493,11 @@ for (const [deck, surface, labels] of [['index.html', '.surface[data-function="e
     const el = document.querySelector('${surface}');
     const labels = [...el.querySelectorAll(':scope > .label')];
     let freed = 0;
-    const dispose = THREE.BufferGeometry.prototype.dispose;
-    THREE.BufferGeometry.prototype.dispose = function () { freed++; return dispose.call(this); };
+    const { BufferGeometry } = window.THREE ?? window.tycho.THREE;
+    const dispose = BufferGeometry.prototype.dispose;
+    BufferGeometry.prototype.dispose = function () { freed++; return dispose.call(this); };
     Beeson.remountWidget(el);
-    THREE.BufferGeometry.prototype.dispose = dispose;
+    BufferGeometry.prototype.dispose = dispose;
     const now = [...el.querySelectorAll(':scope > .label')];
     return {
       labels: labels.length,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,24 +41,53 @@ function versionOf(checkout) {
   throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of Tycho Talk.`);
 }
 
-function installRelease({ source, version, themesDir, dryRun, log }) {
+function filesOf(dir) {
+  const out = new Map();
+  const walk = (d, rel) => {
+    for (const name of readdirSync(d).sort()) {
+      const full = join(d, name);
+      if (statSync(full).isDirectory()) walk(full, `${rel}/${name}`);
+      else out.set(`${rel}/${name}`, readFileSync(full));
+    }
+  };
+  for (const name of ['theme', 'brand']) if (existsSync(join(dir, name))) walk(join(dir, name), name);
+  return out;
+}
+
+function sameRelease(source, target) {
+  const a = filesOf(source);
+  const b = filesOf(target);
+  return a.size === b.size && [...a].every(([rel, bytes]) => b.get(rel)?.equals(bytes));
+}
+
+function installRelease({ source, version, themesDir, dryRun, log, refresh = false }) {
   const target = join(themesDir, version);
-  if (existsSync(join(target, 'theme'))) {
+  const installed = existsSync(join(target, 'theme'));
+  if (installed && !refresh) {
     log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
     return;
   }
-  log(`Installing theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
-  if (existsSync(target)) throw new Stop(`${target} exists but does not hold theme/, hence it is not a release: move it away and run the deploy again.`);
+  if (installed && sameRelease(source, target)) {
+    log(`Release ${version} in ${themesDir} holds theme/ and brand/ of ${source} already`);
+    return;
+  }
+  log(`${installed ? 'Refreshing' : 'Installing'} theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
+  if (!installed && existsSync(target))
+    throw new Stop(`${target} exists but does not hold theme/, hence it is not a release: move it away and run the deploy again.`);
   if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
     throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
   if (dryRun) return;
   const partial = join(themesDir, `.${version}.partial`);
+  const replaced = join(themesDir, `.${version}.replaced`);
   rmSync(partial, { recursive: true, force: true });
+  rmSync(replaced, { recursive: true, force: true });
   mkdirSync(partial, { recursive: true });
   for (const name of ['theme', 'brand']) {
     if (existsSync(join(source, name))) cpSync(join(source, name), join(partial, name), { recursive: true, dereference: true });
   }
+  if (installed) renameSync(target, replaced);
   renameSync(partial, target);
+  rmSync(replaced, { recursive: true, force: true });
 }
 
 async function healthy(url, version, timeoutMs) {
@@ -205,7 +234,7 @@ async function steps(options, log) {
     if (health.last) log(`The server answers with ${health.last}`);
   }
 
-  installRelease({ source: checkout, version, themesDir, dryRun, log });
+  installRelease({ source: checkout, version, themesDir, dryRun, log, refresh: true });
   return 0;
 }
 

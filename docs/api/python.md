@@ -29,7 +29,7 @@ The scalars `Channel` and `Attr`, returned by `ty.channel` and `ty.attr`, are re
 
 ```{eval-rst}
 .. automodule:: pytycho.container
-   :members: ContainerError, stored_array, DTYPES
+   :members: ContainerWriter, ContainerError, stored_array, DTYPES
    :member-order: bysource
 ```
 

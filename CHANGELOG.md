@@ -9,6 +9,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Added
 
 - Objects, e.g. a system, a periodic orbit, or a family, are read from and written to `.tyo` files and links in pytycho and in the runtime, each with an identifier of 32 characters computed from its kind and its recipe (#197). The format is described on the [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs.
+- `show` opens objects on the object tool of tycho.observer with the objects in the link, and `contribute` prepares their contribution to the catalog as files and a filled issue form of GitHub, in pytycho and in the runtime (#199). The viewer draws itself into a PNG with `exportImage`.
 
 ### Fixed
 

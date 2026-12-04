@@ -1,6 +1,6 @@
 """The object tool of the site, opened with :func:`show`, and their contribution to the catalog, prepared with :func:`contribute`.
 
-Both calls are described on the page Showing and contributing objects of the docs.
+Both calls are described in the section Showing and contributing objects of the page Objects of the docs.
 """
 
 from __future__ import annotations

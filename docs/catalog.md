@@ -2,7 +2,7 @@
 
 The catalog of TyCHO is made of the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html), continued with PyDyLAN, as [objects](objects.md).
 It is published as releases of static files, and an object is found by its identifier or by a query with a few requests, without a server.
-In pytycho, objects are found with the functions `get` and `query`.
+In pytycho and in the runtime, objects are found with the functions `get` and `query`, which are described under [Functions](#functions).
 The files are described below precisely enough for another client to be written from this page alone.
 
 A release is named by its year and month, e.g. `2026.12`.
@@ -55,10 +55,12 @@ Its numbers are written as JSON numbers, which are read as binary64.
 | `systems` | The systems, as a list |
 | `branches` | The branches, as a list |
 | `excluded` | The members of the input that were left out of the release, as a list |
-| `locator` | The SHA-256 of the 1,024 locator files of the release, joined in the order of their names |
-| `objects` | The SHA-256 of the object files of the release, joined in the order of their identifiers |
+| `locator` | The SHA-256 of the bytes of the 1,024 locator files of the release, concatenated in the order of their names |
+| `objects` | The SHA-256 of the bytes of the object files of the release, concatenated in the order of their identifiers |
 
 Every other file of a release is thus pinned by a SHA-256, either in the manifest or in its name, and the manifest is pinned in `releases.json`.
+A client checks the manifest against `releases.json`, each blob against its name, and each object file by the identifier of its object.
+A single locator file cannot be checked, since only the concatenation of all 1,024 files is pinned.
 The object files of a release are those of its systems and of the families of its branches.
 
 ### Systems
@@ -195,24 +197,67 @@ The object of every member whose entry has the key is therefore computed, and on
 
 An address of an object is its identifier, optionally followed by `@` and a release, and then optionally by `/` and the path of a branch, e.g. `egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N`.
 A name is the path of a branch or the name of a system, optionally followed by `@` and a release, e.g. `earth-moon/halo/L1/N@2026.12`.
-Without a release, the latest release is meant.
+A link to the page of an object is read as the address or the name after its last `#`, e.g. `https://tycho.observer/o/#egn1g3arpztp66sd2syq5q84f6yj1340@2026.12`.
+The text is an address when the part before `@` is 32 characters of the alphabet of identifiers, and a name otherwise.
+An empty release or an empty path is read as if it were left out.
+
+- `catalog-address`. An address or a name is refused when its release is not a year and a month, e.g. `2026.12`, when a path follows the release of a name, or when its release differs from the release that is given to `get` as an option.
 
 An identifier is resolved in a release in four steps.
 
 1. `releases.json` is fetched, and then the manifest of the release, whose SHA-256 is checked.
-2. When the identifier is that of a system or of a family in the manifest, `object/<identifier>.tyo` is fetched.
+2. When the identifier is that of a system or of a family in the manifest, `object/<identifier>.tyo` is fetched, and the identifier of its one object is checked.
 3. Otherwise, the locator file of the identifier is fetched, and its entries with the key of the identifier are taken.
 4. For each such entry, the blob of the branch is fetched, and the object of the member at the row is computed and returned if it has the identifier.
 
-Where an identifier is found in several branches, the branch of the path of the address is preferred.
+The locator file does not depend on the manifest, hence both are fetched at once.
+Where an identifier is found in several branches, the branch of the path of the address is preferred, and otherwise the first entry of the locator file.
 Without a release, the releases are tried from the latest to the oldest, and the object is taken from the first release in which it is found.
 
-A name is resolved to the family object of the branch, or to the system object, in the manifest.
+A name is resolved to the family object of the branch, or to the system object, in the manifest of its release, or of the latest release without one.
+
+- `catalog-fetch`. A file is refused when it cannot be fetched, e.g. when the server answers with an HTTP status other than 200.
+- `catalog-file`. A file is refused when it is not of the format that this page gives it, e.g. when `releases.json` is not a nonempty list of releases, a blob lacks a column, or the manifest has a branch whose system is not among its systems.
+- `catalog-hash`. A file is refused when its SHA-256 differs from the SHA-256 with which it is pinned, or when an object file does not hold one object with the identifier of its name.
+- `catalog-release`. A release is refused when `releases.json` does not list it.
+- `catalog-identifier`. An identifier is refused when it is neither a system, nor a family, nor a member of the release, or of any release when no release is given.
+- `catalog-name`. A name is refused when it is neither the name of a system nor the path of a branch of the release.
+  A query and the path of a branch are refused under the same rule when the release does not have a matching branch.
 
 ## Queries
 
 A query gives a system and a family, and optionally a libration point and a branch, with the parameter names of the [periodic orbit API of JPL](https://ssd-api.jpl.nasa.gov/doc/periodic_orbits.html): `sys`, `family`, `libr`, and `branch`.
+`sys` is the first segment of the path of a branch, and `family` the second.
+`libr` is the number of the libration point, e.g. `1`, or the segment `L1`, and `branch` is the last segment of the path, e.g. `N`.
 It may bound the period, the Jacobi constant, and the stability index with `periodmin`, `periodmax`, `jacobimin`, `jacobimax`, `stabmin`, and `stabmax`, in the normalized units of the system.
 Each bound is inclusive.
 The answer is the list of the periodic orbits of every matching branch within all bounds, in the order of the branches in the manifest and of the rows in each branch.
 Without `libr` or `branch`, every libration point or every branch of the family is matched.
+A query is answered from the latest release unless a release is given.
+
+- `catalog-query`. A query is refused when it lacks `sys` or `family`, when it has a key other than the ten parameter names, or when a bound is not a number.
+  In pytycho, a key other than the parameter names is refused by Python as an unexpected keyword argument.
+
+## Functions
+
+The functions below are provided by pytycho and by the runtime.
+Each takes the options `release`, the name of a release, and `catalog`, the URL of the root of the catalog, whose default is `https://tycho.observer/catalog/`.
+In pytycho, `catalog` may also be a local folder, e.g. a downloaded release, and in the runtime it may be a URL relative to the page.
+
+| pytycho | Runtime | Returns |
+|---|---|---|
+| `get(address)` | `get(address)` | The object of an identifier, an address, a name, or a link |
+| `query(sys, family, libr, branch, **bounds)` | `query({sys, family, libr, branch, ...bounds})` | The periodic orbits of a query, in order |
+| | `members(path)` | The members of one branch as columns, i.e. typed arrays |
+
+In the runtime, each function returns a promise, and every error is a `TychoError` whose `rule` is the name of the broken rule.
+In pytycho, an object that is not found raises a `LookupError`, a file that cannot be fetched an `OSError`, and any other broken rule a `ValueError`, each with a message that begins with the name of the rule.
+The runtime fetches each file at most once per page and keeps it in memory, and the fetches that do not depend on each other are made at once.
+
+`members` is meant for the tools of the site that draw a whole family, since it does not build one object per member.
+It returns `path`, `release`, and `count`, the columns `state`, `period`, `jacobi`, `stability`, and `source` of the blob as typed arrays, `sources`, `massRatio`, and `system`.
+The state is given as 6 numbers per member, one member after another, and the state of a mirrored branch is computed from the blob of its partner.
+
+The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
+The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded members.
+A case of a failure with `corrupt` is run after the last byte of the named file is flipped.

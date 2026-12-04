@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -69,29 +70,39 @@ def _is_url(catalog: str) -> bool:
 
 
 def _fetch(catalog: str, path: str) -> bytes:
-    if _is_url(catalog):
-        with urllib.request.urlopen(catalog.rstrip("/") + "/" + path, timeout=_TIMEOUT) as response:
-            return response.read()
-    return (Path(catalog) / path).read_bytes()
+    try:
+        if _is_url(catalog):
+            with urllib.request.urlopen(catalog.rstrip("/") + "/" + path, timeout=_TIMEOUT) as response:
+                return response.read()
+        return (Path(catalog) / path).read_bytes()
+    except OSError as error:
+        if isinstance(error, urllib.error.HTTPError):
+            error.close()
+        raise OSError(f"catalog-fetch: {path} of {catalog} could not be fetched: {error}") from error
 
 
 def _checked(data: bytes, sha256: str, what: str) -> bytes:
     if hashlib.sha256(data).hexdigest() != sha256:
-        raise ValueError(f"the SHA-256 of {what} is not {sha256}, with which it is pinned")
+        raise ValueError(f"catalog-hash: the SHA-256 of {what} is not {sha256}, with which it is pinned")
     return data
 
 
 def _releases(catalog: str) -> list[dict[str, Any]]:
     data = json.loads(_fetch(catalog, "releases.json"))
     if data.get("format") != "tycho-releases" or not data.get("releases"):
-        raise ValueError(f"releases.json of {catalog} is not a list of releases of the catalog")
+        raise ValueError(f"catalog-file: releases.json of {catalog} is not a list of releases of the catalog")
     return data["releases"]
 
 
 @functools.lru_cache(maxsize=16)
 def _manifest(catalog: str, release: str, sha256: str) -> dict[str, Any]:
     path = f"{release}/manifest.json"
-    return json.loads(_checked(_fetch(catalog, path), sha256, path))
+    manifest = json.loads(_checked(_fetch(catalog, path), sha256, path))
+    systems = {s["name"] for s in manifest["systems"]}
+    for branch in manifest["branches"]:
+        if _split_path(branch["path"])[0] not in systems:
+            raise ValueError(f"catalog-file: {path} has the branch {branch['path']}, whose system is not among its systems")
+    return manifest
 
 
 @functools.lru_cache(maxsize=32)
@@ -103,7 +114,7 @@ def _blob(catalog: str, sha256: str) -> Container:
 def _object(catalog: str, ident: str) -> dict[str, Any]:
     objects = read(_fetch(catalog, f"object/{ident}.tyo"))
     if len(objects) != 1 or identifier(objects[0]) != ident:
-        raise ValueError(f"object/{ident}.tyo does not hold one object with the identifier {ident}")
+        raise ValueError(f"catalog-hash: object/{ident}.tyo does not hold one object with the identifier {ident}")
     return objects[0]
 
 
@@ -118,7 +129,9 @@ def _release(catalog: str, release: str | None) -> dict[str, Any]:
     else:
         entry = next((r for r in releases if r["release"] == release), None)
         if entry is None:
-            raise LookupError(f"the catalog does not have the release {release}, but {', '.join(r['release'] for r in releases)}")
+            raise LookupError(
+                f"catalog-release: the catalog does not have the release {release}, but {', '.join(r['release'] for r in releases)}"
+            )
     return _manifest(catalog, entry["release"], entry["manifest"])
 
 
@@ -148,10 +161,7 @@ def _locate(catalog: str, manifest: Mapping[str, Any], ident: str, path: str | N
     )
     if stored is not None:
         return _object(catalog, ident)
-    try:
-        data = _fetch(catalog, f"{manifest['release']}/locator/{ident[:2]}.bin")
-    except FileNotFoundError:
-        return None
+    data = _fetch(catalog, f"{manifest['release']}/locator/{ident[:2]}.bin")
     entries = np.frombuffer(data, np.uint8).reshape(-1, ENTRY).astype(np.uint32)
     keys = entries[:, 0] << 24 | entries[:, 1] << 16 | entries[:, 2] << 8 | entries[:, 3]
     key = _locator_key(ident)
@@ -177,16 +187,17 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
     A periodic orbit is found through the locator of the release, and its identifier is checked. When a release is given neither
     in the address nor in ``release``, an identifier is looked for from the latest release to the oldest, and a name is taken
     from the latest release. ``catalog`` is the URL or the local folder of the root of the catalog. Raises :class:`LookupError`
-    when the object is not in the catalog, and :class:`ValueError` when a file differs from the SHA-256 with which it is pinned.
+    when the object is not in the catalog, :class:`OSError` when a file cannot be fetched, and :class:`ValueError` when a file
+    differs from the SHA-256 with which it is pinned.
     """
     root = _catalog(catalog)
     text = address.rpartition("#")[2]
     head, at, tail = text.partition("@")
     given, _, path = tail.partition("/") if at else ("", "", "")
     if given and not _RELEASE.fullmatch(given):
-        raise ValueError(f"{given!r} in {address!r} is not a release, i.e. a year and a month such as 2026.12")
+        raise ValueError(f"catalog-address: {given!r} in {address!r} is not a release, i.e. a year and a month such as 2026.12")
     if given and release is not None and given != release:
-        raise ValueError(f"the address {address!r} gives the release {given}, while release is {release}")
+        raise ValueError(f"catalog-address: the address {address!r} gives the release {given}, while release is {release}")
     release = release or given or None
     if _IDENTIFIER.fullmatch(head):
         names = [release] if release else [r["release"] for r in reversed(_releases(root))]
@@ -194,14 +205,18 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
             found = _locate(root, _release(root, name), head, path or None)
             if found is not None:
                 return found
-        raise LookupError(f"the identifier {head} is not in the release {' or '.join(names)} of the catalog")
+        raise LookupError(f"catalog-identifier: the identifier {head} is not in the release {' or '.join(names)} of the catalog")
     if path:
-        raise ValueError(f"{address!r} is neither an address nor a name, since a path does not follow the release of a name")
+        raise ValueError(
+            f"catalog-address: {address!r} is neither an address nor a name, since a path does not follow the release of a name"
+        )
     manifest = _release(root, release)
     system = next((s for s in manifest["systems"] if s["name"] == head), None)
     branch = next((b for b in manifest["branches"] if b["path"] == head), None)
     if system is None and branch is None:
-        raise LookupError(f"{head!r} is neither an identifier nor a system or a branch of the release {manifest['release']} of the catalog")
+        raise LookupError(
+            f"catalog-name: {head!r} is neither an identifier nor a system or a branch of the release {manifest['release']} of the catalog"
+        )
     return _object(root, (system or branch or {})["identifier"])
 
 
@@ -234,8 +249,8 @@ def query(
     each branch.
 
     Without ``release``, the latest release is read. ``catalog`` is the URL or the local folder of the root of the catalog. Raises
-    :class:`LookupError` when the release does not have a branch of this family, and :class:`ValueError` when a file differs from
-    the SHA-256 with which it is pinned.
+    :class:`LookupError` when the release does not have a branch of this family, :class:`OSError` when a file cannot be fetched,
+    and :class:`ValueError` when a file differs from the SHA-256 with which it is pinned.
     """
     root = _catalog(catalog)
     manifest = _release(root, release)
@@ -249,7 +264,7 @@ def query(
     ]
     if not named:
         wanted = "/".join([sys, family] + ([f"L{point}"] if point is not None else []) + ([str(branch)] if branch is not None else []))
-        raise LookupError(f"the release {manifest['release']} of the catalog does not have a branch {wanted}")
+        raise LookupError(f"catalog-name: the release {manifest['release']} of the catalog does not have a branch {wanted}")
     bounds = {"period": (periodmin, periodmax), "jacobi": (jacobimin, jacobimax), "stability": (stabmin, stabmax)}
     orbits: list[dict[str, Any]] = []
     for entry in named:

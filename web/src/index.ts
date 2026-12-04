@@ -7,6 +7,8 @@ export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
 export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
+export { CATALOG, get, members, query } from './catalog.js';
+export type { CatalogOptions, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
 export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';

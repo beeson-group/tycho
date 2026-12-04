@@ -77,14 +77,14 @@ def _fetch(catalog: str, path: str) -> bytes:
 
 def _checked(data: bytes, sha256: str, what: str) -> bytes:
     if hashlib.sha256(data).hexdigest() != sha256:
-        raise ValueError(f"the SHA-256 of {what} is not {sha256}, with which it is pinned")
+        raise ValueError(f"catalog-hash: the SHA-256 of {what} is not {sha256}, with which it is pinned")
     return data
 
 
 def _releases(catalog: str) -> list[dict[str, Any]]:
     data = json.loads(_fetch(catalog, "releases.json"))
     if data.get("format") != "tycho-releases" or not data.get("releases"):
-        raise ValueError(f"releases.json of {catalog} is not a list of releases of the catalog")
+        raise ValueError(f"catalog-file: releases.json of {catalog} is not a list of releases of the catalog")
     return data["releases"]
 
 
@@ -103,7 +103,7 @@ def _blob(catalog: str, sha256: str) -> Container:
 def _object(catalog: str, ident: str) -> dict[str, Any]:
     objects = read(_fetch(catalog, f"object/{ident}.tyo"))
     if len(objects) != 1 or identifier(objects[0]) != ident:
-        raise ValueError(f"object/{ident}.tyo does not hold one object with the identifier {ident}")
+        raise ValueError(f"catalog-hash: object/{ident}.tyo does not hold one object with the identifier {ident}")
     return objects[0]
 
 
@@ -118,7 +118,9 @@ def _release(catalog: str, release: str | None) -> dict[str, Any]:
     else:
         entry = next((r for r in releases if r["release"] == release), None)
         if entry is None:
-            raise LookupError(f"the catalog does not have the release {release}, but {', '.join(r['release'] for r in releases)}")
+            raise LookupError(
+                f"catalog-release: the catalog does not have the release {release}, but {', '.join(r['release'] for r in releases)}"
+            )
     return _manifest(catalog, entry["release"], entry["manifest"])
 
 
@@ -184,9 +186,9 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
     head, at, tail = text.partition("@")
     given, _, path = tail.partition("/") if at else ("", "", "")
     if given and not _RELEASE.fullmatch(given):
-        raise ValueError(f"{given!r} in {address!r} is not a release, i.e. a year and a month such as 2026.12")
+        raise ValueError(f"catalog-address: {given!r} in {address!r} is not a release, i.e. a year and a month such as 2026.12")
     if given and release is not None and given != release:
-        raise ValueError(f"the address {address!r} gives the release {given}, while release is {release}")
+        raise ValueError(f"catalog-address: the address {address!r} gives the release {given}, while release is {release}")
     release = release or given or None
     if _IDENTIFIER.fullmatch(head):
         names = [release] if release else [r["release"] for r in reversed(_releases(root))]
@@ -194,14 +196,18 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
             found = _locate(root, _release(root, name), head, path or None)
             if found is not None:
                 return found
-        raise LookupError(f"the identifier {head} is not in the release {' or '.join(names)} of the catalog")
+        raise LookupError(f"catalog-identifier: the identifier {head} is not in the release {' or '.join(names)} of the catalog")
     if path:
-        raise ValueError(f"{address!r} is neither an address nor a name, since a path does not follow the release of a name")
+        raise ValueError(
+            f"catalog-address: {address!r} is neither an address nor a name, since a path does not follow the release of a name"
+        )
     manifest = _release(root, release)
     system = next((s for s in manifest["systems"] if s["name"] == head), None)
     branch = next((b for b in manifest["branches"] if b["path"] == head), None)
     if system is None and branch is None:
-        raise LookupError(f"{head!r} is neither an identifier nor a system or a branch of the release {manifest['release']} of the catalog")
+        raise LookupError(
+            f"catalog-name: {head!r} is neither an identifier nor a system or a branch of the release {manifest['release']} of the catalog"
+        )
     return _object(root, (system or branch or {})["identifier"])
 
 
@@ -249,7 +255,7 @@ def query(
     ]
     if not named:
         wanted = "/".join([sys, family] + ([f"L{point}"] if point is not None else []) + ([str(branch)] if branch is not None else []))
-        raise LookupError(f"the release {manifest['release']} of the catalog does not have a branch {wanted}")
+        raise LookupError(f"catalog-name: the release {manifest['release']} of the catalog does not have a branch {wanted}")
     bounds = {"period": (periodmin, periodmax), "jacobi": (jacobimin, jacobimax), "stability": (stabmin, stabmax)}
     orbits: list[dict[str, Any]] = []
     for entry in named:

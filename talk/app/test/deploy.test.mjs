@@ -240,3 +240,31 @@ test('a project pinned to the previous version resolves to the installed release
   assert.equal(resolved.overlays.brand, realpathSync(join(s.themesDir, '0.9.0-beta.2', 'brand')));
   assert.equal(config.currentThemeVersion, '0.9.0-beta.3');
 });
+
+test('a deploy refreshes the release of the version that it serves, and keeps the releases of other versions byte for byte', async (t) => {
+  const s = await setup(t);
+  const other = join(s.themesDir, '0.8.0');
+  mkdirSync(join(other, 'theme'), { recursive: true });
+  writeFileSync(join(other, 'theme', 'beeson.css'), 'other\n');
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  const kept = [snapshot(other), snapshot(join(s.themesDir, '0.9.0-beta.2'))];
+  writeFileSync(join(s.current, 'theme', 'beeson.css'), 'changed\n');
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.3', 'theme', 'beeson.css'), 'utf8'), 'changed\n');
+  assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.3', 'brand', 'logo.svg'), 'utf8'), '<svg>0.9.0-beta.3</svg>\n');
+  assert.deepEqual([snapshot(other), snapshot(join(s.themesDir, '0.9.0-beta.2'))], kept);
+  assert.deepEqual(
+    readdirSync(s.themesDir).filter((name) => name.startsWith('.')),
+    [],
+  );
+});
+
+test('a failed health check leaves the release of the version of the checkout as it was', async (t) => {
+  const s = await setup(t, { answer: () => ({ ok: true, themeVersion: '0.9.0-beta.2' }) });
+  const release = join(s.themesDir, '0.9.0-beta.3');
+  mkdirSync(join(release, 'theme'), { recursive: true });
+  writeFileSync(join(release, 'theme', 'beeson.css'), 'before\n');
+  const before = snapshot(release);
+  assert.notEqual(await s.run(), 0);
+  assert.deepEqual(snapshot(release), before);
+});

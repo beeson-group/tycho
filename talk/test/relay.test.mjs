@@ -172,7 +172,7 @@ test('an answer through the relay carries one Content-Type and one Cache-Control
   const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register');
-  for (const [path, type, cache] of [['index.html', 'text/html; charset=utf-8', 'no-store'], ['plot.png', 'image/png', 'no-cache']]) {
+  for (const [path, type, cache] of [['index.html', 'text/html; charset=utf-8', 'no-store, no-transform'], ['plot.png', 'image/png', 'no-cache, no-transform']]) {
     const headers = await rawHeaders(`${relay.url}/${edit.key}/${path}`);
     assert.deepEqual(headers.filter(([k]) => k === 'content-type').map(([, v]) => v), [type], path);
     assert.deepEqual(headers.filter(([k]) => k === 'cache-control').map(([, v]) => v), [cache], path);

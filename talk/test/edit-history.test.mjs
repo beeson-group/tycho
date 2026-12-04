@@ -489,7 +489,7 @@ test('a version and a text set aside are served for a preview, never cached', { 
   const preview = await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=${v.id}`);
   assert.equal(preview.status, 200);
   assert.equal(preview.text, t1);
-  assert.equal(preview.headers['cache-control'], 'no-store');
+  assert.equal(preview.headers['cache-control'], 'no-store, no-transform');
   assert.match(preview.headers['content-type'], /^text\/html/);
   assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=nope`)).status, 404);
   assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=${v.id}&edit`)).status, 400);

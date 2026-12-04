@@ -6,12 +6,15 @@ import type { RGB, Surface } from './surface.ts';
 type Vec = [number, number, number];
 
 export type BundleData = {
-  orbit: Vec[];
+  orbit?: Vec[];
   libration_point?: Vec;
   strips: { id: string; tone: string; half_width: number; ribs: number[]; directions: Vec[] }[];
   arrows?: { id: string; toward: Vec }[];
   times?: number[];
+  families?: FamilyData[];
 };
+
+type FamilyData = { id: string; tone: string; values: number[]; orbits: Vec[][]; ghost?: boolean };
 
 const GROW = 3600;
 const SHRINK = 1400;
@@ -21,6 +24,9 @@ const SHEET_START = 0.42;
 const TURN = 90;
 const ORBIT_WIDTH = 4;
 const RIB_WIDTH = 2;
+const TRAIL_WIDTH = 1.5;
+const TRAIL_ALPHA = 0.3;
+const GHOST_ALPHA = 0.1;
 const DOT_SIZE = 18;
 const START = 'start';
 const NUDGE = 'nudge';
@@ -97,9 +103,23 @@ const sheetGrowth = (g: number): number => ease(clamp((g - SHEET_START) / (1 - S
 export function parseBundle(text: string): BundleData | string {
   let data: BundleData;
   try { data = JSON.parse(text); } catch (error) { return `its JSON is malformed, ${String(error)}`; }
-  const n = Array.isArray(data?.orbit) ? data.orbit.length : 0;
-  if (n < 3) return 'its orbit has fewer than three points';
   const point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  if (data?.families !== undefined && !Array.isArray(data.families)) return 'its families are not a list';
+  for (const f of data?.families ?? []) {
+    if (!(Array.isArray(f?.values) && Array.isArray(f.orbits) && f.values.length >= 1 && f.values.length === f.orbits.length)) return `the family ${f?.id} does not have one value for each orbit`;
+    const m = Array.isArray(f.orbits[0]) ? f.orbits[0].length : 0;
+    if (m < 3 || f.orbits.some((o) => !Array.isArray(o) || o.length !== m)) return `the orbits of the family ${f.id} do not have the same number of points, at least three`;
+    if (f.orbits.some((o) => !o.every(point))) return `a point of the family ${f.id} is not three numbers`;
+    const sign = Math.sign(f.values.at(-1)! - f.values[0]);
+    if (f.values.some((v, i) => !Number.isFinite(v) || (i > 0 && Math.sign(v - f.values[i - 1]) !== sign))) return `the values of the family ${f.id} are not monotone`;
+  }
+  if (data?.families?.length) {
+    data.orbit ??= [];
+    data.strips ??= [];
+  }
+  const n = Array.isArray(data?.orbit) ? data.orbit.length : 0;
+  if (n < 3 && !data?.families?.length) return 'its orbit has fewer than three points';
+  if (!Array.isArray(data.orbit)) return 'its orbit is not a list';
   const bad = data.orbit.findIndex((p) => !point(p));
   if (bad >= 0) return `the point ${bad} of the orbit is not three numbers`;
   if (data.libration_point !== undefined && !point(data.libration_point)) return 'its libration_point is not three numbers';
@@ -117,7 +137,7 @@ export function parseBundle(text: string): BundleData | string {
     if (!point(a?.toward)) return `the arrow ${a?.id} does not have a point toward of three numbers`;
   }
   const t = data.times;
-  if (t !== undefined && !(Array.isArray(t) && t.length === n && t.every((v, i) => Number.isFinite(v) && v >= 0 && v < 1 && (i === 0 || v > t[i - 1])))) return 'its times are not increasing fractions of the period, one for each point of the orbit';
+  if (t !== undefined && (n < 3 || !(Array.isArray(t) && t.length === n && t.every((v, i) => Number.isFinite(v) && v >= 0 && v < 1 && (i === 0 || v > t[i - 1]))))) return 'its times are not increasing fractions of the period, one for each point of the orbit';
   return data;
 }
 
@@ -136,6 +156,29 @@ type Strip = {
   drawn: string;
 };
 
+type Family = {
+  id: string;
+  values: number[];
+  orbits: Vec[][];
+  tone: string;
+  trail: Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial>;
+  member: Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial>;
+  ghost: Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial> | null;
+};
+
+const VALUE_TOLERANCE = 1e-3;
+
+function memberAt(values: number[], v: number): [number, number] | null {
+  const lo = Math.min(values[0], values.at(-1)!), hi = Math.max(values[0], values.at(-1)!), tolerance = VALUE_TOLERANCE * (hi - lo);
+  if (v < lo - tolerance || v > hi + tolerance) return null;
+  v = clamp(v, lo, hi);
+  for (let i = 0; i + 1 < values.length; i++) {
+    const a = values[i], b = values[i + 1];
+    if ((v - a) * (v - b) <= 0) return [i, a === b ? 0 : (v - a) / (b - a)];
+  }
+  return [0, 0];
+}
+
 type Arrow = { id: string; u: Vec };
 
 const CACHE = new WeakMap<HTMLElement, Bundle>();
@@ -147,6 +190,9 @@ export class Bundle {
   private orbit: Vec[];
   private point: Vec | null;
   private strips: Strip[];
+  private families: Family[];
+  private clock: number | null = null;
+  private onClock: ((ev: Event) => void) | null = null;
   private arrows: Arrow[];
   private subtle = '';
   private canvas: HTMLCanvasElement;
@@ -188,7 +234,7 @@ export class Bundle {
   constructor(el: HTMLElement, data: BundleData, THREE: typeof Three) {
     this.el = el;
     this.THREE = THREE;
-    this.orbit = data.orbit;
+    this.orbit = data.orbit ?? [];
     this.point = data.libration_point ?? null;
     this.times = data.times ?? null;
     this.setCamera();
@@ -210,7 +256,8 @@ export class Bundle {
     this.dot = this.makeDot();
     this.scene.add(this.line, this.dot);
     this.strips = data.strips.map((r, i) => this.makeStrip(r, i));
-    const points: Vec[] = [...this.orbit];
+    this.families = (data.families ?? []).map((f) => this.makeFamily(f));
+    const points: Vec[] = [...this.orbit, ...this.families.flatMap((f) => f.orbits.flat())];
     for (const r of this.strips) this.orbit.forEach((p, i) => points.push(add(p, r.directions[i], r.half), add(p, r.directions[i], -r.half)));
     const lo = [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k])));
     const hi = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])));
@@ -222,11 +269,55 @@ export class Bundle {
       return { id: a.id, u: add([0, 0, 0], d, 1 / (Math.hypot(...d) || 1)) };
     });
 
+    if (this.families.length) {
+      this.onClock = (ev) => {
+        if (!(ev.target instanceof Element) || ev.target.closest('section') !== this.el.closest('section')) return;
+        this.clock = (ev as CustomEvent<{ value: number }>).detail.value;
+        if (!this.raf) this.draw();
+      };
+      document.addEventListener('beeson:plot-frame', this.onClock);
+    }
+
     this.dragging = dragToTurn(el, (dx, dy) => this.turn(dx, dy), () => { this.resume = performance.now() + 1500; });
     this.recolor();
     CACHE.set(el, this);
     this.sync(false);
     this.fit();
+  }
+
+  private makeFamily(f: FamilyData): Family {
+    const n = f.orbits[0].length;
+    const trail = this.makeLine(n * f.orbits.length, TRAIL_WIDTH, 1.5), member = this.makeLine(n, ORBIT_WIDTH, 2.5);
+    f.orbits.forEach((o, j) => o.forEach((p, k) => this.setSegment(trail.geometry, j * n + k, p, o[(k + 1) % n])));
+    let ghost: Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial> | null = null;
+    if (f.ghost) {
+      ghost = this.makeLine(0, TRAIL_WIDTH, 1.4);
+      ghost.geometry.dispose();
+      ghost.geometry = trail.geometry.clone();
+      ghost.material.uniforms.uAlpha.value = GHOST_ALPHA;
+      this.scene.add(ghost);
+    }
+    trail.material.uniforms.uAlpha.value = TRAIL_ALPHA;
+    trail.geometry.setDrawRange(0, 0);
+    member.visible = false;
+    this.scene.add(trail, member);
+    return { id: f.id, values: f.values, orbits: f.orbits, tone: f.tone, trail, member, ghost };
+  }
+
+  private placeFamilies(): void {
+    if (!this.families.length) return;
+    const value = this.clock ?? this.families[0].values[0];
+    for (const f of this.families) {
+      const span = f.values.at(-1)! - f.values[0], tolerance = VALUE_TOLERANCE * Math.abs(span);
+      const n = f.orbits[0].length, passed = f.values.findIndex((v) => (v - value) * Math.sign(span) > tolerance);
+      f.trail.geometry.setDrawRange(0, 6 * n * (passed < 0 ? f.values.length : passed));
+      const at = memberAt(f.values, value);
+      f.member.visible = at !== null;
+      if (!at) continue;
+      const [i, t] = at, a = f.orbits[i], b = f.orbits[Math.min(i + 1, f.orbits.length - 1)];
+      const p = a.map((q, k): Vec => [lerp(q[0], b[k][0], t), lerp(q[1], b[k][1], t), lerp(q[2], b[k][2], t)]);
+      p.forEach((q, k) => this.setSegment(f.member.geometry, k, q, p[(k + 1) % n]));
+    }
   }
 
   private makeLine(count: number, width: number, order: number): Three.Mesh<Three.BufferGeometry, Three.ShaderMaterial> {
@@ -341,6 +432,10 @@ export class Bundle {
     set(this.line.material.uniforms.uColor.value, text);
     set(this.dot.material.uniforms.uColor.value, text);
     set(this.dot.material.uniforms.uRing.value, bg);
+    for (const f of this.families) {
+      const tone = css(`--${f.tone}`, [0.94, 0.5, 0.31]);
+      for (const mesh of [f.trail, f.member, f.ghost]) if (mesh) set(mesh.material.uniforms.uColor.value, tone);
+    }
     for (const r of this.strips) {
       const tone = css(`--${r.tone}`, [0.94, 0.5, 0.31]);
       set(r.sheet.material.uniforms.uColor.value, tone);
@@ -406,6 +501,7 @@ export class Bundle {
     settled: boolean;
     strips: { id: string; grow: number; sheet: number; ribs: number[] }[];
     arrows: { id: string; needle: [number, number][]; scene: [number, number][] }[];
+    families: { id: string; passed: number; member: boolean }[];
   } {
     return {
       state: this.stateName ?? '',
@@ -415,6 +511,7 @@ export class Bundle {
         const from = this.point ?? this.center, { middle, tips } = this.compass();
         return { id: a.id, needle: [middle, tips[i]], scene: [this.screen(from), this.screen(add(from, a.u, 0.1))] };
       }),
+      families: this.families.map((f) => ({ id: f.id, passed: f.trail.geometry.drawRange.count / (6 * f.orbits[0].length), member: f.member.visible })),
     };
   }
 
@@ -429,7 +526,7 @@ export class Bundle {
     this.canvas.width = this.W;
     this.canvas.height = this.H;
     const px = (dpr * r.height) / h;
-    for (const mesh of [this.line, ...this.strips.map((rb) => rb.segments)]) {
+    for (const mesh of [this.line, ...this.strips.map((rb) => rb.segments), ...this.families.flatMap((f) => [f.trail, f.member, ...(f.ghost ? [f.ghost] : [])])]) {
       mesh.material.uniforms.uViewport.value.set(this.W, this.H);
       mesh.material.uniforms.uWidth.value = mesh.userData.width * px;
     }
@@ -630,6 +727,7 @@ export class Bundle {
     const r = renderer();
     if (!r) return;
     this.place();
+    this.placeFamilies();
     this.aim();
     this.label();
     if (r.domElement.width !== this.W || r.domElement.height !== this.H) r.setSize(this.W, this.H, false);
@@ -726,6 +824,7 @@ export class Bundle {
   }
 
   dispose(): void {
+    if (this.onClock) document.removeEventListener('beeson:plot-frame', this.onClock);
     disposeScene(this.scene);
     this.canvas.remove();
   }

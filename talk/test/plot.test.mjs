@@ -19,6 +19,7 @@ test('a plot is read with its defaults', () => {
   assert.equal(plot.panels[0].axes, true);
   assert.equal(plot.panels[0].size, 1);
   assert.deepEqual(plot.panels[0].margin, [52, 20, 84, 76]);
+  assert.equal(plot.panels[0].cell, null);
   assert.equal(plot.marks[0].tone, 'accent');
   assert.equal(plot.tabs[0].label, 'a');
   assert.equal(plot.tabs[0].active, null);
@@ -73,6 +74,38 @@ test('the panels share a side in proportion to their sizes, with a gap between t
   assert.deepEqual(cells([1, 1], 1056, 56), [[0, 500], [556, 500]]);
   assert.deepEqual(cells([1, 3], 456, 56), [[0, 100], [156, 300]]);
   assert.deepEqual(cells([2], 300, 56), [[0, 300]]);
+});
+
+test('a panel with a cell is placed in it, and the other panels share the row without it', { timeout: 60000 }, async (t) => {
+  const spec = minimal();
+  spec.panels = [
+    { id: 'p', x: { range: [0, 1] }, y: { range: [0, 1] }, margin: [10, 20, 30, 40], cell: [100, 50, 300, 200] },
+    { id: 'q', x: { range: [0, 1] }, y: { range: [0, 1] }, margin: [0, 0, 0, 0] },
+  ];
+  spec.layout = 'row';
+  assert.deepEqual(parsePlot(spec).panels.map((p) => p.cell), [[100, 50, 300, 200], null]);
+  for (const cell of [[0, 0, 300], [0, 0, 0, 200], [0, 0, 300, -1], ['a', 0, 300, 200]]) {
+    assert.throws(() => parsePlot({ ...spec, panels: [{ ...spec.panels[0], cell }, spec.panels[1]] }), /^Error: panels\[0\]\.cell/);
+  }
+
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl('test/pages/plot-steps.html', '', '/1'));
+  await page.waitFor(deckSettled);
+  const laid = (s) => page.evaluate(`(() => {
+    const view = Beeson.plots.find((p) => p.el.dataset.plot === 'data');
+    view.reload(${JSON.stringify(JSON.stringify(s))});
+    view.fit();
+    const area = view.el.querySelector('.plot-area');
+    const corners = [...view.el.querySelectorAll('.plot-axes > path:first-child')].map((a) => /^M([\\d.]+) ([\\d.]+)V([\\d.]+)H([\\d.]+)$/.exec(a.getAttribute('d')).slice(1).map(Number));
+    return { W: area.offsetWidth, H: area.offsetHeight, corners };
+  })()`);
+  const boxes = await laid(spec);
+  assert.deepEqual(boxes.corners, [[140, 60, 220, 380], [0, 0, boxes.H, boxes.W]]);
+  assert.deepEqual(cells([], 1000, 56), []);
+  spec.panels[1].cell = [500, 0, 200, 100];
+  assert.deepEqual((await laid(spec)).corners, [[140, 60, 220, 380], [500, 0, 100, 700]]);
 });
 
 test('a plot opened at its slide is laid out again once the labels of its tabs are typeset', { timeout: 60000 }, async (t) => {

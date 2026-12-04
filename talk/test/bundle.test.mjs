@@ -367,3 +367,49 @@ test('a bundle without a moving point leaves the elements with data-surface-lap 
   assert.equal(opacity, '1');
   assert.deepEqual(page.errors, []);
 });
+
+const ring = (r, z) => Array.from({ length: 6 }, (_, k) => [r * Math.cos((k * Math.PI) / 3), r * Math.sin((k * Math.PI) / 3), z]);
+
+test('a bundle of families is read without an orbit or strips, and a malformed family is reported with the reason', () => {
+  const family = { id: 'f', tone: 'accent', values: [0, 1], orbits: [ring(1, 0), ring(2, 0)] };
+  const data = parseBundle(JSON.stringify({ families: [family] }));
+  assert.equal(typeof data, 'object', String(data));
+  assert.deepEqual(data.families.map((f) => f.id), ['f']);
+  assert.match(parseBundle(JSON.stringify({ families: family })), /families are not a list/);
+  assert.match(parseBundle(JSON.stringify({ families: [{ ...family, values: [0] }] })), /family f does not have one value for each orbit/);
+  assert.match(parseBundle(JSON.stringify({ families: [{ ...family, orbits: [ring(1, 0), ring(2, 0).slice(1)] }] })), /orbits of the family f do not have the same number of points/);
+  assert.match(parseBundle(JSON.stringify({ families: [{ ...family, orbits: [ring(1, 0), [[0, 0], ...ring(2, 0).slice(1)]] }] })), /point of the family f is not three numbers/);
+  assert.match(parseBundle(JSON.stringify({ families: [{ ...family, values: [0, 1, 0.5], orbits: [ring(1, 0), ring(2, 0), ring(3, 0)] }] })), /values of the family f are not monotone/);
+  assert.match(parseBundle(JSON.stringify({ families: [family], times: [0, 0.5] })), /times/);
+  assert.match(parseBundle(JSON.stringify({ families: [] })), /fewer than three/);
+});
+
+const FAMILIES = 'test/pages/bundle-families.html';
+const families = `Object.fromEntries(Beeson.surfaces.find((s) => s.el.dataset.bundle === 'families').probe().families.map((f) => [f.id, [f.passed, f.member]]))`;
+const frame = (plot, value) => `(() => {
+  document.querySelector('[data-plot="${plot}"]').dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value: ${value} } }));
+  return ${families};
+})()`;
+
+test('the families of a bundle are drawn up to the clock of the plot of their slide, and no other', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl(FAMILIES, 'still'));
+  await page.waitFor(deckSettled);
+  await page.waitFor(`${families}.b[0] === 3`);
+  assert.deepEqual(await page.evaluate(families), { a: [3, true], b: [3, true] });
+  assert.deepEqual(await page.evaluate(frame('clock', 0)), { a: [1, true], b: [0, false] });
+  assert.deepEqual(await page.evaluate(frame('clock', 0.6)), { a: [2, true], b: [1, true] });
+  assert.deepEqual(await page.evaluate(frame('other', 1)), { a: [2, true], b: [1, true] });
+  assert.ok(await page.evaluate(`[...document.querySelector('[data-bundle="families"] canvas').getContext('2d').getImageData(0, 0, 400, 400).data].some((v, i) => i % 4 === 3 && v > 0)`), 'the families are drawn');
+
+  const unmounted = await page.evaluate(`(() => {
+    const view = Beeson.surfaces.find((s) => s.el.dataset.bundle === 'families');
+    Beeson.unmount(view.el.closest('section'));
+    document.querySelector('[data-plot="clock"]').dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value: 1 } }));
+    return Object.fromEntries(view.probe().families.map((f) => [f.id, [f.passed, f.member]]));
+  })()`);
+  assert.deepEqual(unmounted, { a: [2, true], b: [1, true] }, 'an unmounted bundle is not moved by the clock');
+  assert.deepEqual(page.errors, []);
+});

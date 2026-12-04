@@ -28,6 +28,8 @@ VERSION = "1.0"
 MODEL = "cr3bp/1"
 FROZEN_KINDS = ("system", "periodic-orbit", "family")
 LINK = "#tyo="
+LINK_TEXT_LIMIT = 16 * 2**20
+"""The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
 
 _OBJECT_KEYS = ("kind", "recipe", "parameters", "source", "system", "samples")
 _RECIPE_KEYS = {
@@ -47,6 +49,9 @@ _ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 _LARGEST = 2**53 - 1
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_LEVELS = 64
+_OBJECT_LEVEL = 3
 
 
 class ObjectError(ValueError):
@@ -62,7 +67,17 @@ def _is_number(v: Any) -> bool:
 
 
 def _is_finite(v: Any) -> bool:
-    return _is_number(v) and -math.inf < v < math.inf
+    try:
+        return _is_number(v) and math.isfinite(float(v))
+    except OverflowError:
+        return False
+
+
+def _shown(v: Any) -> str:
+    try:
+        return repr(v)
+    except ValueError:
+        return "an integer of more digits than Python converts to text"
 
 
 def _is_integer(v: Any) -> bool:
@@ -83,7 +98,7 @@ def _string(s: str, where: str) -> str:
 
 def _number(v: Any, where: str) -> str:
     if isinstance(v, numbers.Integral) and abs(int(v)) > _LARGEST:
-        _fail("object-canonical", f"{where}: the integer {v} is above 2**53 - 1 in magnitude")
+        _fail("object-canonical", f"{where}: the integer {_shown(v)} is above 2**53 - 1 in magnitude")
     x = float(v)
     if not math.isfinite(x):
         _fail("object-canonical", f"{where}: {x} is not a finite number")
@@ -92,20 +107,27 @@ def _number(v: Any, where: str) -> str:
     return "=" + struct.pack(">d", x + 0.0).hex()
 
 
-def _canonical(v: Any, where: str) -> str:
+def _too_deep(level: int, where: str, rule: str) -> None:
+    if level > _LEVELS:
+        _fail(rule, f"{where}: the arrays and objects nest deeper than {_LEVELS} levels in a file")
+
+
+def _canonical(v: Any, where: str, level: int) -> str:
     if isinstance(v, Mapping):
+        _too_deep(level, where, "object-canonical")
         for key in v:
             if not isinstance(key, str):
                 _fail("object-canonical", f"{where}: the key {key!r} is not a string")
             _string(key, where)
-        return "{" + ",".join(f'"{k}":{_canonical(v[k], f"{where}.{k}")}' for k in sorted(v)) + "}"
+        return "{" + ",".join(f'"{k}":{_canonical(v[k], f"{where}.{k}", level + 1)}' for k in sorted(v)) + "}"
     if isinstance(v, (list, tuple)):
-        return "[" + ",".join(_canonical(x, f"{where}[{i}]") for i, x in enumerate(v)) + "]"
+        _too_deep(level, where, "object-canonical")
+        return "[" + ",".join(_canonical(x, f"{where}[{i}]", level + 1) for i, x in enumerate(v)) + "]"
     if isinstance(v, str):
         return f'"{_string(v, where)}"'
     if _is_number(v):
         return f'"{_number(v, where)}"'
-    _fail("object-canonical", f"{where}: {v!r} is not an object, an array, a string, or a number")
+    _fail("object-canonical", f"{where}: {_shown(v)} is not an object, an array, a string, or a number")
 
 
 def canonical_bytes(obj: Mapping[str, Any]) -> bytes:
@@ -117,7 +139,7 @@ def canonical_bytes(obj: Mapping[str, Any]) -> bytes:
     """
     if not isinstance(obj, Mapping) or not isinstance(obj.get("kind"), str) or not isinstance(obj.get("recipe"), Mapping):
         _fail("object-canonical", "the object lacks a string kind or an object recipe")
-    return _canonical({"kind": obj["kind"], "recipe": obj["recipe"]}, "object").encode("ascii")
+    return _canonical({"kind": obj["kind"], "recipe": obj["recipe"]}, "object", _OBJECT_LEVEL).encode("ascii")
 
 
 def identifier(obj: Mapping[str, Any]) -> str:
@@ -135,7 +157,7 @@ def _check_reference(ref: Any, where: str) -> None:
         _fail("object-array", f"{where} is not an array reference, i.e. an object with the keys sha256, dtype, and shape")
     if not isinstance(ref["sha256"], str) or not _SHA256.fullmatch(ref["sha256"]):
         _fail("object-array", f"{where} has sha256 {ref['sha256']!r}, not 64 lowercase hexadecimal digits")
-    if ref["dtype"] not in DTYPES:
+    if not isinstance(ref["dtype"], str) or ref["dtype"] not in DTYPES:
         _fail("object-array", f"{where} has dtype {ref['dtype']!r}, not one of {', '.join(DTYPES)}")
     shape = ref["shape"]
     if not isinstance(shape, list) or not shape or not all(map(_is_count, shape)):
@@ -168,6 +190,21 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
             _fail("object-recipe", f"the period of a family is {period['dtype']} of shape {period['shape']}, not float64 of shape [{rows}]")
 
 
+def _check_tree(v: Any, where: str, level: int) -> None:
+    if isinstance(v, str):
+        if _SURROGATE.search(v):
+            _fail("object-envelope", f"{where}: a string holds a lone surrogate, which UTF-8 does not encode")
+    elif isinstance(v, Mapping):
+        _too_deep(level, where, "object-envelope")
+        for k, item in v.items():
+            _check_tree(k, where, level)
+            _check_tree(item, where, level + 1)
+    elif isinstance(v, (list, tuple)):
+        _too_deep(level, where, "object-envelope")
+        for item in v:
+            _check_tree(item, where, level + 1)
+
+
 def _check_json(v: Any, where: str) -> None:
     if isinstance(v, Mapping):
         for k, item in v.items():
@@ -178,7 +215,7 @@ def _check_json(v: Any, where: str) -> None:
         for item in v:
             _check_json(item, where)
     elif not (v is None or isinstance(v, (str, bool, np.bool_)) or _is_finite(v)):
-        _fail("object-envelope", f"{where}: {v!r} is not a value that JSON text holds")
+        _fail("object-envelope", f"{where}: {_shown(v)} is not a value that JSON text holds")
 
 
 def _check_blocks(obj: Mapping[str, Any]) -> None:
@@ -190,7 +227,7 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
         if isinstance(v, Mapping):
             _check_reference(v, f"the parameter {name}")
         elif not _is_finite(v):
-            _fail("object-envelope", f"the parameter {name} is {v!r}, not a finite number or an array reference")
+            _fail("object-envelope", f"the parameter {name} is {_shown(v)}, not a finite number or an array reference")
     for name, v in obj.get("samples", {}).items():
         _check_reference(v, f"the sample {name}")
     for name, v in obj.get("system", {}).items():
@@ -200,7 +237,8 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
         ok = isinstance(v, str) if need == "name" else _is_integer(v) if need == "integer" else _is_finite(v) and v > 0
         if not ok:
             _fail(
-                "object-envelope", f"the key {name} of the block system is {v!r}, not a {'string' if need == 'name' else need + ' number'}"
+                "object-envelope",
+                f"the key {name} of the block system is {_shown(v)}, not a {'string' if need == 'name' else need + ' number'}",
             )
 
 
@@ -211,7 +249,8 @@ def validate_object(obj: Any) -> None:
     must be the frozen recipe of its kind for the model ``cr3bp/1`` (rule `object-recipe`).
     """
     if not isinstance(obj, Mapping):
-        _fail("object-envelope", f"the object {obj!r} is not a JSON object")
+        _fail("object-envelope", f"the object {_shown(obj)} is not a JSON object")
+    _check_tree(obj, "the object", _OBJECT_LEVEL)
     if extra := [k for k in obj if k not in _OBJECT_KEYS]:
         _fail("object-envelope", f"the object has the keys {extra}, not among {', '.join(_OBJECT_KEYS)}")
     if not isinstance(obj.get("kind"), str) or not isinstance(obj.get("recipe"), Mapping):
@@ -237,6 +276,13 @@ def _envelope_text(objects: Iterable[Mapping[str, Any]]) -> str:
     return json.dumps(envelope, separators=(",", ":"), ensure_ascii=False, allow_nan=False, default=_python_scalar)
 
 
+def _check_levels(v: Any, level: int) -> None:
+    if isinstance(v, (dict, list)):
+        _too_deep(level, "the file", "object-json")
+        for item in v.values() if isinstance(v, dict) else v:
+            _check_levels(item, level + 1)
+
+
 def _parse(data: bytes) -> list[dict[str, Any]]:
     def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
         out = dict(items)
@@ -253,12 +299,8 @@ def _parse(data: bytes) -> list[dict[str, Any]]:
         return x
 
     def integer(text: str) -> int:
-        n = int(text)
-        try:
-            float(n)
-        except OverflowError:
-            _fail("object-json", f"the number {text} is not finite as a binary64")
-        return n
+        finite(text)
+        return int(text)
 
     def constant(name: str) -> Any:
         _fail("object-json", f"{name} is not JSON")
@@ -267,6 +309,9 @@ def _parse(data: bytes) -> list[dict[str, Any]]:
         envelope = json.loads(data.decode("utf-8"), object_pairs_hook=pairs, parse_float=finite, parse_int=integer, parse_constant=constant)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         _fail("object-json", f"the text is not UTF-8 JSON: {exc}")
+    except RecursionError:
+        _fail("object-json", f"the arrays and objects nest deeper than {_LEVELS} levels")
+    _check_levels(envelope, 1)
     if not isinstance(envelope, dict) or set(envelope) != {"format", "version", "objects"}:
         _fail("object-envelope", "the file is not an object with the keys format, version, and objects")
     if envelope["format"] != FORMAT:
@@ -314,7 +359,8 @@ def decode_link(link: str) -> list[dict[str, Any]]:
     """The objects of a link, i.e. of the text after ``#tyo=`` in ``link``, which may be a whole URL or its fragment.
 
     Raises :class:`ObjectError` with rule `object-link` on a link without ``#tyo=``, on text that is not base64url without
-    padding, and on bytes that do not inflate. The inflated text is checked as :func:`read` checks a file.
+    padding, on bytes that do not inflate as one zlib stream, and on an inflated text longer than :data:`LINK_TEXT_LIMIT`
+    bytes. The inflated text is checked as :func:`read` checks a file.
     """
     at = link.find(LINK)
     if at < 0:
@@ -322,23 +368,34 @@ def decode_link(link: str) -> list[dict[str, Any]]:
     payload = link[at + len(LINK) :]
     if not _BASE64URL.fullmatch(payload) or len(payload) % 4 == 1:
         _fail("object-link", "the text after #tyo= is not base64url without padding")
+    stream = zlib.decompressobj()
     try:
-        data = zlib.decompress(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        data = stream.decompress(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)), LINK_TEXT_LIMIT + 1)
     except zlib.error as exc:
         _fail("object-link", f"the bytes after #tyo= do not inflate: {exc}")
+    if len(data) > LINK_TEXT_LIMIT:
+        _fail("object-link", f"the bytes after #tyo= inflate to more than {LINK_TEXT_LIMIT} bytes")
+    if not stream.eof or stream.unused_data:
+        _fail("object-link", "the bytes after #tyo= are not one whole zlib stream")
     return _parse(data)
 
 
 def array_reference(array: Any, dtype: str | None = None) -> dict[str, Any]:
     """The reference ``{"sha256", "dtype", "shape"}`` to ``array`` as stored in a data container (rule `array-dtype`).
 
-    The SHA-256 is taken of the little-endian bytes in C order. Store the array under the name ``reference["sha256"]``, e.g. with
-    ``writer.add_array(reference["sha256"], array, dtype)``, so that :func:`resolve_array` finds it.
+    The SHA-256 is taken of the little-endian bytes in C order. In an array of a floating dtype, -0 is written as +0 before, and
+    NaN and the infinities are refused with rule `object-array`. Store the array under the name ``reference["sha256"]`` with the
+    same values, e.g. with ``writer.add_array(reference["sha256"], array + 0.0, dtype)`` for a floating dtype, so that
+    :func:`resolve_array` finds it.
     """
     try:
         stored = stored_array(array, dtype)
     except ContainerError as exc:
         _fail("object-array", str(exc))
+    if stored.dtype.kind == "f":
+        if not np.isfinite(stored).all():
+            _fail("object-array", "the array holds NaN or an infinity, which a reference does not take")
+        stored = (stored + 0.0).astype(stored.dtype)
     return {"sha256": hashlib.sha256(stored.tobytes()).hexdigest(), "dtype": stored.dtype.name, "shape": [int(n) for n in stored.shape]}
 
 

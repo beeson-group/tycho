@@ -19,6 +19,7 @@ from .cr3bp import (
 from .html import build_embed, build_html, write_html
 from .links import Contribution, contribute, show
 from .objects import (
+    LINK_TEXT_LIMIT,
     ObjectError,
     array_reference,
     canonical_bytes,
@@ -81,6 +82,7 @@ __all__ = [
     "CHECK_TOLERANCE",
     "CLOSURE_TOLERANCE",
     "INTEGRATOR_TOLERANCE",
+    "LINK_TEXT_LIMIT",
     "SAME_ORBIT_TOLERANCE",
     "Container",
     "ContainerWriter",

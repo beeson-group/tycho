@@ -71,6 +71,12 @@ The SHA-256 is taken of the bytes of the array as a data container stores them, 
 The dtype is one of those of rule `array-dtype` of the [scene format](format.md#the-data-container).
 The array is stored in a data container with its SHA-256 as its name.
 
+The values of an array of a floating dtype are written as the numbers of a recipe are, before the bytes are hashed and stored.
+Each -0 is written as +0, hence an array with -0 and the same array with +0 have one reference.
+NaN and the infinities are refused with rule `object-array`.
+The values of an integer array are kept as they are.
+The array is stored with the values of its reference, e.g. as `array + 0.0` in NumPy, so that the SHA-256 of the stored bytes is the SHA-256 of its reference.
+
 ## The identifier
 
 The identifier of an object is computed from the canonical bytes of its kind and its recipe in five steps.
@@ -94,19 +100,27 @@ A kind and a recipe have canonical bytes and an identifier also when the kind is
   A boolean, `null`, a NaN, and an infinity are refused, and so is a number whose magnitude is above 2^53 - 1.
   A key or a string is refused when it begins with `=`, or when one of its characters is `"`, `\`, or outside the printable ASCII range from U+0020 to U+007E.
   An escape is thus never written in canonical bytes.
+  A kind and a recipe are also refused when their arrays and objects would nest deeper than the limit of rule `object-json` in a file.
+  In the runtime, an array with a hole or an `undefined` entry is refused, and so is an object that is not a plain object, e.g. a typed array, a `Map`, or a `Date`.
+  In pytycho, an ndarray is refused, hence a state is given as a list in both.
 
 ## The .tyo file
 
 A `.tyo` file is the UTF-8 JSON text `{"format": "tycho-objects", "version": "1.0", "objects": [...]}`, in which the objects are listed in any order.
 The numbers of the file are written as JSON numbers.
+Each is read as a binary64, rounded to nearest with ties to even.
 
 - `object-json`. A file is refused when it is not UTF-8 JSON, when it begins with a byte order mark, when a JSON object of it has a key twice, or when a number of it is NaN, an infinity, or beyond the range of binary64.
+  It is also refused when its arrays and objects nest deeper than 64 levels, where the envelope is the first level, `objects` the second, and each object the third.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
+  It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
+  In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.
 - `object-recipe`. An object is refused when its recipe does not have the keys of its kind, when its model is not `cr3bp/1`, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
-- `object-array`. An array reference is refused when it does not have the keys `sha256`, `dtype`, and `shape`, when its SHA-256 is not 64 lowercase hexadecimal digits, when its dtype is not one of rule `array-dtype`, or when its shape is not a nonempty list of counts.
+- `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.
+  An array reference is refused when it does not have the keys `sha256`, `dtype`, and `shape`, when its SHA-256 is not 64 lowercase hexadecimal digits, when its dtype is not one of rule `array-dtype`, or when its shape is not a nonempty list of counts.
   An array is refused when its data container lacks it, or when its dtype, its shape, or its SHA-256 differ from its reference.
 
 Each object is checked against the rules in the order `object-envelope`, `object-kind`, `object-canonical`, and `object-recipe`, and then its blocks outside the recipe are checked.
@@ -119,6 +133,8 @@ The fragment is appended to the URL of a page, e.g. `https://tycho.observer/o/#t
 A `.tyo` file is exchanged instead when the link would be longer than about 1,800 characters.
 
 - `object-link`. A link is refused when it lacks `#tyo=`, when the text after `#tyo=` is not base64url without padding, or when its bytes do not inflate as one zlib stream.
+  A byte after the end of the zlib stream is refused, and so is a stream that is cut short.
+  A link is also refused when its inflated text is longer than 16 MiB, i.e. 16,777,216 bytes, the limit that pytycho and the runtime give as `LINK_TEXT_LIMIT`.
   The inflated text is then checked as a `.tyo` file.
 
 ## Functions
@@ -151,7 +167,7 @@ writer = ty.ContainerWriter()
 recipe = {"model": "cr3bp/1", "mass_ratio": 0.01215058560962404}
 for name, array in (("state", state), ("period", period)):
     recipe[name] = ty.array_reference(array)
-    writer.add_array(recipe[name]["sha256"], array)
+    writer.add_array(recipe[name]["sha256"], array + 0.0)
 family = {"kind": "family", "recipe": recipe, "source": {"name": "JPL"}}
 ty.write("halo.tyo", [family])
 writer.write("halo.tyd")

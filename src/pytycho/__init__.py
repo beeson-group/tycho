@@ -1,5 +1,6 @@
 __version__ = "0.5.0"
 
+from .catalog import get, query
 from .container import Container, ContainerWriter
 from .cr3bp import (
     CHECK_TOLERANCE,
@@ -17,6 +18,7 @@ from .cr3bp import (
 )
 from .html import build_embed, build_html, write_html
 from .objects import (
+    LINK_TEXT_LIMIT,
     ObjectError,
     array_reference,
     canonical_bytes,
@@ -79,6 +81,7 @@ __all__ = [
     "CHECK_TOLERANCE",
     "CLOSURE_TOLERANCE",
     "INTEGRATOR_TOLERANCE",
+    "LINK_TEXT_LIMIT",
     "SAME_ORBIT_TOLERANCE",
     "Container",
     "ContainerWriter",
@@ -115,6 +118,7 @@ __all__ = [
     "evenly_spaced",
     "fade",
     "follow",
+    "get",
     "grid",
     "identifier",
     "inset_box",
@@ -133,6 +137,7 @@ __all__ = [
     "parameter_layer",
     "points",
     "propagate",
+    "query",
     "read",
     "reference",
     "resolve_array",

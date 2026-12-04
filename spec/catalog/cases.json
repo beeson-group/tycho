@@ -1,0 +1,740 @@
+{
+ "catalog": "fixture/",
+ "get": [
+  {
+   "address": "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+   "identifier": "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      -0.156012308547463,
+      -8.071408343566089e-25,
+      0.983990054538331,
+      -1.0164081328245363e-12,
+      1.1479733453280982,
+      5.098451880698406e-13
+     ],
+     "period": 3.1180190181298157
+    },
+    "parameters": {
+     "jacobi": 0.709326022509663,
+     "stability": 308.782483738299
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "jms9axvp9138413cddpn5pwhtkhpwb3n",
+   "identifier": "jms9axvp9138413cddpn5pwhtkhpwb3n",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      0.47183281978607905,
+      1.9871149090869712e-26,
+      -0.8703131494216081,
+      -1.5269888779212932e-12,
+      0.5205231487619837,
+      -1.7137627598057663e-12
+     ],
+     "period": 3.0628635829370365
+    },
+    "parameters": {
+     "jacobi": 1.95966433483398,
+     "stability": 208.162119215314
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "chbvb9dzfdg2k9q58paezweec7t5dg6z",
+   "identifier": "chbvb9dzfdg2k9q58paezweec7t5dg6z",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      0.8405712045598795,
+      1.2202369489703056e-28,
+      -1.1041242113121123e-33,
+      1.0415659777923381e-16,
+      -0.02981881777909887,
+      2.900344231557863e-33
+     ],
+     "period": 2.6941722881128225
+    },
+    "parameters": {
+     "jacobi": 3.18760509782551,
+     "stability": 1329.09521828996
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "m5xmp1b3ze2rvkb0yqzacb54jxv4gh6d",
+   "identifier": "m5xmp1b3ze2rvkb0yqzacb54jxv4gh6d",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      0.6365560730940754,
+      -0.42545,
+      0.6435911081100066,
+      -1.0611123305371855,
+      -1.3895908003094914,
+      0.1413128298735197
+     ],
+     "period": 6.310687715468637
+    },
+    "parameters": {
+     "jacobi": -0.501969148355228,
+     "stability": 1.00242581894054
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "57eweytcbv5p1cemv73zcrkhwx0sf55e@2026.12/earth-moon/halo/L1/N",
+   "identifier": "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      -0.156012308547463,
+      -8.071408343566089e-25,
+      0.983990054538331,
+      -1.0164081328245363e-12,
+      1.1479733453280982,
+      5.098451880698406e-13
+     ],
+     "period": 3.1180190181298157
+    },
+    "parameters": {
+     "jacobi": 0.709326022509663,
+     "stability": 308.782483738299
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "aykv88b2y47jgp319hd46z8cb4t0j120@2026.12",
+   "identifier": "aykv88b2y47jgp319hd46z8cb4t0j120",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      0.9319922827880759,
+      -4.407812308030902e-27,
+      -0.23567972045106494,
+      -4.169794520826874e-12,
+      0.0985186700991264,
+      -2.269341329045173e-11
+     ],
+     "period": 1.8649183749850828
+    },
+    "parameters": {
+     "jacobi": 2.98952056949496,
+     "stability": 2.81240520460217
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "https://tycho.observer/o/#a4azcfzqv7rzkjk8r8wqkdb0eftjnzw3@2026.12/earth-moon/vertical/L5",
+   "identifier": "a4azcfzqv7rzkjk8r8wqkdb0eftjnzw3",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      0.7782525638449984,
+      -0.42545,
+      0.4553003697706884,
+      -0.32484437184029036,
+      -1.4119252495695733,
+      -0.7669902803310263
+     ],
+     "period": 6.308712415086341
+    },
+    "parameters": {
+     "jacobi": 0.0992555418287521,
+     "stability": 1.0038465499222
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "egn1g3arpztp66sd2syq5q84f6yj1340",
+   "release": "2026.12",
+   "identifier": "egn1g3arpztp66sd2syq5q84f6yj1340",
+   "object": {
+    "kind": "periodic-orbit",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": [
+      -0.4145618480314011,
+      2.772689506889051e-23,
+      0.9075312043329506,
+      -1.1555581216266303e-12,
+      1.4076145460136695,
+      3.997993612440678e-13
+     ],
+     "period": 3.123314392276159
+    },
+    "parameters": {
+     "jacobi": 0.195162730858155,
+     "stability": 243.405726813375
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "earth-moon/halo/L1/S",
+   "identifier": "24fhd17btxy5mtwtk08cprn36yxjqb3v",
+   "object": {
+    "kind": "family",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": {
+      "sha256": "02561739099b5788abd15783494ccb5fb76f70b8328879436d97538d563346ef",
+      "dtype": "float64",
+      "shape": [
+       41,
+       6
+      ]
+     },
+     "period": {
+      "sha256": "c6d632097b0e030cf3c72a659fdcde1a8b9c41d5f37497c5b9052de6509c4845",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "parameters": {
+     "jacobi": {
+      "sha256": "f95fa14fec5b9eb7a153d94f8fc51617c220beca9b4b1b204ad25fa4c963f765",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     },
+     "stability": {
+      "sha256": "88cb32304441e9081f18a51cb3eccb7850d96cf8ae2db990b1ad374c71ca0eec",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "earth-moon/halo/L1/N@2026.12",
+   "identifier": "qws5zn31nreemhxxk5twzs02mf36t0t9",
+   "object": {
+    "kind": "family",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": {
+      "sha256": "fb7ba49c172a1d09b0557b668ac162a675c927ebdb146f076322a2da9c6f072d",
+      "dtype": "float64",
+      "shape": [
+       41,
+       6
+      ]
+     },
+     "period": {
+      "sha256": "c6d632097b0e030cf3c72a659fdcde1a8b9c41d5f37497c5b9052de6509c4845",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "parameters": {
+     "jacobi": {
+      "sha256": "f95fa14fec5b9eb7a153d94f8fc51617c220beca9b4b1b204ad25fa4c963f765",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     },
+     "stability": {
+      "sha256": "88cb32304441e9081f18a51cb3eccb7850d96cf8ae2db990b1ad374c71ca0eec",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "earth-moon",
+   "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms",
+   "object": {
+    "kind": "system",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "496d4szddkmqk17aabv0krv3k9yb7wms",
+   "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms",
+   "object": {
+    "kind": "system",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  },
+  {
+   "address": "5v3htapzapq9st9vchz0r4zzj6tyhenh",
+   "identifier": "5v3htapzapq9st9vchz0r4zzj6tyhenh",
+   "object": {
+    "kind": "family",
+    "recipe": {
+     "model": "cr3bp/1",
+     "mass_ratio": 0.01215058560962404,
+     "state": {
+      "sha256": "400a61f9f97a333d17896aa49e47a737e97e13539f259db61efb8d311d719b3f",
+      "dtype": "float64",
+      "shape": [
+       41,
+       6
+      ]
+     },
+     "period": {
+      "sha256": "a1d002e693ec30053f380ebc70e95f5c90c1570f5f4bdb73b26ec802595c141f",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "parameters": {
+     "jacobi": {
+      "sha256": "ed38650c100ac8a96b62c1b040e04aff0093eae79c638d1102f15a71bbd6df1e",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     },
+     "stability": {
+      "sha256": "cb1a9355433e8af4c866f48c5d2e34fc8be00cedb1f82550b0d5a1057e3ea2d3",
+      "dtype": "float64",
+      "shape": [
+       41
+      ]
+     }
+    },
+    "source": {
+     "name": "JPL"
+    },
+    "system": {
+     "primary": "Earth",
+     "secondary": "Moon",
+     "primary_naif": 399,
+     "secondary_naif": 301,
+     "length_km": 389703.264829278,
+     "time_s": 382981.289129055
+    }
+   }
+  }
+ ],
+ "query": [
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "halo"
+   },
+   "identifiers": [
+    "egn1g3arpztp66sd2syq5q84f6yj1340",
+    "k6s6j3vgc7bbd4an2bb13rxczj9hdsq3",
+    "16htvzjk3qh6zvnpt21kt3f40p5y86ej",
+    "mtqvhnsg5rpy9ngmr5w9k1az91w94p5a",
+    "f2ajfw932x9k39h15v7801k561r280m1",
+    "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+    "bwan4dm7epgcw0k8pxxtyhttypxxmfxv",
+    "wpf1etmcgqfyn87gxvnx8v4r302qty4y",
+    "dz3pwcsxjvrw57sxsn59xa3dkvdzbn8z",
+    "17erdv3evtbegg3x91rk2zdrr7rervxf",
+    "qhy2gn0mcpa9q8a608hab2qqksdw925g",
+    "8pd0c69hgfs555cgvn228bf227rxkayz",
+    "s5ayv8bdtrrh5d0pcc23mkrxpg2menjz",
+    "21r3847qjxvg1rw350ade6jre136x343",
+    "0jkce3t7c4kvdx0zkz0jqm02y7c1pfmz",
+    "cwkch2zp0g98cvs0c17p17v689ft5zb0",
+    "0wps0abzeggyh7swmk0j09s3ttzd78xt",
+    "se37pgm0aamc10m4f3rmpm3w1g6mb74m",
+    "p6fzpn7amtn23jg03r05h73gkd9krs6s",
+    "93p7axsasx4ccnw255evk7vvmrsqjhq4",
+    "p15hh57n9yv9yfjb9k1y17bx05b9ab22",
+    "camx9gmjr058t446r7stfr5nja951ctg",
+    "saeanhjdmgg54a6jcvm19tsn1eth833x",
+    "ny4w4wgwq9nfjybdq5qvtqj8vmw1xqt7",
+    "1eqf84j9brb593khe0y1h9089aqwpxp5",
+    "06kp5v126b7exfw60eyxgs6fptyert5x",
+    "3rkbx73vgfjx5whr6556mcb2kc6y7bc1",
+    "vg5r4y0p42hns9fvcxpjrqmcj5c71tp5",
+    "t8bd4wbhyg4xa89rn06wgc17axyfymbr",
+    "cgfcfzt7cm41hb7qj8dgj98pq3eq23dx",
+    "xcpvhdp1551ertbqz7f65mh4jawvc4fa",
+    "bmh33yxhcsrrm28zpps6yy7tatav7dqd",
+    "09kf5sjnrfreb9p3njmfrkg714z6ak1z",
+    "0j3xxcbwq39chq2p5y0sxpqbdph5my2k",
+    "f1tkh22k0ywwa7g7r5f95q0m549b08ax",
+    "9fvteq1dfrpqmsxbdxm20dzdfc0dqj2e",
+    "kpevqn3bmc6d3qhw2g400a7hzdk3ptm5",
+    "0vfeqcqcbptmyvnpg3m1shm1v42gnb36",
+    "1xby300rz5f63enw0a1a4jpfwz98jazh",
+    "961yx31zzg4fwpkh7mwfszx9hdwsdf6y",
+    "khf8r0nkmh411v0hagesv4ak41808x41",
+    "3ts9147d16nk5g369c6dg0k2fdy1znc9",
+    "p3e4p6t0bbhk0jm8f6pesqhme7db1y9d",
+    "xyx44y90ztsq1pfvrbrd0c0kejf6qsth",
+    "5e9xbmqsvk9y0y3mrwqgt6yt0s6kd72y",
+    "tb5m2d39ka1fh934n4mcz483wb18gtvy",
+    "fes9deb4tr4kcfcg9gydf25ez710s6rm",
+    "nwwpg678v6zt7azdx62msrpagj65mfew",
+    "mcp7t3txsvdmdnkw99k8mezqtge6mvxn",
+    "z1jjf034bt76yvenfhzek2s2wjpyx3zv",
+    "kkmb8c8fc4eh0sm4c734pxf9h4xc1s9d",
+    "cyhxkedhk2n7c7sns4096dy6x1f57qpm",
+    "d6gepvce70rrdda2nhjgbyb97bpzbx1m",
+    "db7kacze4p9et0na2m3em0vffs5ettve",
+    "jmxqy9q9rfs8gph1yrk6q8rx6rw19jc1",
+    "g1s7e8036b0q0k3y9b8477nt2y51a0wv",
+    "k8x1sd4zzxt751rsaa16jy1sb58j10eh",
+    "zxx59mvv466f0z60mtdjk6a187wkyhfv",
+    "jms9axvp9138413cddpn5pwhtkhpwb3n",
+    "95yvhzrt3aza65y9jw5srbj16rxj7qgv",
+    "ftb2jhtz492r5e3yrymx37n8tfjwpey4",
+    "8m9edbzn3mfz9cbafhmgnq4t3ea4cqan",
+    "wpd7kf1msmx4gdv8vzq2whx733ft2r2v",
+    "7fwpyjf4kz343eq4s4sx5gfrh4kt79fd",
+    "m209w99xkemxjkjgrx88qa7mxj7qcryc",
+    "hzh72xetp8hfzry7hyfahf5k31933x66",
+    "tyg9z4nb2bkzyn7wtbazwh33xq6av54r",
+    "tnfxd444bf38qmsnf1dpkznhj7fd4weq",
+    "1hf90ctcr0fbvvsfwdbap1mxy6mzr6t9",
+    "vydjawr3900bv58c6nha43sb7z3j5gxs",
+    "bxf4v6jdtxsyajwb0q8gq5101stj8yp3",
+    "km0wfn7t58cwqgtd1xdadg84gx2876dx",
+    "px35zp10habgmat9hrj6mww8zv5m9wtk",
+    "gnhj87v56edtc67rr4h7hmfk521k7k4v",
+    "2gqbff3qypn2q6yk9bnxz0y78cedscqe",
+    "fx6jkxme6s5zs3featfz0rx6dddnmtxw",
+    "bm44m6kdv4824c9p9wszae07ahqqc3pt",
+    "bdcpwc16q8s2vw2cs0davs10cw7xdfwt",
+    "vcpwsb7ej7pfb07f88qw9amfyn14b2mz",
+    "3q447cynzc46a9fbztrz2rrd8vv3vn2p",
+    "qmbp2vw9207mp4zgbbqkp86s5vjdzkp6",
+    "aykv88b2y47jgp319hd46z8cb4t0j120"
+   ]
+  },
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "halo",
+    "libr": 1,
+    "branch": "S",
+    "periodmin": 3.1056142596747764,
+    "periodmax": 3.1208630553049694
+   },
+   "release": "2026.12",
+   "identifiers": [
+    "5e9xbmqsvk9y0y3mrwqgt6yt0s6kd72y",
+    "tb5m2d39ka1fh934n4mcz483wb18gtvy",
+    "fes9deb4tr4kcfcg9gydf25ez710s6rm",
+    "nwwpg678v6zt7azdx62msrpagj65mfew",
+    "mcp7t3txsvdmdnkw99k8mezqtge6mvxn",
+    "z1jjf034bt76yvenfhzek2s2wjpyx3zv",
+    "kkmb8c8fc4eh0sm4c734pxf9h4xc1s9d",
+    "cyhxkedhk2n7c7sns4096dy6x1f57qpm"
+   ]
+  },
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "vertical",
+    "libr": "L4",
+    "stabmin": 1.002,
+    "stabmax": 1.004
+   },
+   "identifiers": [
+    "rgbd9sjva0td99xnhfhfh3nh3j1wsbew",
+    "nw2j8m1vbkvh368tqpwdbcsav3cg4ewj",
+    "w704pa9h2xf5742c0qwp6jymwq0f014d",
+    "810n50sdhc66m1vf7b6ycsznwgkw7fvt",
+    "50e0rmd4zyxksy07k27hxe3zt5a7y195",
+    "yenypg9t3qmm5790t0kh96hhwqf37ft0",
+    "1hb43tt8d31e3kaabwkdkagk6k7f6cwq",
+    "wnzjrxdt408aqmeek0hc8mtpppdxvckq",
+    "nh8t84g94rvtb0w8rcmtr004hzayvqbe",
+    "e37wp8xpwa2h5kffm3fvn6nd10j0wqh3",
+    "p3sx8mfqy5tmxyg81f9fvfxps61n9x31",
+    "8eb5ps9kwbpba8hvgr6kvn0q2qaxajkx",
+    "115nq40vf3kr2zwkxcz53jygqzdt4bq4",
+    "ywb9d0y5bynhbc9mecwhhxme47197pzd",
+    "j9y7hg8mr7jz1bf81znnfqhg9z86zmj0",
+    "bzgt4e35r82ccd4c04js30m79z82t8ff",
+    "5sanqa3jrseyqdggnyg8daf7wkte1ny6",
+    "dbh0tjvk546vqcwe6eynsbsnz4kv7j10",
+    "yt0zzenpa815za85fhr120c80fxs8bg4",
+    "v6pjenkkxv3776gmbvv4p3kx4zj6s12n",
+    "w9b00vv1rcetnsa9tt9svw94s9fnggm4",
+    "fqjabny00e1a9ns3ks40zexrg7x7x0z6",
+    "j3grzhxa9gj5ztztthj5ab7s8phmm0x7",
+    "q0wrhxw746n1b7ft5gpfrf66z5hk525r",
+    "6wh7hd57wewtzgvtd9vv3r30ntwcg8ks"
+   ]
+  },
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "vertical",
+    "jacobimin": 1.11617894388075,
+    "jacobimax": 1.11617894388075
+   },
+   "identifiers": [
+    "bxpdzwtq9ff92tfxhvjvwmfqd0w7qrn9",
+    "phhjx74pw86t4p69jakvp89kkvf8125k"
+   ]
+  },
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "lyapunov",
+    "periodmax": 2.5
+   },
+   "identifiers": []
+  },
+  {
+   "parameters": {
+    "sys": "earth-moon",
+    "family": "halo",
+    "branch": "N",
+    "jacobimax": 1.0,
+    "stabmin": 100
+   },
+   "identifiers": [
+    "egn1g3arpztp66sd2syq5q84f6yj1340",
+    "k6s6j3vgc7bbd4an2bb13rxczj9hdsq3",
+    "16htvzjk3qh6zvnpt21kt3f40p5y86ej",
+    "mtqvhnsg5rpy9ngmr5w9k1az91w94p5a",
+    "f2ajfw932x9k39h15v7801k561r280m1",
+    "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+    "bwan4dm7epgcw0k8pxxtyhttypxxmfxv",
+    "wpf1etmcgqfyn87gxvnx8v4r302qty4y"
+   ]
+  }
+ ],
+ "failures": [
+  {
+   "get": "00000000000000000000000000000000",
+   "rule": "catalog-identifier"
+  },
+  {
+   "get": "57eweytcbv5p1cemv73zcrkhwx0sf55e",
+   "release": "2027.01",
+   "rule": "catalog-release"
+  },
+  {
+   "get": "57eweytcbv5p1cemv73zcrkhwx0sf55e@2026.12",
+   "release": "2027.01",
+   "rule": "catalog-address"
+  },
+  {
+   "get": "57eweytcbv5p1cemv73zcrkhwx0sf55e@26.12",
+   "rule": "catalog-address"
+  },
+  {
+   "get": "earth-moon@2026.12/halo",
+   "rule": "catalog-address"
+  },
+  {
+   "get": "earth-moon/halo/L9/N",
+   "rule": "catalog-name"
+  },
+  {
+   "get": "5e9xbmqsvk9y0y3mrwqgt6yt0s6kd72y",
+   "corrupt": "blob/6e6989397bfa1d6f86d5887a0f03a6462f0962e60db672985abda8f58f9db183.tyd",
+   "rule": "catalog-hash"
+  },
+  {
+   "get": "earth-moon",
+   "corrupt": "2026.12/manifest.json",
+   "rule": "catalog-hash"
+  },
+  {
+   "query": {
+    "sys": "earth-moon",
+    "family": "halo"
+   },
+   "corrupt": "2026.12/manifest.json",
+   "rule": "catalog-hash"
+  },
+  {
+   "query": {
+    "sys": "earth-moon",
+    "family": "dro"
+   },
+   "rule": "catalog-name"
+  },
+  {
+   "query": {
+    "sys": "earth-moon",
+    "family": "halo",
+    "libr": 2
+   },
+   "rule": "catalog-name"
+  },
+  {
+   "query": {
+    "sys": "earth-moon",
+    "family": "halo"
+   },
+   "release": "2025.01",
+   "rule": "catalog-release"
+  }
+ ]
+}

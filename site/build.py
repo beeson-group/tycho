@@ -20,7 +20,8 @@ ROOT = SITE.parent
 OUT = SITE / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
-NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__")
+CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
+NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "excluded.json", "releases.json")
 TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
 
 HERO_BRANCH = "earth-moon/halo/L1/N"
@@ -35,8 +36,8 @@ class Skipped(Exception):
     pass
 
 
-def load_example():
-    spec = importlib.util.spec_from_file_location("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -122,7 +123,7 @@ def hero(out: Path) -> None:
     sample = CATALOG_EXAMPLE / "sample"
     if not sample.is_dir():
         raise Skipped(f"{sample} does not exist")
-    example = load_example()
+    example = load("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
     with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
         packed = Path(scratch) / "sample.tyd"
         example.load_pack().pack(sample, None, packed)
@@ -131,8 +132,10 @@ def hero(out: Path) -> None:
     hero_scene(source, example).write(out / "hero" / "scene.tys", out / "hero" / "data.tyd")
 
 
-def catalog(_out: Path) -> None:
-    raise Skipped("the catalog does not have a builder yet")
+def catalog(out: Path) -> None:
+    if not CATALOG_INPUT.is_file():
+        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
+    load("catalog_release_build", SITE / "catalog" / "build.py").build(out / "catalog", CATALOG_INPUT)
 
 
 def object_page(_out: Path) -> None:

@@ -280,6 +280,11 @@
       "rule": "object-json"
     },
     {
+      "name": "arrays and objects nested 65 levels deep",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"source\":{\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}]}",
+      "rule": "object-json"
+    },
+    {
       "name": "another format",
       "text": "{\"format\":\"tycho-data\",\"version\":\"1.0\",\"objects\":[]}",
       "rule": "object-envelope"
@@ -302,6 +307,16 @@
     {
       "name": "an object without a recipe",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\"}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a lone surrogate in the block source",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"source\":{\"x\":\"\\ud800\"}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a lone surrogate in a key of the block source",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"source\":{\"\\udfff\":1}}]}",
       "rule": "object-envelope"
     },
     {
@@ -413,6 +428,11 @@
       "name": "a parameter that is a string",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"parameters\":{\"x\":\"1\"}}]}",
       "rule": "object-envelope"
+    },
+    {
+      "name": "a sample whose dtype is a list",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"samples\":{\"x\":{\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"dtype\":[\"float64\"],\"shape\":[1]}}}]}",
+      "rule": "object-array"
     }
   ],
   "links": [
@@ -505,6 +525,11 @@
       "name": "a zlib stream that is cut short",
       "link": "#tyo=eNo1yUEKwjAQBdC7_LXWBne5ioik6ZRGTafMDEIJuXtn4_LxGhaWmgwRduSVrzy9KZvigh-JFt58wjC6_xMfDZ-yzR56qFH1E8plJ8SGyjN9vbLcp_0W_GpSfUmywojjEHp_",
       "rule": "object-link"
+    },
+    {
+      "name": "arrays nested 100,000 levels deep",
+      "link": "#tyo=eNrtzMFKAzEUhtF3ybrWDu7mVaTINI046jQliWIZ5t0Ngu_QxTm7y_dz1_CayzK1MIZ2i2_5IZ_eU2w17MJ3KnXOl16G_aHf_2V8XsPHfDn3UG-1paW3kuJ8TWFcw5LP6bOnWJ5O18eht2Wq9aVMbc5hPOyHbRdq_irxb_3TvwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB36wgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADcrW07br9IDv95",
+      "rule": "object-json"
     }
   ]
 }

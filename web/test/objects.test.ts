@@ -210,3 +210,35 @@ describe('links', () => {
     expect(await decodeLink(`https://tycho.observer/o/${link}`)).toEqual(VALID);
   });
 });
+
+describe('limits', () => {
+  const nested = (levels: number): unknown[] => {
+    let value: unknown[] = [];
+    for (let i = 1; i < levels; i++) value = [value];
+    return value;
+  };
+
+  it('accept an object nested 64 levels deep in a file and refuse one level more', async () => {
+    const blob = write([{ ...VALID[0]!, source: { x: nested(60) } }]);
+    expect((await read(blob))[0]!.source!.x).toEqual(nested(60));
+    expect(await ruleOf(() => validateObject({ ...VALID[0]!, source: { x: nested(61) } }))).toBe('object-envelope');
+    expect(await ruleOf(() => validateObject({ ...VALID[0]!, source: { x: nested(100_000) } }))).toBe('object-envelope');
+    expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: nested(100_000) } }))).toBe('object-canonical');
+  });
+
+  it('refuse a file nested 100,000 levels deep', async () => {
+    const text = `{"format":"tycho-objects","version":"1.0","objects":[${'['.repeat(100_000)}${']'.repeat(100_000)}]}`;
+    expect(await ruleOf(() => read(text))).toBe('object-json');
+  });
+
+  it.each([
+    ['value', { source: { x: '\ud800' } }],
+    ['key', { source: { '\udfff': 1 } }],
+    ['name', { system: { primary: 'a\ud800' } }],
+  ])('refuse a lone surrogate in a %s when objects are written', async (_name, block) => {
+    const object = { ...VALID[0]!, ...block };
+    expect(await ruleOf(() => validateObject(object))).toBe('object-envelope');
+    expect(await ruleOf(() => write([object]))).toBe('object-envelope');
+    expect(await ruleOf(() => encodeLink([object]))).toBe('object-envelope');
+  });
+});

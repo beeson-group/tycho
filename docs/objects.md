@@ -100,6 +100,7 @@ A kind and a recipe have canonical bytes and an identifier also when the kind is
   A boolean, `null`, a NaN, and an infinity are refused, and so is a number whose magnitude is above 2^53 - 1.
   A key or a string is refused when it begins with `=`, or when one of its characters is `"`, `\`, or outside the printable ASCII range from U+0020 to U+007E.
   An escape is thus never written in canonical bytes.
+  A kind and a recipe are also refused when their arrays and objects would nest deeper than the limit of rule `object-json` in a file.
   In the runtime, an array with a hole or an `undefined` entry is refused, and so is an object that is not a plain object, e.g. a typed array, a `Map`, or a `Date`.
   In pytycho, an ndarray is refused, hence a state is given as a list in both.
 
@@ -109,9 +110,11 @@ A `.tyo` file is the UTF-8 JSON text `{"format": "tycho-objects", "version": "1.
 The numbers of the file are written as JSON numbers.
 
 - `object-json`. A file is refused when it is not UTF-8 JSON, when it begins with a byte order mark, when a JSON object of it has a key twice, or when a number of it is NaN, an infinity, or beyond the range of binary64.
+  It is also refused when its arrays and objects nest deeper than 64 levels, where the envelope is the first level, `objects` the second, and each object the third.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
+  It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.
 - `object-recipe`. An object is refused when its recipe does not have the keys of its kind, when its model is not `cr3bp/1`, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.

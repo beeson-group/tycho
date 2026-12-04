@@ -5,6 +5,7 @@ import hashlib
 import json
 import zlib
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -184,3 +185,44 @@ def test_an_integer_beyond_binary64_is_refused_as_the_runtime_refuses_an_infinit
     for write in (ty.validate_object, lambda o: ty.write(tmp_path / "x.tyo", [o]), lambda o: ty.encode_link([o])):
         with pytest.raises(ObjectError, match=r"^object-envelope: "):
             write(obj)
+
+
+def _nested(levels: int) -> list[Any]:
+    value: list[Any] = []
+    for _ in range(levels - 1):
+        value = [value]
+    return value
+
+
+def test_an_object_nested_64_levels_deep_in_a_file_is_accepted_and_one_level_more_is_refused(tmp_path):
+    ty.write(tmp_path / "x.tyo", [{**VALID[0], "source": {"x": _nested(60)}}])
+    assert ty.read(tmp_path / "x.tyo")[0]["source"]["x"] == _nested(60)
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.validate_object({**VALID[0], "source": {"x": _nested(61)}})
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.validate_object({**VALID[0], "source": {"x": _nested(100_000)}})
+    with pytest.raises(ObjectError, match=r"^object-canonical: "):
+        canonical_bytes({"kind": "x", "recipe": {"a": _nested(100_000)}})
+
+
+def test_a_file_nested_100000_levels_deep_is_refused():
+    text = '{"format":"tycho-objects","version":"1.0","objects":[' + "[" * 100_000 + "]" * 100_000 + "]}"
+    with pytest.raises(ObjectError, match=r"^object-json: "):
+        ty.read(text.encode("utf-8"))
+
+
+@pytest.mark.parametrize(
+    "block", [{"source": {"x": "\ud800"}}, {"source": {"\udfff": 1}}, {"system": {"primary": "a\ud800"}}], ids=["value", "key", "name"]
+)
+def test_a_lone_surrogate_is_refused_when_objects_are_written(tmp_path, block):
+    obj = {**VALID[0], **block}
+    for write in (ty.validate_object, lambda o: ty.write(tmp_path / "x.tyo", [o]), lambda o: ty.encode_link([o])):
+        with pytest.raises(ObjectError, match=r"^object-envelope: "):
+            write(obj)
+
+
+def test_a_dtype_given_as_a_list_is_refused():
+    family = next(v for v in VALID if v["kind"] == "family")
+    state = {**family["recipe"]["state"], "dtype": ["float64"]}
+    with pytest.raises(ObjectError, match=r"^object-array: "):
+        ty.validate_object({**family, "recipe": {**family["recipe"], "state": state}})

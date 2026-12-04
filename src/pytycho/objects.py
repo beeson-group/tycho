@@ -49,6 +49,9 @@ _ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 _LARGEST = 2**53 - 1
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_LEVELS = 64
+_OBJECT_LEVEL = 3
 
 
 class ObjectError(ValueError):
@@ -104,15 +107,22 @@ def _number(v: Any, where: str) -> str:
     return "=" + struct.pack(">d", x + 0.0).hex()
 
 
-def _canonical(v: Any, where: str) -> str:
+def _too_deep(level: int, where: str, rule: str) -> None:
+    if level > _LEVELS:
+        _fail(rule, f"{where}: the arrays and objects nest deeper than {_LEVELS} levels in a file")
+
+
+def _canonical(v: Any, where: str, level: int) -> str:
     if isinstance(v, Mapping):
+        _too_deep(level, where, "object-canonical")
         for key in v:
             if not isinstance(key, str):
                 _fail("object-canonical", f"{where}: the key {key!r} is not a string")
             _string(key, where)
-        return "{" + ",".join(f'"{k}":{_canonical(v[k], f"{where}.{k}")}' for k in sorted(v)) + "}"
+        return "{" + ",".join(f'"{k}":{_canonical(v[k], f"{where}.{k}", level + 1)}' for k in sorted(v)) + "}"
     if isinstance(v, (list, tuple)):
-        return "[" + ",".join(_canonical(x, f"{where}[{i}]") for i, x in enumerate(v)) + "]"
+        _too_deep(level, where, "object-canonical")
+        return "[" + ",".join(_canonical(x, f"{where}[{i}]", level + 1) for i, x in enumerate(v)) + "]"
     if isinstance(v, str):
         return f'"{_string(v, where)}"'
     if _is_number(v):
@@ -129,7 +139,7 @@ def canonical_bytes(obj: Mapping[str, Any]) -> bytes:
     """
     if not isinstance(obj, Mapping) or not isinstance(obj.get("kind"), str) or not isinstance(obj.get("recipe"), Mapping):
         _fail("object-canonical", "the object lacks a string kind or an object recipe")
-    return _canonical({"kind": obj["kind"], "recipe": obj["recipe"]}, "object").encode("ascii")
+    return _canonical({"kind": obj["kind"], "recipe": obj["recipe"]}, "object", _OBJECT_LEVEL).encode("ascii")
 
 
 def identifier(obj: Mapping[str, Any]) -> str:
@@ -147,7 +157,7 @@ def _check_reference(ref: Any, where: str) -> None:
         _fail("object-array", f"{where} is not an array reference, i.e. an object with the keys sha256, dtype, and shape")
     if not isinstance(ref["sha256"], str) or not _SHA256.fullmatch(ref["sha256"]):
         _fail("object-array", f"{where} has sha256 {ref['sha256']!r}, not 64 lowercase hexadecimal digits")
-    if ref["dtype"] not in DTYPES:
+    if not isinstance(ref["dtype"], str) or ref["dtype"] not in DTYPES:
         _fail("object-array", f"{where} has dtype {ref['dtype']!r}, not one of {', '.join(DTYPES)}")
     shape = ref["shape"]
     if not isinstance(shape, list) or not shape or not all(map(_is_count, shape)):
@@ -178,6 +188,21 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
             _fail("object-recipe", f"the state of a family is {state['dtype']} of shape {state['shape']}, not float64 of shape [n, 6]")
         if period["dtype"] != "float64" or period["shape"] != [rows]:
             _fail("object-recipe", f"the period of a family is {period['dtype']} of shape {period['shape']}, not float64 of shape [{rows}]")
+
+
+def _check_tree(v: Any, where: str, level: int) -> None:
+    if isinstance(v, str):
+        if _SURROGATE.search(v):
+            _fail("object-envelope", f"{where}: a string holds a lone surrogate, which UTF-8 does not encode")
+    elif isinstance(v, Mapping):
+        _too_deep(level, where, "object-envelope")
+        for k, item in v.items():
+            _check_tree(k, where, level)
+            _check_tree(item, where, level + 1)
+    elif isinstance(v, (list, tuple)):
+        _too_deep(level, where, "object-envelope")
+        for item in v:
+            _check_tree(item, where, level + 1)
 
 
 def _check_json(v: Any, where: str) -> None:
@@ -224,7 +249,8 @@ def validate_object(obj: Any) -> None:
     must be the frozen recipe of its kind for the model ``cr3bp/1`` (rule `object-recipe`).
     """
     if not isinstance(obj, Mapping):
-        _fail("object-envelope", f"the object {obj!r} is not a JSON object")
+        _fail("object-envelope", f"the object {_shown(obj)} is not a JSON object")
+    _check_tree(obj, "the object", _OBJECT_LEVEL)
     if extra := [k for k in obj if k not in _OBJECT_KEYS]:
         _fail("object-envelope", f"the object has the keys {extra}, not among {', '.join(_OBJECT_KEYS)}")
     if not isinstance(obj.get("kind"), str) or not isinstance(obj.get("recipe"), Mapping):
@@ -248,6 +274,13 @@ def _envelope_text(objects: Iterable[Mapping[str, Any]]) -> str:
         validate_object(obj)
     envelope = {"format": FORMAT, "version": VERSION, "objects": objects}
     return json.dumps(envelope, separators=(",", ":"), ensure_ascii=False, allow_nan=False, default=_python_scalar)
+
+
+def _check_levels(v: Any, level: int) -> None:
+    if isinstance(v, (dict, list)):
+        _too_deep(level, "the file", "object-json")
+        for item in v.values() if isinstance(v, dict) else v:
+            _check_levels(item, level + 1)
 
 
 def _parse(data: bytes) -> list[dict[str, Any]]:
@@ -276,6 +309,9 @@ def _parse(data: bytes) -> list[dict[str, Any]]:
         envelope = json.loads(data.decode("utf-8"), object_pairs_hook=pairs, parse_float=finite, parse_int=integer, parse_constant=constant)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         _fail("object-json", f"the text is not UTF-8 JSON: {exc}")
+    except RecursionError:
+        _fail("object-json", f"the arrays and objects nest deeper than {_LEVELS} levels")
+    _check_levels(envelope, 1)
     if not isinstance(envelope, dict) or set(envelope) != {"format", "version", "objects"}:
         _fail("object-envelope", "the file is not an object with the keys format, version, and objects")
     if envelope["format"] != FORMAT:

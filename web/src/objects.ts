@@ -54,6 +54,8 @@ const SYSTEM_KEYS: Record<string, 'name' | 'integer' | 'positive'> = {
 };
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
 const LARGEST = Number.MAX_SAFE_INTEGER;
+const LEVELS = 64;
+const OBJECT_LEVEL = 3;
 
 const isObject = (x: unknown): x is Record<string, unknown> =>
   x !== null && typeof x === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(x) as object | null);
@@ -117,14 +119,22 @@ function canonicalNumber(x: number, where: string): string {
   return `"=${hex(new Uint8Array(view.buffer))}"`;
 }
 
-function canonical(v: unknown, where: string): string {
-  if (Array.isArray(v)) return `[${Array.from(v, (x, i) => canonical(x, `${where}[${i}]`)).join(',')}]`;
+function tooDeep(level: number, where: string, rule: string): void {
+  if (level > LEVELS) fail(rule, `${where}: the arrays and objects nest deeper than ${LEVELS} levels in a file`);
+}
+
+function canonical(v: unknown, where: string, level: number): string {
+  if (Array.isArray(v)) {
+    tooDeep(level, where, 'object-canonical');
+    return `[${Array.from(v, (x, i) => canonical(x, `${where}[${i}]`, level + 1)).join(',')}]`;
+  }
   if (isObject(v)) {
+    tooDeep(level, where, 'object-canonical');
     const keys = Object.keys(v);
     for (const key of keys) canonicalString(key, where);
     return `{${keys
       .sort()
-      .map((k) => `"${k}":${canonical(v[k], `${where}.${k}`)}`)
+      .map((k) => `"${k}":${canonical(v[k], `${where}.${k}`, level + 1)}`)
       .join(',')}}`;
   }
   if (typeof v === 'string') return canonicalString(v, where);
@@ -139,7 +149,7 @@ function canonical(v: unknown, where: string): string {
 export function canonicalBytes(object: TychoObject): Uint8Array {
   if (!isObject(object) || typeof object.kind !== 'string' || !isObject(object.recipe))
     fail('object-canonical', 'the object lacks a string kind or an object recipe');
-  return new TextEncoder().encode(canonical({ kind: object.kind, recipe: object.recipe }, 'object'));
+  return new TextEncoder().encode(canonical({ kind: object.kind, recipe: object.recipe }, 'object', OBJECT_LEVEL));
 }
 
 /**
@@ -194,6 +204,21 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   }
 }
 
+function checkTree(v: unknown, where: string, level: number): void {
+  if (typeof v === 'string') {
+    if (/\p{Cs}/u.test(v)) fail('object-envelope', `${where}: a string holds a lone surrogate, which UTF-8 does not encode`);
+  } else if (Array.isArray(v)) {
+    tooDeep(level, where, 'object-envelope');
+    for (const item of v) checkTree(item, where, level + 1);
+  } else if (isObject(v)) {
+    tooDeep(level, where, 'object-envelope');
+    for (const [k, item] of Object.entries(v)) {
+      checkTree(k, where, level);
+      checkTree(item, where, level + 1);
+    }
+  }
+}
+
 function checkJson(v: unknown, where: string): void {
   if (Array.isArray(v)) for (const item of v) checkJson(item, where);
   else if (isObject(v)) for (const item of Object.values(v)) checkJson(item, where);
@@ -226,6 +251,7 @@ function checkBlocks(object: Record<string, unknown>): void {
  */
 export function validateObject(object: unknown): asserts object is TychoObject {
   if (!isObject(object)) fail('object-envelope', 'an object is not a JSON object');
+  checkTree(object, 'the object', OBJECT_LEVEL);
   const extra = Object.keys(object).filter((k) => !OBJECT_KEYS.includes(k));
   if (extra.length > 0) fail('object-envelope', `the object has the keys ${extra.join(', ')}, not among ${OBJECT_KEYS.join(', ')}`);
   if (typeof object.kind !== 'string' || !isObject(object.recipe)) fail('object-envelope', 'the object lacks a string kind or an object recipe');
@@ -241,7 +267,7 @@ function envelopeText(objects: readonly TychoObject[]): string {
   return JSON.stringify({ format: FORMAT, version: VERSION, objects });
 }
 
-function duplicateKey(text: string): string | undefined {
+function structureError(text: string): string | undefined {
   const stack: (Set<string> | null)[] = [];
   let expectKey = false;
   for (let i = 0; i < text.length; i++) {
@@ -252,16 +278,15 @@ function duplicateKey(text: string): string | undefined {
       const keys = stack.at(-1);
       if (keys && expectKey) {
         const key = JSON.parse(text.slice(i, j + 1)) as string;
-        if (keys.has(key)) return key;
+        if (keys.has(key)) return `an object has the key ${JSON.stringify(key)} twice`;
         keys.add(key);
         expectKey = false;
       }
       i = j;
-    } else if (c === '{') {
-      stack.push(new Set());
-      expectKey = true;
-    } else if (c === '[') {
-      stack.push(null);
+    } else if (c === '{' || c === '[') {
+      if (stack.length === LEVELS) return `the arrays and objects nest deeper than ${LEVELS} levels`;
+      stack.push(c === '{' ? new Set() : null);
+      expectKey = c === '{';
     } else if (c === '}' || c === ']') {
       stack.pop();
     } else if (c === ',') {
@@ -284,8 +309,8 @@ function parse(text: string): TychoObject[] {
   } catch (e) {
     fail('object-json', `the text is not JSON: ${(e as Error).message}`);
   }
-  const twice = duplicateKey(text);
-  if (twice !== undefined) fail('object-json', `an object has the key ${JSON.stringify(twice)} twice`);
+  const error = structureError(text);
+  if (error !== undefined) fail('object-json', error);
   if (hasNonfinite(envelope)) fail('object-json', 'a number is not finite as a binary64');
   if (!isObject(envelope) || !sameKeys(envelope, ['format', 'version', 'objects'])) {
     fail('object-envelope', 'the file is not an object with the keys format, version, and objects');

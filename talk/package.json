@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs",
     "build": "node build.mjs",
+    "bundle": "node scripts/bundle.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/edit",
     "vendor": "node scripts/vendor.mjs",
     "tex": "node scripts/tex.mjs",

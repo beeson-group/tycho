@@ -17,3 +17,4 @@ app/.data/
 /theme/vendor/*
 !/theme/vendor/agent-icons/
 !/theme/vendor/latin-modern/
+dist/

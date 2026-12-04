@@ -85,6 +85,13 @@ The glossary defines the words that TyCHO uses in a narrower sense than everyday
 The scene format gives the layout of the data container and every rule that an error names.
 :::
 
+:::{grid-item-card} Objects
+:link: objects
+:link-type: doc
+
+An object is an entry of a catalog, e.g. a periodic orbit, exchanged as a `.tyo` file or a link under an identifier computed from its recipe.
+:::
+
 :::{grid-item-card} Agents
 :link: agents
 :link-type: doc
@@ -102,6 +109,7 @@ The page <guide/html>
 Gallery <gallery>
 Scene reference <reference>
 Scene format <format>
+Objects <objects>
 API <api/index>
 Glossary <glossary>
 Agents <agents>

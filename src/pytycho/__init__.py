@@ -2,6 +2,18 @@ __version__ = "0.5.0"
 
 from .container import Container, ContainerWriter
 from .html import build_embed, build_html, write_html
+from .objects import (
+    ObjectError,
+    array_reference,
+    canonical_bytes,
+    decode_link,
+    encode_link,
+    identifier,
+    read,
+    resolve_array,
+    validate_object,
+    write,
+)
 from .scene import (
     Scene,
     SceneError,
@@ -52,10 +64,12 @@ from .scene import (
 __all__ = [
     "Container",
     "ContainerWriter",
+    "ObjectError",
     "Scene",
     "SceneError",
     "TrajectorySet",
     "__version__",
+    "array_reference",
     "arrow",
     "at_member",
     "at_point",
@@ -69,14 +83,18 @@ __all__ = [
     "by_tags",
     "camera_keyframe",
     "camera_keyframe_3d",
+    "canonical_bytes",
     "channel",
     "clock_time",
     "clock_value",
+    "decode_link",
+    "encode_link",
     "entry",
     "evenly_spaced",
     "fade",
     "follow",
     "grid",
+    "identifier",
     "inset_box",
     "keyframed_number",
     "keyframes",
@@ -89,7 +107,9 @@ __all__ = [
     "nyquist",
     "parameter_layer",
     "points",
+    "read",
     "reference",
+    "resolve_array",
     "roc_status",
     "rotation",
     "split",
@@ -99,5 +119,7 @@ __all__ = [
     "threshold_color",
     "timed_text",
     "trajectories",
+    "validate_object",
+    "write",
     "write_html",
 ]

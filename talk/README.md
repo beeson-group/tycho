@@ -19,12 +19,12 @@ PRE-RELEASE: The template is currently still in beta. View the most up to date v
 
 ## Making a talk
 
-Talks are made from our template, [beeson-group/tycho-talk](https://github.com/beeson-group/tycho-talk), which holds only your slides. This folder is where the editor and the theme themselves are developed.
+Talks are made from our template, [beeson-group/tycho-talk](https://github.com/beeson-group/tycho-talk), which holds your slides and a launcher, without the editor and the theme. This folder is where the editor and the theme themselves are developed.
 
 1. Follow the steps under [Using this template](https://github.com/beeson-group/tycho-talk#using-this-template) to create the repository of your talk. Its launcher (`run-macos.command`, `run-windows.cmd`, or `run-linux.sh`) downloads the theme next to your slides the first time you run it, and then opens the editor.
-2. To create and edit your slides, press the `e` key on your keyboard. This will enter editor mode.
+2. Once the theme is downloaded, you can also create and edit your slides without the launcher: open `index.html` in your favorite browser. Then, press the `e` key on your keyboard. This will enter editor mode.
 (This appends the text `?edit` to your browser tab's URL bar, e.g. `https://{owner}.github.io/talk-{name-of-your-talk}?edit`. You can reach the editor by typing this out manually too).
-3. When you are happy, click on the save button, which overwrites your repository's local `index.html`. We also support exports to the PDF and PPTX file formats (File > Export To > PDF… while in editor mode).
+3. When you are happy, click on the save button, which overwrites your repository's local `index.html`. We also support exports to PDF (File > Export To > PDF… while in editor mode).
 
 Want to work on the same deck with others, at the same time? Double-click the launcher in your talk folder, press Share, connect to your group's relay, and send the link around. Everyone edits live from their own browser, with no accounts and no paid service, and every edit lands in your local `index.html`. See [The synchronous editor](REFERENCE.md#the-synchronous-editor) for how it works.
 

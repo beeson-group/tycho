@@ -1,6 +1,6 @@
 # Tycho Talk
 
-`app/` is an isolated workspace for the multi-user web app of `beeson-group/tycho-talk`. Keep `theme/` and `src/editor/` free of React and Convex dependencies so deck bundles stay small on slow machines.
+`app/` is an isolated workspace for the multi-user web app of Tycho Talk, in `talk/` of `beeson-group/tycho`. Keep `theme/` and `src/editor/` free of React and Convex dependencies so deck bundles stay small on slow machines.
 
 ## Local development
 

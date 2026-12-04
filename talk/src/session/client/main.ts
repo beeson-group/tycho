@@ -89,7 +89,7 @@ async function start(given: Handover): Promise<boolean> {
   const text = await response.text();
   const managed = response.headers.get('x-slides-managed') === '1';
   const header = response.headers.get('x-slides-role') as Role | null;
-  const role = header === 'admin' || header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
+  const role = header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
   const readOnly = managed && role !== null && !canEdit(role);
   if (readOnly) port.viewOnly();
   port.begin();

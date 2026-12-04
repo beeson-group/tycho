@@ -114,7 +114,7 @@ export function App() {
   }
 
   if (route.name === 'admin' && user.role === 'admin') {
-    return <AdminView user={user} onGo={go} onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)} onLogout={signOut} />;
+    return <AdminView user={user} onGo={go} onLogout={signOut} />;
   }
 
   if (route.name === 'project') {

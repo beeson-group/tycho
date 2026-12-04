@@ -106,7 +106,7 @@
 
 .pick {
   display: grid;
-  grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
   column-gap: 12px;
   align-items: center;
   margin: 18px 0 6px;
@@ -141,7 +141,7 @@
 
 .facts > div {
   display: grid;
-  grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
   column-gap: 12px;
   align-items: center;
   min-height: 2.5rem;
@@ -180,12 +180,19 @@
   text-align: center;
 }
 
+#kind {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .candidate {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
-  padding: 1px 4px 1px 8px;
+  padding: 1px 2px 1px 6px;
   border: 1px solid #c9a227;
   border-radius: 999px;
   color: #e8c547;
@@ -206,6 +213,10 @@
   border: 0;
   background: none;
   color: inherit;
+}
+
+.candidate .info {
+  width: 20px;
 }
 
 .info svg {

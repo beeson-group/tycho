@@ -11,6 +11,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - pytycho and the runtime propagate periodic orbits of the CR3BP, and give their Jacobi constant, monodromy matrix, closure, and distance, and whether an orbit is a candidate (#199). `catalog.js` of the periodic orbit catalog propagates its orbits with the runtime.
 - Objects, e.g. a system, a periodic orbit, or a family, are read from and written to `.tyo` files and links in pytycho and in the runtime, each with an identifier of 32 characters computed from its kind and its recipe (#197). The format is described on the [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs.
 - The site of TyCHO, in `site/`, is built by `site/build.py` and deployed with GitHub Pages at every push to `main` (#200). Its landing page shows a live viewer of the Earth-Moon L1 halo family, how TyCHO is used, and the list of the tools.
+- `get` and `query` of pytycho read the periodic orbits of the catalog, by identifier and by the parameters of the periodic orbit API of JPL, from the static files of a release such as 2026.12, which `site/catalog/build.py` writes (#198, #199). The files are described on the [Catalog](https://pytycho.readthedocs.io/en/latest/catalog.html) page of the docs.
 
 ### Fixed
 

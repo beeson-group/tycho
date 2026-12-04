@@ -12,6 +12,10 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Blob
+
+The data container of the catalog in which the members of one branch are stored, named by its own SHA-256.
+
 ## Board
 
 A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page or the pencil sets, and the viewer sends it to the page as an event.
@@ -179,6 +183,10 @@ What an object is, such as a system, a periodic orbit, or a family. The fields o
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
+
+## Locator
+
+The files of a release of the catalog in which the identifier of every periodic orbit is mapped to its branch and its row.
 
 ## Loop
 

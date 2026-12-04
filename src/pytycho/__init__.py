@@ -1,5 +1,6 @@
 __version__ = "0.5.0"
 
+from .catalog import get, query
 from .container import Container, ContainerWriter
 from .cr3bp import (
     CHECK_TOLERANCE,
@@ -115,6 +116,7 @@ __all__ = [
     "evenly_spaced",
     "fade",
     "follow",
+    "get",
     "grid",
     "identifier",
     "inset_box",
@@ -133,6 +135,7 @@ __all__ = [
     "parameter_layer",
     "points",
     "propagate",
+    "query",
     "read",
     "reference",
     "resolve_array",

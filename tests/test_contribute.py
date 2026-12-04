@@ -280,9 +280,8 @@ def collinear_point(mass_ratio, low, high):
     return [low, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
-@pytest.mark.parametrize("period", [1e-300, 1e-11])
-def test_an_orbit_too_short_to_leave_its_initial_state_is_refused(submit, period):
-    point = {"kind": "periodic-orbit", "recipe": {**ORBITS["earth-moon-halo"]["recipe"], "period": period}}
+def test_an_orbit_too_short_to_leave_its_initial_state_is_refused(submit):
+    point = {"kind": "periodic-orbit", "recipe": {**ORBITS["earth-moon-halo"]["recipe"], "period": 1e-300}}
     assert not ty.is_candidate(point["recipe"])
     runner = submit(form(text(point)))
     assert runner.code == 0
@@ -290,15 +289,13 @@ def test_an_orbit_too_short_to_leave_its_initial_state_is_refused(submit, period
     assert not runner.named("git", "push")
 
 
-@pytest.mark.parametrize("period", [1.0, 6.28, 20.0])
-def test_an_equilibrium_point_with_a_period_is_refused(submit, period):
+def state_at_rest_at_a_collinear_point(period):
     mass_ratio = ORBITS["earth-moon-halo"]["recipe"]["mass_ratio"]
-    recipe = {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": collinear_point(mass_ratio, 0.7, 0.95), "period": period}
-    assert 0.83 < recipe["state"][0] < 0.84
-    runner = submit(form(text({"kind": "periodic-orbit", "recipe": recipe})))
-    assert runner.code == 0
-    assert "is a point and not an orbit" in runner.comment()
-    assert not runner.named("git", "push")
+    return {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": collinear_point(mass_ratio, 0.7, 0.95), "period": period}
+
+
+def short_arc():
+    return {**ORBITS["earth-moon-halo"]["recipe"], "period": 1e-11}
 
 
 def long_unstable_arc():
@@ -320,17 +317,21 @@ def arc_with_a_close_approach():
 
 @pytest.mark.parametrize(
     "recipe",
-    [long_unstable_arc(), small_arc_beside_a_collinear_point(), arc_with_a_close_approach()],
-    ids=["long", "small", "close approach"],
+    [
+        *(state_at_rest_at_a_collinear_point(period) for period in (1.0, 6.28, 20.0)),
+        short_arc(),
+        long_unstable_arc(),
+        small_arc_beside_a_collinear_point(),
+        arc_with_a_close_approach(),
+    ],
+    ids=["at rest 1", "at rest 6.28", "at rest 20", "short", "long", "small", "close approach"],
 )
-def test_an_arc_that_is_not_a_candidate_but_misses_its_initial_state_is_left_to_a_maintainer(submit, recipe):
-    assert not ty.is_candidate(recipe)
+def test_an_arc_that_misses_its_initial_state_by_more_than_a_hundredth_of_its_extent_is_refused_as_a_candidate(submit, recipe):
+    assert ty.is_candidate(recipe)
     runner = submit(form(text({"kind": "periodic-orbit", "recipe": recipe})))
     assert runner.code == 0
-    (_, body), *_ = runner.named("gh", "pr", "create")
-    assert f"misses its initial state by {ty.closure(recipe):.3g} after one period, more than 0.01 of its extent" in body
-    assert "although it is not a candidate, and a maintainer verifies it by hand" in body
-    assert "it is a new orbit" not in body
+    assert "is a candidate" in runner.comment()
+    assert not runner.named("git", "push")
 
 
 def test_an_object_already_contributed_is_refused(submit):

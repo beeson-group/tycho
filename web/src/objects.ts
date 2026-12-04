@@ -191,10 +191,19 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   }
 }
 
+function checkJson(v: unknown, where: string): void {
+  if (Array.isArray(v)) for (const item of v) checkJson(item, where);
+  else if (isObject(v)) for (const item of Object.values(v)) checkJson(item, where);
+  else if (!(v === null || typeof v === 'string' || typeof v === 'boolean' || isFinite(v))) {
+    fail('object-envelope', `${where}: ${String(v)} is not a value that JSON text holds`);
+  }
+}
+
 function checkBlocks(object: Record<string, unknown>): void {
   for (const name of ['parameters', 'source', 'system', 'samples']) {
     if (name in object && !isObject(object[name])) fail('object-envelope', `the block ${name} is not an object`);
   }
+  checkJson(object.source ?? {}, 'the block source');
   for (const [name, v] of Object.entries((object.parameters ?? {}) as Record<string, unknown>)) {
     if (isObject(v)) checkReference(v, `the parameter ${name}`);
     else if (!isFinite(v)) fail('object-envelope', `the parameter ${name} is ${JSON.stringify(v)}, not a finite number or an array reference`);

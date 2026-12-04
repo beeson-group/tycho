@@ -34,7 +34,7 @@ An object is a JSON object with the keys below, of which only `kind` and `recipe
 | `kind` | The kind of the object, e.g. `"periodic-orbit"` |
 | `recipe` | What is needed to compute the object again, the only part from which the identifier is computed |
 | `parameters` | The numbers reported with the object, e.g. the Jacobi constant and the stability index, each a number or an array reference |
-| `source` | Where the object comes from, e.g. `{"name": "JPL"}`, as an object of any keys |
+| `source` | Where the object comes from, e.g. `{"name": "JPL"}`, as an object of any keys, whose values are strings, finite numbers, booleans, `null`, lists, and objects |
 | `system` | The names of the primary and the secondary, their NAIF ID codes, and the units of length and time |
 | `samples` | References to sampled arrays by name, e.g. to the positions of an orbit along one period |
 

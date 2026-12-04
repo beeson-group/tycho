@@ -168,10 +168,24 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
             _fail("object-recipe", f"the period of a family is {period['dtype']} of shape {period['shape']}, not float64 of shape [{rows}]")
 
 
+def _check_json(v: Any, where: str) -> None:
+    if isinstance(v, Mapping):
+        for k, item in v.items():
+            if not isinstance(k, str):
+                _fail("object-envelope", f"{where}: the key {k!r} is not a string")
+            _check_json(item, where)
+    elif isinstance(v, (list, tuple)):
+        for item in v:
+            _check_json(item, where)
+    elif not (v is None or isinstance(v, (str, bool, np.bool_)) or _is_finite(v)):
+        _fail("object-envelope", f"{where}: {v!r} is not a value that JSON text holds")
+
+
 def _check_blocks(obj: Mapping[str, Any]) -> None:
     for name in ("parameters", "source", "system", "samples"):
         if name in obj and not isinstance(obj[name], Mapping):
             _fail("object-envelope", f"the block {name} is not an object")
+    _check_json(obj.get("source", {}), "the block source")
     for name, v in obj.get("parameters", {}).items():
         if isinstance(v, Mapping):
             _check_reference(v, f"the parameter {name}")
@@ -209,12 +223,18 @@ def validate_object(obj: Any) -> None:
     _check_blocks(obj)
 
 
+def _python_scalar(v: Any) -> Any:
+    if isinstance(v, np.generic):
+        return v.item()
+    raise TypeError(f"{v!r} is not a value that JSON text holds")
+
+
 def _envelope_text(objects: Iterable[Mapping[str, Any]]) -> str:
     objects = list(objects)
     for obj in objects:
         validate_object(obj)
     envelope = {"format": FORMAT, "version": VERSION, "objects": objects}
-    return json.dumps(envelope, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return json.dumps(envelope, separators=(",", ":"), ensure_ascii=False, allow_nan=False, default=_python_scalar)
 
 
 def _parse(data: bytes) -> list[dict[str, Any]]:

@@ -112,3 +112,25 @@ def test_canonical_bytes_refuse_a_value_that_json_text_cannot_hold():
         canonical_bytes({"kind": "x", "recipe": {"a": float("nan")}})
     with pytest.raises(ObjectError, match=r"^object-canonical: "):
         canonical_bytes({"kind": "x", "recipe": {1: 2}})
+
+
+@pytest.mark.parametrize(
+    "value", [float("inf"), float("nan"), b"x", {1: 2}, [object()]], ids=["infinity", "nan", "bytes", "integer key", "nested"]
+)
+def test_a_value_of_the_block_source_that_json_text_cannot_hold_is_refused(tmp_path, value):
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.write(tmp_path / "x.tyo", [{**VALID[0], "source": {"x": value}}])
+    with pytest.raises(ObjectError, match=r"^object-envelope: "):
+        ty.encode_link([{**VALID[0], "source": {"x": value}}])
+
+
+def test_numpy_scalars_are_written_as_json_numbers(tmp_path):
+    obj = {
+        **VALID[0],
+        "parameters": {"jacobi": np.float32(3.0), "count": np.int64(7)},
+        "source": {"flag": np.bool_(True), "n": np.int32(2)},
+    }
+    ty.write(tmp_path / "x.tyo", [obj])
+    (back,) = ty.read(tmp_path / "x.tyo")
+    assert back["parameters"] == {"jacobi": 3.0, "count": 7}
+    assert back["source"] == {"flag": True, "n": 2}

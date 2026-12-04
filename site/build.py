@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import argparse
+import contextlib
+import importlib.util
+import io
+import re
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+import pytycho as ty
+
+SITE = Path(__file__).resolve().parent
+ROOT = SITE.parent
+OUT = SITE / "_build"
+RUNTIME = ROOT / "web" / "dist" / "tycho.js"
+CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
+CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
+NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "excluded.json", "releases.json")
+TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
+
+HERO_BRANCH = "earth-moon/halo/L1/N"
+HERO_JACOBI = 2.8
+HERO_VIEW = {"azimuth": -58.0, "elevation": 22.0}
+HERO_ASPECT = re.compile(r"--hero-aspect:\s*([0-9.]+);")
+HERO_FAINT_SAMPLES = 160
+HERO_BOLD_SAMPLES = 600
+
+
+class Skipped(Exception):
+    pass
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def sources(out: Path) -> None:
+    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns(*NOT_COPIED), dirs_exist_ok=True)
+
+
+def runtime(out: Path) -> None:
+    if not RUNTIME.is_file():
+        raise Skipped(f"{RUNTIME} does not exist. Build it with `npm --prefix web ci && npm --prefix web run build`")
+    shutil.copyfile(RUNTIME, out / "tycho.js")
+
+
+def hero_aspect() -> float:
+    match = HERO_ASPECT.search((SITE / "site.css").read_text(encoding="utf-8"))
+    if match is None:
+        raise SystemExit("site.css does not set --hero-aspect, the width over the height of the box of the viewer of the landing page")
+    return float(match[1])
+
+
+def hero_scene(source: ty.Container, example) -> ty.Scene:
+    catalog = source.meta["catalog"]
+    entry = next(b for b in catalog["branches"] if b["key"] == HERO_BRANCH)
+    system = next(s for s in catalog["systems"] if s["id"] == entry["system"])
+    mu = system["mass_ratio"]
+    state, period, jacobi = (source.array(f"{HERO_BRANCH}/{name}") for name in ("state", "period", "jacobi"))
+    shown = np.arange(len(jacobi))
+    current = int(np.argmin(np.abs(jacobi - HERO_JACOBI)))
+    faint = {**example.literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
+    bold = {"minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
+    colormap, palette = example.literal("COLORMAP"), example.literal("PALETTE")["dark"]
+    body_color = example.literal("BODY_COLOR")
+
+    scene = ty.Scene(title="Earth-Moon L1 halo family", theme={"background": "#05070a", "foreground": palette["ink"], "grid": "#1a1d22"})
+    rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
+    for key, x in (("primary", -mu), ("secondary", 1 - mu)):
+        name, radius = system[key], system[f"radius_{key}"] / system["lunit"]
+        scene.body(key, frame=rotating, position=(x, 0, 0), label=name, color=body_color[name][0], radius=radius)
+    for k in (0, 1):
+        scene.body(f"L{k + 1}", frame=rotating, position=system["L"][k], label=f"L{k + 1}", color=palette["dim"])
+
+    family = scene.trajectory_set("family", frame=rotating)
+    drawn = []
+    for i in shown:
+        positions, time = example.sampled(state[i], float(period[i]), mu, faint)
+        for mirror in (1.0, -1.0):
+            family.add(positions * [1.0, 1.0, mirror], channels={"time": time}, parameters={"jacobi": float(jacobi[i])})
+        drawn.append(positions)
+    orbit = scene.trajectory_set("orbit", frame=rotating)
+    positions, time = example.sampled(state[current], float(period[current]), mu, bold)
+    orbit.add(positions, channels={"time": time}, parameters={"jacobi": float(jacobi[current])})
+    for trajectory_set in (family, orbit):
+        trajectory_set.describe("jacobi", label="C")
+
+    color = {
+        "parameter": "jacobi",
+        "colormap": colormap,
+        "range": [float(jacobi[shown].min()), float(jacobi[shown].max())],
+        "truncate": palette["truncate"],
+    }
+    layers = [
+        ty.trajectories(family, color=color, opacity=0.4, width=1),
+        ty.trajectories(orbit, color=palette["ink"], width=2, head={"size": 6}),
+        ty.body("primary", size=8, true_size=True),
+        ty.body("secondary", size=6, true_size=True),
+        ty.body("L1", size=3),
+        ty.body("L2", size=3),
+    ]
+    points = np.concatenate([*drawn, *(p * [1.0, 1.0, -1.0] for p in drawn)])
+    keyframe = example.framing(points, **HERO_VIEW, aspect=hero_aspect())
+    camera = {"kind": "3d", "keyframes": [keyframe]}
+    scene.clock(**example.literal("CLOCK"))
+    scene.panel("rotating", frame=rotating, reference=ty.reference(orbit, 0), layers=layers, camera=camera)
+    scene.layout("rotating")
+    return scene
+
+
+def hero(out: Path) -> None:
+    sample = CATALOG_EXAMPLE / "sample"
+    if not sample.is_dir():
+        raise Skipped(f"{sample} does not exist")
+    example = load("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
+    with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
+        packed = Path(scratch) / "sample.tyd"
+        example.load_pack().pack(sample, None, packed)
+        source = ty.Container(packed.read_bytes())
+    (out / "hero").mkdir(exist_ok=True)
+    hero_scene(source, example).write(out / "hero" / "scene.tys", out / "hero" / "data.tyd")
+
+
+def catalog(out: Path) -> None:
+    if not CATALOG_INPUT.is_file():
+        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
+    load("catalog_release_build", SITE / "catalog" / "build.py").build(out / "catalog", CATALOG_INPUT)
+
+
+def object_page(_out: Path) -> None:
+    raise Skipped("the page of an object does not have a builder yet")
+
+
+def tools(out: Path) -> None:
+    for page in out.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        kept = TOOL.sub(lambda m, here=page.parent: m[0] if (here / m[1] / "index.html").is_file() else "", text)
+        if kept != text:
+            page.write_text(kept, encoding="utf-8")
+
+
+STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
+    ("sources", sources),
+    ("runtime", runtime),
+    ("hero", hero),
+    ("catalog", catalog),
+    ("o", object_page),
+    ("tools", tools),
+)
+
+
+def build(out: Path = OUT) -> list[str]:
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    skipped = []
+    for name, step in STEPS:
+        try:
+            step(out)
+        except Skipped as reason:
+            skipped.append(name)
+            print(f"skipped {name}: {reason}")
+        else:
+            print(f"built {name}")
+    return skipped
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Assembles the site into one folder, ready to be served.")
+    parser.add_argument("--out", type=Path, default=OUT, help="the folder to write the site into, emptied first")
+    args = parser.parse_args(argv)
+    build(args.out)
+    sizes = sorted((p.stat().st_size, p.relative_to(args.out).as_posix()) for p in args.out.rglob("*") if p.is_file())
+    for size, path in sizes:
+        print(f"{size:>10,}  {path}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

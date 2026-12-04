@@ -12,6 +12,10 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Blob
+
+The data container of the catalog in which the members of one branch are stored, named by its own SHA-256.
+
 ## Board
 
 A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page or the pencil sets, and the viewer sends it to the page as an event.
@@ -28,6 +32,12 @@ The control in the header of a panel that names the camera of the panel and list
 
 Avoid "view switch", "projection switch", and "2d/3d toggle".
 
+## Candidate
+
+A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
+
+Avoid "guess" and "arc".
+
 ## Canonical bytes
 
 The ASCII text, with sorted keys and without whitespace, into which the kind and the recipe of an object are written before the SHA-256 of its identifier is taken. Each number is written there as `=` followed by the 16 hexadecimal digits of its binary64 bits.
@@ -38,7 +48,7 @@ The strip below the panels in which a readout may be shown.
 
 ## Catalog
 
-The periodic orbits of a page given as initial conditions, i.e. the initial state of every member of every family of every system, each with its period and its source.
+The objects published at tycho.observer, of every kind and of every system, each with its recipe, its parameters, and its source. The catalog of a page is the part that the page is given, such as the periodic orbits of one release.
 
 ## Channel
 
@@ -148,9 +158,7 @@ A rule of TyCHO that is never traded away for another goal, and that an agent do
 
 ## Identifier
 
-The 32 characters computed from the kind and the recipe of an object, i.e. the first 160 bits of the SHA-256 of its canonical bytes in lowercase Crockford base32.
-
-Avoid "hash" and "ID".
+The 32 characters computed from the kind and the recipe of an object, by which the object is cited, linked, and found.
 
 ## Input
 
@@ -168,9 +176,17 @@ A value given at a time of the timeline, together with the easing toward the nex
 
 Avoid "key", "tween", "shot", and "camera key".
 
+## Kind
+
+What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
+
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
+
+## Locator
+
+The files of a release of the catalog in which the identifier of every periodic orbit is mapped to its branch and its row.
 
 ## Loop
 
@@ -196,9 +212,9 @@ Avoid "sketch", which is a curve drawn on a board. Avoid "layer" for a column, "
 
 ## Object
 
-One astrodynamics result, such as a system, a periodic orbit, or a family of periodic orbits, given by a kind and a recipe. Objects are exchanged between scripts and pages as `.tyo` files and as links.
+One entry with a kind and a recipe. Objects are what the catalog is made of, and what is passed between tools, scripts, and talks.
 
-Avoid "record" and "entry".
+Avoid "record".
 
 ## Page
 
@@ -284,13 +300,17 @@ A text that shows current values, such as the time or the Jacobi constant of the
 
 ## Recipe
 
-What is needed to compute an object again, e.g. the model, the mass ratio, the state, and the period of a periodic orbit. The identifier of an object is computed from its kind and its recipe alone.
+What is needed to recompute an object, e.g. the model, the mass ratio, the initial state, and the period of a periodic orbit. Only the kind and the recipe of an object are hashed into its identifier.
 
 ## Reference trajectory
 
 The one trajectory that a panel follows, at whose current sample the bodies and the readouts of the panel are placed and read.
 
 Avoid "driver" and "context".
+
+## Release
+
+The files of the catalog as cut in one month, named by year and month, such as `2026.12`. The files of a release are never changed or deleted.
 
 ## Revolution
 
@@ -334,7 +354,7 @@ The choice of one family branch of a catalog and of one of its members, the curr
 
 ## Source
 
-Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN. The source of an object is where the object comes from, kept outside its recipe.
+Where an object comes from, such as JPL, DyLAN, or the person who contributed it.
 
 Avoid "provenance".
 
@@ -352,7 +372,7 @@ Avoid "mesh" and "plot".
 
 ## System
 
-A pair of bodies, the primary and the secondary, with one mass ratio and one model. In an object of kind system, the recipe is made of the model and the mass ratio alone, and the names of the bodies and the units are kept outside it.
+One pair of bodies with one model and one mass ratio, which is the value that JPL reports, such as the Earth-Moon system in the circular restricted three-body problem.
 
 Avoid "mass parameter" for the mass ratio.
 
@@ -373,6 +393,10 @@ Avoid "skin", and avoid "image", which is the picture drawn in place of the dot 
 ## Toggle
 
 An input that holds true or false, and the control, drawn as a checkbox, that sets it.
+
+## Tool
+
+A page of tycho.observer, for which the runtime and the catalog are fetched from the site. A tool is not a Page, which is one file and works offline.
 
 ## Trajectory
 

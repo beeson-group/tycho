@@ -1,175 +1,9 @@
 
-export const TOLERANCE = 1e-12;
-
 export const PARAMETERS = ['jacobi', 'period', 'stability'];
 
 export const STATE = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
 
 export const FLIPPED = { z: ['z', 'vz'], y: ['y', 'vx', 'vz'] };
-
-export function derivative(y, mu, out, at = 0) {
-  const x = y[at];
-  const py = y[at + 1];
-  const z = y[at + 2];
-  const vx = y[at + 3];
-  const vy = y[at + 4];
-  const x1 = x + mu;
-  const x2 = x - 1 + mu;
-  const s = py * py + z * z;
-  const rho1 = Math.sqrt(x1 * x1 + s);
-  const rho2 = Math.sqrt(x2 * x2 + s);
-  const g1 = (1 - mu) / (rho1 * rho1 * rho1);
-  const g2 = mu / (rho2 * rho2 * rho2);
-  out[0] = vx;
-  out[1] = vy;
-  out[2] = y[at + 5];
-  out[3] = 2 * vy + x - g1 * x1 - g2 * x2;
-  out[4] = -2 * vx + py - (g1 + g2) * py;
-  out[5] = -(g1 + g2) * z;
-}
-
-export function jacobi(y, mu, at = 0) {
-  const x = y[at];
-  const py = y[at + 1];
-  const z = y[at + 2];
-  const s = py * py + z * z;
-  const rho1 = Math.sqrt((x + mu) * (x + mu) + s);
-  const rho2 = Math.sqrt((x - 1 + mu) * (x - 1 + mu) + s);
-  const v2 = y[at + 3] * y[at + 3] + y[at + 4] * y[at + 4] + y[at + 5] * y[at + 5];
-  return x * x + py * py + (2 * (1 - mu)) / rho1 + (2 * mu) / rho2 - v2;
-}
-
-const A = [
-  [1 / 5],
-  [3 / 40, 9 / 40],
-  [44 / 45, -56 / 15, 32 / 9],
-  [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729],
-  [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656],
-  [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84],
-];
-const E = [71 / 57600, 0, -71 / 16695, 71 / 1920, -17253 / 339200, 22 / 525, -1 / 40];
-const D = [
-  -12715105075 / 11282082432,
-  0,
-  87487479700 / 32700410799,
-  -10690763975 / 1880347072,
-  701980252875 / 199316789632,
-  -1453857185 / 822651844,
-  69997945 / 29380423,
-];
-
-export function propagate(state, mu, duration, options = {}) {
-  const rtol = options.rtol ?? TOLERANCE;
-  const atol = options.atol ?? TOLERANCE;
-  const y = Float64Array.from({ length: 6 }, (_, i) => state[i]);
-  const k = Array.from({ length: 7 }, () => new Float64Array(6));
-  const stage = new Float64Array(6);
-  const next = new Float64Array(6);
-  let dense = new Float64Array(32 * 256);
-  let steps = 0;
-  let rejected = 0;
-
-  derivative(y, mu, k[0]);
-  let h = firstStep(y, k[0], mu, duration, rtol, atol, stage, k[1]);
-  let t = 0;
-  let previousError = 1e-4;
-  let afterReject = false;
-  while (t < duration) {
-    const last = t + 1.01 * h >= duration;
-    if (last) h = duration - t;
-    for (let s = 1; s < 7; s++) {
-      const a = A[s - 1];
-      for (let i = 0; i < 6; i++) {
-        let sum = 0;
-        for (let j = 0; j < s; j++) sum += a[j] * k[j][i];
-        stage[i] = y[i] + h * sum;
-      }
-      if (s === 6) next.set(stage);
-      derivative(stage, mu, k[s]);
-    }
-    let sum = 0;
-    for (let i = 0; i < 6; i++) {
-      let e = 0;
-      for (let j = 0; j < 7; j++) e += E[j] * k[j][i];
-      const scale = atol + rtol * Math.max(Math.abs(y[i]), Math.abs(next[i]));
-      sum += ((h * e) / scale) ** 2;
-    }
-    const error = Math.sqrt(sum / 6);
-    if (!(error <= 1)) {
-      h /= Number.isFinite(error) ? Math.min(5, error ** 0.17 / 0.9) : 5;
-      rejected++;
-      afterReject = true;
-      if (!(h > 1e-14 * Math.max(1, t))) throw new Error(`the step of the integrator fell to ${h} at time ${t}`);
-      continue;
-    }
-    if (32 * (steps + 1) > dense.length) {
-      const grown = new Float64Array(2 * dense.length);
-      grown.set(dense);
-      dense = grown;
-    }
-    const at = 32 * steps;
-    dense[at] = t;
-    dense[at + 1] = h;
-    for (let i = 0; i < 6; i++) {
-      const difference = next[i] - y[i];
-      const bspl = h * k[0][i] - difference;
-      let d = 0;
-      for (let j = 0; j < 7; j++) d += D[j] * k[j][i];
-      dense[at + 2 + i] = y[i];
-      dense[at + 8 + i] = difference;
-      dense[at + 14 + i] = bspl;
-      dense[at + 20 + i] = difference - h * k[6][i] - bspl;
-      dense[at + 26 + i] = h * d;
-    }
-    steps++;
-    t = last ? duration : t + h;
-    y.set(next);
-    k[0].set(k[6]);
-    const grow = 1 / Math.max(0.1, Math.min(5, error ** 0.17 / previousError ** 0.04 / 0.9));
-    h *= afterReject ? Math.min(1, grow) : grow;
-    previousError = Math.max(error, 1e-4);
-    afterReject = false;
-  }
-
-  const { maxSamples = Infinity, minSamples = 0 } = options;
-  const n = Math.max(2, Math.min(Math.max(steps + 1, Math.floor(minSamples)), Math.floor(maxSamples)));
-  const time = new Float64Array(n);
-  const states = new Float64Array(6 * n);
-  for (let j = 0; j < n - 1; j++) {
-    const position = (j * steps) / (n - 1);
-    const at = 32 * Math.floor(position);
-    const theta = position - Math.floor(position);
-    const theta1 = 1 - theta;
-    time[j] = dense[at] + theta * dense[at + 1];
-    for (let i = 0; i < 6; i++) {
-      const c = at + 2 + i;
-      states[6 * j + i] = dense[c] + theta * (dense[c + 6] + theta1 * (dense[c + 12] + theta * (dense[c + 18] + theta1 * dense[c + 24])));
-    }
-  }
-  time[n - 1] = duration;
-  states.set(y, 6 * (n - 1));
-  return { time, states, steps, rejected };
-}
-
-function firstStep(y, f0, mu, duration, rtol, atol, y1, f1) {
-  let d0 = 0;
-  let d1 = 0;
-  for (let i = 0; i < 6; i++) {
-    const scale = atol + rtol * Math.abs(y[i]);
-    d0 += (y[i] / scale) ** 2;
-    d1 += (f0[i] / scale) ** 2;
-  }
-  let h = d0 < 1e-10 || d1 < 1e-10 ? 1e-6 : 0.01 * Math.sqrt(d0 / d1);
-  h = Math.min(h, duration);
-  for (let i = 0; i < 6; i++) y1[i] = y[i] + h * f0[i];
-  derivative(y1, mu, f1);
-  let d2 = 0;
-  for (let i = 0; i < 6; i++) d2 += ((f1[i] - f0[i]) / (atol + rtol * Math.abs(y[i]))) ** 2;
-  d2 = Math.sqrt(d2) / h;
-  const largest = Math.max(Math.sqrt(d1), d2);
-  const h1 = largest <= 1e-15 ? Math.max(1e-6, h * 1e-3) : (0.01 / largest) ** 0.2;
-  return Math.min(100 * h, h1, duration);
-}
 
 export function spread(n, count) {
   if (n <= 0 || count <= 0) return new Int32Array(0);
@@ -352,7 +186,7 @@ export class Branch {
     this.period = period;
     this.stability = stability;
     this.source = source;
-    this.jacobi = Float64Array.from({ length: this.count }, (_, i) => jacobi(state, this.mu, 6 * i));
+    this.jacobi = Float64Array.from({ length: this.count }, (_, i) => tycho.jacobi(state, this.mu, 6 * i));
   }
 
   member(i) {
@@ -400,7 +234,7 @@ export class Branch {
   }
 
   orbit(i, options) {
-    return propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
+    return tycho.propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
   }
 
   distance(i, curve, options = FINE) {

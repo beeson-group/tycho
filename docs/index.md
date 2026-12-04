@@ -17,6 +17,7 @@ The pieces of a scene are defined in the [glossary](glossary.md).
 
 The runtime only rotates, scales, and translates points, and blends linearly between stored samples.
 It does not integrate equations of motion, hence every number on screen comes from the library that computed the trajectory.
+The one exception are [periodic orbits](guide/periodic-orbits.md) of the circular restricted three-body problem, which pytycho and the runtime propagate from an initial state and a period.
 The runtime and the data are inlined, so a page works offline, inside an iframe, and on a reveal.js slide.
 
 ## Two packages
@@ -105,11 +106,13 @@ You install the agent skill, with which a coding agent writes scenes.
 
 Quickstart <quickstart>
 Thinning <guide/thinning>
+Periodic orbits <guide/periodic-orbits>
 The page <guide/html>
 Gallery <gallery>
 Scene reference <reference>
 Scene format <format>
 Objects <objects>
+Catalog <catalog>
 API <api/index>
 Glossary <glossary>
 Agents <agents>

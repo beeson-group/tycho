@@ -131,6 +131,25 @@ test('the surface of the demo deck is drawn at each of its states, live and in t
   });
 });
 
+test('a deck with a TyCHO scene draws its surface with the three.js of TyCHO, the one copy of three.js that it loads', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.__warned = []; { const warn = console.warn; console.warn = (...args) => { window.__warned.push(args.join(' ')); warn.apply(console, args); }; }`,
+  });
+  await page.goto(deckUrl('test-deck.html', 'still'));
+  await page.waitFor(deckSettled);
+  const h = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
+  await page.evaluate(`Reveal.slide(${h}, 0, 0)`);
+  const [surface] = await page.evaluate(surfaces());
+
+  assert.deepEqual(page.errors, []);
+  assert.ok(await page.evaluate(`!!document.querySelector('tycho-viewer') && !!window.tycho?.THREE`));
+  assert.deepEqual(await page.evaluate(`window.__warned.filter((w) => /three/i.test(w))`), []);
+  assert.ok(surface?.drawn > 0.1, `the surface is ${JSON.stringify(surface)}`);
+});
+
 test('the points of the surface are drawn on it or hidden at every step, forward to cut and back to gravitational', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

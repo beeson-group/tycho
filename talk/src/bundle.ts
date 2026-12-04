@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { LINE_FRAGMENT, LINE_VERTEX, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb } from './surface.ts';
+import { LINE_FRAGMENT, LINE_VERTEX, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, renderer, rgb, three } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 
 type Vec = [number, number, number];
@@ -851,8 +851,9 @@ export function mount(root: ParentNode): Bundle[] {
     const report = (reason: string) => { REPORTED.set(el, text); console.error(`beeson: the bundle ${id} is not drawn, since ${reason}`); };
     const data = text === null ? `the JSON script with the id "${id}" is not found` : parseBundle(text);
     if (typeof data === 'string') { report(data); continue; }
-    if (!renderer() || !window.THREE) continue;
-    try { out.push(new Bundle(el, data, window.THREE)); } catch (error) { report(String(error)); }
+    const THREE = three();
+    if (!renderer() || !THREE) continue;
+    try { out.push(new Bundle(el, data, THREE)); } catch (error) { report(String(error)); }
   }
   return out;
 }

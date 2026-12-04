@@ -6,8 +6,11 @@ import type { Graph, Height, State, SurfaceFunction } from './surfaces.ts';
 declare global {
   interface Window {
     THREE?: typeof Three;
+    tycho?: { THREE?: typeof Three };
   }
 }
+
+export const three = (): typeof Three | undefined => window.THREE ?? window.tycho?.THREE;
 
 export type RGB = [number, number, number];
 type Shown = { points: number; cut: number; level: number; low: number; high: number };
@@ -218,9 +221,9 @@ export function onRestore(redraw: () => void): void {
 export function renderer(): Three.WebGLRenderer | null {
   if (shared !== undefined) return shared;
   shared = null;
-  const THREE = window.THREE;
+  const THREE = three();
   if (!THREE) {
-    console.error('beeson: a .surface needs three.js, loaded with <script src="theme/vendor/three/three.js"> before beeson.js');
+    console.error('beeson: a .surface needs three.js, loaded with <script src="theme/vendor/tycho/tycho.js"> or <script src="theme/vendor/three/three.js"> before beeson.js');
     return null;
   }
   try {
@@ -1058,8 +1061,9 @@ export function mount(root: ParentNode): Surface[] {
       console.error(`beeson: unknown surface function "${el.dataset.function ?? ''}", known: ${FUNCTION_NAMES.join(', ')}`);
       continue;
     }
-    if (!renderer() || !window.THREE) continue;
-    out.push(new Surface(el, fn, window.THREE));
+    const THREE = three();
+    if (!renderer() || !THREE) continue;
+    out.push(new Surface(el, fn, THREE));
   }
   return out;
 }

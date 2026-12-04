@@ -7,7 +7,7 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RULES = [ROOT / "docs" / "format.md", ROOT / "docs" / "objects.md"]
+RULES = [ROOT / "docs" / "format.md", ROOT / "docs" / "objects.md", ROOT / "docs" / "catalog.md"]
 CORPUS = ROOT / "spec" / "conformance"
 PREFIX = re.compile(r"\^?([a-z][a-z0-9-]*): ")
 CITATION = re.compile(r"\brules? ((?:`[a-z][a-z0-9-]*`(?:,? and |,? or |, )?)+)")
@@ -56,10 +56,10 @@ def cited() -> dict[str, str]:
     return out
 
 
-def test_every_cited_rule_is_defined_in_the_format_page_or_the_objects_page():
+def test_every_cited_rule_is_defined_in_the_format_page_the_objects_page_or_the_catalog_page():
     names = defined()
     missing = {name: where for name, where in cited().items() if name not in names}
-    assert not missing, f"rules cited but not defined in docs/format.md or docs/objects.md: {missing}"
+    assert not missing, f"rules cited but not defined in docs/format.md, docs/objects.md, or docs/catalog.md: {missing}"
 
 
 def test_the_scan_finds_the_rules_of_messages_docstrings_and_rejections():

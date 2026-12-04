@@ -80,7 +80,7 @@ async function start(given: Handover): Promise<boolean> {
       title: served ? 'This page is not the deck of the session' : 'This page is not served by an edit command',
       text: served
         ? 'In a session, index.html of the talk folder is edited. This deck is edited without a session.'
-        : 'The deck is edited without a session. Double-click Edit.command (macOS), Edit.cmd (Windows), or Edit.sh (Linux) in the talk folder, or run npm run edit there, and open the address that it prints.',
+        : 'The deck is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
       buttons: [{ label: 'OK', value: 'ok', primary: true }],
     });
     void dialog.open().then(() => dialog.el.remove());

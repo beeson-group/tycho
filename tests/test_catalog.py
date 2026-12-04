@@ -393,7 +393,8 @@ def test_the_stability_index_of_the_corrector_is_the_one_of_the_largest_eigenval
     matrix[:2, :2] = growth * turn
     matrix[2:4, 2:4] = turn / growth
     matrix[4:, 4:] = [[1.0, 0.25], [0.0, 1.0]]
-    mixed = np.linalg.solve(np.vander(np.arange(1.0, 7.0)), matrix @ np.vander(np.arange(1.0, 7.0)))
+    rotation, _ = np.linalg.qr(np.vander(np.arange(1.0, 7.0)))
+    mixed = rotation.T @ matrix @ rotation
     assert corrector.stability_index(mixed) == pytest.approx((growth + 1 / growth) / 2, rel=1e-6)
 
 

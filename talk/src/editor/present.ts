@@ -464,6 +464,7 @@ export class Presenter {
     el.append(top, stage, summary, foot, this.blocked, this.popover, this.layout);
     Object.assign(this.parts, { title, elapsed, clock, currentLabel, nextLabel, text, count, slideTime: slideTime.lastChild as HTMLElement, audience, said, pause, back, keep });
     el.addEventListener('keydown', (ev) => this.onKey(ev));
+    el.addEventListener('click', () => (this.typed = ''), true);
     el.addEventListener('cancel', (ev) => {
       ev.preventDefault();
       this.finish();

@@ -1083,6 +1083,11 @@ describe('Slide Only twice, and the last small texts', () => {
       for (const key of ['3', 'Enter']) await press(page, key);
       await sleep(200);
       assert.deepEqual((await stepOf(page))?.slice(0, 2), [3, 0], 'a number typed with a button focused does not go to its slide');
+      await press(page, '2');
+      await page.evaluate(`[...document.querySelectorAll('${DISPLAY} button')].find((b) => b.textContent.trim() === 'Reset').click()`);
+      await press(page, 'Enter');
+      await sleep(200);
+      assert.deepEqual((await stepOf(page))?.slice(0, 2), [3, 0], 'a number typed before a click goes to its slide at the next Return');
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
       await page.evaluate(`Reveal.slide(5)`);
@@ -1370,6 +1375,12 @@ describe('the editor on a phone', () => {
     assert.ok(boxes['.beeson-edit-bottom'].bottom <= 844, `the status bar ends at ${boxes['.beeson-edit-bottom'].bottom} px`);
     const divider = (boxes['.beeson-edit-resize'].top + boxes['.beeson-edit-resize'].bottom) / 2;
     assert.ok(Math.abs(divider - boxes['.beeson-edit-pane'].top) <= 1, `the notes divider is at ${divider} px, not on the top of the notes: ${JSON.stringify(boxes)}`);
+    await page.evaluate(`document.querySelector('.beeson-edit-resize').focus()`);
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const lower = await page.evaluate(`document.querySelector('.beeson-edit-pane').getBoundingClientRect().height`);
+    assert.ok(Math.abs(lower - (boxes['.beeson-edit-pane'].height - 20)) <= 1, `the down arrow on the notes divider leaves the notes ${lower} px tall, from ${boxes['.beeson-edit-pane'].height} px`);
     await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
     const again = await page.evaluate(`[document.querySelector('.beeson-edit-resize'), document.querySelector('.beeson-edit-pane')].map((e) => e.getBoundingClientRect()).map((r, i) => i ? r.top : (r.top + r.bottom) / 2)`);

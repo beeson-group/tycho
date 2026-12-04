@@ -154,19 +154,21 @@ export function install(app: App): void {
     if (shown()) ensure()?.focus({ preventScroll: true });
   }
 
+  const drawn = () => pane.getBoundingClientRect().height || paneHeight;
   resizer.addEventListener('keydown', (ev) => {
     const step = ev.key === 'ArrowUp' ? 20 : ev.key === 'ArrowDown' ? -20 : 0;
     if (!step) return;
     ev.preventDefault();
     ev.stopPropagation();
-    setPane(paneHeight + step);
+    setPane(drawn() + step);
     store(PANE_KEY, String(paneHeight));
   });
   resizer.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
     const startY = ev.clientY;
-    const startHeight = paneHeight;
+    const before = paneHeight;
+    const startHeight = drawn();
     let wanted = startHeight;
     resizer.classList.add('dragging');
     resizer.setPointerCapture(ev.pointerId);
@@ -181,7 +183,7 @@ export function install(app: App): void {
       resizer.classList.remove('dragging');
       root.classList.remove('beeson-resizing-rows');
       if (wanted < HIDE) {
-        setPane(startHeight);
+        setPane(before);
         setShown(false);
       }
       store(PANE_KEY, String(paneHeight));

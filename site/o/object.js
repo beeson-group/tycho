@@ -501,9 +501,11 @@ async function draw(load) {
   syncControls();
 }
 
-function compute(load) {
+async function compute(load) {
   for (const shown of page.shown) {
     if (shown.object.kind !== "periodic-orbit") continue;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (load !== page.loads) return;
     shown.candidate = tycho.isCandidate(shown.object.recipe);
     if (typeof shown.object.parameters?.stability !== "number") {
       try {
@@ -514,9 +516,8 @@ function compute(load) {
         shown.stability = null;
       }
     }
-    if (load !== page.loads) return;
+    if (shown === page.shown[page.selected]) facts(shown);
   }
-  facts(page.shown[page.selected]);
 }
 
 async function placeInCatalog(shown) {
@@ -578,7 +579,7 @@ async function show(found, what) {
   );
   await draw(load);
   if (load !== page.loads) return;
-  setTimeout(() => load === page.loads && compute(load), 0);
+  compute(load);
 }
 
 async function openFragment() {

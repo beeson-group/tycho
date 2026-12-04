@@ -34,7 +34,7 @@ Avoid "view switch", "projection switch", and "2d/3d toggle".
 
 ## Candidate
 
-A periodic-orbit object whose closure is above the tolerance of the catalog. The closure is recomputed in every tool, and a candidate is not accepted into the catalog.
+A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
 
 Avoid "guess" and "arc".
 

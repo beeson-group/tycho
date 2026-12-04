@@ -1,6 +1,20 @@
 export { Container, DATA_VERSION, decodeEmbedded } from './container.js';
 export type { ArrayInfo, ArrayInput, DataArray, DataHeader, DataStore, Dtype, EncodedArrayInfo, RawArrayInfo, TypedArray } from './container.js';
 export { TychoError } from './errors.js';
+export {
+  CHECK_TOLERANCE,
+  CLOSURE_TOLERANCE,
+  INTEGRATOR_TOLERANCE,
+  SAME_ORBIT_TOLERANCE,
+  closure,
+  derivative,
+  distance,
+  isCandidate,
+  jacobi,
+  monodromy,
+  propagate,
+} from './cr3bp.js';
+export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';

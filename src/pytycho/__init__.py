@@ -2,6 +2,20 @@ __version__ = "0.5.0"
 
 from .catalog import get, query
 from .container import Container, ContainerWriter
+from .cr3bp import (
+    CHECK_TOLERANCE,
+    CLOSURE_TOLERANCE,
+    INTEGRATOR_TOLERANCE,
+    SAME_ORBIT_TOLERANCE,
+    Propagation,
+    closure,
+    derivative,
+    distance,
+    is_candidate,
+    jacobi,
+    monodromy,
+    propagate,
+)
 from .html import build_embed, build_html, write_html
 from .objects import (
     LINK_TEXT_LIMIT,
@@ -64,10 +78,15 @@ from .scene import (
 )
 
 __all__ = [
+    "CHECK_TOLERANCE",
+    "CLOSURE_TOLERANCE",
+    "INTEGRATOR_TOLERANCE",
     "LINK_TEXT_LIMIT",
+    "SAME_ORBIT_TOLERANCE",
     "Container",
     "ContainerWriter",
     "ObjectError",
+    "Propagation",
     "Scene",
     "SceneError",
     "TrajectorySet",
@@ -90,7 +109,10 @@ __all__ = [
     "channel",
     "clock_time",
     "clock_value",
+    "closure",
     "decode_link",
+    "derivative",
+    "distance",
     "encode_link",
     "entry",
     "evenly_spaced",
@@ -100,17 +122,21 @@ __all__ = [
     "grid",
     "identifier",
     "inset_box",
+    "is_candidate",
+    "jacobi",
     "keyframed_number",
     "keyframes",
     "label",
     "layer_clock",
     "marker",
+    "monodromy",
     "morph",
     "morph_line",
     "morph_region",
     "nyquist",
     "parameter_layer",
     "points",
+    "propagate",
     "query",
     "read",
     "reference",

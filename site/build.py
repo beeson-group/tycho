@@ -70,9 +70,8 @@ def hero_scene(source: ty.Container, example) -> ty.Scene:
     state, period, jacobi = (source.array(f"{HERO_BRANCH}/{name}") for name in ("state", "period", "jacobi"))
     shown = np.arange(len(jacobi))
     current = int(np.argmin(np.abs(jacobi - HERO_JACOBI)))
-    tolerance = example.literal("TOLERANCE", "catalog.js")
     faint = {**example.literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
-    bold = {"rtol": tolerance, "minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
+    bold = {"minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
     colormap, palette = example.literal("COLORMAP"), example.literal("PALETTE")["dark"]
     body_color = example.literal("BODY_COLOR")
 

@@ -93,4 +93,5 @@ test('the check notes text drawn over the parts of a figure, the marks of a plot
   assert.deepEqual(noted('slide 10 (#/9/0)'), []);
   assert.deepEqual(noted('slide 11 (#/10/0)'), []);
   assert.match(noted('slide 12 (#/11/0)').join('\n'), /"A line over it\." overlaps a figure/);
+  assert.match(noted('slide 13 (#/12/0)').join('\n'), /"A line on it\." overlaps a figure/);
 });

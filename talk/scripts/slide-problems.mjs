@@ -117,9 +117,20 @@ export const stepWatch = String.raw`(() => {
       const height = el.naturalHeight ?? el.videoHeight ?? el.height;
       if (!['contain', 'scale-down'].includes(style.objectFit) || !width || !height || !/^(transparent|rgba\(.*,\s*0\))$/.test(style.backgroundColor)) return box;
       const fit = Math.min(box.width / width, box.height / height, style.objectFit === 'scale-down' ? scale : Infinity);
-      const [x, y] = style.objectPosition.split(' ');
+      const edges = { left: 'x', right: 'x', top: 'y', bottom: 'y' };
+      const tokens = style.objectPosition.split(/\s+/);
+      const place = {};
+      const bare = [];
+      for (let i = 0; i < tokens.length; i++) {
+        if (!edges[tokens[i]]) bare.push(tokens[i] === 'center' ? '50%' : tokens[i]);
+        else place[edges[tokens[i]]] = [tokens[i], tokens[i + 1] && !edges[tokens[i + 1]] && tokens[i + 1] !== 'center' ? tokens[++i] : '0%'];
+      }
+      for (const axis of ['x', 'y']) place[axis] ??= ['left', bare.shift() ?? '50%'];
       const at = (v, free) => (v.endsWith('%') ? (parseFloat(v) / 100) * free : parseFloat(v) * scale);
-      return boxOf(box.left + at(x, box.width - width * fit), box.top + at(y, box.height - height * fit), width * fit, height * fit);
+      const offset = ([edge, v], free) => (edge === 'right' || edge === 'bottom' ? free - at(v, free) : at(v, free));
+      const x = offset(place.x, box.width - width * fit);
+      const y = offset(place.y, box.height - height * fit);
+      return Number.isFinite(x) && Number.isFinite(y) ? boxOf(box.left + x, box.top + y, width * fit, height * fit) : box;
     };
     const sample = document.createElement('canvas');
     const inkOf = (canvas, box) => {

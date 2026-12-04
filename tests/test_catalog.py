@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import contextlib
+import email.message
 import functools
 import hashlib
 import importlib.util
 import io
 import json
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -295,6 +298,42 @@ def test_query_returns_the_identifiers_of_each_shared_case_in_order(case):
     parameters = dict(case["parameters"])
     found = ty.query(parameters.pop("sys"), parameters.pop("family"), catalog=FIXTURE, **parameters, **_release(case))
     assert [ty.identifier(o) for o in found] == case["identifiers"]
+
+
+def _copy(catalog: Path, root: Path) -> Path:
+    for name, data in _files(catalog).items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    return root
+
+
+def test_a_missing_locator_file_is_refused_under_catalog_fetch_and_not_as_an_unknown_identifier(tmp_path):
+    root = _copy(FIXTURE, tmp_path / "catalog")
+    (root / "2026.12" / "locator" / "00.bin").unlink()
+    with pytest.raises(OSError, match=r"^catalog-fetch: .*locator/00\.bin"):
+        ty.get("0" * 32, catalog=root)
+
+
+def test_a_file_that_a_server_does_not_have_is_refused_under_catalog_fetch(monkeypatch):
+    def not_found(url, **_options):
+        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", not_found)
+    with pytest.raises(OSError, match=r"^catalog-fetch: .*releases\.json"):
+        ty.get("earth-moon", catalog="https://fixture.test/missing/")
+
+
+def test_a_manifest_with_a_branch_whose_system_it_does_not_list_is_refused_under_catalog_file(tmp_path):
+    root = _copy(FIXTURE, tmp_path / "catalog")
+    path = root / "2026.12" / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["systems"] = [s for s in manifest["systems"] if s["name"] != "earth-moon"]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    releases = json.loads((root / "releases.json").read_bytes())
+    releases["releases"][-1]["manifest"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (root / "releases.json").write_text(json.dumps(releases), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^catalog-file: .*earth-moon"):
+        ty.query("earth-moon", "halo", catalog=root)
 
 
 @pytest.mark.parametrize("case", CASES["failures"], ids=lambda c: f"{c['rule']} {json.dumps(c.get('get') or c.get('query'))}")

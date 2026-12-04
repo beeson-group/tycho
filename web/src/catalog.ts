@@ -55,14 +55,19 @@ interface Release {
   doi: string | null;
 }
 
-interface SystemEntry {
+/** A system of a release, as its manifest lists it, with `system`, the block `system` of every object of the system. */
+export interface CatalogSystem {
   name: string;
   identifier: string;
   mass_ratio: number;
   system: ObjectSystem;
 }
 
-interface BranchEntry {
+/**
+ * A branch of a release, as its manifest lists it. `period`, `jacobi`, and `stability` are the least and the largest values of its members, and `mirror` is
+ * given only on a mirrored branch.
+ */
+export interface CatalogBranch {
   path: string;
   identifier: string;
   blob: string;
@@ -73,11 +78,22 @@ interface BranchEntry {
   mirror?: { of: string; negate: number[] };
 }
 
-interface Manifest {
+/**
+ * The manifest of a release, i.e. its systems and its branches in order, the names of the sources of the members, and `source`, the catalog of JPL from
+ * which the release was built.
+ */
+export interface Manifest {
+  format: 'tycho-catalog';
+  version: string;
   release: string;
+  source: { title: string; address: string; retrieved: string; credit: string };
+  input: string;
   sources: string[];
-  systems: SystemEntry[];
-  branches: BranchEntry[];
+  systems: CatalogSystem[];
+  branches: CatalogBranch[];
+  excluded: { path: string; row: number; reason: string }[];
+  locator: string;
+  objects: string;
 }
 
 interface Columns {
@@ -153,12 +169,12 @@ function releases(root: string): Promise<Release[]> {
   });
 }
 
-function manifest(root: string, release: Release): Promise<Manifest> {
+function manifestOf(root: string, release: Release): Promise<Manifest> {
   return once(`manifest ${root}${release.release}`, async () => {
     const url = `${root}${release.release}/manifest.json`;
     const bytes = await fetchBytes(url);
     checkHash(bytes, release.manifest, url);
-    const parsed = parseJson(bytes, url) as Manifest & { format?: unknown; version?: unknown };
+    const parsed = parseJson(bytes, url) as Manifest;
     if (parsed?.format !== 'tycho-catalog' || parsed.version !== '1.0' || parsed.release !== release.release) {
       fail('catalog-file', `${url} is not the manifest of release ${release.release} of the format "tycho-catalog", version "1.0"`);
     }
@@ -196,12 +212,12 @@ function columns(root: string, blob: string): Promise<Columns> {
   });
 }
 
-function systemOf(manifest: Manifest, path: string): SystemEntry {
+function systemOf(manifest: Manifest, path: string): CatalogSystem {
   const name = path.split('/')[0];
   return manifest.systems.find((s) => s.name === name)!;
 }
 
-function member(manifest: Manifest, branch: BranchEntry, stored: Columns, row: number): TychoObject {
+function member(manifest: Manifest, branch: CatalogBranch, stored: Columns, row: number): TychoObject {
   const system = systemOf(manifest, branch.path);
   const state = Array.from(stored.state.subarray(6 * row, 6 * row + 6));
   for (const k of branch.mirror?.negate ?? []) state[k] = -state[k]!;
@@ -245,7 +261,7 @@ async function objectFile(root: string, id: string): Promise<TychoObject> {
 }
 
 async function inRelease(root: string, release: Release, id: string, path: string | undefined): Promise<TychoObject | undefined> {
-  const [found, locator] = await Promise.all([manifest(root, release), fetchBytes(`${root}${release.release}/locator/${id.slice(0, 2)}.bin`)]);
+  const [found, locator] = await Promise.all([manifestOf(root, release), fetchBytes(`${root}${release.release}/locator/${id.slice(0, 2)}.bin`)]);
   if (found.systems.some((s) => s.identifier === id) || found.branches.some((b) => b.identifier === id)) return objectFile(root, id);
   const entries = locate(locator, locatorKey(id)).filter((e) => e.branch < found.branches.length && e.row < found.branches[e.branch]!.count);
   const preferred = (e: { branch: number }) => found.branches[e.branch]!.path === path;
@@ -290,7 +306,7 @@ export async function get(address: string, options?: CatalogOptions): Promise<Ty
   const parsed = parseAddress(address, options?.release);
   const tried = await releasesToTry(root, parsed.release);
   if (parsed.name !== undefined) {
-    const found = await manifest(root, tried[0]!);
+    const found = await manifestOf(root, tried[0]!);
     const id = found.systems.find((s) => s.name === parsed.name)?.identifier ?? found.branches.find((b) => b.path === parsed.name)?.identifier;
     if (id === undefined) fail('catalog-name', `${JSON.stringify(parsed.name)} is neither an identifier nor a system or a branch of release ${found.release}`);
     return objectFile(root, id);
@@ -334,7 +350,7 @@ export async function query(parameters: Query, options?: CatalogOptions): Promis
   const limits = bounds(parameters);
   const root = rootOf(options);
   const [release] = await releasesToTry(root, options?.release);
-  const found = await manifest(root, release!);
+  const found = await manifestOf(root, release!);
   const named = found.branches.filter((b) => matches(b.path, parameters));
   if (named.length === 0) {
     const { sys, family, libr, branch } = parameters;
@@ -359,13 +375,23 @@ export async function query(parameters: Query, options?: CatalogOptions): Promis
 }
 
 /**
+ * The manifest of a release, or of the latest release without the option `release`, checked against the SHA-256 that the list of releases pins. The tools
+ * of the site fill their menus of systems and branches from it.
+ */
+export async function manifest(options?: CatalogOptions): Promise<Manifest> {
+  const root = rootOf(options);
+  const [release] = await releasesToTry(root, options?.release);
+  return manifestOf(root, release!);
+}
+
+/**
  * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that draw a whole family without one
  * object being built per member. The state of a mirrored branch is computed from the blob of its partner.
  */
 export async function members(path: string, options?: CatalogOptions): Promise<Members> {
   const root = rootOf(options);
   const [release] = await releasesToTry(root, options?.release);
-  const found = await manifest(root, release!);
+  const found = await manifestOf(root, release!);
   const branch = found.branches.find((b) => b.path === path);
   if (!branch) fail('catalog-name', `release ${release!.release} of the catalog does not have a branch ${JSON.stringify(path)}`);
   const stored = await columns(root, branch.blob);

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CATALOG, get, members, query, type Query } from '../src/catalog';
+import { CATALOG, get, manifest, members, query, type Query } from '../src/catalog';
 import { TychoError } from '../src/errors';
 import { identifier, type TychoObject } from '../src/objects';
 
@@ -163,6 +163,26 @@ describe('members', () => {
 
   it('refuses a path that is not a branch', async () => {
     expect(await ruleOf(() => members('earth-moon/halo/L9/N', { catalog: rootFor() }))).toBe('catalog-name');
+  });
+});
+
+describe('manifest', () => {
+  it('gives the manifest of the latest release, checked against the list of releases', async () => {
+    const root = rootFor();
+    const found = await manifest({ catalog: root });
+    expect(found.release).toBe('2026.12');
+    expect(found.sources).toEqual(['JPL', 'PyDyLAN']);
+    expect(found.systems.map((s) => s.name)).toEqual(['earth-moon']);
+    expect(found.branches.find((b) => b.path === 'earth-moon/halo/L1/S')?.mirror).toEqual({ of: 'earth-moon/halo/L1/N', negate: [2, 5] });
+    expect(found).toEqual(JSON.parse(new TextDecoder().decode(FILES.get('2026.12/manifest.json'))));
+  });
+
+  it('refuses a manifest whose SHA-256 differs from its pin', async () => {
+    expect(await ruleOf(() => manifest({ catalog: rootFor('2026.12/manifest.json') }))).toBe('catalog-hash');
+  });
+
+  it('refuses a release that the list does not have', async () => {
+    expect(await ruleOf(() => manifest({ catalog: rootFor(), release: '2001.01' }))).toBe('catalog-release');
   });
 });
 

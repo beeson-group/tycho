@@ -8,7 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
-- On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide trajectories (#222). Each shader function of the runtime that returns a value now has a single `return`, at its end, and the pictures are unchanged.
+- On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide lines (#222).
 
 ## [0.5.0] - 2026-12-03
 

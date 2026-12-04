@@ -56,6 +56,12 @@ def test_propagate_raises_at_a_body():
         ty.propagate([1 - 0.0121, 0, 0, 0, 0, 0], 0.0121, 10)
 
 
+@pytest.mark.parametrize("duration", [0, -1, math.inf, math.nan])
+def test_propagate_refuses_a_duration_that_is_not_positive_and_finite(duration):
+    with pytest.raises(ValueError, match="the duration of a propagation"):
+        ty.propagate([0.8, 0, 0, 0, 0.3, 0], 0.0121, duration)
+
+
 def test_derivative_is_zero_at_the_libration_points_and_jacobi_gives_the_constant_of_jpl():
     for system in FIXTURE["systems"]:
         points = np.hstack([system["L"], np.zeros((5, 3))])

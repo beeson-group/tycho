@@ -16,6 +16,7 @@ export type Handover = {
   modePicker(initial?: ExportMode, onChange?: (mode: ExportMode) => void): ModePicker;
   icon(name: string, size?: number): SVGSVGElement;
   bar: HTMLElement;
+  lead: HTMLElement;
   download(text: string): void;
   define(command: Command): void;
   menu(items: MenuItem[], options: MenuOptions): OpenMenu;

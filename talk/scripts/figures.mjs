@@ -1,10 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 
 export const PX_PER_PT = 3.6;
 const PT_PER_BP = 72.27 / 72;
@@ -14,6 +13,12 @@ const SOURCE = 'beeson-figure-source';
 const PREAMBLE = 'beeson-figure-preamble';
 const SLACK = 0.5;
 const PASS_TIME = 120_000;
+export const CONFINED_PASS_TIME = Number(process.env.SLIDES_TEX_TIMEOUT_MS) || 30_000;
+export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'LANG', 'LC_ALL'];
+const SANDBOX = '/usr/bin/sandbox-exec';
+const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/locale', '/usr/share/zoneinfo', '/private/var/db/dyld', '/Library/TeX'];
+const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
+export const STAGED_MAX = 16 * 1024 * 1024;
 
 const read = (file, encoding = 'utf8') => {
   try {
@@ -29,6 +34,34 @@ const isFile = (file) => {
     return false;
   }
 };
+const realOf = (path) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+};
+export const canConfine = () => process.platform === 'darwin' && isFile(SANDBOX);
+export const UNCONFINED = 'TikZ figures of a project are compiled only on a host where TeX is confined, with sandbox-exec of macOS';
+const isDir = (path) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+const encloses = (outer, inner) => inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : outer + sep);
+export function insideOf(dir, rel) {
+  const base = realOf(dir);
+  const real = base && realOf(join(base, rel));
+  if (!real || !real.startsWith(base + sep)) return null;
+  return relative(base, real).split(sep).some((s) => s.startsWith('.')) ? null : real;
+}
+export const insideReader = (dir) => (file, encoding = 'utf8') => {
+  const rel = relative(dir, file);
+  const real = rel && !rel.startsWith('..') && !isAbsolute(rel) ? insideOf(dir, rel) : null;
+  return real ? read(real, encoding) : null;
+};
 const list = (dir) => {
   try {
     return readdirSync(dir);
@@ -39,6 +72,13 @@ const list = (dir) => {
 
 function usualFolders(env) {
   const folders = ['/Library/TeX/texbin', '/usr/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+  const tinies = [
+    ...(env.HOME ? [join(env.HOME, 'Library', 'TinyTeX', 'bin'), join(env.HOME, '.TinyTeX', 'bin')] : []),
+    ...(env.APPDATA ? [join(env.APPDATA, 'TinyTeX', 'bin')] : []),
+  ];
+  for (const tiny of tinies) {
+    folders.push(...list(tiny).map((arch) => join(tiny, arch)));
+  }
   for (const root of ['/usr/local/texlive', 'C:\\texlive', join(env.HOME ?? '', 'texlive')]) {
     for (const year of list(root).filter((name) => /^\d{4}$/.test(name)).sort().reverse()) {
       const bin = join(root, year, 'bin');
@@ -60,6 +100,58 @@ export function findTools(env = process.env) {
   return { latex: find('latex'), dvisvgm: find('dvisvgm') };
 }
 
+export function texEnv(env, stage) {
+  const kept = {};
+  for (const key of TEX_ENV_KEYS) if (env[key] !== undefined) kept[key] = env[key];
+  return { ...kept, openin_any: 'p', openout_any: 'p', shell_escape: 'f', TEXMFOUTPUT: stage, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+}
+
+const sbpl = (path) => JSON.stringify(path);
+
+const trees = new Map();
+function texTrees(real) {
+  if (trees.has(real)) return trees.get(real);
+  const found = [];
+  const kpsewhich = join(dirname(real), 'kpsewhich');
+  if (isFile(kpsewhich)) {
+    const out = spawnSync(kpsewhich, ['-expand-var=$TEXMFROOT\n$TEXMFLOCAL'], { encoding: 'utf8', env: texEnv(process.env, tmpdir()), timeout: 10_000, windowsHide: true });
+    for (const line of (out.stdout ?? '').split('\n')) {
+      const path = line.trim().replace(/^!!/, '');
+      if (isAbsolute(path) && !/[{},;]/.test(path) && isDir(path)) found.push(path);
+    }
+  }
+  if (!found.length) {
+    const root = resolve(dirname(real), '..', '..');
+    if (isDir(join(root, 'texmf-dist'))) found.push(root);
+    if (isDir(join(dirname(root), 'texmf-local'))) found.push(join(dirname(root), 'texmf-local'));
+  }
+  trees.set(real, found);
+  return found;
+}
+
+export function sandboxProfile(stage, tools, project = null) {
+  const both = (path) => [resolve(path), realOf(path)].filter(Boolean);
+  const kept = [dirname(stage), process.cwd(), process.env.HOME].filter(Boolean).flatMap(both);
+  const data = project ? both(project) : [];
+  const safe = (path) => !kept.some((inner) => encloses(path, inner)) && !data.some((dir) => encloses(path, dir) || encloses(dir, path));
+  const reads = new Set([...SYSTEM_READS, stage]);
+  for (const tool of tools) {
+    const real = realOf(tool);
+    for (const path of [dirname(tool), ...(real ? [dirname(real), ...texTrees(real)] : [])]) if (safe(path) && safe(realOf(path) ?? path)) reads.add(path);
+  }
+  const paths = [...reads].flatMap((path) => [...new Set([path, realOf(path) ?? path])]);
+  return [
+    '(version 1)',
+    '(deny default)',
+    '(allow process-fork process-exec)',
+    '(allow sysctl-read)',
+    '(allow mach-lookup)',
+    '(allow file-read-metadata)',
+    `(allow file-read* (literal "/") ${DEVICES.map((path) => `(literal ${sbpl(path)})`).join(' ')} ${paths.map((path) => `(subpath ${sbpl(path)})`).join(' ')})`,
+    `(allow file-write* (subpath ${sbpl(stage)}) (literal "/dev/null"))`,
+  ].join('\n');
+}
+
 function run(command, args, options, signal) {
   return new Promise((done) => {
     if (signal?.aborted) {
@@ -68,7 +160,9 @@ function run(command, args, options, signal) {
     }
     let child;
     try {
-      child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const { confine, project, timeout, ...spawnOptions } = options;
+      const [file, argv] = confine ? ['/bin/sh', ['-c', `ulimit -f ${STAGED_MAX / 256} && exec "$@"`, 'sh', SANDBOX, '-p', sandboxProfile(confine, [command], project), command, ...args]] : [command, args];
+      child = spawn(file, argv, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       done({ error });
       return;
@@ -78,10 +172,11 @@ function run(command, args, options, signal) {
       child[key].setEncoding('utf8');
       child[key].on('data', (chunk) => (out[key] = (out[key] + chunk).slice(-65536)));
     }
+    const limit = options.timeout ?? PASS_TIME;
     const timer = setTimeout(() => {
-      out.error = new Error(`it did not end within ${PASS_TIME / 1000} s`);
+      out.error = new Error(`it did not end within ${limit / 1000} s`);
       child.kill('SIGKILL');
-    }, PASS_TIME);
+    }, limit);
     const stop = () => {
       out.error ??= new Error('the compile was stopped');
       child.kill('SIGKILL');
@@ -207,10 +302,10 @@ function errorsOf(log, { name, dir, texts }) {
   });
 }
 
-export function figureHash({ dir, source, box = {}, inputs, texts = {} }) {
+export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read }) {
   const hash = createHash('sha256');
   const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
-  const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : read(file, encoding));
+  const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
   add('style', given('style', STYLE));
   add('wrapper', wrapperOf());
@@ -229,46 +324,100 @@ export function figureScript(name, figure) {
   return `${lines.join('\n')}\n`;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal }) {
+class StagedTooLarge extends Error {}
+const sizeOf = (file) => {
+  try {
+    return statSync(file).size;
+  } catch {
+    return 0;
+  }
+};
+
+function stageFigures(dir, stage) {
+  const copied = new Set();
+  let total = 0;
+  const walk = (rel) => {
+    const real = insideOf(dir, rel);
+    if (!real) return;
+    for (const name of list(real)) {
+      if (name.startsWith('.')) continue;
+      const path = `${rel}/${name}`;
+      let info;
+      try {
+        info = lstatSync(join(real, name));
+      } catch {
+        continue;
+      }
+      if (info.isSymbolicLink()) continue;
+      if (info.isDirectory()) {
+        mkdirSync(join(stage, path), { recursive: true });
+        walk(path);
+      } else if (info.isFile() && !/\.js$/i.test(name)) {
+        total += info.size;
+        if (info.size > STAGED_MAX || total > 4 * STAGED_MAX) throw new StagedTooLarge(`${path} is larger than ${STAGED_MAX / 1024 / 1024} MB, or figures/ holds more than ${(4 * STAGED_MAX) / 1024 / 1024} MB, the most that a figure of a project reads`);
+        copyFileSync(join(real, name), join(stage, path), constants.COPYFILE_FICLONE);
+        copied.add(path);
+      }
+    }
+  };
+  mkdirSync(join(stage, 'figures'), { recursive: true });
+  walk('figures');
+  return copied;
+}
+
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false }) {
   const started = Date.now();
   dir = resolve(dir);
-  source ??= readFileSync(join(dir, 'figures', `${name}.tex`), 'utf8');
+  const reader = isolated ? insideReader(dir) : read;
+  source ??= isolated ? reader(join(dir, 'figures', `${name}.tex`)) : readFileSync(join(dir, 'figures', `${name}.tex`), 'utf8');
+  if (source === null) return { errors: [{ file: `figures/${name}.tex`, line: null, message: `figures/${name}.tex is not read` }] };
   for (const tool of ['latex', 'dvisvgm']) {
     if (!tools[tool]) return { errors: [{ file: null, line: null, message: `${tool} is not found` }] };
   }
-  const preamble = read(join(dir, 'preamble.tex'));
+  if (isolated && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
+  if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `figures/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
+  const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
   const used = (inputs = []) => {
     const texts = { style, preamble };
     for (const file of inputs) {
-      const text = read(join(dir, file), 'latin1');
+      const text = reader(join(dir, file), 'latin1');
       let changed = true;
       try {
         changed = statSync(join(dir, file)).mtimeMs >= started;
       } catch {}
       texts[file] = changed ? '\u0002changed during the compile' : text;
     }
-    return figureHash({ dir, source, box, inputs, texts });
+    return figureHash({ dir, source, box, inputs, texts, reader });
   };
-  const temporary = mkdtempSync(join(tmpdir(), 'beeson-figure-'));
-  const env = { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
+  let copied = null;
+  const env = isolated ? texEnv(process.env, temporary) : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  const base = isolated ? temporary : dir;
+  const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, timeout: CONFINED_PASS_TIME } : { cwd: dir, env };
   let passes = 0;
+  const bounded = (file) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file));
+  const tooLarge = (what) => ({ errors: [{ file: `figures/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
   const pass = async (mode, fit) => {
     passes += 1;
     const wrapper = wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
-    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], { cwd: dir, env }, signal);
+    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder', `-output-directory=${temporary}`, `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
-    const fls = read(join(temporary, `${WRAPPER}.fls`));
+    const fls = bounded(join(temporary, `${WRAPPER}.fls`));
+    if (fls === false) return tooLarge(`${WRAPPER}.fls`);
     const inputs = new Set();
     for (const [, path] of (fls ?? '').matchAll(/^INPUT (.+)$/gm)) {
-      const local = relative(dir, resolve(dir, path.trim()));
-      if (local && !local.startsWith('..') && !isAbsolute(local)) inputs.add(local.split('\\').join('/'));
+      const local = relative(base, resolve(base, path.trim()));
+      if (!local || local.startsWith('..') || isAbsolute(local)) continue;
+      const named = local.split('\\').join('/');
+      if (!copied || copied.has(named)) inputs.add(named);
     }
-    if (latex.status !== 0) return { errors: errorsOf(read(join(temporary, `${WRAPPER}.log`)) ?? latex.stdout ?? '', { name, dir, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
+    if (latex.status !== 0) return { errors: errorsOf(bounded(join(temporary, `${WRAPPER}.log`)) || latex.stdout || '', { name, dir: base, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
     const file = join(temporary, `${WRAPPER}.svg`);
-    const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], { cwd: dir, env }, signal);
-    const text = read(file);
+    const svg = await run(tools.dvisvgm, ['--no-fonts', '--precision=2', `--output=${file}`, join(temporary, `${WRAPPER}.dvi`)], spawned, signal);
+    const text = bounded(file);
+    if (text === false) return tooLarge(`figures/${name}.js`);
     if (svg.error || svg.status !== 0 || text === null) {
       return { errors: [{ file: `figures/${name}.tex`, line: null, message: `dvisvgm failed: ${(svg.error?.message ?? svg.stderr ?? '').trim().split(/\r?\n/).pop()}` }] };
     }
@@ -334,11 +483,17 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       dark: finishSvg(dark.svg, `tikz-${name}-dark-`, factor).svg,
       light: light.svg,
     };
-    return { figure, text: figureScript(name, figure), passes, seconds: (Date.now() - started) / 1000 };
+    const text = figureScript(name, figure);
+    if (isolated && Buffer.byteLength(text) > STAGED_MAX) return { ...tooLarge(`figures/${name}.js`), inputs: out.inputs };
+    return { figure, text, passes, seconds: (Date.now() - started) / 1000 };
   };
   try {
+    if (isolated) copied = stageFigures(dir, temporary);
     const out = await compile();
     return out.errors ? { ...out, hash: used(out.inputs) } : out;
+  } catch (e) {
+    if (!(e instanceof StagedTooLarge)) throw e;
+    return { errors: [{ file: null, line: null, message: e.message }] };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -349,23 +504,33 @@ export function writeFigure(dir, name, text) {
   writeFileSync(join(dir, 'figures', `${name}.js`), text);
 }
 
-export function readFigure(dir, name) {
-  const text = read(join(dir, 'figures', `${name}.js`));
-  if (text === null) return null;
-  try {
-    const window = {};
-    vm.runInNewContext(text, { window });
-    return window.beesonFigures?.[name] ?? null;
-  } catch {
-    return null;
+export function parseFigure(text, name) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  if (lines[0] !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
+  const figure = {};
+  let i = 1;
+  for (; i < lines.length && lines[i] !== '};'; i++) {
+    const entry = /^  ("(?:[^"\\]|\\.)*"): (.*),$/.exec(lines[i]);
+    if (!entry) return null;
+    try {
+      figure[JSON.parse(entry[1])] = JSON.parse(entry[2]);
+    } catch {
+      return null;
+    }
   }
+  return i < lines.length && lines.slice(i + 1).every((line) => line.trim() === '') ? figure : null;
+}
+
+export function readFigure(dir, name, reader = read) {
+  const text = reader(join(dir, 'figures', `${name}.js`));
+  return text === null ? null : parseFigure(text, name);
 }
 
 export function figureStatus(deck) {
   return figureStates(dirname(resolve(deck)), readFileSync(deck, 'utf8')).map(({ text, output, ...figure }) => figure);
 }
 
-export function figureStates(dir, html, output = (name) => readFigure(dir, name)) {
+export function figureStates(dir, html, output = (name) => readFigure(dir, name), reader = read) {
   const seen = new Set();
   const figures = [];
   for (const { name, box } of deckFigures(html)) {
@@ -376,12 +541,12 @@ export function figureStates(dir, html, output = (name) => readFigure(dir, name)
     if (seen.has(name)) continue;
     seen.add(name);
     const entry = { name, box, file: `figures/${name}.js`, source: `figures/${name}.tex` };
-    const source = read(join(dir, entry.source));
+    const source = reader(join(dir, entry.source));
     const figure = output(name);
     Object.assign(entry, { text: source, output: figure });
     if (source === null) entry.state = 'no source';
-    else if (!figure) entry.state = read(join(dir, entry.file)) === null ? 'missing' : 'stale';
-    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [] }) ? 'current' : 'stale';
+    else if (!figure) entry.state = reader(join(dir, entry.file)) === null ? 'missing' : 'stale';
+    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
     figures.push(entry);
   }
   return figures;

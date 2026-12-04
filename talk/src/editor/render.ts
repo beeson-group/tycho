@@ -4,6 +4,7 @@ import type { MathInfo, MathLookup } from './math.ts';
 import { mergeEdit, renderTag, stateOf, type TagEdit } from './tags.ts';
 import { fragmentIndex } from './shown-steps.ts';
 import { media } from './media/store.ts';
+import { stripMediaBust } from '../media-bust.ts';
 import { indentAt, placeLead, spaceOf, unitsOf, type Child, type Unit } from './model/units.ts';
 import { textStyle } from './model/templates.ts';
 
@@ -167,7 +168,17 @@ function serializeNew(source: Source, el: Element, math: MathLookup): string {
   const tag = el.localName;
   const attrs = [...el.attributes]
     .filter((a) => !isRuntimeAttr(el, a.name))
-    .map((a) => ({ name: a.name, value: a.name === 'data-fragment-index' ? (fragmentIndex(el) ?? a.value) : a.name === 'class' ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ') : (a.name === 'src' || a.name === 'poster') && a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value }))
+    .map((a) => ({
+      name: a.name,
+      value:
+        a.name === 'data-fragment-index'
+          ? (fragmentIndex(el) ?? a.value)
+          : a.name === 'class'
+            ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
+            : a.name === 'src' || a.name === 'poster'
+              ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
+              : a.value,
+    }))
     .filter((a) => a.name !== 'class' || a.value)
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
@@ -276,8 +287,14 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
   }
   const attrs: Record<string, string | null> = {};
   for (const name of LIVE_ATTRS) {
-    const now = el.getAttribute(name);
-    if (now !== (file.attrs[name] ?? null)) attrs[name] = now;
+    const raw = el.getAttribute(name);
+    const before = file.attrs[name] ?? null;
+    let now = raw;
+    if (raw !== null && (name === 'src' || name === 'poster')) {
+      now = stripMediaBust(raw.startsWith('blob:') ? (media.pathOf(raw) ?? raw) : raw);
+      if (before !== null && now === stripMediaBust(before)) now = before;
+    }
+    if (now !== before) attrs[name] = now;
   }
   if (Object.keys(attrs).length) edit.attrs = attrs;
   return edit;

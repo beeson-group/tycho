@@ -44,7 +44,7 @@ export function initials(name: string): string {
     }
     return segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s);
   };
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = name.trim().split(/[\s._-]+/).filter(Boolean);
   if (!words.length) return '';
   if (words.length === 1) return graphemes(words[0]).slice(0, 2).join('').toUpperCase();
   return (graphemes(words[0])[0] + graphemes(words[words.length - 1])[0]).toUpperCase();
@@ -149,23 +149,25 @@ export async function join(client: Client, text: string, v: string, copy: Copy |
     early = copy ? { base: copy.base, v: copy.v, mine: onto(deck) } : deck === text ? null : { base: text, v, mine: deck };
     return early;
   });
-  let name = cleanPersonName(stored(NAME) ?? '');
+  let name = client.managed ? '' : cleanPersonName(stored(NAME) ?? '');
   let error = '';
   let claim = false;
-  try {
-    claim = !!name && sessionStorage.getItem(CLAIM) === nameKey(name);
-    sessionStorage.removeItem(CLAIM);
-  } catch {}
+  if (!client.managed) {
+    try {
+      claim = !!name && sessionStorage.getItem(CLAIM) === nameKey(name);
+      sessionStorage.removeItem(CLAIM);
+    } catch {}
+  }
   for (;;) {
-    if (!name) name = await askName(client, error);
+    if (!client.managed && !name) name = await askName(client, error);
     const request: HelloRequest = { name, v: copy?.v ?? v, retire: retiring(client), ...(claim ? { claim } : {}) };
-    const person = stored(PERSON);
+    const person = client.managed ? null : stored(PERSON);
     if (person) request.person = person;
     let answer: HelloAnswer | Taken;
     try {
       answer = await client.hello(request);
     } catch (e) {
-      if (!(e instanceof Failure)) throw e;
+      if (!(e instanceof Failure) || client.managed) throw e;
       error = e.message;
       name = '';
       continue;

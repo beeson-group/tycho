@@ -1,11 +1,12 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, statSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { Authority } from '../session/authority.ts';
 import { apply, applyEach, byWords, diff, unsliced } from '../session/patch.ts';
-import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo } from '../session/protocol.ts';
+import { parseVersion, shown, VERSION_NAME_MAX, type AsideInfo, type AppliedOp, type HistoryAnswer, type Mark, type Patch, type Removal, type Restored, type VersionDetail, type VersionInfo, type VersionOrigin } from '../session/protocol.ts';
 import { slideChanges, slidesOf, type Slide } from '../session/slides.ts';
-import { AUTHOR, setAsideSync, renameRetriedSync } from './disk.ts';
+import { appendOwnFile, AUTHOR, readOwnFile, setAsideSync, renameRetriedSync } from './disk.ts';
+import { AGENT_GONE } from './people.ts';
 
 export type HistoryOptions = {
   quiet?: number;
@@ -23,7 +24,7 @@ export type HistoryOptions = {
 
 type Version = VersionInfo & { patches: Patch[]; marks: Mark[] };
 
-type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[] };
+type Open = { first: number; last: number; since: number; time: number; authors: Set<string>; marks: Mark[]; author: string; ops: Patch[]; origin?: VersionOrigin; turn?: string };
 
 type Range = { start: number; end: number };
 
@@ -274,6 +275,7 @@ export class History {
   private restored: { n: number; told: Restored } | null = null;
   private typed: Mark[] = [];
   private listeners = new Set<() => void>();
+  private writing: { turn: string; origin: VersionOrigin } | null = null;
 
   constructor(dir: string, authority: Authority, options: HistoryOptions = {}) {
     this.dir = dir;
@@ -436,7 +438,7 @@ export class History {
     const aside = this.asides.find((a) => a.id === id);
     if (!aside) return null;
     try {
-      return readFileSync(join(this.asideDir, asideName(aside)), 'utf8');
+      return readOwnFile(join(this.asideDir, asideName(aside)));
     } catch {
       return null;
     }
@@ -455,9 +457,29 @@ export class History {
     const patches = copied(open ? refined(this.lastText, open.ops) : diff(this.lastText, text));
     const author = open?.author ?? AUTHOR;
     const v = this.version(open ? [...open.authors] : [], patches, clip(open?.marks ?? [], patches, author), text, open?.time);
+    if (open?.origin) v.origin = open.origin;
     if (restored) v.restored = restored;
     this.push(v, text);
     return v;
+  }
+
+  flush(): void {
+    if (this.open) this.close();
+  }
+
+  agentWrite<T>(turn: string, origin: VersionOrigin, write: () => T): T {
+    if (this.open && this.open.turn !== turn) this.close(false, undefined, this.held);
+    this.writing = { turn, origin };
+    try {
+      return write();
+    } finally {
+      this.writing = null;
+    }
+  }
+
+  closeAgentTurn(turn: string): Version | null {
+    if (this.stopped || this.open?.turn !== turn) return null;
+    return this.close(false);
   }
 
   stopSync(): void {
@@ -528,14 +550,15 @@ export class History {
     if (this.stopped) return;
     const t = this.clock();
     const w = this.now();
-    if (this.open && (this.due(this.open, t, w) || (op.author === AUTHOR) !== (this.open.author === AUTHOR))) this.close(false, undefined, this.held);
+    const writing = this.writing;
+    if (this.open && (this.due(this.open, t, w) || (op.author === AUTHOR) !== (this.open.author === AUTHOR) || this.open.turn !== writing?.turn)) this.close(false, undefined, this.held);
     if (op.author === AUTHOR) {
       const patches = op.patches.flatMap((p) => (touches(this.typed, p) ? byWords(this.held, p) : [p]));
       if (patches.some((p) => overwrites(this.typed, p))) this.overwritten = this.authority.n;
       this.typed = moveMarks(this.typed, patches, AUTHOR);
     }
     this.held = text;
-    const open = (this.open ??= { first: t, last: t, since: w, time: w, authors: new Set(), marks: [], author: op.author, ops: [] });
+    const open = (this.open ??= { first: t, last: t, since: w, time: w, authors: new Set(), marks: [], author: op.author, ops: [], ...(writing ? { turn: writing.turn, origin: writing.origin } : {}) });
     open.last = t;
     open.time = w;
     open.author = op.author;
@@ -549,12 +572,14 @@ export class History {
   }
 
   private due(open: Open, t: number, w: number): boolean {
+    if (open.turn !== undefined) return t - open.last >= AGENT_GONE || w - open.time >= AGENT_GONE;
     return t - open.last >= this.quiet || t - open.first >= this.longest || w - open.time >= this.quiet || w - open.since >= this.longest;
   }
 
   private arm(): void {
     if (this.timer || !this.open) return;
-    const wait = Math.max(0, Math.min(this.open.last + this.quiet, this.open.first + this.longest) - this.clock());
+    const { turn, last, first } = this.open;
+    const wait = Math.max(0, (turn === undefined ? Math.min(last + this.quiet, first + this.longest) : last + AGENT_GONE) - this.clock());
     this.timer = setTimeout(() => {
       this.timer = null;
       if (!this.open) return;
@@ -572,7 +597,7 @@ export class History {
     }
     const data = `${JSON.stringify(line)}\n`;
     try {
-      appendFileSync(this.file, data);
+      appendOwnFile(this.file, data);
       this.bytes += Buffer.byteLength(data);
     } catch (e) {
       this.log(`could not write ${this.file}: ${(e as Error).message}`);
@@ -628,7 +653,7 @@ export class History {
   private load(): string[] | null {
     let content: string;
     try {
-      content = readFileSync(this.file, 'utf8');
+      content = readOwnFile(this.file);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;
@@ -670,7 +695,7 @@ export class History {
     }
     if (good > content.length) {
       try {
-        appendFileSync(this.file, '\n');
+        appendOwnFile(this.file, '\n');
       } catch {
         this.broken = true;
       }
@@ -703,6 +728,10 @@ export class History {
     if (removed && numbers(removed.slides) && Number.isInteger(removed.elements)) v.removed = { slides: removed.slides, elements: removed.elements };
     if (isVersionId(r.restored)) v.restored = r.restored;
     if (r.start === true) v.start = true;
+    const origin = r.origin as VersionOrigin | undefined;
+    if (origin && origin.kind === 'agent' && typeof origin.model === 'string' && typeof origin.harness === 'string' && typeof origin.vendor === 'string') {
+      v.origin = { kind: 'agent', vendor: origin.vendor, model: origin.model, harness: origin.harness };
+    }
     return { kind: 'version', v };
   }
 
@@ -716,7 +745,8 @@ export class History {
       if (!m) continue;
       this.asides.push({ id: m[2], time: Number(m[1]), author: m[3] });
       try {
-        this.asideSizes.set(m[2], statSync(join(this.asideDir, name)).size);
+        const info = lstatSync(join(this.asideDir, name));
+        if (info.isFile()) this.asideSizes.set(m[2], info.size);
       } catch {}
     }
     this.asides.sort((a, b) => a.time - b.time);
@@ -728,6 +758,7 @@ const asideName = (a: AsideInfo) => `${a.time}.${a.id}.${a.author}.html`;
 
 function info(v: Version): VersionInfo {
   const out: VersionInfo = { id: v.id, time: v.time, authors: v.authors, slides: v.slides };
+  if (v.origin) out.origin = v.origin;
   if (v.name) out.name = v.name;
   if (v.removed) out.removed = v.removed;
   if (v.restored) out.restored = v.restored;

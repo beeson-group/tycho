@@ -482,7 +482,7 @@ const translateOf = (v: string | undefined): { x: number; y: number } => {
 
 export function pressBackdrop(app: App, ev: PointerEvent, el: HTMLElement, handle: Handle | null): void {
   const o = liveOf(el);
-  if (!o || locked(el)) return;
+  if (!o || locked(el) || app.readOnly) return;
   ev.preventDefault();
   ev.stopPropagation();
   endPreview();

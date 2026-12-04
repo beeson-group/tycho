@@ -34,6 +34,9 @@ export type Port = {
   elementsAt(): Map<number, Element>;
   begin(): void;
   served(on: boolean): void;
+  viewOnly(): void;
+  managed(on: boolean): void;
+  title(text: string | null): void;
   end(): void;
   setStatus(text: string | null): void;
   onSave(fn: () => Promise<void> | void): void;
@@ -48,7 +51,7 @@ export const figureLink = (): FigureLink | null => figures;
 
 export type Engine = Pick<Port, 'text' | 'places' | 'copy' | 'apply' | 'rebase' | 'onChange' | 'onReload'> & { reported(): Promise<void> };
 
-export type Tracked = { clean: boolean; handed: string | null };
+export type Tracked = { clean: boolean; handed: string | null; live(): boolean };
 
 declare global {
   interface Window {
@@ -65,7 +68,8 @@ export function install(app: App): Port {
   let status: string | null = null;
   let saver: () => Promise<void> | void = () => {};
   let engine: Engine | null = null;
-  const tracked: Tracked = { clean: false, handed: null };
+  let live = false;
+  const tracked: Tracked = { clean: false, handed: null, live: () => live };
   const ready = () => !!app.source && !!app.pairing && !!app.pairing.root;
   const busy = () => !app.history.settled || app.doc.busy;
 
@@ -135,6 +139,17 @@ export function install(app: App): Port {
       return s && s.source === app.source && s.open ? s.open.start : null;
     },
     served: setServed,
+    viewOnly() {
+      app.readOnly = true;
+      app.report();
+    },
+    managed(on) {
+      live = on;
+    },
+    title(text) {
+      app.title = text;
+      app.report();
+    },
     begin() {
       if (active) return;
       active = true;

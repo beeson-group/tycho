@@ -1,0 +1,1379 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
+import { loadConfig } from '../server/config.ts';
+import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
+import { startAppServer } from '../server/http.ts';
+import { ConvexStore, FileStore } from '../server/store.ts';
+import { revokeInvite } from '../convex/admin.ts';
+import { authenticateOAuth } from '../convex/auth.ts';
+import { listForProject } from '../convex/exports.ts';
+import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
+
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const LOGO_BACKDROP = '<div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>';
+const LEGACY_BACKDROP = '<div class="backdrop" data-scene="tubes"></div>';
+
+test('the title slide of a blank talk has the transfer of the Beeson logo as its backdrop, as in the demo deck', () => {
+  const demo = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
+  assert.ok(demo.includes(LOGO_BACKDROP));
+  const blank = blankDeckHtml('Orbits');
+  assert.ok(blank.includes(`<section class="title">\n  ${LOGO_BACKDROP}`));
+  assert.doesNotMatch(blank, /tubes/);
+  assert.match(blankDeckHtml('  '), /<h1>Your Title<\/h1>/);
+});
+
+async function jsonReq(baseUrl, path, { method = 'GET', cookie, bearer, body, origin = baseUrl, app = true, headers: extra = {} } = {}) {
+  const headers = { ...extra };
+  if (cookie) headers.cookie = cookie;
+  if (bearer) headers.authorization = `Bearer ${bearer}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (method !== 'GET' && origin) headers.origin = origin;
+  if (method !== 'GET' && app) headers['x-slides-app'] = '1';
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    redirect: 'manual',
+  });
+  const setCookie = res.headers.getSetCookie?.() ?? [];
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  return { status: res.status, data, setCookie, headers: res.headers };
+}
+
+function put(baseUrl, path, cookie, body) {
+  return fetch(`${baseUrl}${path}`, { method: 'PUT', headers: { cookie, origin: baseUrl, 'x-slides-app': '1' }, body });
+}
+
+function cookieOf(res) {
+  const first = res.setCookie.find((c) => c.startsWith('slides_session='));
+  return first ? first.split(';')[0] : '';
+}
+
+async function bootServer(t, extra = {}) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-test-'));
+  const config = loadConfig(
+    {},
+    {
+      port: 0,
+      host: '127.0.0.1',
+      repoRoot: REPO_ROOT,
+      dataDir,
+      adminLogins: ['ryne'],
+      devAuth: true,
+      secureCookies: false,
+      idleEvictMs: 0,
+      ...extra,
+    },
+  );
+  const running = await startAppServer(config, { log: () => {} });
+  t.after(async () => {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  return { running, dataDir, config };
+}
+
+test('auth gating, invites, allowlist, zero-project onboarding, and CLI bearer tokens', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+
+  const stranger = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'stranger', name: 'Stranger', isOrgMember: false } });
+  assert.equal(stranger.status, 403);
+
+  const ryneRes = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'ryne', name: 'Ryne Beeson' } });
+  assert.equal(ryneRes.status, 200);
+  assert.equal(ryneRes.data.user.role, 'admin');
+  const ryneCookie = cookieOf(ryneRes);
+
+  const inviteRes = await jsonReq(base, '/api/admin/invites', { method: 'POST', cookie: ryneCookie, body: { maxUses: 1 } });
+  assert.equal(inviteRes.status, 201);
+  const inviteToken = inviteRes.data.token;
+
+  const invitedRes = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'guest-student', name: 'Guest Student', inviteToken } });
+  assert.equal(invitedRes.status, 200);
+  const guestCookie = cookieOf(invitedRes);
+
+  const reuseInvite = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'second-stranger', inviteToken } });
+  assert.equal(reuseInvite.status, 403);
+  assert.equal(reuseInvite.data.error, 'this invite link no longer works, ask for a new one');
+
+  const dash = await jsonReq(base, '/api/projects', { cookie: guestCookie });
+  assert.equal(dash.status, 200);
+  assert.deepEqual(dash.data.projects, []);
+  assert.deepEqual(dash.data.pendingInvites, []);
+
+  const allowRes = await jsonReq(base, '/api/admin/allowlist', { method: 'POST', cookie: ryneCookie, body: { login: 'jannik', note: 'PhD student' } });
+  assert.equal(allowRes.status, 201);
+  const jannikRes = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'jannik', name: 'Jannik' } });
+  assert.equal(jannikRes.status, 200);
+
+  const cliCreate = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: ryneCookie, body: { name: 'MacBook' } });
+  assert.equal(cliCreate.status, 201);
+  assert.match(cliCreate.data.token, /^slides_/);
+
+  const viaBearer = await jsonReq(base, '/api/auth/me', { bearer: cliCreate.data.token });
+  assert.equal(viaBearer.status, 200);
+  assert.equal(viaBearer.data.user.login, 'ryne');
+
+  const revokeCli = await jsonReq(base, `/api/auth/cli-tokens/${cliCreate.data.id}`, { method: 'DELETE', cookie: ryneCookie });
+  assert.equal(revokeCli.status, 200);
+  const afterRevoke = await jsonReq(base, '/api/auth/me', { bearer: cliCreate.data.token });
+  assert.equal(afterRevoke.data.user, null);
+});
+
+test('pending shares accept and decline, viewer commenting, immediate revocation, show links, and admin ownership reassignment', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+
+  const ryneCookie = cookieOf(await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'ryne', name: 'Ryne' } }));
+  const claudioLogin = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'claudio', name: 'Claudio', isOrgMember: true } });
+  const claudioCookie = cookieOf(claudioLogin);
+  const jannikLogin = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'jannik', name: 'Jannik', isOrgMember: true } });
+  const jannikCookie = cookieOf(jannikLogin);
+  const jannikId = jannikLogin.data.user.id;
+  const claudioId = claudioLogin.data.user.id;
+
+  const created = await jsonReq(base, '/api/projects', { method: 'POST', cookie: claudioCookie, body: { title: 'Bifurcation Tracking', kind: 'talk' } });
+  assert.equal(created.status, 201);
+  const projectId = created.data.project.id;
+
+  const shareRes = await jsonReq(base, `/api/projects/${projectId}/shares`, { method: 'POST', cookie: claudioCookie, body: { login: 'jannik', role: 'viewer' } });
+  assert.equal(shareRes.status, 200);
+  assert.equal(shareRes.data.status, 'pending');
+
+  const beforeAccept = await jsonReq(base, '/api/projects', { cookie: jannikCookie });
+  assert.equal(beforeAccept.data.projects.length, 0);
+  assert.equal(beforeAccept.data.pendingInvites.length, 1);
+  assert.equal(beforeAccept.data.pendingInvites[0].projectId, projectId);
+
+  const deniedBeforeAccept = await jsonReq(base, `/p/${projectId}/index.html`, { cookie: jannikCookie });
+  assert.equal(deniedBeforeAccept.status, 403);
+
+  const accepted = await jsonReq(base, `/api/projects/${projectId}/invite/respond`, { method: 'POST', cookie: jannikCookie, body: { action: 'accept' } });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.data.status, 'accepted');
+
+  const afterAccept = await jsonReq(base, '/api/projects', { cookie: jannikCookie });
+  assert.equal(afterAccept.data.projects.length, 1);
+  assert.equal(afterAccept.data.projects[0].role, 'viewer');
+
+  const vHello = await jsonReq(base, `/p/${projectId}/.session/hello`, { method: 'POST', cookie: jannikCookie, body: { name: '' } });
+  assert.equal(vHello.status, 200);
+  assert.equal(vHello.data.role, 'viewer');
+
+  const vOp = await jsonReq(base, `/p/${projectId}/.session/op`, {
+    method: 'POST',
+    cookie: jannikCookie,
+    body: { token: vHello.data.token, client: vHello.data.client, seq: 1, base: vHello.data.v, patches: [{ start: 0, end: 0, text: 'x' }] },
+  });
+  assert.equal(vOp.status, 403);
+
+  const firstSync = await jsonReq(base, `/p/${projectId}/.session/events?token=${encodeURIComponent(vHello.data.token)}&since=${encodeURIComponent(vHello.data.v)}&hold=0`, {
+    cookie: jannikCookie,
+  });
+  assert.equal(firstSync.status, 200);
+
+  const pollPromise = jsonReq(base, `/p/${projectId}/.session/events?token=${encodeURIComponent(vHello.data.token)}&since=${encodeURIComponent(vHello.data.v)}&hold=5000`, {
+    cookie: jannikCookie,
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  const revoke = await jsonReq(base, `/api/projects/${projectId}/shares/${jannikId}`, { method: 'DELETE', cookie: claudioCookie });
+  assert.equal(revoke.status, 200);
+  const pollRes = await pollPromise;
+  assert.equal(pollRes.status, 200);
+  assert.deepEqual(pollRes.data.ended, { by: 'Claudio', removed: true });
+
+  const afterRevoke = await jsonReq(base, `/p/${projectId}/index.html`, { cookie: jannikCookie });
+  assert.equal(afterRevoke.status, 403);
+
+  const second = await jsonReq(base, '/api/projects', { method: 'POST', cookie: claudioCookie, body: { title: 'Poster Draft', kind: 'poster' } });
+  assert.equal(second.data.project.kind, 'poster');
+  await jsonReq(base, `/api/projects/${second.data.project.id}/shares`, { method: 'POST', cookie: claudioCookie, body: { login: 'jannik', role: 'editor' } });
+  const declined = await jsonReq(base, `/api/projects/${second.data.project.id}/invite/respond`, { method: 'POST', cookie: jannikCookie, body: { action: 'decline' } });
+  assert.equal(declined.data.status, 'declined');
+  const afterDecline = await jsonReq(base, '/api/projects', { cookie: jannikCookie });
+  assert.equal(afterDecline.data.projects.length, 0);
+  assert.equal(afterDecline.data.pendingInvites.length, 0);
+
+  const showOn = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.equal(showOn.status, 200);
+  const showToken = showOn.data.showLinkToken;
+  assert.ok(showToken);
+
+  const showDeck = await jsonReq(base, `/s/${showToken}/index.html`);
+  assert.equal(showDeck.status, 200);
+  assert.match(showDeck.data, /Bifurcation Tracking/);
+  const showTheme = await jsonReq(base, `/s/${showToken}/theme/beeson.css`);
+  assert.equal(showTheme.status, 200);
+  const showEdit = await jsonReq(base, `/s/${showToken}/index.html?edit`);
+  assert.equal(showEdit.status, 403);
+  const showApi = await jsonReq(base, `/s/${showToken}/.session/hello`, { method: 'POST', body: { name: 'Anon' } });
+  assert.equal(showApi.status, 403);
+
+  await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: false } });
+  const showOff = await jsonReq(base, `/s/${showToken}/index.html`);
+  assert.equal(showOff.status, 404);
+  assert.match(showOff.headers.get('content-type'), /^text\/html/);
+  assert.match(showOff.data, /This show link no longer works/);
+  const showOffRoot = await jsonReq(base, `/s/${showToken}/`);
+  assert.match(showOffRoot.data, /This show link no longer works/);
+  const showOffAsset = await jsonReq(base, `/s/${showToken}/theme/beeson.css`);
+  assert.deepEqual([showOffAsset.status, showOffAsset.data.error], [404, 'show link not found']);
+
+  const showAgain = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.notEqual(showAgain.data.showLinkToken, showToken);
+  assert.equal((await jsonReq(base, `/s/${showToken}/index.html`)).status, 404);
+  assert.equal((await jsonReq(base, `/s/${showAgain.data.showLinkToken}/index.html`)).status, 200);
+  const showStill = await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: true } });
+  assert.equal(showStill.data.showLinkToken, showAgain.data.showLinkToken);
+  await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: claudioCookie, body: { enabled: false } });
+
+  const allAdmin = await jsonReq(base, '/api/admin/projects', { cookie: ryneCookie });
+  assert.equal(allAdmin.status, 200);
+  assert.equal(allAdmin.data.projects.length, 2);
+
+  const disableJannik = await jsonReq(base, `/api/admin/users/${jannikId}/status`, { method: 'POST', cookie: ryneCookie, body: { status: 'disabled' } });
+  assert.equal(disableJannik.status, 200);
+  const disabledMe = await jsonReq(base, '/api/auth/me', { cookie: jannikCookie });
+  assert.equal(disabledMe.data.user, null);
+
+  const ryneMe = await jsonReq(base, '/api/auth/me', { cookie: ryneCookie });
+  const reassign = await jsonReq(base, `/api/admin/projects/${projectId}/reassign`, {
+    method: 'POST',
+    cookie: ryneCookie,
+    body: { newOwnerId: ryneMe.data.user.id },
+  });
+  assert.equal(reassign.status, 200);
+  const claudioAfterReassign = await jsonReq(base, `/api/projects/${projectId}`, { cookie: claudioCookie });
+  assert.equal(claudioAfterReassign.status, 404);
+  assert.ok(claudioId);
+});
+
+test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, and idle project eviction', async (t) => {
+  const { running } = await bootServer(t, { idleEvictMs: 40 });
+  const base = running.url;
+  const cookie = cookieOf(await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'claudio', name: 'Claudio', isOrgMember: true } }));
+
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Source Talk' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Target Talk' } })).data.project;
+
+  const putImg = await put(base, `/api/projects/${src.id}/files/media/orbit.png`, cookie, Buffer.from([137, 80, 78, 71, 1, 2, 3]));
+  assert.equal(putImg.status, 200);
+
+  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, cookie, '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, cookie, 'x,y\n0,1\n');
+  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, cookie, figureScript('phase', { hash: 'old', dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${src.id}/files/preamble.tex`, cookie, '\\newcommand{\\R}{\\mathbb{R}}\n');
+  await put(base, `/api/projects/${src.id}/files/references.bib`, cookie, '@article{koon2000,\n  author = {Koon, W. S.},\n  title = {Heteroclinic connections},\n  year = {2000}\n}\n');
+
+  const tree = await jsonReq(base, `/api/projects/${src.id}/files`, { cookie });
+  assert.equal(tree.status, 200);
+  const paths = tree.data.files.map((f) => f.path);
+  assert.ok(paths.includes('index.html'));
+  assert.ok(paths.includes('media/orbit.png'));
+  assert.ok(paths.includes('figures/phase.tex'));
+
+  const badDelete = await jsonReq(base, `/api/projects/${src.id}/files/index.html`, { method: 'DELETE', cookie });
+  assert.equal(badDelete.status, 400);
+
+  await put(base, `/api/projects/${dst.id}/files/media/orbit.png`, cookie, Buffer.from([9, 9, 9, 9]));
+
+  const slideHtml = '<section><h2>Copied</h2><p>In $\\R^3$ <cite data-key="koon2000"></cite></p><img src="media/orbit.png"><div class="tikz" data-figure="phase"></div></section>';
+  const transfer = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, {
+    method: 'POST',
+    cookie,
+    body: { sourceProjectId: src.id, slideHtml },
+  });
+  assert.equal(transfer.status, 200);
+  assert.match(transfer.data.slideHtml, /src="media\/orbit-2\.png"/);
+  assert.deepEqual(transfer.data.addedCitations, ['koon2000']);
+  assert.deepEqual(transfer.data.addedMacros, ['\\R']);
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'media', 'orbit-2.png')));
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'figures', 'phase.tex')));
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'figures', 'data.csv')));
+
+  const dup = await jsonReq(base, `/api/projects/${dst.id}/duplicate`, { method: 'POST', cookie, body: { title: 'Target Copy' } });
+  assert.equal(dup.status, 201);
+  assert.ok(existsSync(join(running.pool.projectDir(dup.data.project.id), 'media', 'orbit-2.png')));
+
+  const legacyHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP) + '\n';
+  await put(base, `/api/projects/${src.id}/files/index.html`, cookie, legacyHtml);
+  const preview = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { cookie });
+  assert.equal(preview.status, 200);
+  assert.ok(preview.data.hits.some((h) => h.rule.includes('data-scene')));
+
+  const upgraded = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { method: 'POST', cookie, body: { targetVersion: preview.data.targetVersion } });
+  assert.equal(upgraded.status, 200);
+  assert.ok(upgraded.data.hits.some((h) => h.rule.includes('data-scene')));
+  const afterHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8');
+  assert.ok(afterHtml.includes('data-backdrop="tubes"'));
+
+  const deckHit = await jsonReq(base, `/p/${dst.id}/index.html`, { cookie });
+  assert.equal(deckHit.status, 200);
+  assert.equal(running.pool.isLoaded(dst.id), true);
+  await new Promise((r) => setTimeout(r, 70));
+  const evicted = await running.pool.sweepIdle();
+  assert.ok(evicted.includes(dst.id));
+  assert.equal(running.pool.isLoaded(dst.id), false);
+});
+
+async function signIn(base, login, extra = {}) {
+  const res = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login, name: login, isOrgMember: true, ...extra } });
+  return { cookie: cookieOf(res), id: res.data.user?.id, status: res.status };
+}
+
+async function shareAccepted(base, ownerCookie, projectId, login, cookie, role) {
+  await jsonReq(base, `/api/projects/${projectId}/shares`, { method: 'POST', cookie: ownerCookie, body: { login, role } });
+  await jsonReq(base, `/api/projects/${projectId}/invite/respond`, { method: 'POST', cookie, body: { action: 'accept' } });
+}
+
+test('a deck origin of its own takes a one-time ticket, never the dashboard cookie, and the API refuses cross-origin writes', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  assert.ok(deck && deck !== base);
+
+  const config = await jsonReq(base, '/api/config');
+  assert.equal(config.data.deckOrigin, deck);
+  assert.equal(config.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.equal(config.headers.get('x-content-type-options'), 'nosniff');
+
+  const owner = await signIn(base, 'claudio');
+  const viewer = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Isolated' } })).data.project;
+  const path = `/p/${project.id}`;
+
+  const handoff = await jsonReq(base, `${path}/index.html?edit`, { cookie: owner.cookie });
+  assert.equal(handoff.status, 302);
+  const location = new URL(handoff.headers.get('location'));
+  assert.equal(location.origin, deck);
+  assert.equal(location.pathname, `${path}/.auth`);
+
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: owner.cookie })).status, 401);
+  assert.equal((await jsonReq(deck, '/api/auth/me', { cookie: owner.cookie })).status, 404);
+
+  const landed = await jsonReq(deck, `${location.pathname}${location.search}`);
+  assert.equal(landed.status, 302);
+  assert.equal(landed.headers.get('location'), `${path}/index.html?edit`);
+  const projectCookie = landed.setCookie.find((c) => c.startsWith(`slides_proj_${project.id}=`));
+  assert.match(projectCookie, /HttpOnly/);
+  assert.match(projectCookie, /SameSite=Lax/);
+  assert.match(projectCookie, new RegExp(`Path=${path}(;|$)`));
+  assert.match(projectCookie, /Max-Age=3600(;|$)/);
+  assert.equal((await jsonReq(deck, `${location.pathname}${location.search}`)).status, 401);
+
+  const deckCookie = projectCookie.split(';')[0];
+  const page = await jsonReq(deck, `${path}/index.html`, { cookie: deckCookie });
+  assert.equal(page.status, 200);
+  assert.match(page.data, /Isolated/);
+  assert.equal(page.headers.get('content-security-policy'), null);
+  assert.equal((await jsonReq(deck, `/p/other/index.html`, { cookie: deckCookie })).status, 401);
+
+  const minted = await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie });
+  assert.equal(minted.status, 200);
+  assert.ok(minted.data.launchUrl.startsWith(`${deck}${path}/.auth?ticket=`));
+
+  assert.equal((await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, origin: deck, body: { title: 'Forged' } })).status, 403);
+  assert.equal((await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, origin: '' , body: { title: 'Forged' } })).status, 403);
+  const formPost = await fetch(`${base}/api/projects`, { method: 'POST', headers: { cookie: owner.cookie, origin: base, 'content-type': 'text/plain' }, body: '{"title":"Forged"}' });
+  assert.equal(formPost.status, 403);
+  assert.equal((await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, headers: { 'sec-fetch-site': 'cross-site' }, body: { title: 'Forged' } })).status, 403);
+  const cli = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body: { name: 'Laptop' } });
+  assert.equal((await jsonReq(base, '/api/projects', { method: 'POST', bearer: cli.data.token, origin: '', app: false, body: { title: 'From CLI' } })).status, 201);
+  assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 2);
+
+  await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
+  const showToken = (await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
+  const showRedirect = await jsonReq(base, `/s/${showToken}/index.html`);
+  assert.equal(showRedirect.status, 302);
+  assert.equal(showRedirect.headers.get('location'), `${deck}/s/${showToken}/index.html`);
+  assert.equal((await jsonReq(deck, `/s/${showToken}/index.html`)).status, 200);
+  const shown = await running.store.getByShowToken(showToken);
+  assert.deepEqual(Object.keys(shown).sort(), ['id', 'kind', 'showLinkEnabled', 'slug', 'themeVersion', 'title']);
+
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', viewer.cookie, 'viewer');
+  const viewerTicket = (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: viewer.cookie })).data.launchUrl;
+  const viewerLanded = await jsonReq(deck, new URL(viewerTicket).pathname + new URL(viewerTicket).search);
+  const viewerCookie = viewerLanded.setCookie[0].split(';')[0];
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: viewerCookie })).status, 200);
+  await jsonReq(base, `/api/projects/${project.id}/shares/${viewer.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: viewerCookie })).status, 403);
+});
+
+test('raw previews are sandboxed, and decks on the shared origin get a protective policy', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Raw' } })).data.project;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+  assert.equal((await put(base, `/api/projects/${project.id}/files/media/evil.svg`, owner.cookie, svg)).status, 200);
+  const raw = await fetch(`${base}/api/projects/${project.id}/files/media/evil.svg?raw=1`, { headers: { cookie: owner.cookie } });
+  assert.equal(raw.status, 200);
+  assert.equal(raw.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  assert.equal(raw.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(await raw.text(), svg);
+  const page = await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie });
+  assert.equal(page.headers.get('content-security-policy'), "object-src 'none'; base-uri 'self'; form-action 'self'");
+  assert.match(page.data, /Beeson\.start\(\{\}\);/);
+  assert.match(page.data, /theme\/vendor\/reveal\/reveal\.js/);
+});
+
+test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token mints no other, and OAuth binds to the provider id', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const admin = await signIn(base, 'ryne');
+  const owner = await signIn(base, 'claudio');
+  const viewer = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Comments' } })).data.project;
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', viewer.cookie, 'viewer');
+
+  const hello = (await jsonReq(base, `/p/${project.id}/.session/hello`, { method: 'POST', cookie: viewer.cookie, body: { name: '' } })).data;
+  const html = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
+  const slideStart = html.indexOf('<section>');
+  const posted = await jsonReq(base, `/p/${project.id}/.session/comments`, {
+    method: 'POST',
+    cookie: viewer.cookie,
+    body: { token: hello.token, anchor: null, slide: { start: slideStart, end: slideStart + 9 }, base: hello.v, text: 'Clear slide' },
+  });
+  assert.equal(posted.status, 200);
+  const listed = await jsonReq(base, `/p/${project.id}/.session/comments?token=${encodeURIComponent(hello.token)}`, { cookie: viewer.cookie });
+  assert.deepEqual(listed.data.comments.map((c) => c.text), ['Clear slide']);
+
+  const cli = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: viewer.cookie, body: { name: 'Laptop' } });
+  assert.equal(cli.status, 201);
+  const minted = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', bearer: cli.data.token, body: { name: 'Second' } });
+  assert.equal(minted.status, 403);
+  assert.equal((await jsonReq(base, '/api/auth/cli-tokens', { cookie: viewer.cookie })).data.tokens.length, 1);
+
+  const events = (hold) => jsonReq(base, `/p/${project.id}/.session/events?token=${encodeURIComponent(hello.token)}&since=${encodeURIComponent(hello.v)}&hold=${hold}`, { cookie: viewer.cookie });
+  assert.equal((await events(0)).status, 200);
+  const poll = events(5000);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal((await jsonReq(base, `/api/admin/users/${viewer.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'disabled' } })).status, 200);
+  const ended = await poll;
+  assert.equal(ended.status, 200);
+  assert.deepEqual(ended.data.ended, { by: 'ryne', removed: true });
+  assert.equal((await jsonReq(base, '/api/auth/me', { bearer: cli.data.token })).data.user, null);
+  assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { bearer: cli.data.token })).status, 401);
+
+  const first = await signIn(base, 'alice', { externalId: 'gh-1' });
+  assert.equal(first.status, 200);
+  const recycled = await signIn(base, 'alice', { externalId: 'gh-2', isOrgMember: false });
+  assert.equal(recycled.status, 403);
+  const newcomer = await signIn(base, 'alice', { externalId: 'gh-3' });
+  assert.notEqual(newcomer.id, first.id);
+  const renamed = await signIn(base, 'alice-renamed', { externalId: 'gh-1' });
+  assert.equal(renamed.id, first.id);
+  assert.equal((await jsonReq(base, '/api/auth/me', { cookie: renamed.cookie })).data.user.login, 'alice-renamed');
+});
+
+test('a mixed PATCH changes nothing, and access lost while a body is read refuses the write', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const editor = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Kept' } })).data.project;
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', editor.cookie, 'editor');
+
+  const mixed = await jsonReq(base, `/api/projects/${project.id}`, { method: 'PATCH', cookie: editor.cookie, body: { title: 'Changed', githubRepo: 'evil/repo' } });
+  assert.equal(mixed.status, 400);
+  const after = (await jsonReq(base, `/api/projects/${project.id}`, { cookie: owner.cookie })).data.project;
+  assert.equal(after.title, 'Kept');
+  assert.equal(after.githubRepo, undefined);
+
+  const target = new URL(`${base}/api/projects/${project.id}/files/media/late.png`);
+  const slow = new Promise((done, fail) => {
+    const req = request(
+      { host: target.hostname, port: target.port, path: target.pathname, method: 'PUT', headers: { cookie: editor.cookie, origin: base, 'x-slides-app': '1', 'content-length': 8 } },
+      (res) => {
+        res.resume();
+        res.on('end', () => done(res.statusCode));
+      },
+    );
+    req.on('error', fail);
+    req.write(Buffer.from([1, 2, 3, 4]));
+    setTimeout(async () => {
+      await jsonReq(base, `/api/projects/${project.id}/shares/${editor.id}`, { method: 'DELETE', cookie: owner.cookie });
+      req.end(Buffer.from([5, 6, 7, 8]));
+    }, 40);
+  });
+  assert.equal(await slow, 403);
+  assert.equal(existsSync(join(running.pool.projectDir(project.id), 'media', 'late.png')), false);
+});
+
+test('the pool serializes evictions and opens, refuses deleted projects, and two saves of index.html in one millisecond both land', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Pool' } })).data.project;
+  const { pool } = running;
+
+  const first = await pool.get(project.id, project.slug, project.themeVersion);
+  const order = [];
+  const close = first.close;
+  first.close = async (...args) => {
+    const unwritten = await close(...args);
+    order.push('closed');
+    return unwritten;
+  };
+  const evicting = pool.evict(project.id);
+  const reopening = pool.get(project.id, project.slug, project.themeVersion).then((session) => {
+    order.push('opened');
+    return session;
+  });
+  await evicting;
+  const second = await reopening;
+  assert.deepEqual(order, ['closed', 'opened']);
+  assert.notEqual(first, second);
+  assert.equal(pool.isLoaded(project.id), true);
+  assert.equal(await pool.get(project.id, project.slug, project.themeVersion), second);
+
+  const dir = pool.projectDir(project.id);
+  const before = second.authority.text;
+  const one = Buffer.from(before.replace('First slide', 'Second slide'));
+  const two = Buffer.from(before.replace('First slide', 'Third slide'));
+  const clock = Date.now;
+  const frozen = clock();
+  Date.now = () => frozen;
+  let saves;
+  try {
+    saves = await Promise.all([writeProjectFile(dir, 'index.html', one, 1e6, second, 'p'), writeProjectFile(dir, './index.html', two, 1e6, second, 'p')]);
+  } finally {
+    Date.now = clock;
+  }
+  assert.deepEqual(saves.map((s) => s.ok), [true, true]);
+  assert.match(second.authority.text, /Third slide/);
+  assert.doesNotMatch(second.authority.text, /First slide/);
+
+  const deleted = await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(deleted.status, 200);
+  await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+  assert.equal(existsSync(dir), false);
+});
+
+test('links are neither listed, read, written, nor followed by a transfer, and a colliding figure is transferred under one new name', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  const srcDir = running.pool.projectDir(src.id);
+  const dstDir = running.pool.projectDir(dst.id);
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'secret.png'), 'secret');
+  symlinkSync(join(outside, 'secret.png'), join(srcDir, 'media', 'leak.png'));
+  symlinkSync(outside, join(srcDir, 'media', 'out'));
+
+  const tree = (await jsonReq(base, `/api/projects/${src.id}/files`, { cookie: owner.cookie })).data.files.map((f) => f.path);
+  assert.ok(!tree.some((p) => p.includes('leak') || p.includes('out/')));
+  assert.equal((await jsonReq(base, `/api/projects/${src.id}/files/media/leak.png`, { cookie: owner.cookie })).status, 404);
+  assert.equal((await fetch(`${base}/api/projects/${src.id}/files/media/leak.png?raw=1`, { headers: { cookie: owner.cookie } })).status, 404);
+  assert.equal((await put(base, `/api/projects/${src.id}/files/media/leak.png`, owner.cookie, 'overwrite')).status, 403);
+  assert.equal((await put(base, `/api/projects/${src.id}/files/media/out/new.png`, owner.cookie, 'escape')).status, 403);
+  assert.equal(readFileSync(join(outside, 'secret.png'), 'utf8'), 'secret');
+  assert.deepEqual(readdirSync(outside), ['secret.png']);
+
+  const leak = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/leak.png"></section>' } });
+  assert.equal(leak.status, 200);
+  assert.deepEqual(leak.data.copiedMedia, []);
+  assert.equal(existsSync(join(dstDir, 'media', 'leak.png')), false);
+
+  const figure = { hash: 'abc', dark: '<svg/>', light: '<svg/>' };
+  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, owner.cookie, 'x,y\n0,1\n');
+  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, owner.cookie, figureScript('phase', figure));
+  await put(base, `/api/projects/${dst.id}/files/figures/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${dst.id}/files/figures/data.csv`, owner.cookie, 'x,y\n9,9\n');
+  const moved = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, {
+    method: 'POST',
+    cookie: owner.cookie,
+    body: { sourceProjectId: src.id, slideHtml: '<section><div class="tikz" data-figure="phase"></div></section>' },
+  });
+  assert.equal(moved.status, 200);
+  assert.match(moved.data.slideHtml, /data-figure="phase-2"/);
+  assert.match(readFileSync(join(dstDir, 'figures', 'phase-2.tex'), 'utf8'), /table \{figures\/data-2\.csv\}/);
+  assert.equal(readFileSync(join(dstDir, 'figures', 'data-2.csv'), 'utf8'), 'x,y\n0,1\n');
+  assert.deepEqual(parseFigure(readFileSync(join(dstDir, 'figures', 'phase-2.js'), 'utf8'), 'phase-2'), figure);
+  assert.match(readFileSync(join(dstDir, 'figures', 'phase.tex'), 'utf8'), /\\draw/);
+
+  rmSync(join(dstDir, 'media'), { recursive: true });
+  symlinkSync(outside, join(dstDir, 'media'));
+  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
+  const escaped = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/orbit.png"></section>' } });
+  assert.equal(escaped.status, 403);
+  assert.deepEqual(readdirSync(outside), ['secret.png']);
+});
+
+test('the theme migration patches start tags only, and an unknown theme version is refused', async (t) => {
+  const html = [
+    '<pre>data-scene="tubes" class="panel"</pre>',
+    '<code class="panel">x</code>',
+    "<div class='panel figure' data-plot-run='1' data-scene=\"tubes\">panel data-scene=</div>",
+    '<p class="fragment late" style="--late: 1.2s; --panel-text: red">x</p>',
+    '<div data-surface-stage="wells"></div>',
+    '<div class="plot" data-plot="plot"></div>',
+    '<script type="application/json" id="plot">{"curves": [{"draw": 2, "label": "draw"}], "regions": [{"spread": 1}]}</script>',
+    '<style>.x { color: var(--panel); }</style>',
+  ].join('\n');
+  const { nextHtml, hits } = previewThemeMigration(html);
+  assert.equal(
+    nextHtml,
+    [
+      '<pre>data-scene="tubes" class="panel"</pre>',
+      '<code class="panel">x</code>',
+      "<div class='text-column figure' data-plot-once='1' data-backdrop=\"tubes\">panel data-scene=</div>",
+      '<p class="fragment late" style="--delay: 1.2s; --text-column-text: red">x</p>',
+      '<div data-surface-state="gravitational"></div>',
+      '<div class="plot" data-plot="plot"></div>',
+      '<script type="application/json" id="plot">{"curves": [{"wipe": 2, "label": "draw"}], "regions": [{"iris": 1}]}</script>',
+      '<style>.x { color: var(--text-column); }</style>',
+    ].join('\n'),
+  );
+  assert.ok(hits.some((h) => h.rule === 'data-scene to data-backdrop' && h.count === 1));
+
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Versions' } })).data.project;
+  for (const targetVersion of ['../../etc', 'not-installed']) {
+    const refused = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion } });
+    assert.equal(refused.status, 400);
+  }
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}`, { cookie: owner.cookie })).data.project.themeVersion, project.themeVersion);
+  execFileSync('git', ['check-ignore', '-q', 'app/.data/store.json'], { cwd: REPO_ROOT });
+});
+
+async function land(deck, launchUrl) {
+  const url = new URL(launchUrl);
+  const landed = await jsonReq(deck, url.pathname + url.search);
+  return { landed, cookie: landed.setCookie[0]?.split(';')[0] ?? '' };
+}
+
+test('a project cookie is bound to the dashboard session that launched it, and a refused one is cleared', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const admin = await signIn(base, 'ryne');
+  const owner = await signIn(base, 'claudio');
+  const editor = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Bound' } })).data.project;
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', editor.cookie, 'editor');
+  const path = `/p/${project.id}`;
+  const ticketOf = async (cookie) => (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie })).data.launchUrl;
+
+  const launch = await ticketOf(owner.cookie);
+  const ticket = new URL(launch).searchParams.get('ticket');
+  const sessionHash = createHash('sha256').update(owner.cookie.split('=')[1]).digest('hex');
+  assert.ok(!Buffer.from(ticket, 'base64url').toString('latin1').includes(sessionHash));
+  assert.ok(!Buffer.from(ticket, 'base64url').toString('latin1').includes(owner.id));
+  const asCookie = await jsonReq(deck, `${path}/index.html`, { cookie: `slides_proj_${project.id}=${ticket}` });
+  assert.equal(asCookie.status, 401);
+  assert.match(asCookie.setCookie[0], /Max-Age=0/);
+
+  const { cookie } = await land(deck, launch);
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie })).status, 200);
+  assert.equal((await jsonReq(deck, `${path}/.auth?ticket=${encodeURIComponent(cookie.split('=')[1])}`)).status, 401);
+
+  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: owner.cookie });
+  const loggedOut = await jsonReq(deck, `${path}/index.html`, { cookie });
+  assert.equal(loggedOut.status, 403);
+  assert.match(loggedOut.setCookie[0], new RegExp(`^slides_proj_${project.id}=; Path=${path}; Max-Age=0`));
+
+  const editorLaunch = await ticketOf(editor.cookie);
+  const editorCookie = (await land(deck, editorLaunch)).cookie;
+  assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: editorCookie })).status, 200);
+  await jsonReq(base, `/api/admin/users/${editor.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'disabled' } });
+  await jsonReq(base, `/api/admin/users/${editor.id}/status`, { method: 'POST', cookie: admin.cookie, body: { status: 'active' } });
+  const reenabled = await jsonReq(deck, `${path}/index.html`, { cookie: editorCookie });
+  assert.equal(reenabled.status, 403);
+  assert.match(reenabled.setCookie[0], /Max-Age=0/);
+
+  const unused = await ticketOf(admin.cookie);
+  await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: admin.cookie });
+  assert.equal((await land(deck, unused)).landed.status, 403);
+});
+
+test('show links are served from an origin of their own, without the speaker notes, and the deck origin refuses them', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0, showPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const show = running.showOrigin;
+  assert.ok(show && show !== deck && show !== base);
+  assert.equal((await jsonReq(base, '/api/config')).data.showOrigin, show);
+
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Public' } })).data.project;
+  const path = `/p/${project.id}`;
+  const html = '<!doctype html>\n<html><body><div class="reveal"><div class="slides">\n<section><h2>Public</h2><aside class="notes">Answer to Q2</aside></section>\n</div></div></body></html>\n';
+  assert.equal((await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html)).status, 200);
+
+  const link = await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
+  const token = link.data.showLinkToken;
+  assert.equal(link.data.url, `${show}/s/${token}/`);
+  const shown = await jsonReq(show, `/s/${token}/index.html`);
+  assert.equal(shown.status, 200);
+  const withoutLiveShow = (page) => page.replace(/<script defer src="\.session\/live-show\.js"[^>]*><\/script>\n/, '');
+  assert.equal(withoutLiveShow(shown.data), html.replace('<aside class="notes">Answer to Q2</aside>', ''));
+  const { cookie } = await land(deck, (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl);
+  assert.equal(withoutLiveShow((await jsonReq(deck, `${path}/index.html`, { cookie })).data), html);
+
+  const fromDashboard = await jsonReq(base, `/s/${token}/index.html`);
+  assert.equal(fromDashboard.status, 302);
+  assert.equal(fromDashboard.headers.get('location'), `${show}/s/${token}/index.html`);
+  assert.equal((await jsonReq(deck, `/s/${token}/index.html`)).status, 404);
+  assert.equal((await jsonReq(show, `${path}/index.html`, { cookie })).status, 404);
+  assert.equal((await jsonReq(show, '/api/config')).status, 404);
+  assert.equal((await jsonReq(show, '/')).status, 404);
+});
+
+test('a show link loads its live script when the path of the repository holds a link', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(REPO_ROOT, join(dir, 'repo'), 'junction');
+  const { running } = await bootServer(t, { repoRoot: join(dir, 'repo') });
+  const owner = await signIn(running.url, 'claudio');
+  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Linked' } })).data.project;
+  const token = (await jsonReq(running.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
+  assert.equal((await jsonReq(running.url, `/s/${token}/.session/live-show.js`)).status, 200);
+});
+
+test('an origin for show links needs its port, and differs from the dashboard and the decks', () => {
+  const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false, publicUrl: 'https://slides.example.org:8443', deckPort: 9000, deckOrigin: 'https://slides.example.org:10000' };
+  assert.deepEqual([loadConfig({}, base).showPort, loadConfig({}, base).showOrigin], [null, null]);
+  assert.throws(() => loadConfig({ TYCHO_TALK_SHOW_ORIGIN: 'https://slides.example.org' }, base), /TYCHO_TALK_SHOW_ORIGIN needs TYCHO_TALK_SHOW_PORT/);
+  for (const taken of ['https://slides.example.org:8443/', 'https://slides.example.org:10000']) {
+    assert.throws(() => loadConfig({ TYCHO_TALK_SHOW_PORT: '9001', TYCHO_TALK_SHOW_ORIGIN: taken }, base), /TYCHO_TALK_SHOW_ORIGIN must differ from the origins of TYCHO_TALK_PUBLIC_URL and TYCHO_TALK_DECK_ORIGIN/);
+  }
+  const config = loadConfig({ TYCHO_TALK_SHOW_PORT: '9001', TYCHO_TALK_SHOW_ORIGIN: 'https://slides.example.org/' }, base);
+  assert.deepEqual([config.showPort, config.showOrigin], [9001, 'https://slides.example.org']);
+});
+
+test('a file of a project is not opened through a linked parent folder on macOS', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'real'));
+  writeFileSync(join(dir, 'real', 'index.html'), 'deck');
+  symlinkSync(join(dir, 'real'), join(dir, 'linked'), 'junction');
+  await (await open(join(dir, 'real', 'index.html'), readOnlyNoFollow)).close();
+  const linked = open(join(dir, 'linked', 'index.html'), readOnlyNoFollow);
+  if (process.platform === 'darwin') await assert.rejects(linked, { code: 'ELOOP' });
+  else await (await linked).close();
+});
+
+test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {
+  const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false };
+  assert.throws(() => loadConfig({}, base), /TYCHO_TALK_DECK_PORT and TYCHO_TALK_DECK_ORIGIN/);
+  assert.equal(loadConfig({ TYCHO_TALK_ALLOW_SHARED_DECK_ORIGIN: '1' }, base).allowSharedDeckOrigin, true);
+  assert.equal(loadConfig({}, { ...base, deckPort: 9000 }).deckPort, 9000);
+  assert.throws(
+    () => loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://slides.example.org/' }),
+    /must differ from the origin of TYCHO_TALK_PUBLIC_URL/,
+  );
+  assert.equal(loadConfig({}, { ...base, publicUrl: 'https://slides.example.org', deckPort: 9000, deckOrigin: 'https://decks.example.org' }).deckOrigin, 'https://decks.example.org');
+});
+
+test('project folders stay canonical children of the projects root, and large files are not buffered as JSON', async (t) => {
+  const { running, dataDir } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const projects = join(dataDir, 'projects');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  mkdirSync(projects, { recursive: true });
+  symlinkSync(outside, join(projects, 'prj_linked'));
+  assert.throws(() => projectFolder(projects, 'prj_linked'), /not a folder of the projects root/);
+  assert.throws(() => projectFolder(projects, '../escape'), /project not found/);
+  assert.equal(projectFolder(projects, 'prj_new'), join(realpathOf(projects), 'prj_new'));
+
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Large' } })).data.project;
+  const big = Buffer.alloc(17 * 1024 * 1024, 7);
+  assert.equal((await put(base, `/api/projects/${project.id}/files/media/big.png`, owner.cookie, big)).status, 200);
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}/files/media/big.png`, { cookie: owner.cookie })).status, 413);
+  const raw = await fetch(`${base}/api/projects/${project.id}/files/media/big.png?raw=1`, { headers: { cookie: owner.cookie } });
+  assert.equal((await raw.arrayBuffer()).byteLength, big.length);
+
+  for (let i = 0; i < 3; i++) {
+    const controller = new AbortController();
+    const dropped = await fetch(`${base}/p/${project.id}/media/big.png`, { headers: { cookie: owner.cookie }, signal: controller.signal });
+    assert.equal(dropped.status, 200);
+    const reader = dropped.body.getReader();
+    await reader.read();
+    controller.abort();
+    await reader.read().catch(() => {});
+  }
+  const page = await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie });
+  assert.equal(page.status, 200);
+});
+
+function realpathOf(path) {
+  return execFileSync('realpath', [path], { encoding: 'utf8' }).trim();
+}
+
+test('the migration leaves strings, other scripts, and inherited keys alone, and a failed store update restores the deck and project.json', async (t) => {
+  const html = [
+    '<p class="constructor toString panel">x</p>',
+    '<style>.a::after { content: "--late"; } .b { --late: 1s; } /* --late */</style>',
+    '<script type="application/json" id="settings">{"draw": 1}</script>',
+  ].join('\n');
+  const { nextHtml } = previewThemeMigration(html);
+  assert.equal(
+    nextHtml,
+    [
+      '<p class="constructor toString text-column">x</p>',
+      '<style>.a::after { content: "--late"; } .b { --delay: 1s; } /* --late */</style>',
+      '<script type="application/json" id="settings">{"draw": 1}</script>',
+    ].join('\n'),
+  );
+
+  const { running, config } = await bootServer(t);
+  const release = join(config.themesDir, 'test-1');
+  mkdirSync(join(release, 'theme'), { recursive: true });
+  const linked = join(config.themesDir, 'test-2');
+  mkdirSync(linked, { recursive: true });
+  symlinkSync(join(REPO_ROOT, 'theme'), join(linked, 'theme'));
+  assert.deepEqual(listThemeVersions(config).sort(), [config.currentThemeVersion, 'test-1'].sort());
+  assert.throws(() => resolveTheme(config, 'test-2'), /not installed/);
+  assert.throws(() => resolveTheme(config, 'removed-9'), /not installed/);
+
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Restored' } })).data.project;
+  for (const body of [{}, { targetVersion: 7 }, { targetVersion: ' ' }, { targetVersion: 'test-2' }]) {
+    assert.equal((await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body })).status, 400);
+  }
+
+  const dir = running.pool.projectDir(project.id);
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
+  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
+  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
+  const update = running.store.updateProject.bind(running.store);
+  running.store.updateProject = async (tokenHash, id, patch) => {
+    if (patch.themeVersion) throw new Error('the store is unreachable');
+    return update(tokenHash, id, patch);
+  };
+  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(failed.status, 400);
+  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  assert.match(session.authority.text, /data-scene="tubes"/);
+
+  running.store.updateProject = update;
+  const upgraded = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(upgraded.status, 200);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, 'test-1');
+  rmSync(release, { recursive: true });
+  assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie })).status, 400);
+});
+
+test('the migration renames custom properties only where declared or referenced, and a failed upgrade restores the store, tex.js, and the history', async (t) => {
+  const style = '<style>.c { background: url(img/--late.png); --late : 2s; transition-delay: var( --late); } .e { mask: url(--paper.svg); }</style>';
+  assert.equal(
+    previewThemeMigration(style).nextHtml,
+    '<style>.c { background: url(img/--late.png); --delay : 2s; transition-delay: var( --delay); } .e { mask: url(--paper.svg); }</style>',
+  );
+
+  const { running, config } = await bootServer(t);
+  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Upgraded' } })).data.project;
+  const dir = running.pool.projectDir(project.id);
+  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
+  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
+  await put(base, `/api/projects/${project.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
+  rmSync(join(dir, 'tex.js'));
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  const names = () => session.history.list().versions.map((v) => v.name ?? null);
+  const named = names();
+  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
+  const written = session.tex.sourceWritten.bind(session.tex);
+  let thrown = false;
+  session.tex.sourceWritten = () => {
+    if (!thrown) {
+      thrown = true;
+      throw new Error('disk full');
+    }
+    written();
+  };
+  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
+  assert.equal(failed.status, 400);
+  assert.equal(existsSync(join(dir, 'tex.js')), false);
+  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
+  assert.deepEqual(names(), named);
+  assert.match(session.authority.text, /data-scene="tubes"/);
+  const stored = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id);
+  assert.equal(stored.themeVersion, project.themeVersion);
+});
+
+test('the file store keeps the theme of a project it could not save', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-store-'));
+  t.after(() => {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const store = new FileStore(join(dir, 'store.json'));
+  await store.authenticateOAuth({ provider: 'local', externalId: 'c', login: 'claudio', name: 'Claudio', isOrgMember: true, isBootstrapAdmin: true, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 });
+  const project = await store.createProject('h', { slug: 's', title: 'T', kind: 'talk', themeVersion: 'v1' });
+  chmodSync(dir, 0o500);
+  await assert.rejects(store.updateProject('h', project.id, { themeVersion: 'v2', title: 'U' }));
+  chmodSync(dir, 0o700);
+  const { project: kept } = await store.getAccess('h', project.id);
+  assert.deepEqual([kept.themeVersion, kept.title], ['v1', 'T']);
+});
+
+test('configured admin logins only bootstrap the first admin, ambiguous logins are not shared with, and only bearer calls touch CLI tokens', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const first = await signIn(base, 'ryne', { externalId: 'gh-1' });
+  assert.equal((await jsonReq(base, '/api/auth/me', { cookie: first.cookie })).data.user.role, 'admin');
+  const recycled = await signIn(base, 'ryne', { externalId: 'gh-9' });
+  assert.equal((await jsonReq(base, '/api/auth/me', { cookie: recycled.cookie })).data.user.role, 'member');
+
+  const owner = await signIn(base, 'claudio');
+  await signIn(base, 'alice', { externalId: 'a-1' });
+  await signIn(base, 'alice', { externalId: 'a-2' });
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Shared' } })).data.project;
+  const ambiguous = await jsonReq(base, `/api/projects/${project.id}/shares`, { method: 'POST', cookie: owner.cookie, body: { login: 'alice', role: 'viewer' } });
+  assert.equal(ambiguous.status, 400);
+  assert.match(ambiguous.data.error, /several active accounts/);
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}`, { method: 'PATCH', cookie: owner.cookie, body: { autoBackupMinutes: -5 } })).status, 400);
+
+  const touched = [];
+  const touch = running.store.touchCliToken.bind(running.store);
+  running.store.touchCliToken = async (hash) => {
+    touched.push(hash);
+    return touch(hash);
+  };
+  const cli = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body: { name: 'Laptop' } });
+  await jsonReq(base, '/api/projects', { cookie: owner.cookie });
+  assert.deepEqual(touched, []);
+  assert.equal((await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data.tokens[0].lastUsedAt, undefined);
+  await jsonReq(base, '/api/projects', { bearer: cli.data.token });
+  assert.equal(touched.length, 1);
+  assert.equal(typeof (await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data.tokens[0].lastUsedAt, 'number');
+});
+
+test('the Convex store returns records without database fields, like the file store', async () => {
+  const store = new ConvexStore('http://127.0.0.1:9', 'secret');
+  const row = (id, extra) => ({ _id: id, _creationTime: 1, ...extra });
+  const calls = [];
+  store.client = {
+    query: async (ref, args) => {
+      calls.push(args);
+      if (args.projectId) return { project: { ...row('p1', { title: 'T' }), id: 'p1' }, role: 'owner', user: row('u1', { login: 'claudio' }) };
+      return [row('u1', { login: 'claudio' })];
+    },
+    mutation: async () => ({ ...row('p2', { title: 'Made' }), id: 'p2' }),
+  };
+  const access = await store.getAccess('hash', 'p1');
+  assert.deepEqual(access.project, { id: 'p1', title: 'T' });
+  assert.deepEqual(access.user, { id: 'u1', login: 'claudio' });
+  assert.deepEqual(await store.listUsers('hash'), [{ id: 'u1', login: 'claudio' }]);
+  assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
+});
+
+function fakeDb(tables) {
+  const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
+  const chain = (rows) => ({
+    withIndex: (_, by) => {
+      const conds = [];
+      const q = { eq: (k, v) => (conds.push([k, v]), q) };
+      by(q);
+      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)));
+    },
+    filter: (by) => {
+      let cond;
+      by({ field: (k) => k, eq: (k, v) => (cond = [k, v]) });
+      return chain(rows.filter((r) => r[cond[0]] === cond[1]));
+    },
+    first: async () => rows[0] ?? null,
+    collect: async () => rows,
+  });
+  return {
+    query: (table) => chain((tables[table] ??= [])),
+    get: async (id) => find(id),
+    normalizeId: (table, id) => (id.startsWith(table) ? id : null),
+    patch: async (id, fields) => {
+      const row = find(id);
+      if (!row) throw new Error(`no document ${id}`);
+      Object.assign(row, fields);
+    },
+    insert: async (table, doc) => {
+      const _id = `${table}${(tables[table] ??= []).length + 1}`;
+      tables[table].push({ ...doc, _id });
+      return _id;
+    },
+  };
+}
+
+test('both stores revoke a missing invite as a no-op, and keep the email and avatar of an account that signs in without them', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const db = fakeDb({
+    users: [{ _id: 'users1', provider: 'github', externalId: '7', login: 'ryne', name: 'Ryne', email: 'r@lab', avatarUrl: 'https://a/r', role: 'admin', status: 'active' }],
+    sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+  });
+  const ctx = { db };
+  assert.deepEqual(await revokeInvite._handler(ctx, { tokenHash: 'hash', id: 'invites9' }), { ok: true });
+  assert.deepEqual(await revokeInvite._handler(ctx, { tokenHash: 'hash', id: 'nonsense' }), { ok: true });
+  const login = { secret: 'secret', provider: 'github', externalId: '7', login: 'ryne', name: '', email: '', avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: 'h2', sessionExpiresAt: Date.now() + 60_000 };
+  const { user } = await authenticateOAuth._handler(ctx, login);
+  assert.deepEqual([user.email, user.avatarUrl, user.name], ['r@lab', 'https://a/r', 'Ryne']);
+
+  const files = new FileStore();
+  await files.authenticateOAuth({ ...login, name: 'Ryne', email: 'r@lab', avatarUrl: 'https://a/r', isBootstrapAdmin: true, sessionTokenHash: 'f1' });
+  await files.revokeInvite('f1', 'inv_missing');
+  const again = (await files.authenticateOAuth({ ...login, sessionTokenHash: 'f2' })).user;
+  assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
+});
+
+test('the Convex store refuses a used-up invite with its own message', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const db = fakeDb({ invites: [{ _id: 'invites1', token: 'used', maxUses: 1, usedCount: 1, revoked: false }] });
+  const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
+  await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });
+  await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
+});
+
+test('the Convex store lists the newest exports first when several share a millisecond', async () => {
+  const jobs = Array.from({ length: 22 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: 'projects1', createdAt: 5 }));
+  const db = fakeDb({
+    users: [{ _id: 'users1', login: 'ryne', role: 'admin', status: 'active' }],
+    sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+    projects: [{ _id: 'projects1', ownerId: 'users1', archived: false }],
+    exportJobs: jobs,
+  });
+  const listed = await listForProject._handler({ db }, { tokenHash: 'hash', projectId: 'projects1' });
+  assert.deepEqual(listed.map((j) => j.id), jobs.map((j) => j._id).reverse().slice(0, 20));
+});
+
+test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {
+  const { running } = await bootServer(t, { idleEvictMs: 20 });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Leased' } })).data.project;
+  const { pool } = running;
+  let release;
+  const held = new Promise((done) => (release = done));
+  let entered;
+  const inside = new Promise((done) => (entered = done));
+  const leased = pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
+    entered();
+    await held;
+    return session.authority.text.length;
+  });
+  await inside;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(await pool.sweepIdle(), []);
+  assert.equal(pool.isLoaded(project.id), true);
+  release();
+  assert.ok((await leased) > 0);
+  assert.equal(pool.leased(project.id), 0);
+  assert.deepEqual(await pool.sweepIdle(Date.now() + 1000), [project.id]);
+
+  await jsonReq(base, `/api/projects/${project.id}`, { method: 'DELETE', cookie: owner.cookie });
+  assert.equal(pool.isDeleting(project.id), false);
+  await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
+});
+
+test('the pool closes a session or deletes a folder only once its writers are done, keeps a known pin, and does not wait for readers', async (t) => {
+  const { running, config } = await bootServer(t);
+  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Drained' } })).data.project;
+  const { pool } = running;
+  const pending = (promise) => Promise.race([promise.then(() => false), new Promise((r) => setTimeout(() => r(true), 60))]);
+  const held = (open = true, light = false) => {
+    let release;
+    let entered;
+    const inside = new Promise((done) => (entered = done));
+    const gate = new Promise((done) => (release = done));
+    const done = pool.lease(project.id, project.slug, project.themeVersion, async (session) => (entered(session), await gate, session), open, light);
+    return { inside, release, done };
+  };
+
+  const writer = held();
+  const session = await writer.inside;
+  const evicted = pool.evict(project.id);
+  assert.equal(await pending(evicted), true);
+  assert.equal(pool.isLoaded(project.id), true);
+  writer.release();
+  await evicted;
+  assert.equal(pool.isLoaded(project.id), false);
+
+  const holder = held();
+  const opened = await holder.inside;
+  assert.notEqual(opened, session);
+  pool.repin(project.id, project.themeVersion);
+  assert.equal(await pool.get(project.id, project.slug, 'test-1'), opened);
+  pool.repin(project.id, 'test-1');
+  const replaced = pool.lease(project.id, project.slug, project.themeVersion, async (s) => s);
+  assert.equal(await pending(replaced), true);
+  holder.release();
+  const fresh = await replaced;
+  assert.notEqual(fresh, opened);
+  assert.equal(fresh, await pool.get(project.id, project.slug, project.themeVersion));
+
+  const reader = held(true, true);
+  await reader.inside;
+  await pool.evict(project.id);
+  reader.release();
+  await reader.done;
+
+  const folder = held(false);
+  assert.equal(await folder.inside, undefined);
+  const removed = pool.remove(project.id);
+  assert.equal(await pending(removed), true);
+  assert.equal(existsSync(pool.projectDir(project.id)), true);
+  folder.release();
+  await removed;
+  assert.equal(existsSync(pool.projectDir(project.id)), false);
+});
+
+test('a revocation returns once the writes admitted before it are done, and a show request rechecks its link after it waits for the session', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const editor = await signIn(base, 'jannik');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  await shareAccepted(base, owner.cookie, src.id, 'jannik', editor.cookie, 'viewer');
+  await shareAccepted(base, owner.cookie, dst.id, 'jannik', editor.cookie, 'editor');
+  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
+
+  const getAccess = running.store.getAccess.bind(running.store);
+  let release;
+  const gate = new Promise((done) => (release = done));
+  let entered;
+  const looking = new Promise((done) => (entered = done));
+  running.store.getAccess = async (tokenHash, id) => {
+    if (id === src.id) {
+      entered();
+      await gate;
+    }
+    return getAccess(tokenHash, id);
+  };
+  const order = [];
+  const moved = jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: editor.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/orbit.png"></section>' } }).then((r) => (order.push('transfer'), r));
+  await looking;
+  const revoked = jsonReq(base, `/api/projects/${dst.id}/shares/${editor.id}`, { method: 'DELETE', cookie: owner.cookie }).then((r) => (order.push('revoke'), r));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(order, []);
+  release();
+  assert.equal((await revoked).status, 200);
+  assert.equal((await moved).status, 200);
+  assert.deepEqual(order, ['transfer', 'revoke']);
+  running.store.getAccess = getAccess;
+
+  const link = (await jsonReq(base, `/api/projects/${src.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data;
+  assert.equal((await fetch(link.url)).status, 200);
+  const { pool } = running;
+  let free;
+  const busy = new Promise((done) => (free = done));
+  let inside;
+  const holding = new Promise((done) => (inside = done));
+  const writer = pool.lease(src.id, src.slug, src.themeVersion, async () => (inside(), await busy));
+  await holding;
+  const evicted = pool.evict(src.id);
+  const shown = fetch(link.url);
+  await new Promise((r) => setTimeout(r, 60));
+  await jsonReq(base, `/api/projects/${src.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: false } });
+  free();
+  await Promise.all([writer, evicted]);
+  assert.equal((await shown).status, 404);
+});
+
+test('a transfer refuses a figure it cannot parse before it copies anything, rehashes a figure whose table it renames, and removes what it copied when it fails', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  const srcDir = running.pool.projectDir(src.id);
+  const dstDir = running.pool.projectDir(dst.id);
+  const transfer = (slideHtml) => jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml } });
+
+  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
+  await put(base, `/api/projects/${src.id}/files/figures/broken.js`, owner.cookie, 'window.broken = 1;\n');
+  const broken = await transfer('<section><img src="media/orbit.png"><div class="tikz" data-figure="broken"></div></section>');
+  assert.equal(broken.status, 400);
+  assert.match(broken.data.error, /figures\/broken\.js/);
+  assert.equal(existsSync(join(dstDir, 'media', 'orbit.png')), false);
+
+  const tex = '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n';
+  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, owner.cookie, 'x,y\n0,1\n');
+  const box = { width: null, height: null };
+  const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['figures/data.csv'] });
+  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['figures/data.csv'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${dst.id}/files/figures/data.csv`, owner.cookie, 'x,y\n9,9\n');
+  const moved = await transfer('<section><div class="tikz" data-figure="phase"></div></section>');
+  assert.equal(moved.status, 200);
+  const copiedTex = readFileSync(join(dstDir, 'figures', 'phase.tex'), 'utf8');
+  assert.match(copiedTex, /figures\/data-2\.csv/);
+  const copied = parseFigure(readFileSync(join(dstDir, 'figures', 'phase.js'), 'utf8'), 'phase');
+  assert.deepEqual(copied.inputs, ['figures/data-2.csv']);
+  assert.notEqual(copied.hash, hash);
+  assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['figures/data-2.csv'] }));
+
+  await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
+  await put(base, `/api/projects/${src.id}/files/media/new.png`, owner.cookie, 'new');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'refs.bib'), '');
+  rmSync(join(dstDir, 'references.bib'));
+  symlinkSync(join(outside, 'refs.bib'), join(dstDir, 'references.bib'));
+  const failed = await transfer('<section><img src="media/new.png"><cite data-key="koon2000"></cite></section>');
+  assert.equal(failed.status, 403);
+  assert.equal(existsSync(join(dstDir, 'media', 'new.png')), false);
+  assert.equal(readFileSync(join(outside, 'refs.bib'), 'utf8'), '');
+});
+
+test('a transfer carries every recorded input of a figure, refuses a figure only the target has, and removes a bibliography it created when it fails', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Source' } })).data.project;
+  const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Target' } })).data.project;
+  const srcDir = running.pool.projectDir(src.id);
+  const dstDir = running.pool.projectDir(dst.id);
+  const transfer = (slideHtml) => jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml } });
+
+  const tex = '\\begin{tikzpicture}\\input{figures/style.tex}\\end{tikzpicture}\n';
+  await put(base, `/api/projects/${src.id}/files/figures/inc.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${src.id}/files/figures/style.tex`, owner.cookie, '\\tikzset{a/.style={}}\n');
+  await put(base, `/api/projects/${src.id}/files/figures/inc.js`, owner.cookie, figureScript('inc', { hash: 'h', inputs: ['figures/style.tex'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${dst.id}/files/figures/style.tex`, owner.cookie, 'other\n');
+  const clash = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
+  assert.equal(clash.status, 400);
+  assert.match(clash.data.error, /figures\/style\.tex/);
+  assert.equal(existsSync(join(dstDir, 'figures', 'inc.tex')), false);
+  rmSync(join(dstDir, 'figures', 'style.tex'));
+  const carried = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
+  assert.equal(carried.status, 200);
+  assert.equal(readFileSync(join(dstDir, 'figures', 'style.tex'), 'utf8'), '\\tikzset{a/.style={}}\n');
+
+  await put(base, `/api/projects/${dst.id}/files/figures/ghost.tex`, owner.cookie, tex);
+  const ghost = await transfer('<section><div class="tikz" data-figure="ghost"></div></section>');
+  assert.equal(ghost.status, 400);
+  assert.match(ghost.data.error, /ghost/);
+
+  await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
+  await put(base, `/api/projects/${src.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
+  const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'preamble.tex'), '');
+  rmSync(join(dstDir, 'references.bib'));
+  rmSync(join(dstDir, 'preamble.tex'));
+  symlinkSync(join(outside, 'preamble.tex'), join(dstDir, 'preamble.tex'));
+  const failed = await transfer('<section><p>\\(\\dv\\)</p><cite data-key="koon2000"></cite></section>');
+  assert.equal(failed.status, 403);
+  assert.equal(existsSync(join(dstDir, 'references.bib')), false);
+  assert.equal(readFileSync(join(outside, 'preamble.tex'), 'utf8'), '');
+});
+
+test('a duplicate needs the deck of its source, and a failed creation is rolled back without the credentials of its caller', async (t) => {
+  const { running, dataDir } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Gone' } })).data.project;
+  rmSync(join(running.pool.projectDir(project.id), 'index.html'));
+  const dup = await jsonReq(base, `/api/projects/${project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
+  assert.equal(dup.status, 500);
+  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
+  assert.deepEqual(listed.map((p) => p.id), [project.id]);
+
+  running.store.deleteProject = async () => {
+    throw new Error('owner permission required');
+  };
+  chmodSync(join(dataDir, 'projects'), 0o500);
+  let refused;
+  try {
+    refused = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'No Folder' } });
+  } finally {
+    chmodSync(join(dataDir, 'projects'), 0o700);
+  }
+  assert.equal(refused.status, 500);
+  assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 1);
+});
+
+test('a creation or a duplicate whose size cannot be recorded is still made once', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const update = running.store.updateProject;
+  running.store.updateProject = async () => {
+    throw new Error('store unavailable');
+  };
+  const made = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Sized' } });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.project.role, 'owner');
+  const dup = await jsonReq(base, `/api/projects/${made.data.project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
+  assert.equal(dup.status, 201);
+  running.store.updateProject = update;
+  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
+  assert.deepEqual(listed.map((p) => p.title).sort(), ['Sized', 'Sized (Copy)']);
+});
+
+test('rapid consecutive saves of index.html over HTTP all land in order', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Saves' } })).data.project;
+  const html = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
+  for (let i = 1; i <= 6; i++) {
+    const saved = await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html.replace('First slide', `Slide ${i}`));
+    assert.equal(saved.status, 200);
+  }
+  assert.match((await running.pool.get(project.id, project.slug, project.themeVersion)).authority.text, /Slide 6/);
+  const both = await Promise.all([7, 8].map((i) => put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, html.replace('First slide', `Slide ${i}`))));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  assert.match(session.authority.text, /Slide [78]/);
+  assert.doesNotMatch(session.authority.text, /Slide [1-6]\b|First slide/);
+  await running.pool.evict(project.id);
+  const disk = readFileSync(join(running.pool.projectDir(project.id), 'index.html'), 'utf8');
+  assert.equal(disk, session.authority.text);
+});
+
+test('an edit in the editor moves the update time of the project on the dashboard, at most once a minute', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Touched' } })).data.project;
+  const updated = async () => (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id).updatedAt;
+  const before = await updated();
+  let writes = 0;
+  const touch = running.store.touchProject.bind(running.store);
+  running.store.touchProject = (id) => (writes++, touch(id));
+  await new Promise((done) => setTimeout(done, 5));
+  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  const edit = (text) => {
+    const at = session.authority.text.indexOf('</h1>');
+    session.authority.enter([{ start: at, end: at, text }], 'test');
+  };
+  edit(' once');
+  await new Promise((done) => setTimeout(done, 20));
+  const first = await updated();
+  assert.ok(first > before, `${first} > ${before}`);
+  await new Promise((done) => setTimeout(done, 5));
+  edit(' twice');
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(await updated(), first);
+  assert.equal(writes, 1);
+});

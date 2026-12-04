@@ -253,7 +253,7 @@ export function install(app: App): void {
     }
   }, true);
   c.intercept((ev) => {
-    if (ev.isComposing || ev.key.length !== 1 || ev.key === ' ' || ev.ctrlKey || ev.metaKey || app.state !== 'loaded' || app.region() !== 'canvas' || document.documentElement.classList.contains('beeson-history')) return false;
+    if (app.readOnly || ev.isComposing || ev.key.length !== 1 || ev.key === ' ' || ev.ctrlKey || ev.metaKey || app.state !== 'loaded' || app.region() !== 'canvas' || document.documentElement.classList.contains('beeson-history')) return false;
     if (ev.altKey && app.commands.forKey(ev, 'canvas')) return false;
     const el = app.selection.only();
     if (!el || !isShape(el) || el.hasAttribute('data-locked')) return false;
@@ -277,7 +277,7 @@ export function install(app: App): void {
   });
   window.addEventListener('dblclick', (ev) => {
     const el = ev.target instanceof Element ? ev.target.closest('.shape') : null;
-    if (!el || !isShape(el) || el.querySelector(':scope > :not(svg):not([data-generated])') || el.hasAttribute('data-locked')) return;
+    if (app.readOnly || !el || !isShape(el) || el.querySelector(':scope > :not(svg):not([data-generated])') || el.hasAttribute('data-locked')) return;
     app.selection.set('elements', [el]);
     openWords(el);
   }, true);

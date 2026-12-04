@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import type { Authority } from '../session/authority.ts';
-import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type WriteError } from '../session/protocol.ts';
-import { renameRetried, renameRetriedSync } from './disk.ts';
+import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type AgentInfo, type AgentVendor, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type Role, type WriteError } from '../session/protocol.ts';
+import { readOwnFile, renameRetried, renameRetriedSync } from './disk.ts';
 
 const HOLD = Number(process.env.SLIDES_POLL_HOLD_MS) || 25_000;
 const GAP = 100;
@@ -15,7 +15,42 @@ const MAX_PAGES = 8;
 const MAX_CLIENTS = 1024;
 const MAX_KNOWN = 1024;
 const SAVE_GAP = 1000;
+const AGENT_AWAY = 60_000;
+export const AGENT_GONE = 10 * 60_000;
 export const MAX_STATE = 8 * 1024;
+export const AGENTS_PER_OWNER = 4;
+export const AGENTS_PER_PROJECT = 16;
+
+type AgentMember = {
+  client: string;
+  person: string;
+  ownerPerson: string;
+  name: string;
+  color: number;
+  agent: AgentInfo;
+  state: Record<string, unknown> | null;
+  lastSeen: number;
+  wasAway: boolean;
+};
+
+export type AgentUpdate = {
+  key: string;
+  ownerUserId: string;
+  ownerName: string;
+  vendor: AgentVendor;
+  model: string;
+  harness: string;
+  phase: string;
+  state?: Record<string, unknown> | null;
+  done?: boolean;
+};
+
+export type AuthIdentity = { userId: string; name: string; role: Role; host?: boolean };
+
+export function personIdOf(userId: string): string {
+  if (isPersonId(userId)) return userId;
+  return createHash('sha256').update(`slides-user:${userId}`).digest('base64url').slice(0, 32);
+}
 
 export type PersonRecord = KnownPerson & { first: number; last: number };
 
@@ -38,7 +73,7 @@ const newId = () => randomBytes(16).toString('base64url');
 
 function readPeople(file: string): PersonRecord[] {
   try {
-    const value = JSON.parse(readFileSync(file, 'utf8'));
+    const value = JSON.parse(readOwnFile(file));
     if (!Array.isArray(value)) return [];
     return value.filter(
       (r) => r && isPersonId(r.person) && cleanPersonName(r.name) && Number.isInteger(r.color) && r.color >= 0 && r.color < COLORS.length && Number.isFinite(r.first) && Number.isFinite(r.last),
@@ -52,7 +87,8 @@ export class People {
   private authority: Authority;
   private file: string | null;
   private members = new Map<string, Member>();
-  private clients = new Map<string, { person: string; host: boolean; token: string; left?: true }>();
+  private agents = new Map<string, AgentMember>();
+  private clients = new Map<string, { person: string; host: boolean; role?: Role; token: string; left?: true }>();
   private tokens = new Map<string, string>();
   private records = new Map<string, PersonRecord>();
   private ends = new Map<string, Ended>();
@@ -67,6 +103,7 @@ export class People {
   private writeRev = 0;
   private texError: string | null = null;
   private texRev = Date.now();
+  private lastTouch = Date.now();
   private sweeper: ReturnType<typeof setInterval>;
   private ended: Ended | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -85,26 +122,32 @@ export class People {
     this.sweeper.unref?.();
   }
 
-  hello(rawName: unknown, rawPerson: unknown, rawToken: unknown, host: boolean, claim = false): Joined {
-    let person = isPersonId(rawPerson) ? rawPerson : newId();
-    const name = cleanPersonName(rawName) || this.records.get(person)?.name || '';
+  hello(rawName: unknown, rawPerson: unknown, rawToken: unknown, host: boolean, claim = false, auth?: AuthIdentity): Joined {
+    let person = auth ? personIdOf(auth.userId) : isPersonId(rawPerson) ? rawPerson : newId();
+    const role = auth?.role;
+    const isHost = auth ? (auth.host ?? host) : host;
+    const name = auth ? cleanPersonName(auth.name) || this.records.get(person)?.name || 'Member' : cleanPersonName(rawName) || this.records.get(person)?.name || '';
     if (!name) return { empty: true };
-    const holder = this.holderOf(name);
-    if (holder && holder.person !== person) {
-      if (!claim) return { taken: { name: holder.name } };
-      person = holder.person;
+    if (!auth) {
+      const holder = this.holderOf(name);
+      if (holder && holder.person !== person) {
+        if (!claim) return { taken: { name: holder.name } };
+        person = holder.person;
+      }
     }
-    const earlier = isToken(rawToken) ? this.tokens.get(rawToken) : undefined;
+    const candidate = isToken(rawToken) ? this.tokens.get(rawToken) : undefined;
+    const earlier = candidate && (!auth || this.clients.get(candidate)?.person === person) ? candidate : undefined;
     const id = earlier ?? randomBytes(12).toString('base64url');
     const token = earlier ? (rawToken as string) : newId();
     if (!this.members.has(id)) {
       const pages = [...this.members.values()].filter((m) => m.person === person);
-      const dropped = pages.length < MAX_PAGES ? undefined : (pages.find((m) => m.host === host) ?? (host ? pages[0] : undefined));
+      const dropped = pages.length < MAX_PAGES ? undefined : (pages.find((m) => m.host === isHost) ?? (isHost ? pages[0] : undefined));
       if (pages.length >= MAX_PAGES && !dropped) return { full: true };
-      if (!this.hasPlace(host, dropped)) return { full: true };
+      if (!this.hasPlace(isHost, dropped)) return { full: true };
       if (dropped) this.members.delete(dropped.client);
     }
     const now = Date.now();
+    this.lastTouch = now;
     let record = this.records.get(person);
     if (!record) {
       record = { person, name, color: this.freeColor(), first: now, last: now };
@@ -112,7 +155,7 @@ export class People {
       this.trimRecords();
       this.knownRev++;
     } else {
-      const own = host || (earlier !== undefined && this.clients.get(earlier)?.person === person);
+      const own = !!auth || isHost || (earlier !== undefined && this.clients.get(earlier)?.person === person);
       if (record.name !== name && !claim && own) {
         record.name = name;
         this.knownRev++;
@@ -120,10 +163,10 @@ export class People {
       record.last = now;
     }
     this.save();
-    if (host) this.hostPerson = person;
+    if (isHost) this.hostPerson = person;
     this.ends.delete(id);
     this.clients.delete(id);
-    this.clients.set(id, { person, host, token });
+    this.clients.set(id, { person, host: isHost, ...(role ? { role } : {}), token });
     this.tokens.set(token, id);
     if (this.clients.size > MAX_CLIENTS) {
       for (const [client, { token: old }] of this.clients) {
@@ -134,7 +177,7 @@ export class People {
       }
     }
     let member = this.members.get(id);
-    const fields = { person, name: record.name, color: record.color, host, lastSeen: now, joined: now, seen: -1, knownSeen: this.knownRev, writeSeen: 0, feeds: this.feedList.map((f) => revOf(f, person)) };
+    const fields = { person, name: record.name, color: record.color, host: isHost, ...(role ? { role } : {}), lastSeen: now, joined: now, seen: -1, knownSeen: this.knownRev, writeSeen: 0, feeds: this.feedList.map((f) => revOf(f, person)) };
     if (member) Object.assign(member, fields);
     else this.members.set(id, (member = { client: id, ...fields, polled: false, state: null, lastAnswer: 0, polls: 0 }));
     this.renamed(person);
@@ -172,8 +215,73 @@ export class People {
     return typeof client === 'string' ? (this.clients.get(client)?.person ?? null) : null;
   }
 
+  roleOf(client: unknown): Role | undefined {
+    return typeof client === 'string' ? this.clients.get(client)?.role : undefined;
+  }
+
+  activeCount(): number {
+    return this.members.size;
+  }
+
+  lastActivity(): number {
+    return this.lastTouch;
+  }
+
   list(): Person[] {
-    return [...this.members.values()].map(({ client, person, name, color, host }) => ({ client, person, name, color, host }));
+    const humans: Person[] = [...this.members.values()].map(({ client, person, name, color, host, role }) => ({ client, person, name, color, host, ...(role ? { role } : {}) }));
+    const bots: Person[] = [...this.agents.values()].map(({ client, person, name, color, agent }) => ({ client, person, name, color, host: false, agent }));
+    return [...humans, ...bots];
+  }
+
+  updateAgent(input: AgentUpdate): Person | null | 'full' {
+    const key = input.key;
+    if (input.done) {
+      if (this.agents.delete(key)) this.changed();
+      return null;
+    }
+    const client = `agent_${createHash('sha256').update(key).digest('base64url').slice(0, 24)}`;
+    const ownerPerson = personIdOf(input.ownerUserId);
+    if (!this.agents.has(key)) {
+      const own = [...this.agents].filter(([, a]) => a.ownerPerson === ownerPerson).sort(([, a], [, b]) => a.lastSeen - b.lastSeen);
+      while (own.length >= AGENTS_PER_OWNER) this.agents.delete(own.shift()![0]);
+      if (this.agents.size >= AGENTS_PER_PROJECT) return 'full';
+    }
+    const now = Date.now();
+    this.lastTouch = now;
+    let ownerRecord = this.records.get(ownerPerson);
+    if (!ownerRecord) {
+      const ownerName = cleanPersonName(input.ownerName) || 'Member';
+      ownerRecord = { person: ownerPerson, name: ownerName, color: this.freeColor(), first: now, last: now };
+      this.records.set(ownerPerson, ownerRecord);
+      this.knownRev++;
+      this.save();
+    }
+    const model = input.model.trim().slice(0, 40) || 'Agent';
+    const harness = input.harness.trim().slice(0, 32) || 'CLI';
+    const phase = input.phase.trim().slice(0, 32) || 'editing';
+    const agent: AgentInfo = {
+      vendor: input.vendor,
+      model,
+      harness,
+      owner: ownerRecord.name,
+      ownerColor: ownerRecord.color,
+      phase,
+    };
+    const name = `${model} · ${harness}`;
+    const entry: AgentMember = {
+      client,
+      person: client,
+      ownerPerson,
+      name,
+      color: ownerRecord.color,
+      agent,
+      state: input.state ?? null,
+      lastSeen: now,
+      wasAway: false,
+    };
+    this.agents.set(key, entry);
+    this.changed();
+    return { client, person: client, name, color: entry.color, host: false, agent };
   }
 
   known(): KnownPerson[] {
@@ -258,6 +366,36 @@ export class People {
     return told;
   }
 
+  disconnectPerson(userIdOrPerson: string, by: string | null = null): Promise<void> {
+    const target = personIdOf(userIdOrPerson);
+    const match = (person: string) => person === target || person === userIdOrPerson;
+    const end: Ended = { by, removed: true };
+    const matched = new Set<string>();
+    for (const [client, info] of this.clients) {
+      if (!match(info.person)) continue;
+      matched.add(client);
+      info.left = true;
+      this.tokens.delete(info.token);
+      this.ends.delete(client);
+      this.ends.set(client, end);
+    }
+    for (const client of [...this.ends.keys()]) {
+      if (this.ends.size <= MAX_CLIENTS) break;
+      if (!matched.has(client)) this.ends.delete(client);
+    }
+    for (const poll of [...this.polls]) if (matched.has(poll.client)) this.answer(poll);
+    let gone = false;
+    for (const client of matched) if (this.members.delete(client)) gone = true;
+    for (const [client, agent] of [...this.agents]) {
+      if (match(agent.ownerPerson)) {
+        this.agents.delete(client);
+        gone = true;
+      }
+    }
+    if (gone) this.changed();
+    return Promise.resolve();
+  }
+
   endGuests(): Promise<void> {
     const end = this.endedBy();
     this.untold = new Set([...this.members.values()].filter((m) => !m.host).map((m) => m.client));
@@ -326,11 +464,15 @@ export class People {
     if (!member && known && !known.left && record && this.hasPlace(known.host) && pages < MAX_PAGES) {
       const { person, name, color } = record;
       const now = Date.now();
-      member = { client, person, name, color, host: known.host, state: null, lastSeen: now, joined: now, polled: false, seen: -1, knownSeen: -1, writeSeen: 0, feeds: this.feedList.map(() => -1), lastAnswer: 0, polls: 0 };
+      member = { client, person, name, color, host: known.host, ...(known.role ? { role: known.role } : {}), state: null, lastSeen: now, joined: now, polled: false, seen: -1, knownSeen: -1, writeSeen: 0, feeds: this.feedList.map(() => -1), lastAnswer: 0, polls: 0 };
       this.members.set(client, member);
       this.changed();
     }
-    if (member) member.lastSeen = Date.now();
+    if (member) {
+      const now = Date.now();
+      member.lastSeen = now;
+      this.lastTouch = now;
+    }
     return member ?? null;
   }
 
@@ -362,7 +504,16 @@ export class People {
   }
 
   private state(since: string, member: Member | null): EventsAnswer {
-    const presence: Presence[] = [...this.members.values()].map(({ client, name, color, state }) => ({ client, name, color, state }));
+    const now = Date.now();
+    const humanPresence: Presence[] = [...this.members.values()].map(({ client, name, color, state }) => ({ client, name, color, state }));
+    const agentPresence: Presence[] = [...this.agents.values()].map((a) => ({
+      client: a.client,
+      name: a.name,
+      color: a.color,
+      agent: a.agent,
+      state: a.state ? { ...a.state, away: now - a.lastSeen > AGENT_AWAY, typing: false } : null,
+    }));
+    const presence: Presence[] = [...humanPresence, ...agentPresence];
     const answer: EventsAnswer = { v: this.authority.version, ops: this.authority.since(since), presence, people: this.list(), tex: this.texRev };
     if (!member || member.knownSeen < this.knownRev) answer.known = this.known();
     if (this.writeRev && (!member || member.writeSeen < this.writeRev)) answer.writeError = this.writeError ?? (this.texError === null ? null : { message: this.texError, unwritten: 0, file: 'tex.js' });
@@ -399,6 +550,18 @@ export class People {
       if (member.polls === 0 && (now - member.lastSeen > GONE || (!member.polled && now - member.joined > FIRST_POLL))) {
         this.members.delete(client);
         gone = true;
+      }
+    }
+    for (const [client, agent] of this.agents) {
+      if (now - agent.lastSeen > AGENT_GONE) {
+        this.agents.delete(client);
+        gone = true;
+      } else {
+        const away = now - agent.lastSeen > AGENT_AWAY;
+        if (away !== agent.wasAway) {
+          agent.wasAway = away;
+          gone = true;
+        }
       }
     }
     if (gone) this.changed();

@@ -154,7 +154,7 @@ export function install(app: App): void {
     }
     const el = target?.closest<HTMLElement>(TEXT) ?? null;
     const plain = ev.button === 0 && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey;
-    if (!el || !plain || !scriptOf(el)) {
+    if (!el || !plain || app.readOnly || !scriptOf(el)) {
       choose(null);
       return;
     }

@@ -35,7 +35,7 @@ html.beeson-editing .reveal .slides :is(td,th)[contenteditable="true"]:focus{out
 .beeson-table-picker .grid>.on{border-color:var(--ed-select);background:color-mix(in srgb,var(--ed-select) 22%,var(--ed-control))}
 .beeson-table-picker .foot{margin:9px 1px 0;color:var(--ed-muted);font-size:11px}
 .beeson-table-picker .more{display:block;width:100%;margin:8px 0 0;padding:4px 8px;border:0;border-top:1px solid var(--ed-menu-line);border-radius:0 0 4px 4px;background:transparent;color:var(--ed-text);font:inherit;text-align:left;cursor:default}
-.beeson-table-picker .more:hover,.beeson-table-picker .more:focus-visible{outline:none;border-radius:5px;background:var(--ed-select);color:var(--ed-on-select)}
+.beeson-table-picker .more:hover,.beeson-table-picker .more:focus-visible{outline:none;border-radius:5px;background:var(--ed-highlight);color:var(--ed-text)}
 dialog.beeson-table-size .fields{display:grid;grid-template-columns:auto 72px;gap:8px 12px;align-items:center;margin:4px 0 18px}
 dialog.beeson-table-size .fields input{box-sizing:border-box;width:100%;padding:3px 6px;border:1px solid var(--ed-control-line);border-radius:6px;background:var(--ed-field,var(--ed-control));color:var(--ed-text);font:inherit;font-variant-numeric:tabular-nums}
 dialog.beeson-table-size .fields input:focus-visible{outline:3px solid var(--ed-focus);outline-offset:0}

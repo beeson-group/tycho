@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    if: ${{ github.repository == 'beeson-group/slides' }}
+    if: ${{ github.repository == 'beeson-group/tycho-talk' }}
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +39,7 @@ jobs:
         run: node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs --shard=${{ matrix.shard }}/7
 
   pass:
-    needs: [test, check, tex]
+    needs: [test, check, tex, app, bundles]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -115,3 +115,40 @@ jobs:
             slides.pdf
             slides.pptx
           if-no-files-found: warn
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci
+      - run: npm --prefix app run build
+      - run: npm test -- app/test/*.test.mjs
+
+  bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Fail when a committed bundle of theme/ differs from npm run build
+        run: |
+          stale=$(git status --porcelain --untracked-files=all -- theme ':(exclude)theme/vendor' | cut -c4-)
+          test -z "$stale" && exit 0
+          for file in $stale; do echo "::error file=$file::$file is not the output of npm run build. Run npm run build and commit $file."; done
+          git diff --stat -- $stale
+          exit 1

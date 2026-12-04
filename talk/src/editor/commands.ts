@@ -20,7 +20,6 @@ export type Command = {
   undoable?: boolean;
   undo?: string;
   why?(app: App): string | null;
-  note?(app: App): string | null;
 };
 
 export type CommandState = { id: string; label: string; enabled: boolean; checked: boolean | null; why?: string };
@@ -37,6 +36,20 @@ const HELD = ['Mod+D', 'Mod+O'];
 const CLIPBOARD_KEYS: Record<string, string[]> = { 'edit.cut': ['Mod+X'], 'edit.copy': ['Mod+C'], 'edit.paste': ['Mod+V'] };
 
 export const CLIPBOARD_REGIONS: Region[] = ['canvas', 'inspector'];
+
+const VIEWS = new RegExp([
+  '^(zoom|toolbar|navigate|help)\\.',
+  '^view\\.(?!steps$|guides\\.)',
+  '^selection\\.(?!editText$)',
+  '^find\\.(?!replace)',
+  '^play\\.(?!rehearse$|clearTimings$)',
+  '^table\\.(select|extend)',
+  '^file\\.(present|presentStart|print|history|save|export\\..+)$',
+  '^(edit\\.(copy|spelling|startSpeaking|stopSpeaking)|slide\\.(copy|selectAll|previewTransition)|steps\\.(preview|playFrom))$',
+  '^(preview\\.(slide|steps|backdrop|selectBackdrop)|backdrop\\.(preview|select)|insert\\.comment|picture\\.save|dialog\\.close)$',
+].join('|'));
+
+const VIEW_ONLY = 'View only';
 
 export function boundKeys(c: Command, platform: Platform): string[] {
   return c.keys?.[platform] ?? [];
@@ -111,9 +124,13 @@ export class Commands {
     this.refusals.push(check);
   }
 
+  private viewOnly(c: Command): boolean {
+    return this.app.readOnly && !VIEWS.test(c.id);
+  }
+
   refused(id: string, arg?: unknown): boolean {
     const c = this.byId.get(id);
-    return !!c && this.refusals.some((r) => r(this.app, c, arg));
+    return !!c && (this.viewOnly(c) || this.refusals.some((r) => r(this.app, c, arg)));
   }
 
   applies(id: string): boolean {
@@ -123,14 +140,14 @@ export class Commands {
 
   enabled(id: string, ev?: KeyboardEvent): boolean {
     const c = this.byId.get(id);
-    return !!c && this.applies(id) && !this.vetoes.some((v) => v(this.app, c, ev));
+    return !!c && !this.viewOnly(c) && this.applies(id) && !this.vetoes.some((v) => v(this.app, c, ev));
   }
 
   state(id: string): CommandState {
     const c = this.byId.get(id);
     if (!c) throw new Error(`there is no command ${id}`);
     const enabled = this.enabled(id);
-    const why = enabled ? null : c.why?.(this.app);
+    const why = enabled ? null : this.viewOnly(c) ? VIEW_ONLY : c.why?.(this.app);
     return { id, label: this.label(id), enabled, checked: c.checked?.(this.app) ?? null, ...(why ? { why } : {}) };
   }
 

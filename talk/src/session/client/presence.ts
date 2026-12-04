@@ -1,4 +1,4 @@
-import type { AppliedOp, Patch, Version } from '../protocol.ts';
+import type { AgentInfo, AppliedOp, Patch, Version } from '../protocol.ts';
 import { parseVersion } from '../protocol.ts';
 import { apply, diff } from '../patch.ts';
 import type { Caret } from '../../editor/session/presence.ts';
@@ -22,6 +22,7 @@ export type Resolved = Omit<PresenceState, 'slide' | 'selected' | 'caret'> & {
   person: string;
   name: string;
   color: number;
+  agent?: AgentInfo;
   slide: Element | null;
   selected: Element[];
   caret: Caret | null;
@@ -307,6 +308,7 @@ export class Presence {
     const t = this.now();
     const holds = new Map<Element, Resolved>();
     for (const o of this.others.values()) {
+      if (o.resolved?.agent) continue;
       const el = o.resolved?.caret?.el;
       if (el?.isConnected && t - o.activeAt < IDLE && !holds.has(el)) holds.set(el, o.resolved!);
     }
@@ -531,11 +533,13 @@ export class Presence {
       if (el && !selected.includes(el)) selected.push(el);
     });
     const caretEl = at(1, prev?.caret?.el);
+    const agent = client.people.find((p) => p.client === id)?.agent ?? client.presence.find((p) => p.client === id)?.agent;
     o.resolved = {
       client: id,
       person: client.people.find((p) => p.client === id)?.person ?? '',
       name,
       color,
+      ...(agent ? { agent } : {}),
       v: s.v,
       slide: at(0, prev?.slide),
       selected,

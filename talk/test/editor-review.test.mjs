@@ -117,11 +117,12 @@ for (const platform of PLATFORMS) {
     await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
     assert.ok((await page.evaluate('window.__opened')).endsWith('#/4'));
     const text = await page.evaluate(`document.querySelector('dialog.beeson-edit-presenter').textContent`);
-    assert.match(text, /Current: Slide 5/);
+    assert.match(text, /Current: Slide 3 of 13/);
     assert.match(text, /A wide slide with a table and code|Next/);
+    assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-presenter .count').textContent`), '3 / 13', 'the presenter view does not count the slides as the show does (#329)');
     await press(page, 'ArrowRight');
     await frames(page);
-    assert.match(await page.evaluate(`document.querySelector('dialog.beeson-edit-presenter').textContent`), /Current: Slide 6/);
+    assert.match(await page.evaluate(`document.querySelector('dialog.beeson-edit-presenter').textContent`), /Current: Slide 4 of 13/);
     await press(page, 'Escape');
     await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
     await byteExact(page);
@@ -565,9 +566,10 @@ describe('Present in place over the editor', () => {
 
   const VIEW = `(() => {
   const d = document.querySelector('dialog.beeson-edit-presenter');
-  const [at] = d.querySelector('.count').textContent.split('/').map(Number);
   const m = /Step (\\d+) of (\\d+)/.exec(d.textContent);
   const clone = d.querySelector('.shot.current .pic').shadowRoot.querySelector('.slides > section');
+  const heading = (s) => s.querySelector('h1, h2')?.textContent;
+  const at = [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(clone)) + 1;
   const opacity = [...clone.querySelectorAll('.fragment')].map((f) => (getComputedStyle(f).visibility === 'hidden' ? 0 : Number(getComputedStyle(f).opacity)));
   return { at, step: m ? Number(m[1]) : 0, n: m ? Number(m[2]) : 0, opacity };
 })()`;

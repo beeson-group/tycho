@@ -35,6 +35,7 @@ type Ctx = {
   placed: Element[];
   typeset: Promise<unknown>[];
   window: Window;
+  live: boolean;
 };
 
 const done = (ctx: Ctx, structural: boolean, caret: (() => void) | null): Done => {
@@ -274,6 +275,10 @@ function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
     motion ||= MOTION.includes(k);
   }
   if (motion && el.matches('.backdrop')) (window as unknown as Page).Beeson?.remount?.(el);
+  if (ctx.live && redrawn(el, from, to)) {
+    const widget = el.closest('.surface, .plot, .tikz, .backdrop') ?? el;
+    (window as unknown as Page).Beeson?.remountWidget?.(widget);
+  }
   const theme = b.attrs['data-keep-theme'] === undefined ? (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : b.attrs.theme;
   if (viewer && (theme ?? null) !== el.getAttribute('theme')) {
     if (theme === undefined) el.removeAttribute('theme');
@@ -287,7 +292,7 @@ function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
   return more;
 }
 
-type Page = { Beeson?: { mount?(root: Element): void; refreshChrome?(): void; remount?(el: Element): void } };
+type Page = { Beeson?: { mount?(root: Element): void; refreshChrome?(): void; remount?(el: Element): void; remountWidget?(el: Element): void } };
 const MOTION = ['data-duration', 'data-stagger', 'data-loop'];
 const CAMERA = ['data-azimuth', 'data-elevation', 'data-zoom', 'data-turn', 'data-zscale'];
 const DRAWN = '.surface, .plot';
@@ -334,16 +339,16 @@ export function refresh(app: App): void {
   app.deck()?.layout();
 }
 
-function makeCtx(app: App, text: string, window: Window): Ctx {
-  return { app, source: app.source!, pairing: app.pairing!, text, touched: new Set(), reordered: new Set(), gone: [], cuts: [], changed: [], hosts: [], placed: [], typeset: [], window };
+function makeCtx(app: App, text: string, window: Window, live: boolean): Ctx {
+  return { app, source: app.source!, pairing: app.pairing!, text, touched: new Set(), reordered: new Set(), gone: [], cuts: [], changed: [], hosts: [], placed: [], typeset: [], window, live };
 }
 
 export function partial(target?: string): never {
   throw Object.assign(new Error('the deck does not read as the text after an apply'), { target });
 }
 
-export function applyAt(app: App, text: string, w: Window, spot: Spot): Done | null {
-  const ctx = makeCtx(app, text, w);
+export function applyAt(app: App, text: string, w: Window, spot: Spot, live = false): Done | null {
+  const ctx = makeCtx(app, text, w, live);
   if (spot.kind === 'text') {
     const textEl = ctx.pairing.byLive.get(spot.live)!;
     const had = !!textEl.live.querySelector('cite');
@@ -366,7 +371,7 @@ export function applyAt(app: App, text: string, w: Window, spot: Spot): Done | n
   if (spot.kind === 'tag') {
     const from = spot.el.attrs;
     const t = startTag(ctx.source, spot.el, text);
-    if (t && (redrawn(spot.live, from, t.attrs) || backdropOf(from) !== backdropOf(t.attrs))) return null;
+    if (t && ((!live && redrawn(spot.live, from, t.attrs)) || backdropOf(from) !== backdropOf(t.attrs))) return null;
     if (!t || !retag(ctx.source, spot.el, text, t)) return within(ctx, spot.el, spot.live);
     if (setTag(ctx, spot.live, from, spot.el.attrs)) {
       restep(ctx, spot.live);
@@ -491,10 +496,10 @@ function change(ctx: Ctx, pl: Planner, a: SrcEl, b: SrcEl, node: Element | null)
   if (aText !== isTextElement(b)) return null;
   if (aText) {
     if (ctx.pairing.byLive.get(node)?.src !== a) return null;
-    if (redrawn(node, a.attrs, b.attrs)) pl.reload = true;
+    if (!ctx.live && redrawn(node, a.attrs, b.attrs)) pl.reload = true;
     return { kind: 'text', node, from: a, to: b };
   }
-  if (redrawn(node, a.attrs, b.attrs)) pl.reload = true;
+  if (!ctx.live && redrawn(node, a.attrs, b.attrs)) pl.reload = true;
   if (VOID.has(a.tag)) return { kind: 'inner', node, from: a, to: b, plan: null };
   const plan = reconcile(ctx, pl, a, b, node);
   return plan && { kind: 'inner', node, from: a, to: b, plan };

@@ -240,28 +240,39 @@ export function renderer(): Three.WebGLRenderer | null {
   return shared;
 }
 
+const drags = new WeakMap<HTMLElement, AbortController>();
+
+export function releaseDrag(el: HTMLElement): void {
+  drags.get(el)?.abort();
+  drags.delete(el);
+}
+
 export function dragToTurn(el: HTMLElement, turn: (dx: number, dy: number) => void, end: () => void): () => boolean {
+  releaseDrag(el);
+  const control = new AbortController();
+  drags.set(el, control);
+  const signal = control.signal;
   let drag: { x: number; y: number } | null = null;
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     drag = { x: ev.clientX, y: ev.clientY };
     try { el.setPointerCapture(ev.pointerId); } catch {}
     el.classList.add('dragging');
-  });
+  }, { signal });
   el.addEventListener('pointermove', (ev) => {
     if (!drag) return;
     const { x, y } = drag;
     drag = { x: ev.clientX, y: ev.clientY };
     turn(ev.clientX - x, ev.clientY - y);
-  });
+  }, { signal });
   const stop = () => {
     if (!drag) return;
     drag = null;
     el.classList.remove('dragging');
     end();
   };
-  el.addEventListener('pointerup', stop);
-  el.addEventListener('pointercancel', stop);
+  el.addEventListener('pointerup', stop, { signal });
+  el.addEventListener('pointercancel', stop, { signal });
   return () => drag !== null;
 }
 
@@ -1012,6 +1023,29 @@ export class Surface {
     this.raf = 0;
     this.settle();
   }
+
+  dispose(): void {
+    disposeScene(this.scene);
+    for (const t of this.textures.values()) t.dispose();
+    this.canvas.remove();
+  }
+}
+
+export function disposeScene(scene: Three.Object3D): void {
+  scene.traverse((o) => {
+    const { geometry, material } = o as Partial<Three.Mesh>;
+    geometry?.dispose();
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) m.dispose();
+  });
+}
+
+export function unmount(el: HTMLElement): void {
+  const known = CACHE.get(el);
+  if (!known) return;
+  known.stop();
+  known.dispose();
+  CACHE.delete(el);
+  releaseDrag(el);
 }
 
 export function mount(root: ParentNode): Surface[] {

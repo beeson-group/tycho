@@ -70,8 +70,8 @@ html.beeson-no-toolbar .beeson-edit-top { display: none; }
 .beeson-edit-top .tb .readout::after { content: ''; width: 5px; height: 5px; margin: -3px 0 0 5px; border: solid currentColor; border-width: 0 1.25px 1.25px 0; transform: rotate(45deg); opacity: 0.7; }
 .beeson-edit-top .tb:hover:not(:disabled) { background: var(--ed-hover); }
 .beeson-edit-top .tb:active:not(:disabled), .beeson-edit-top .tb[aria-pressed="true"] { background: var(--ed-pressed); }
-.beeson-edit-top .tb[aria-pressed="true"] .beeson-icon { color: var(--ed-select); }
-.beeson-edit-top .tb.on .beeson-icon { color: var(--ed-select); }
+.beeson-edit-top .tb[aria-pressed="true"] .beeson-icon { color: var(--ed-text); }
+.beeson-edit-top .tb.on .beeson-icon { color: var(--ed-text); }
 .beeson-edit-top .tb:disabled { color: var(--ed-faint); }
 .beeson-edit-top .tb:focus-visible, .beeson-edit-split .more:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-split { display: inline-flex; align-items: stretch; border-radius: 6px; }
@@ -111,7 +111,7 @@ html.beeson-no-toolbar .beeson-edit-top { display: none; }
 .beeson-edit-customize .foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--ed-line); }
 .beeson-edit-customize .foot button { font: inherit; padding: 3px 12px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); cursor: default; }
 .beeson-edit-customize .foot .show::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.25px 1.25px 0; transform: rotate(45deg); opacity: 0.7; vertical-align: middle; }
-.beeson-edit-customize .foot .done { margin-left: auto; min-width: 72px; border-color: transparent; background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-edit-customize .foot .done { margin-left: auto; min-width: 72px; border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
 .beeson-edit-customize .foot button:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-drag-ghost { position: fixed; z-index: 95; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 6px; background: var(--ed-panel); color: var(--ed-text); font: 11px/1.2 var(--ed-font); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); transform: translate(-50%, -50%); opacity: 0.92; }
 .beeson-edit-drag-ghost.remove { opacity: 0.45; }
@@ -354,7 +354,7 @@ export function install(app: App): void {
       const s = app.commands.state(c.id);
       el.disabled = !s.enabled && !customizing;
       const keys = commandKeys(c, app.platform);
-      el.title = c.note?.(app) ?? (keys ? `${s.label} (${keys})` : s.label);
+      el.title = keys ? `${s.label} (${keys})` : s.label;
       const on = variants.map((v) => app.commands.state(v.id).checked);
       if (on.some((x) => x !== null) && !customizing) el.setAttribute('aria-pressed', String(on.some((x) => x === true)));
       else el.removeAttribute('aria-pressed');

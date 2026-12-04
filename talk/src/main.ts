@@ -5,21 +5,22 @@ import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
 import { initCursor, togglePointer } from './cursor.ts';
 import { initFullscreen, toggleFullscreen } from './fullscreen.ts';
-import { mountPlots, type PlotView } from './plot.ts';
+import { mountPlots, unmountPlot, type PlotView } from './plot.ts';
 import { markViewers, stillViewers } from './print.ts';
 import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
 import { initOverview } from './overview.ts';
-import { mount as mountSurfaces, onRestore } from './surface.ts';
+import { mount as mountSurfaces, onRestore, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
-import { mount as mountBundles, type Bundle } from './bundle.ts';
+import { mount as mountBundles, unmount as unmountBundle, type Bundle } from './bundle.ts';
 import { fly } from './fly.ts';
 import { fileOf, fitView, register, trajectoriesFor, type View } from './trajectories.ts';
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
+import { counting, typedSlide } from './counting.ts';
 import { forDeck, get, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
@@ -50,11 +51,11 @@ function numberPages(slides: Set<Element>): void {
 }
 
 function markUncounted(scope: ParentNode): void {
-  let appendix = 0;
-  for (const slide of scope.querySelectorAll<HTMLElement>('.reveal .slides > section')) {
-    if (appendix && slide.dataset.visibility !== 'hidden') slide.dataset.appendix = String(appendix++);
-    if ((appendix || slide.matches('.title, .section, .closing')) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
-    if (!appendix && slide.classList.contains('closing')) appendix = 1;
+  const slides = [...scope.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+  const { appendix, uncounted } = counting(slides);
+  for (const slide of slides) {
+    if (appendix.has(slide)) slide.dataset.appendix = String(appendix.get(slide));
+    if (uncounted.has(slide) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
   }
 }
 
@@ -279,6 +280,41 @@ function remountBackdrop(el: HTMLElement): Backdrop {
   return o;
 }
 
+function remountWidget(el: HTMLElement): void {
+  if (el.matches('.backdrop')) {
+    remountBackdrop(el);
+    return;
+  }
+  if (el.matches('.surface')) {
+    const idx = surfaces.findIndex((s) => s.el === el);
+    if (idx >= 0) surfaces.splice(idx, 1);
+    unmountSurface(el);
+    unmountBundle(el);
+    mountWithin(el.parentElement ?? document.documentElement);
+    return;
+  }
+  if (el.matches('.plot')) {
+    const idx = plots.findIndex((p) => p.el === el);
+    if (idx >= 0) plots.splice(idx, 1);
+    unmountPlot(el);
+    mountWithin(el.parentElement ?? document.documentElement);
+    return;
+  }
+  if (el.matches('.tikz')) void mountFigures(el, get());
+}
+
+function unmountWithin(root: Element): void {
+  for (let i = backdrops.length - 1; i >= 0; i--) if (root.contains(backdrops[i].el)) backdrops.splice(i, 1)[0].destroy();
+  for (let i = surfaces.length - 1; i >= 0; i--) {
+    const el = surfaces[i].el;
+    if (!root.contains(el)) continue;
+    surfaces.splice(i, 1);
+    unmountSurface(el);
+    unmountBundle(el);
+  }
+  for (let i = plots.length - 1; i >= 0; i--) if (root.contains(plots[i].el)) unmountPlot(plots.splice(i, 1)[0].el);
+}
+
 function preview(el: HTMLElement): Backdrop {
   const o = drawBackdrop(el);
   o.complete();
@@ -361,12 +397,17 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   else if (!EDITING) deck.addKeyBinding({ keyCode: 69, key: 'E', description: 'Edit the deck' }, (ev) => { if (forDeck(ev)) (RECEIVER ? toEditor('edit') : edit()); });
   if (PLAYED) document.addEventListener('keydown', (ev) => { if (ev.keyCode === 83 && forDeck(ev)) toEditor('speaker'); }, true);
   let typed = '';
-  if (PLAYED && !RECEIVER) {
+  if ((PLAYED && !RECEIVER) || TAB) {
     document.addEventListener('keydown', (ev) => { if (!/^[0-9]$/.test(ev.key) && ev.key !== 'Enter') typed = ''; }, true);
     for (let d = 0; d < 10; d++) for (const keyCode of [48 + d, 96 + d]) deck.addKeyBinding(keyCode, (ev) => { if (forDeck(ev)) typed = (typed + d).slice(-4); });
     deck.addKeyBinding(13, (ev) => {
       if (deck.isOverview()) deck.toggleOverview(false);
-      else if (forDeck(ev)) (typed ? deck.slide(Number(typed) - 1, 0, -1) : deck.next());
+      else if (forDeck(ev) && !typed) deck.next();
+      else if (forDeck(ev)) {
+        const shown = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+        const slide = typedSlide(shown, shown.filter((s) => s.dataset.visibility !== 'uncounted'), Number(typed));
+        if (slide) deck.slide(shown.indexOf(slide), 0, -1);
+      }
       typed = '';
     });
     deck.addKeyBinding(8, (ev) => { if (forDeck(ev)) deck.prev(); });
@@ -446,6 +487,7 @@ function syncViewers(theme: string): void {
 }
 
 initTheme();
+if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
 if (EDITING) {
   const script = document.createElement('script');
@@ -472,6 +514,8 @@ const Beeson = {
   drawing: registerDrawing,
   mount: mountWithin,
   remount: remountBackdrop,
+  remountWidget,
+  unmount: unmountWithin,
   preview,
   fitWindow,
   typesetLabel,

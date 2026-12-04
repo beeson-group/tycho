@@ -23,6 +23,8 @@ export function injectStyle(id: string, css: string): HTMLStyleElement {
   return style;
 }
 
+export const PHONE = '(max-width: 599.98px)';
+export const phone = (): boolean => matchMedia(PHONE).matches;
 export const touchOnly = (): boolean => matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 
 export function stored(key: string): string | null {

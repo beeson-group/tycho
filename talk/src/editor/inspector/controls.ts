@@ -78,8 +78,8 @@ const CSS = `
 .beeson-edit-inspector .ed-seg button { position: relative; flex: 1; min-width: 0; height: 24px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 4px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
 .beeson-edit-inspector .ed-seg button + button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 1px; background: var(--ed-edge); }
 .beeson-edit-inspector .ed-seg button[aria-pressed="true"]::before, .beeson-edit-inspector .ed-seg button[aria-pressed="true"] + button::before { background: transparent; }
-.beeson-edit-inspector .ed-seg button[aria-pressed="true"] { background: var(--ed-select); color: var(--ed-on-select); }
-.beeson-edit-inspector .ed-seg button[aria-pressed="mixed"] { background: color-mix(in srgb, var(--ed-select) 30%, transparent); }
+.beeson-edit-inspector .ed-seg button[aria-pressed="true"] { background: var(--ed-highlight); color: var(--ed-text); }
+.beeson-edit-inspector .ed-seg button[aria-pressed="mixed"] { background: color-mix(in srgb, var(--ed-highlight) 50%, transparent); }
 .beeson-edit-inspector .ed-seg button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-seg button:not(:disabled):active { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-seg button:disabled { color: var(--ed-faint); }

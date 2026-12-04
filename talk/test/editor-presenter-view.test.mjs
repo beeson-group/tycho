@@ -182,6 +182,85 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
+  for (const platform of PLATFORMS) {
+    test(`d in Presenter View flips the mode of the editor, of its previews, and of the show in its tab (${platform})`, async (t) => {
+      const page = await browser.newPage({ width: 1600, height: 1000 });
+      t.after(() => page.close().catch(() => {}));
+      const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
+      await page.goto(url);
+      await page.evaluate('localStorage.clear()');
+      await page.goto(url);
+      await page.waitFor(deckSettled);
+      await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+      page.source = readFileSync('test-deck.html', 'utf8');
+      assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`)).problems, []);
+      await page.evaluate(`(() => { const real = window.open; window.__shows = []; window.open = function (...a) { const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)}) && !!${TAB}?.Reveal?.isReady()`, 20000);
+      const modes = `(() => ({
+        show: ${TAB}.Beeson.theme.get(),
+        editor: Beeson.theme.get(),
+        previews: [...document.querySelectorAll('dialog.beeson-edit-presenter .pic')].map((pic) => pic.shadowRoot?.querySelector('.beeson-thumb')?.dataset.theme),
+      }))()`;
+      assert.deepEqual(await page.evaluate(modes), { show: 'dark', editor: 'dark', previews: ['dark', 'dark'] });
+      await press(page, 'd');
+      await page.waitFor(`${TAB}.Beeson.theme.get() === 'light' && Beeson.theme.get() === 'light'`, 10000).catch(() => {});
+      assert.deepEqual(await page.evaluate(modes), { show: 'light', editor: 'light', previews: ['light', 'light'] }, 'd in Presenter View does not flip the mode');
+      assert.ok(await page.evaluate(`!!document.querySelector(${js(DISPLAY)})`), 'd ends Presenter View');
+      await press(page, 'd');
+      await page.waitFor(`${TAB}.Beeson.theme.get() === 'dark' && Beeson.theme.get() === 'dark'`, 10000).catch(() => {});
+      assert.deepEqual(await page.evaluate(modes), { show: 'dark', editor: 'dark', previews: ['dark', 'dark'] }, 'a second d does not flip the mode back');
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
+      assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, false);
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
+  for (const platform of PLATFORMS) {
+    test(`Presenter View says that the browser blocked the show tab, and Return on Open Show opens it at the slide shown (${platform})`, async (t) => {
+      const page = await load(t, platform, 1);
+      await page.evaluate(`(() => { const real = window.open; window.__blocked = 1; window.open = function (...a) { if (window.__blocked-- > 0) return null; const w = real.apply(window, a); window.__shows.push(w); return w; }; return true; })()`);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+      const said = `(() => { const b = document.querySelector('${DISPLAY} .blocked'); return { audience: document.querySelector('${DISPLAY} .audience').textContent, text: b.getClientRects().length ? b.textContent : '', button: !!b.querySelector('button.open-show')?.getClientRects().length }; })()`;
+      await page.waitFor(`${said}.button`, 5000).catch(() => {});
+      const blocked = await page.evaluate(said);
+      assert.match(blocked.text, /blocked/, 'Presenter View does not say that the show tab is blocked');
+      assert.match(blocked.text, /pop-ups/, 'Presenter View does not say how to open the show');
+      assert.equal(blocked.button, true, 'Presenter View has no button to open the show');
+      await press(page, 'ArrowRight');
+      await page.evaluate(`document.querySelector('${DISPLAY} button.open-show').focus()`);
+      await press(page, 'Enter');
+      await page.waitFor(`!!${TAB}?.Reveal?.isReady()`, 20000);
+      await page.waitFor(`${TAB}.Reveal.getIndices().h === 2`, 5000);
+      await page.waitFor(`${said}.audience === 'The show is open in a separate tab' && !${said}.text`, 5000);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
+      assert.equal(await page.evaluate(tabClosed), true, 'Esc leaves the show tab open');
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
+  for (const platform of PLATFORMS) {
+    test(`a slide number typed in the show tab of Presenter View goes to its slide, numbered without the title and section slides (#332) (${platform})`, async (t) => {
+      const page = await load(t, platform, 0);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+      await page.waitFor(`!!${TAB}?.Reveal?.isReady() && document.querySelector('${DISPLAY} .audience').textContent === 'The show is open in a separate tab'`, 20000);
+      const key = (k, code) => page.evaluate(`(() => { const w = ${TAB}; w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: ${js(k)}, keyCode: ${code}, bubbles: true, cancelable: true })); return true; })()`);
+      await key('5', 53);
+      await key('Enter', 13);
+      await page.waitFor(`${TAB}.Reveal.getIndices().h === 7`, 5000);
+      await page.waitFor(`/Slide 5 of 9/.test(document.querySelector('${DISPLAY} .shot.current').previousElementSibling.textContent)`, 5000);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
   const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
   const showReady = `(() => { try { const w = ${SHOW}; return !!w?.Reveal?.isReady() && (!w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false)); } catch { return false; } })()`;
   const at = (page) => page.evaluate(`(() => { const i = ${SHOW}.Reveal.getIndices(); return [i.h, i.f ?? -1]; })()`);
@@ -222,18 +301,18 @@ describe('the keys of PowerPoint in the show', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`in the show played by Present, a slide number typed before Return goes to its slide (${platform})`, async (t) => {
+    test(`in the show played by Present, a slide number typed before Return goes to its slide, numbered without the title and section slides (${platform})`, async (t) => {
       const page = await present(t, platform, 0);
       assert.deepEqual(await at(page), [0, -1]);
       await press(page, '5');
       await press(page, 'Enter');
       await sleep(300);
-      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 4, '5 and Return do not go to slide 5');
-      await press(page, '1');
+      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 7, '5 and Return do not go to slide 5, which skips the title and section slides');
       await press(page, '0');
+      await press(page, '7');
       await press(page, 'Enter');
       await sleep(300);
-      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 9, '10 and Return do not go to slide 10');
+      assert.equal(await page.evaluate(`${SHOW}.Reveal.getIndices().h`), 9, '07 and Return do not go to slide 7');
       await press(page, '2');
       await press(page, 'ArrowLeft');
       await press(page, 'Enter');

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { commentsOf, docstrings, hashComments, markupComments, scriptComments, styleComments, texComments } from './helpers/comments.mjs';
 
 const root = join(import.meta.dirname, '..');
-const BUNDLES = /^theme\/(?:beeson|editor|editor-tex|editor-pdf|editor-session|session|session-history)\.js$|^theme\/edit\.mjs$/;
+const BUNDLES = /^theme\/(?:beeson|live-show|editor|editor-tex|editor-pdf|editor-session|session|session-history)\.js$|^theme\/edit\.mjs$/;
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
   .split('\0')
@@ -28,8 +28,8 @@ test('the files of the repository do not have comments, and a bundle has only it
 
 test('each bundle opens with its legal banner', () => {
   const bundles = tracked.filter((f) => BUNDLES.test(f));
-  assert.equal(bundles.length, 8);
-  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ MIT license\./, file);
+  assert.equal(bundles.length, 9);
+  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho-talk\./, file);
 });
 
 test('a comment is found in a script, but not in its strings, regular expressions, or template literals', () => {

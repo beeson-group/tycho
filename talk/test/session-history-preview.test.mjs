@@ -339,10 +339,11 @@ const AUTHORS = `(() => {
   return [...document.querySelectorAll('${BAR} .who > *')].every((a) => a.getBoundingClientRect().right <= info.right + 0.5 && a.scrollWidth <= a.clientWidth + 0.5);
 })()`;
 
-const PLACED = `(() => {
+const SPANS = `(() => {
   const preview = document.querySelector('.beeson-session-preview');
-  return preview.classList.contains('two') && Math.round(preview.getBoundingClientRect().width) === Math.round(document.querySelector('.beeson-edit-canvas').getBoundingClientRect().width);
+  return Math.round(preview.getBoundingClientRect().width) === Math.round(document.querySelector('.beeson-edit-canvas').getBoundingClientRect().width);
 })()`;
+const PLACED = `document.querySelector('.beeson-session-preview').classList.contains('two') && ${SPANS}`;
 
 test('on a phone of 390, 360, and 320 px and in a window of 1000 px, the bar of the preview of a version by four people or by a change from outside shows the date, every author, and the start of the second slide button in two rows', { timeout: 400_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -384,7 +385,7 @@ test('on a phone of 390, 360, and 320 px and in a window of 1000 px, the bar of 
     await eve.waitFor(`document.querySelectorAll('${BAR} button.slide').length === ${v.slides} && document.querySelectorAll('${BAR} .who > *').length === ${v.authors} && ${FRAME}?.contentDocument?.querySelectorAll('[data-beeson-changed]').length > 0`, 20_000);
     for (const [width, height, mobile] of [[390, 844, true], [360, 780, true], [320, 640, true], [1000, 800, false]]) {
       await eve.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
-      await eve.waitFor(`innerWidth === ${width} && ${PLACED}`, 3000);
+      await eve.waitFor(`innerWidth === ${width} && ${mobile ? PLACED : SPANS}`, 3000);
       const m = { ...(await eve.evaluate(VIEW)), rows: (await eve.evaluate(MEASURE)).rows, authors: await eve.evaluate(AUTHORS) };
       t.diagnostic(`${v.authors} authors, ${v.slides} slides at ${width} px: ${JSON.stringify(m)}`);
       if (!(m.date >= 72 && m.who && m.authors && m.second >= 16 && m.rows <= 2)) wrong.push(`${v.authors} authors, ${v.slides} slides at ${width} px: ${JSON.stringify(m)}`);

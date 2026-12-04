@@ -24,6 +24,7 @@ const DONE = `Unzip ${ZIP} first, unless your browser has already unzipped it. T
 const MOVED = `Move ${ZIP} to a computer and unzip it there. Then open index.html in the unzipped folder with a double click.`;
 const FAILED = 'The talk folder could not be downloaded. Try again.';
 const LEFT_OUT = ['.env', 'node_modules/x/a.js', 'check/a.png', 'slides.pdf', 'slides.pptx'];
+const OMITTED = ['theme/live-show.js'];
 
 function deck() {
   const text = readFileSync('test-deck.html', 'utf8');
@@ -222,9 +223,9 @@ const H2 = (heading) => `[...document.querySelectorAll('.reveal .slides > sectio
 function assertZip(zip, folder, text) {
   const all = entries(zip);
   const names = all.map((e) => e.name).sort();
-  const expected = [...files(folder).filter((f) => f !== 'index.html' && !LEFT_OUT.includes(f)), 'index.html', 'data/broucke.json.js'].map((f) => `${NAME}/${f}`).sort();
+  const expected = [...files(folder).filter((f) => f !== 'index.html' && !LEFT_OUT.includes(f) && !OMITTED.includes(f)), 'index.html', 'data/broucke.json.js'].map((f) => `${NAME}/${f}`).sort();
   assert.deepEqual(names, expected);
-  for (const path of LEFT_OUT) assert.ok(!names.includes(`${NAME}/${path}`), `${path} is left out`);
+  for (const path of [...LEFT_OUT, ...OMITTED]) assert.ok(!names.includes(`${NAME}/${path}`), `${path} is left out`);
   const byName = new Map(all.map((e) => [e.name, e.bytes]));
   const json = readFileSync(join(folder, 'data/broucke.json'), 'utf8');
   assert.equal(byName.get(`${NAME}/data/broucke.json.js`).toString('utf8'), `${WRAP}${json});\n`);
@@ -518,7 +519,7 @@ test('a guest whose talk folder is over the limit of a download is told its size
   await choose(guest, PATH);
   await guest.waitFor(`window.__said.at(-1)?.buttons?.join() === 'Close'`);
   const index = Buffer.byteLength(server.read()) + '.js'.length;
-  const bytes = files(server.folder).filter((f) => f !== 'index.html' && !LEFT_OUT.includes(f)).reduce((n, f) => n + statSync(join(server.folder, f)).size, index);
+  const bytes = files(server.folder).filter((f) => f !== 'index.html' && !LEFT_OUT.includes(f) && !OMITTED.includes(f)).reduce((n, f) => n + statSync(join(server.folder, f)).size, index);
   const size = (Math.ceil((bytes / MB) * 10) / 10).toFixed(1);
   assert.deepEqual((await guest.evaluate('window.__said')).at(-1), { text: `The talk folder is ${size} MB, over the limit of 1 MB for a download.`, buttons: ['Close'] });
   assert.deepEqual(await guest.evaluate('window.__zip.map((r) => r.method)'), ['POST']);

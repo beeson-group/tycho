@@ -1,6 +1,6 @@
 # AGENTS.md of the template source
 
-The rules below are for changes to the template in beeson-group/slides: the theme, the editor, the exports, the tests, and the documentation. They add to the root `AGENTS.md`, whose sections from "Changes to the template" on are for the same changes. None of them applies when you write a talk.
+The rules below are for changes to the template in beeson-group/tycho-talk: the theme, the editor, the exports, the tests, and the documentation. They add to the root `AGENTS.md`, whose sections from "Changes to the template" on are for the same changes. None of them applies when you write a talk.
 
 ## Documentation
 
@@ -47,6 +47,7 @@ The rules below are for changes to the template in beeson-group/slides: the them
 - The moving point of a strip bundle in `src/bundle.ts` was written for the bifurcation-tracking talk of the group and ported from the normal-forms talk, not from DyLAN code.
 - Load the file of a built-in backdrop of `theme/backdrops/` only in a deck that draws it. `theme/beeson.js` is loaded by every deck, hence keep the data of a backdrop out of it.
 - `realpathSync` of Node keeps the short names of Windows, e.g. `RUNNER~1`. `realpathSync.native` and `realpath` of `fs/promises` resolve them.
+- On macOS, the edit command and the web app open the files of a project and of its session with `O_NOFOLLOW_ANY`, which refuses a link in any folder of the path, e.g. `/var` or `/tmp`. Pass them a folder resolved with `realpathSync.native`, as `openProject` does with its root.
 - On Windows, another program may hold `index.html` open for a moment. A rename over it is therefore tried again.
 - `node:zlib` has `crc32` only since Node 20.15. The CRC-32 of a zip entry is read from the trailer of gzip.
 
@@ -111,7 +112,7 @@ On a laptop, the whole suite of `npm test` takes over an hour, with every core b
 - Before you hand work over, run `npm run build`, `npm run typecheck`, the test files of your change, and `npm run check`. Hand work over only when all of them pass.
 - Run `node --test test/perf.test.mjs` yourself after you change how backdrops are drawn. This test is skipped on CI.
 - Keep `test/helpers/blocking-stdout.mjs` in the options of `npm test`. With `--test-force-exit`, a test file ends with `process.exit()`, and the reports still queued to a pipe would be dropped.
-- In the workflow `check`, `npm test` is run only in beeson-group/slides. In a talk, only the checks of the deck are run.
+- In the workflow `check`, `npm test` is run only in beeson-group/tycho-talk. In a talk, only the checks of the deck are run.
 - A PR is checked on Ubuntu only: the tests, the deck in Chrome and in Firefox, and the figures. Windows, macOS, and Safari are checked on `main` after each merge.
 - `npm test` is not run on macOS, since WebGL is drawn there by SwiftShader, too slowly for the timings of the tests.
 - Before the merge of a change that is specific to Windows, macOS, or Safari, start a round on every system with `gh workflow run check --ref <branch>`. Watch this round as well.

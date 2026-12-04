@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,7 @@ const BO = 'BoBoBoBoBoBoBoBoBoBoBo';
 
 const opened = new Map();
 function sessionDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'slides comments-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides comments-')));
   opened.set(dir, []);
   t.after(() => {
     for (const comments of opened.get(dir)) comments.stopSync();

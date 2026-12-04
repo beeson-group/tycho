@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import type { Command, Context } from '../commands.ts';
 import { ask, type DialogOptions } from '../ui/dialog.ts';
-import { injectStyle, make, store, stored } from '../ui/dom.ts';
+import { injectStyle, make, phone, PHONE, store, stored } from '../ui/dom.ts';
 import { fillFormat as fillPanes } from '../inspector/inspector.ts';
 import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from '../ui/menu.ts';
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
@@ -22,13 +22,13 @@ const INSPECTOR_KEY = 'beeson-inspector';
 const INSPECTOR_W = 288;
 const SOLO_BELOW = 2 * (NAV_MIN + INSPECTOR_W);
 
-const TOKENS_LIGHT = `--ed-bg: #ececec; --ed-panel: #f6f6f6; --ed-text: #1d1d1f; --ed-muted: #636368; --ed-faint: #a9a9ae; --ed-line: #d4d4d6; --ed-canvas: #e1e1e3; --ed-select: #8a2be2; --ed-on-select: #fff; --ed-guide: #e0651f; --ed-error: #d70015; --ed-menu: rgba(248, 248, 248, 0.94); --ed-menu-line: rgba(0, 0, 0, 0.14); --ed-control: #fff; --ed-control-line: #c6c6ca; --ed-segment: #fff; --ed-focus: #8a2be2; --ed-hover: rgba(0, 0, 0, 0.06); --ed-pressed: rgba(0, 0, 0, 0.11); --ed-edge: rgba(0, 0, 0, 0.16); color-scheme: light;`;
-const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #9d47d8; --ed-on-select: #fff; --ed-guide: #f08050; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
+const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --ed-muted: #636368; --ed-faint: #a9a9ae; --ed-line: #e2e2e4; --ed-canvas: #ededef; --ed-select: #8a2be2; --ed-on-select: #fff; --ed-highlight: #e2e2e5; --ed-ink: #1d1d1f; --ed-on-ink: #fff; --ed-guide: #e0651f; --ed-error: #d70015; --ed-menu: rgba(255, 255, 255, 0.97); --ed-menu-line: rgba(0, 0, 0, 0.14); --ed-control: #fff; --ed-control-line: #c6c6ca; --ed-segment: #fff; --ed-focus: #8a2be2; --ed-hover: rgba(0, 0, 0, 0.06); --ed-pressed: rgba(0, 0, 0, 0.11); --ed-edge: rgba(0, 0, 0, 0.16); color-scheme: light;`;
+const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #9d47d8; --ed-on-select: #fff; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #f08050; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: #c94fe6; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
 const CSS = `
-html.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-notes-row: 0px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+html.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
 @media (prefers-color-scheme: dark) { html.beeson-editor { ${TOKENS_DARK} } }
 html.beeson-editor.beeson-nav { --ed-nav-col: clamp(${NAV_MIN}px, calc(50vw - var(--ed-insp-col)), var(--ed-nav-w, ${NAV_DEFAULT}px)); }
 html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: ${INSPECTOR_W}px; }
@@ -52,6 +52,12 @@ html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) body > .b
   html.beeson-editor.beeson-nav { --ed-nav-col: ${NAV_MIN}px; }
   html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-nav-col: 0px; }
   html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
+}
+@media ${PHONE} {
+  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: 0px; }
+  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments):not(.beeson-history) { --ed-insp-row: 45%; }
+  html.beeson-editor body.reveal-viewport { grid-template-rows: auto minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) 28px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
+  html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
 .beeson-edit-inspector .tabs button[hidden] { display: none; }
@@ -210,7 +216,7 @@ export function install(app: App): void {
       reopen = yielded;
       yielded = null;
     }
-    if (started) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
+    if (started && !app.readOnly && !phone() && (was !== tab || reopen)) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
     if (reopen) void app.commands.run(reopen).catch(fail);
   }
   const fail = (e: unknown) => app.fail(e);
@@ -296,13 +302,22 @@ export function install(app: App): void {
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown) setFormat(true);
     started = true;
+    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown && !phone()) setFormat(true);
     syncInspector();
   }
 
   document.body.append(header, inspector, edge);
   app.listen('resize', () => app.stage.live || syncInspector());
+  app.listen('report', () => {
+    ids.forEach((id, i) => {
+      const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
+      buttons[i].disabled = !!s && !s.enabled;
+      buttons[i].title = s?.why ?? '';
+    });
+    if (format && formatTab.disabled) setFormat(false);
+    if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
+  });
   app.listen('slide', () => format && fillFormat());
   app.onRefresh(['selection', 'content', 'structure'], () => format && fillFormat());
   new MutationObserver(() => format && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });

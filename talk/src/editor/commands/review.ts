@@ -36,7 +36,7 @@ export function install(app: App): void {
     run: async (a) => {
       const from = a.current();
       const shown = await presentAt(a, false, true);
-      if (shown) void presenter.open('present', from, shown.win);
+      if (shown) void presenter.open('present', from, shown.win, false, async () => (await presentAt(a, false, true))?.win ?? null);
     },
   });
   c.define({

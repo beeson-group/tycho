@@ -234,7 +234,7 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter.rehearse .rec { display: inline-block; }
 .beeson-edit-presenter .elapsed { min-width: 104px; text-align: center; font: 300 26px/1 var(--ed-font); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .beeson-edit-presenter.paused .elapsed { color: var(--ed-muted); }
-.beeson-edit-presenter .clock { font: 300 20px/1 var(--ed-font); font-variant-numeric: tabular-nums; color: var(--ed-muted); }
+.beeson-edit-presenter .clock { font: 300 20px/1 var(--ed-font); font-variant-numeric: tabular-nums; color: var(--ed-muted); white-space: nowrap; }
 .beeson-edit-presenter .stage { grid-row: 2; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 24px; min-height: 0; padding: 18px 24px; }
 .beeson-edit-presenter .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .beeson-edit-presenter .label { display: flex; justify-content: space-between; gap: 8px; color: var(--ed-muted); font-size: 12px; white-space: nowrap; }
@@ -265,6 +265,7 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .beeson-edit-presenter .dialog .buttons button:not(.primary) { background: var(--ed-pressed); }
 @media (max-width: 900px) { .beeson-edit-presenter .hint { display: none; } .beeson-edit-presenter .stage { grid-template-columns: 1fr; overflow: auto; } }
+@media (max-width: 600px) { dialog.beeson-edit-presenter[open]:not(.free) { grid-template-rows: auto minmax(0, 1fr) 44px; } .beeson-edit-presenter:not(.free) .bar.top { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 14px; } .beeson-edit-presenter:not(.free) .bar.top > .timer { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .beeson-edit-presenter:not(.free) .blocked { top: 88px; } }
 `;
 
 export type Mode = 'present' | 'rehearse';

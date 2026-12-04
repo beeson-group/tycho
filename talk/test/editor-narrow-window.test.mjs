@@ -1099,6 +1099,34 @@ describe('Slide Only twice, and the last small texts', () => {
     });
   }
 
+  const TOP_BAR = `(() => {
+    const bar = document.querySelector('dialog.beeson-edit-presenter .bar.top');
+    bar.querySelector('.clock').textContent = '12:59 PM';
+    const box = (el) => { const r = el.getBoundingClientRect(); return { name: el.className || el.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
+    const parts = [...bar.querySelectorAll('button, .title, .elapsed, .clock')].filter((el) => el.getClientRects().length).map(box);
+    const meets = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    const title = bar.querySelector('.title');
+    return {
+      overlaps: parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => meets(a, b)).map((b) => a.name + ' on ' + b.name)),
+      outside: parts.filter((p) => p.left < -0.5 || p.right > innerWidth + 0.5 || p.top < box(bar).top - 0.5 || p.bottom > box(bar).bottom + 0.5).map((p) => p.name),
+      clockLines: Math.round(box(bar.querySelector('.clock')).height / parseFloat(getComputedStyle(bar.querySelector('.clock')).fontSize)),
+      titleCut: title.scrollWidth > title.clientWidth + 1,
+    };
+  })()`;
+
+  for (const platform of PLATFORMS) {
+    for (const width of [390, 360]) {
+      test(`on a phone ${width} px wide, the top bar of Presenter View holds the clock on one line, beside Reset and the title, without cutting them (${platform})`, async (t) => {
+        const page = await load(t, platform, 'dark', { width, height: 844 });
+        await exec(page, 'play.rehearse');
+        await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+        await frames(page);
+        assert.deepEqual(await page.evaluate(TOP_BAR), { overlaps: [], outside: [], clockLines: 1, titleCut: false });
+        assert.deepEqual(page.errors, []);
+      });
+    }
+  }
+
   async function resize(page, width, height) {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await sleep(150);

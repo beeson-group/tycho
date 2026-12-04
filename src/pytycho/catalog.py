@@ -69,10 +69,13 @@ def _is_url(catalog: str) -> bool:
 
 
 def _fetch(catalog: str, path: str) -> bytes:
-    if _is_url(catalog):
-        with urllib.request.urlopen(catalog.rstrip("/") + "/" + path, timeout=_TIMEOUT) as response:
-            return response.read()
-    return (Path(catalog) / path).read_bytes()
+    try:
+        if _is_url(catalog):
+            with urllib.request.urlopen(catalog.rstrip("/") + "/" + path, timeout=_TIMEOUT) as response:
+                return response.read()
+        return (Path(catalog) / path).read_bytes()
+    except OSError as error:
+        raise OSError(f"catalog-fetch: {path} of {catalog} could not be fetched: {error}") from error
 
 
 def _checked(data: bytes, sha256: str, what: str) -> bytes:
@@ -91,7 +94,12 @@ def _releases(catalog: str) -> list[dict[str, Any]]:
 @functools.lru_cache(maxsize=16)
 def _manifest(catalog: str, release: str, sha256: str) -> dict[str, Any]:
     path = f"{release}/manifest.json"
-    return json.loads(_checked(_fetch(catalog, path), sha256, path))
+    manifest = json.loads(_checked(_fetch(catalog, path), sha256, path))
+    systems = {s["name"] for s in manifest["systems"]}
+    for branch in manifest["branches"]:
+        if _split_path(branch["path"])[0] not in systems:
+            raise ValueError(f"catalog-file: {path} has the branch {branch['path']}, whose system is not among its systems")
+    return manifest
 
 
 @functools.lru_cache(maxsize=32)
@@ -150,10 +158,7 @@ def _locate(catalog: str, manifest: Mapping[str, Any], ident: str, path: str | N
     )
     if stored is not None:
         return _object(catalog, ident)
-    try:
-        data = _fetch(catalog, f"{manifest['release']}/locator/{ident[:2]}.bin")
-    except FileNotFoundError:
-        return None
+    data = _fetch(catalog, f"{manifest['release']}/locator/{ident[:2]}.bin")
     entries = np.frombuffer(data, np.uint8).reshape(-1, ENTRY).astype(np.uint32)
     keys = entries[:, 0] << 24 | entries[:, 1] << 16 | entries[:, 2] << 8 | entries[:, 3]
     key = _locator_key(ident)
@@ -179,7 +184,8 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
     A periodic orbit is found through the locator of the release, and its identifier is checked. When a release is given neither
     in the address nor in ``release``, an identifier is looked for from the latest release to the oldest, and a name is taken
     from the latest release. ``catalog`` is the URL or the local folder of the root of the catalog. Raises :class:`LookupError`
-    when the object is not in the catalog, and :class:`ValueError` when a file differs from the SHA-256 with which it is pinned.
+    when the object is not in the catalog, :class:`OSError` when a file cannot be fetched, and :class:`ValueError` when a file
+    differs from the SHA-256 with which it is pinned.
     """
     root = _catalog(catalog)
     text = address.rpartition("#")[2]
@@ -240,8 +246,8 @@ def query(
     each branch.
 
     Without ``release``, the latest release is read. ``catalog`` is the URL or the local folder of the root of the catalog. Raises
-    :class:`LookupError` when the release does not have a branch of this family, and :class:`ValueError` when a file differs from
-    the SHA-256 with which it is pinned.
+    :class:`LookupError` when the release does not have a branch of this family, :class:`OSError` when a file cannot be fetched,
+    and :class:`ValueError` when a file differs from the SHA-256 with which it is pinned.
     """
     root = _catalog(catalog)
     manifest = _release(root, release)

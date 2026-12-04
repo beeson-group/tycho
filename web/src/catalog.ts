@@ -162,6 +162,8 @@ function manifest(root: string, release: Release): Promise<Manifest> {
     if (parsed?.format !== 'tycho-catalog' || parsed.version !== '1.0' || parsed.release !== release.release) {
       fail('catalog-file', `${url} is not the manifest of release ${release.release} of the format "tycho-catalog", version "1.0"`);
     }
+    const orphan = parsed.branches.find((b) => !parsed.systems.some((s) => s.name === b.path.split('/')[0]));
+    if (orphan) fail('catalog-file', `${url} has the branch ${orphan.path}, whose system is not among its systems`);
     return parsed;
   });
 }

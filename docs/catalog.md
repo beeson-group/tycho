@@ -217,7 +217,7 @@ Without a release, the releases are tried from the latest to the oldest, and the
 A name is resolved to the family object of the branch, or to the system object, in the manifest of its release, or of the latest release without one.
 
 - `catalog-fetch`. A file is refused when it cannot be fetched, e.g. when the server answers with an HTTP status other than 200.
-- `catalog-file`. A file is refused when it is not of the format that this page gives it, e.g. when `releases.json` is not a nonempty list of releases or a blob lacks a column.
+- `catalog-file`. A file is refused when it is not of the format that this page gives it, e.g. when `releases.json` is not a nonempty list of releases, a blob lacks a column, or the manifest has a branch whose system is not among its systems.
 - `catalog-hash`. A file is refused when its SHA-256 differs from the SHA-256 with which it is pinned, or when an object file does not hold one object with the identifier of its name.
 - `catalog-release`. A release is refused when `releases.json` does not list it.
 - `catalog-identifier`. An identifier is refused when it is neither a system, nor a family, nor a member of the release, or of any release when no release is given.
@@ -251,7 +251,7 @@ In pytycho, `catalog` may also be a local folder, e.g. a downloaded release, and
 | | `members(path)` | The members of one branch as columns, i.e. typed arrays |
 
 In the runtime, each function returns a promise, and every error is a `TychoError` whose `rule` is the name of the broken rule.
-In pytycho, an object that is not found raises a `LookupError`, and any other broken rule a `ValueError`, each with a message that begins with the name of the rule.
+In pytycho, an object that is not found raises a `LookupError`, a file that cannot be fetched an `OSError`, and any other broken rule a `ValueError`, each with a message that begins with the name of the rule.
 The runtime fetches each file at most once per page and keeps it in memory, and the fetches that do not depend on each other are made at once.
 
 `members` is meant for the tools of the site that draw a whole family, since it does not build one object per member.

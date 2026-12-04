@@ -167,6 +167,24 @@
       "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":\"=4008395ae6315e9e\",\"state\":[\"=3fe31833611c03b1\",\"=3b06e2df50220000\",\"=3fe9366d3895b940\",\"=bd80e4e1c0b16ae0\",\"=3fd95c47eeb94af0\",\"=3d8735c3a4d2dfe6\"]}}",
       "sha256": "50c4f36b40eb4884cab47ecb1693d49be84d38f6cbfce8eb23a6d5dd3f66aea5",
       "identifier": "a32f6tt0xd489jnmfv5hd4ymkfm4te7p"
+    },
+    {
+      "name": "the system of the Earth-Moon mass ratio without its bodies",
+      "object": {
+        "kind": "system",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404
+        },
+        "system": {
+          "length_km": 389703.264829278,
+          "time_s": 382981.289129055
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"system\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\"}}",
+      "sha256": "224cd267ed6ce97984ea52f609e3639a7cb3f29973fe6bdddaa7ec85e3cfaf2e",
+      "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms"
     }
   ],
   "arrays": [
@@ -437,8 +455,13 @@
       "rule": "object-array"
     },
     {
-      "name": "a system without the number of its secondary",
+      "name": "a system with the NAIF ID code of its primary only",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a system with the NAIF ID code of its secondary only",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"secondary\":301}}]}",
       "rule": "object-recipe"
     },
     {
@@ -454,6 +477,11 @@
     {
       "name": "a NAIF ID code of the block system that disagrees with the recipe",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"system\":{\"primary_naif\":399,\"secondary_naif\":302}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a NAIF ID code of the block system of a system whose recipe lacks the codes",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"system\":{\"primary_naif\":399}}]}",
       "rule": "object-envelope"
     }
   ],

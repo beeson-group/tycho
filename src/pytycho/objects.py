@@ -166,12 +166,13 @@ def _check_reference(ref: Any, where: str) -> None:
 
 
 def _naif_codes_of_the_bodies(recipe: Mapping[str, Any]) -> dict[str, int]:
-    for body in _BODIES:
-        if body not in recipe:
-            _fail("object-recipe", f"the recipe of a system lacks {body}, the NAIF ID code of its {body}")
+    given = [body for body in _BODIES if body in recipe]
+    if len(given) == 1:
+        _fail("object-recipe", f"the recipe of a system gives {given[0]} alone, while primary and secondary are given both or not at all")
+    for body in given:
         if not _is_integer(recipe[body]):
             _fail("object-recipe", f"the {body} {_shown(recipe[body])} of the recipe of a system is not an integer NAIF ID code")
-    return {body: recipe[body] for body in _BODIES}
+    return {body: recipe[body] for body in given}
 
 
 def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
@@ -234,10 +235,14 @@ def _check_json(v: Any, where: str) -> None:
 def _check_system_against_recipe(obj: Mapping[str, Any]) -> None:
     if obj["kind"] != "system":
         return
-    for body, number in _naif_codes_of_the_bodies(obj["recipe"]).items():
-        given = obj.get("system", {}).get(f"{body}_naif", number)
-        if given != number:
-            _fail("object-envelope", f"the key {body}_naif of the block system is {given}, not {number}, the {body} of the recipe")
+    codes = _naif_codes_of_the_bodies(obj["recipe"])
+    for body in _BODIES:
+        given = obj.get("system", {}).get(f"{body}_naif")
+        if given is not None and given != codes.get(body):
+            _fail(
+                "object-envelope",
+                f"the key {body}_naif of the block system is {given}, while the {body} of the recipe is {codes.get(body)}",
+            )
 
 
 def _check_blocks(obj: Mapping[str, Any]) -> None:

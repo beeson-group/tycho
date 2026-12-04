@@ -80,16 +80,18 @@ function installRelease({ source, version, themesDir, dryRun, log, refresh = fal
   const target = join(themesDir, version);
   const partial = join(themesDir, `.${version}.partial`);
   const replaced = join(themesDir, `.${version}.replaced`);
-  if (!existsSync(target) && existsSync(join(replaced, 'theme'))) {
+  const movedAside = !existsSync(target) && existsSync(join(replaced, 'theme'));
+  if (movedAside) {
     log(`Putting back release ${version}, which an interrupted deploy had moved aside in ${themesDir}`);
     if (!dryRun) renameSync(replaced, target);
   }
-  const installed = existsSync(join(target, 'theme'));
+  const current = movedAside && dryRun ? replaced : target;
+  const installed = existsSync(join(current, 'theme'));
   if (installed && !refresh) {
     log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
     return;
   }
-  if (installed && sameRelease(source, target)) {
+  if (installed && sameRelease(source, current)) {
     log(`Release ${version} in ${themesDir} holds theme/ and brand/ of ${source} already`);
     return;
   }
@@ -187,7 +189,7 @@ async function steps(options, log) {
   }
   const themesDir = env.TYCHO_TALK_THEMES_DIR?.trim() ? resolve(checkout, env.TYCHO_TALK_THEMES_DIR.trim()) : join(dataDir, 'themes');
 
-  if (inPlace) log(`The theme of the version served until now is not in ${checkout} anymore, hence the releases in ${themesDir} are left as they are`);
+  if (inPlace) log(`The update is made in place, hence the releases in ${themesDir} are left as they are`);
   else if (previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
   else log(`The previous checkout serves ${version} as well, hence a release of an older theme is not needed`);
 

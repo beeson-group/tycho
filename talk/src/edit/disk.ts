@@ -88,11 +88,17 @@ export function openOwnSync(file: string, flags: number, noFollow = NO_FOLLOW): 
       }
     }
     if (before.isSymbolicLink()) throw linked(file);
-    const fd = openSync(file, flags & ~constants.O_CREAT, 0o644);
+    let fd;
+    try {
+      fd = openSync(file, flags & ~constants.O_CREAT, 0o644);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || !(flags & constants.O_CREAT) || attempt >= 3) throw e;
+      continue;
+    }
     const after = fstatSync(fd, { bigint: true });
     if (after.ino === before.ino && after.dev === before.dev) return fd;
     closeSync(fd);
-    throw linked(file);
+    if (attempt >= 3) throw linked(file);
   }
 }
 

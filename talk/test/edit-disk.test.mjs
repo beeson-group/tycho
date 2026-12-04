@@ -76,6 +76,49 @@ test('a file of the session is neither read nor appended to through a link witho
   assert.equal(readFileSync(join(dir, 'new.jsonl'), 'utf8'), 'a\n');
 });
 
+test('without O_NOFOLLOW, a file swapped for a link after it was examined is refused, and a file replaced by another file is opened', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides swap-')));
+  const lstat = fs.lstatSync;
+  t.after(() => {
+    fs.lstatSync = lstat;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const file = join(dir, 'people.json');
+  const afterLstat = (swap) => {
+    let swapped = false;
+    fs.lstatSync = (...args) => {
+      const stats = lstat(...args);
+      if (!swapped && args[0] === file) {
+        swapped = true;
+        swap();
+      }
+      return stats;
+    };
+    syncBuiltinESMExports();
+  };
+  writeFileSync(join(dir, 'outside.json'), 'secret\n');
+  writeFileSync(file, 'old\n');
+  afterLstat(() => {
+    rmSync(file);
+    symlinkSync(join(dir, 'outside.json'), file);
+  });
+  assert.throws(() => openOwnSync(file, fs.constants.O_RDONLY, 0), { code: 'ELOOP' });
+  rmSync(file);
+  writeFileSync(file, 'old\n');
+  afterLstat(() => {
+    writeFileSync(join(dir, 'next.json'), 'new\n');
+    renameSync(join(dir, 'next.json'), file);
+  });
+  const fd = openOwnSync(file, fs.constants.O_RDONLY, 0);
+  try {
+    assert.equal(readFileSync(fd, 'utf8'), 'new\n');
+  } finally {
+    closeSync(fd);
+  }
+  assert.equal(readFileSync(join(dir, 'outside.json'), 'utf8'), 'secret\n');
+});
+
 test('a backward jump of the wall clock does not hold back the writes while typing goes on', { timeout: 60_000 }, async (t) => {
   const now = Date.now;
   t.after(() => (Date.now = now));

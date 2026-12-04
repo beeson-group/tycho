@@ -398,15 +398,16 @@ async function aheadBehind(dir: string, linkedBranch: string): Promise<{ ahead: 
 
 export async function gitDiff(dir: string): Promise<{ diff: string; truncated: boolean }> {
   if (!existsSync(join(dir, '.git'))) return { diff: '', truncated: false };
-  const tracked = await runGit(dir, ['diff', 'HEAD']).then(
+  const shown = ['--', '.', ':(exclude)project.json', ':(exclude)tex.js'];
+  const tracked = await runGit(dir, ['diff', 'HEAD', ...shown]).then(
     (r) => r.stdout,
     () =>
-      runGit(dir, ['diff']).then(
+      runGit(dir, ['diff', ...shown]).then(
         (r) => r.stdout,
         () => '',
       ),
   );
-  const untracked = await runGit(dir, ['ls-files', '--others', '--exclude-standard']).then(
+  const untracked = await runGit(dir, ['ls-files', '--others', '--exclude-standard', ...shown]).then(
     (r) => r.stdout.split(/\r?\n/).filter(Boolean),
     () => [] as string[],
   );

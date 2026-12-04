@@ -29,7 +29,7 @@ test('the files of the repository do not have comments, and a bundle has only it
 test('each bundle opens with its legal banner', () => {
   const bundles = tracked.filter((f) => BUNDLES.test(f));
   assert.equal(bundles.length, 9);
-  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ MIT license\./, file);
+  for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho-talk\./, file);
 });
 
 test('a comment is found in a script, but not in its strings, regular expressions, or template literals', () => {

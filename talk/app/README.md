@@ -12,7 +12,7 @@ npm --prefix app run build
 TYCHO_TALK_DEV_AUTH=1 TYCHO_TALK_ADMIN_LOGINS=you npm --prefix app run dev:server
 ```
 
-Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for a deployment example with caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings, and read `app/server/config.ts` for all optional variables.
+Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment setting is read from environment variables or Convex. See `app/ops/env.example` for a deployment example with caps for idle project eviction, export concurrency, warm Chrome tabs, upload and export sizes, and project size warnings, and read `app/server/config.ts` for all optional variables. The tile of a talk on the dashboard shows its first slide, drawn in a warm Chrome tab after each change of a file of the talk. A failed drawing is tried again after 30 s, and the dashboard asks for the tile every 3 s for a minute, then every 30 s until it is drawn. In Share, a person invited is listed as Invited until the invitation is accepted or declined, and the list is read again every 3 s while one is. Remove asks before it takes a person off the talk.
 
 ## Deployment on macOS
 
@@ -73,7 +73,7 @@ Push the migrated branch to GitHub, create a project in the web app, link the re
 
 ## Laptop CLI for coding agents
 
-The command-line interface (CLI) in `app/cli/tycho-talk.mjs` needs only Node.js 20 or later with zero external dependencies. Pass your personal token on standard input with `--token-stdin`, or set `TYCHO_TALK_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
+The command-line interface (CLI) in `app/cli/tycho-talk.mjs` needs only Node.js 20 or later with zero external dependencies. Create your token with CLI tokens… in the menu of your account, on the dashboard or in Admin. Pass your personal token on standard input with `--token-stdin`, or set `TYCHO_TALK_CLI_TOKEN` in the environment, rather than putting the secret on the command line.
 
 ```sh
 printf '%s\n' YOUR_CLI_TOKEN | node app/cli/tycho-talk.mjs login --server https://your-server:8443 --token-stdin

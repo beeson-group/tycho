@@ -326,6 +326,94 @@ test('no view scrolls sideways at a phone width, and the actions on a talk are k
   assert.equal(await page.evaluate(WIDE), false);
 });
 
+test('every view offers CLI tokens, New talk names its choices, the admin tables fit a phone, and a tile shows the first slide of its talk (#329)', { timeout: 180_000 }, async (t) => {
+  const running = await boot(t, { adminLogins: ['claudio'] });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Demo', template: 'demo' }) })`);
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`(() => { const i = document.querySelector('.thumb img'); return !!i && i.complete && i.naturalWidth > 0 && !!i.getClientRects().length; })()`, 120_000);
+  assert.equal(await page.evaluate(`!!document.querySelector('.thumb strong')?.getClientRects().length`), false, 'the title is drawn over the slide');
+  const thumbMode = () => page.evaluate(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode')`);
+  for (const scheme of ['light', 'dark']) {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await page.waitFor(`new URL(document.querySelector('.thumb img').src).searchParams.get('mode') === ${JSON.stringify(scheme)}`, 5000).catch(() => {});
+    assert.equal(await thumbMode(), scheme, `the tile does not follow the system to ${scheme} mode`);
+  }
+
+  await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New talk').click()`);
+  await page.waitFor(`${DIALOG_TITLE}.includes('New talk')`, 5000);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog .choices > span')].filter((s) => s.getClientRects().length).map((s) => s.textContent)`), ['Start from', 'Kind']);
+  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+
+  await page.goto(`${running.url}/admin`);
+  await page.waitFor(`!!document.querySelector('.admin')`);
+  await page.evaluate(`document.querySelector('.me').click()`);
+  await page.waitFor(`!!${ITEM('CLI tokens…')}`, 5000);
+  await page.evaluate(`${ITEM('CLI tokens…')}.click()`);
+  await page.waitFor(`${DIALOG_TITLE}.includes('CLI tokens')`, 5000);
+
+  const phone = await browser.newPage({ width: 390, height: 844 });
+  await phone.goto(`${running.url}/admin`);
+  await phone.waitFor(`document.querySelectorAll('.admin .table td').length > 0`);
+  assert.deepEqual(await phone.evaluate(`[...document.querySelectorAll('.admin .table')].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.scrollWidth + ' > ' + t.clientWidth)`), [], 'an admin table scrolls sideways on a phone');
+  assert.match(await phone.evaluate(`getComputedStyle(document.querySelector('.admin .table td[data-label]'), '::before').content`), /Theme/);
+});
+
+test('the Git drawer and its diff say only what holds, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Shared', template: 'demo' }) }).then((r) => r.json()).then((d) => d.project.id)`);
+  const owner = await signIn(running.url, 'claudio');
+  const ada = await signIn(running.url, 'ada');
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const FRAME = `document.querySelector('iframe')?.contentWindow`;
+  await page.waitFor(`!!${FRAME}?.document?.querySelector('.beeson-edit-menubar')`, 60_000);
+  const ask = (message) => page.evaluate(`${FRAME}.eval(${JSON.stringify(`parent.postMessage(${JSON.stringify(message)}, '*')`)}), true`);
+  const TEXT = `document.querySelector('.dialog')?.innerText ?? ''`;
+  const close = async () => {
+    await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+  };
+
+  await ask({ type: 'slides:command', id: 'git' });
+  await page.waitFor(`/No commits yet/.test(${TEXT})`, 10_000);
+  assert.doesNotMatch(await page.evaluate(TEXT), /nothing to commit/);
+  await close();
+
+  assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/git/commit`, { method: 'POST', cookie: owner, body: { message: 'First' } })).status, 200);
+  const dir = running.pool.projectDir(id);
+  for (const file of ['project.json', 'tex.js']) await fsp.appendFile(join(dir, file), '\n');
+  await fsp.writeFile(join(dir, 'notes.txt'), 'notes\n');
+  await ask({ type: 'slides:command', id: 'git' });
+  await page.waitFor(`/1 changed file/.test(${TEXT})`, 10_000);
+  assert.deepEqual(await page.evaluate(`[...document.querySelector('.dialog .list').querySelectorAll('.mono')].map((e) => e.textContent)`), ['notes.txt']);
+  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Show diff').click()`);
+  await page.waitFor(`!!document.querySelector('.dialog pre.code')?.textContent`, 10_000);
+  assert.doesNotMatch(await page.evaluate(`document.querySelector('.dialog pre.code').textContent`), /project\.json|tex\.js/);
+  await close();
+
+  assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/shares`, { method: 'POST', cookie: owner, body: { login: 'ada', role: 'editor' } })).status, 200);
+  await ask({ type: 'slides:share' });
+  await page.waitFor(`/@ada\\s+Invited/.test(${TEXT})`, 10_000);
+  assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/invite/respond`, { method: 'POST', cookie: ada, body: { action: 'accept' } })).status, 200);
+  await page.waitFor(`/@ada\\s+Editor/.test(${TEXT})`, 10_000);
+
+  await page.evaluate(`(() => { window.confirm = (text) => { window.__asked = text; return false; }; return true; })()`);
+  await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Remove').click()`);
+  assert.match(await page.evaluate('window.__asked ?? ""'), /ada/);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.match(await page.evaluate(TEXT), /@ada\s+Editor/, 'the collaborator was removed without a yes');
+});
+
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });

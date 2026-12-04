@@ -12,19 +12,19 @@ export async function presentAt(app: App, fromStart: boolean, tab = false): Prom
   return shown;
 }
 
-const away = (a: App): string | null => (a.session ? 'Not available in a session' : null);
-
 export function install(app: App): void {
   const c = app.commands;
+  const local = (menu: Command['menu']): Command['menu'] => (app.session ? undefined : menu);
   const both = (...keys: string[]) => ({ mac: keys, other: keys });
   c.define({
     id: 'file.open',
     label: 'Open…',
     keys: both('Mod+O'),
     in: OUTSIDE_DIALOGS,
-    menu: { bar: 'File', group: 'open', order: 10 },
+    get menu() {
+      return local({ bar: 'File', group: 'open', order: 10 });
+    },
     enabled: (a) => !a.session,
-    note: away,
     run: (a) => a.files.openFile(),
   });
   c.define({
@@ -47,18 +47,20 @@ export function install(app: App): void {
   c.define({
     id: 'file.autosave',
     label: 'Autosave',
-    menu: { bar: 'File', group: 'save', order: 22 },
+    get menu() {
+      return local({ bar: 'File', group: 'save', order: 22 });
+    },
     enabled: (a) => canWrite() && !a.session,
-    note: away,
     checked: (a) => a.autosave,
     run: (a) => a.files.toggleAutosave(),
   });
   c.define({
     id: 'file.revert',
     label: 'Revert to Saved',
-    menu: { bar: 'File', group: 'save', order: 23 },
+    get menu() {
+      return local({ bar: 'File', group: 'save', order: 23 });
+    },
     enabled: (a) => a.dirty && a.state === 'loaded' && !a.session,
-    note: away,
     run: () => fileActions().revert(),
   });
 
@@ -68,10 +70,9 @@ export function install(app: App): void {
     id: 'file.recent.none',
     label: 'Open Recent',
     get menu() {
-      return listed().length ? undefined : { bar: 'File', group: 'open', order: 11 };
+      return listed().length || app.session ? undefined : { bar: 'File', group: 'open', order: 11 };
     },
     enabled: () => false,
-    note: away,
     run: () => {},
   });
   for (let i = 0; i < MAX_RECENT; i++) {

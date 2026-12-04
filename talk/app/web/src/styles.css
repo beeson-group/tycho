@@ -209,6 +209,14 @@ textarea.field {
   min-width: 0;
 }
 
+.choices {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 .segmented {
   display: inline-flex;
   padding: 2px;
@@ -705,6 +713,16 @@ textarea.field {
   overflow: hidden;
 }
 
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumb img[hidden] {
+  display: none;
+}
+
 .thumb.poster {
   width: 46%;
   margin: 0 auto;
@@ -718,6 +736,10 @@ textarea.field {
   font: 500 19px/1.12 var(--serif);
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+}
+
+.thumb.drawn {
+  padding: 0;
 }
 
 .thumb.poster strong {
@@ -934,6 +956,49 @@ textarea.field {
 }
 
 @media (max-width: 699px) {
+  .table table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table td {
+    padding: 0;
+    border-bottom: 0;
+    white-space: normal;
+  }
+
+  .table td:first-child {
+    flex: 1 0 100%;
+  }
+
+  .table .field {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-family: var(--sans);
+  }
+
   .browser {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);

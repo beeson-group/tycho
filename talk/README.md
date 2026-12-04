@@ -79,4 +79,4 @@ Before you open a pull request, please also read our group's [contributing guide
 
 ## License
 
-The code itself and the `beeson` theme are [MIT](/LICENSE). The Princeton and group logo in `brand/` are trademarks and are NOT COVERED by this license. See [brand/NOTICE.md](/brand/NOTICE.md) for more information.
+The code itself and the `beeson` theme are [AGPL-3.0](/LICENSE), copyright of the Tycho Talk Authors listed in [AUTHORS](/AUTHORS). The slides of a talk made with them are not covered by this license, as written in the exception for talks in [NOTICE](/NOTICE). The Princeton and group logo in `brand/` are trademarks and are NOT COVERED by this license. See [brand/NOTICE.md](/brand/NOTICE.md) for more information.

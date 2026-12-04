@@ -1,3 +1,4 @@
+import { counting, typedSlide } from '../counting.ts';
 import { addRestoreSteps, applySteps } from '../steps.ts';
 import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
@@ -218,6 +219,8 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .layout .tools button:not(.primary) { background: var(--ed-pressed); }
 .beeson-edit-presenter .group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .beeson-edit-presenter button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
+.beeson-edit-presenter .blocked { position: absolute; top: 58px; left: 50%; z-index: 2; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 10px 10px 14px; border: 1px solid var(--ed-menu-line); border-radius: 10px; background: var(--ed-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
+.beeson-edit-presenter .blocked[hidden] { display: none; }
 .beeson-edit-presenter button:hover:not(:disabled) { background: var(--ed-hover); }
 .beeson-edit-presenter button:active:not(:disabled) { background: var(--ed-pressed); }
 .beeson-edit-presenter button:disabled { color: var(--ed-faint); }
@@ -231,7 +234,7 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter.rehearse .rec { display: inline-block; }
 .beeson-edit-presenter .elapsed { min-width: 104px; text-align: center; font: 300 26px/1 var(--ed-font); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .beeson-edit-presenter.paused .elapsed { color: var(--ed-muted); }
-.beeson-edit-presenter .clock { font: 300 20px/1 var(--ed-font); font-variant-numeric: tabular-nums; color: var(--ed-muted); }
+.beeson-edit-presenter .clock { font: 300 20px/1 var(--ed-font); font-variant-numeric: tabular-nums; color: var(--ed-muted); white-space: nowrap; }
 .beeson-edit-presenter .stage { grid-row: 2; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 24px; min-height: 0; padding: 18px 24px; }
 .beeson-edit-presenter .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .beeson-edit-presenter .label { display: flex; justify-content: space-between; gap: 8px; color: var(--ed-muted); font-size: 12px; white-space: nowrap; }
@@ -262,6 +265,7 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .beeson-edit-presenter .dialog .buttons button:not(.primary) { background: var(--ed-pressed); }
 @media (max-width: 900px) { .beeson-edit-presenter .hint { display: none; } .beeson-edit-presenter .stage { grid-template-columns: 1fr; overflow: auto; } }
+@media (max-width: 600px) { dialog.beeson-edit-presenter[open]:not(.free) { grid-template-rows: auto minmax(0, 1fr) 44px; } .beeson-edit-presenter:not(.free) .bar.top { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 14px; } .beeson-edit-presenter:not(.free) .bar.top > .timer { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .beeson-edit-presenter:not(.free) .blocked { top: 88px; } }
 `;
 
 export type Mode = 'present' | 'rehearse';
@@ -307,6 +311,9 @@ export class Presenter {
   private readonly frames: Record<string, HTMLElement> = {};
   private press: { id: string; resize: boolean; x: number; y: number; from: Spot; box: { width: number; height: number }; layout: Layout } | null = null;
   private done: ((kept: boolean | null) => void) | null = null;
+  private reopen: (() => Promise<Window | null>) | null = null;
+  private readonly openShow = tool('Open Show', 'Open the show in a tab of its own');
+  private readonly blocked = make('div', 'blocked');
 
   constructor(app: App) {
     this.app = app;
@@ -403,6 +410,11 @@ export class Presenter {
     slideTime.append(document.createTextNode('This slide'), make('b', '', '0:00'));
     const hint = make('span', 'hint', '→ or Space next, ← back, a number and Return to go, Esc to end');
     const audience = make('span', 'audience');
+    this.openShow.classList.add('open-show', 'primary');
+    this.openShow.addEventListener('click', () => void this.tryShow().catch((e) => this.app.fail(e)));
+    this.blocked.setAttribute('role', 'alert');
+    this.blocked.hidden = true;
+    this.blocked.append(make('span', '', 'The browser blocked the show tab. Allow pop-ups for this page, then press Open Show.'), this.openShow);
     const info = make('div', 'group');
     info.append(audience, hint);
     const foot = make('div', 'bar foot');
@@ -449,9 +461,10 @@ export class Presenter {
     this.layout.addEventListener('pointermove', (ev) => this.dragFrame(ev));
     for (const type of ['pointerup', 'pointercancel'] as const) this.layout.addEventListener(type, () => this.dropFrame());
 
-    el.append(top, stage, summary, foot, this.popover, this.layout);
+    el.append(top, stage, summary, foot, this.blocked, this.popover, this.layout);
     Object.assign(this.parts, { title, elapsed, clock, currentLabel, nextLabel, text, count, slideTime: slideTime.lastChild as HTMLElement, audience, said, pause, back, keep });
     el.addEventListener('keydown', (ev) => this.onKey(ev));
+    el.addEventListener('click', () => (this.typed = ''), true);
     el.addEventListener('cancel', (ev) => {
       ev.preventDefault();
       this.finish();
@@ -485,7 +498,7 @@ export class Presenter {
     return [...this.app.slides().querySelectorAll(':scope > section')].filter((s) => s.getAttribute('data-visibility') !== 'hidden');
   }
 
-  open(mode: Mode, from: Element | null, audience: Window | null = null, customize = false): Promise<boolean | null> {
+  open(mode: Mode, from: Element | null, audience: Window | null = null, customize = false, reopen: (() => Promise<Window | null>) | null = null): Promise<boolean | null> {
     if (this.isOpen) this.close(null);
     this.mode = mode;
     this.list = this.shown();
@@ -497,7 +510,9 @@ export class Presenter {
     this.step = 0;
     this.audience = audience;
     this.sent = null;
+    this.reopen = audience ? null : reopen;
     this.parts.audience.textContent = '';
+    this.blocked.hidden = !this.reopen;
     this.times.clear();
     this.elapsed = 0;
     const now = performance.now();
@@ -727,6 +742,16 @@ export class Presenter {
     return base + (this.slideSince !== null ? performance.now() - this.slideSince : 0);
   }
 
+  private async tryShow(): Promise<void> {
+    const win = await this.reopen?.();
+    if (!win || !this.isOpen) return;
+    this.audience = win;
+    this.sent = null;
+    this.reopen = null;
+    this.blocked.hidden = true;
+    this.follow();
+  }
+
   private tick(): void {
     if (!this.isOpen) return;
     const total = this.elapsed + (this.since !== null ? performance.now() - this.since : 0);
@@ -805,11 +830,15 @@ export class Presenter {
   private render(push = true): void {
     const slide = this.slide();
     const n = stepsOfSlide(slide);
-    const total = this.list.length;
-    this.parts.currentLabel.replaceChildren(make('b', '', `Current: Slide ${this.at + 1} of ${total}`), make('span', '', n ? `Step ${this.step} of ${n}` : ''));
-    const nextLabel = this.step < n ? `Next: Step ${this.step + 1} of ${n}` : this.at + 1 < total ? `Next: Slide ${this.at + 2} of ${total}` : 'Next: End of the show';
+    const { appendix, uncounted } = counting(this.app.slides().querySelectorAll(':scope > section'));
+    const counted = this.list.filter((s) => !uncounted.has(s));
+    const kind = (s: Element) => ['Title', 'Section', 'Closing'].find((k) => s.classList.contains(k.toLowerCase())) ?? 'Unnumbered';
+    const name = (s: Element) => (appendix.has(s) ? `Slide A${appendix.get(s)}` : uncounted.has(s) ? `${kind(s)} slide` : `Slide ${counted.indexOf(s) + 1} of ${counted.length}`);
+    const later = this.list[this.at + 1];
+    this.parts.currentLabel.replaceChildren(make('b', '', `Current: ${name(slide)}`), make('span', '', n ? `Step ${this.step} of ${n}` : ''));
+    const nextLabel = this.step < n ? `Next: Step ${this.step + 1} of ${n}` : later ? `Next: ${name(later)}` : 'Next: End of the show';
     this.parts.nextLabel.replaceChildren(make('b', '', nextLabel));
-    this.parts.count.textContent = `${this.at + 1} / ${total}`;
+    this.parts.count.textContent = appendix.has(slide) ? `A${appendix.get(slide)}` : uncounted.has(slide) ? '' : `${counted.indexOf(slide) + 1} / ${counted.length}`;
     (this.parts.back as HTMLButtonElement).disabled = this.at === 0 && this.step === 0;
     const aside = slide.querySelector(':scope > aside.notes');
     const text = this.parts.text;
@@ -826,7 +855,7 @@ export class Presenter {
 
   private onKey(ev: KeyboardEvent): void {
     if (!/^[0-9]$/.test(ev.key) && ev.key !== 'Enter') this.typed = '';
-    const inPopover = this.popover.contains(ev.target as Node);
+    const inPopover = this.popover.contains(ev.target as Node) || ((ev.target as Element).closest?.('button') !== null && !(ev.key === 'Enter' && this.typed));
     if (this.customizing && ev.key === 'Escape') this.customize(false);
     else if (!this.popover.hidden && ev.key === 'Escape') this.showParts(false);
     else if (inPopover && (ev.key === ' ' || ev.key === 'Enter')) return;
@@ -837,12 +866,15 @@ export class Presenter {
     } else if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     else if (/^[0-9]$/.test(ev.key)) this.typed = (this.typed + ev.key).slice(-4);
     else if (ev.key === 'Enter' && this.typed) {
-      this.goTo(Math.min(Math.max(Number(this.typed) - 1, 0), this.list.length - 1));
+      const { uncounted } = counting(this.app.slides().querySelectorAll(':scope > section'));
+      const slide = typedSlide(this.list, this.list.filter((s) => !uncounted.has(s)), Number(this.typed));
+      if (slide) this.goTo(this.list.indexOf(slide));
       this.typed = '';
     } else if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N'].includes(ev.key)) this.go(1);
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(ev.key)) this.go(-1);
     else if (ev.key === 'Home') this.goTo(0);
     else if (ev.key === 'End') this.goTo(this.list.length - 1);
+    else if (ev.key === 'd' || ev.key === 'D') void this.app.commands.run('view.slideDark').catch((e) => this.app.fail(e));
     else if (ev.key === 'Escape') this.finish();
     else return;
     ev.preventDefault();
@@ -893,6 +925,7 @@ export class Presenter {
       this.audience?.close();
     } catch {}
     this.audience = null;
+    this.reopen = null;
     if (last?.isConnected) this.app.showSlide(last);
     if (resolve) this.resolve(result);
   }

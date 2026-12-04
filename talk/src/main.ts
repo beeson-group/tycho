@@ -20,6 +20,7 @@ import { fileOf, fitView, register, trajectoriesFor, type View } from './traject
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
+import { counting, typedSlide } from './counting.ts';
 import { forDeck, get, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
@@ -50,11 +51,11 @@ function numberPages(slides: Set<Element>): void {
 }
 
 function markUncounted(scope: ParentNode): void {
-  let appendix = 0;
-  for (const slide of scope.querySelectorAll<HTMLElement>('.reveal .slides > section')) {
-    if (appendix && slide.dataset.visibility !== 'hidden') slide.dataset.appendix = String(appendix++);
-    if ((appendix || slide.matches('.title, .section, .closing')) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
-    if (!appendix && slide.classList.contains('closing')) appendix = 1;
+  const slides = [...scope.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+  const { appendix, uncounted } = counting(slides);
+  for (const slide of slides) {
+    if (appendix.has(slide)) slide.dataset.appendix = String(appendix.get(slide));
+    if (uncounted.has(slide) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
   }
 }
 
@@ -396,12 +397,17 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   else if (!EDITING) deck.addKeyBinding({ keyCode: 69, key: 'E', description: 'Edit the deck' }, (ev) => { if (forDeck(ev)) (RECEIVER ? toEditor('edit') : edit()); });
   if (PLAYED) document.addEventListener('keydown', (ev) => { if (ev.keyCode === 83 && forDeck(ev)) toEditor('speaker'); }, true);
   let typed = '';
-  if (PLAYED && !RECEIVER) {
+  if ((PLAYED && !RECEIVER) || TAB) {
     document.addEventListener('keydown', (ev) => { if (!/^[0-9]$/.test(ev.key) && ev.key !== 'Enter') typed = ''; }, true);
     for (let d = 0; d < 10; d++) for (const keyCode of [48 + d, 96 + d]) deck.addKeyBinding(keyCode, (ev) => { if (forDeck(ev)) typed = (typed + d).slice(-4); });
     deck.addKeyBinding(13, (ev) => {
       if (deck.isOverview()) deck.toggleOverview(false);
-      else if (forDeck(ev)) (typed ? deck.slide(Number(typed) - 1, 0, -1) : deck.next());
+      else if (forDeck(ev) && !typed) deck.next();
+      else if (forDeck(ev)) {
+        const shown = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+        const slide = typedSlide(shown, shown.filter((s) => s.dataset.visibility !== 'uncounted'), Number(typed));
+        if (slide) deck.slide(shown.indexOf(slide), 0, -1);
+      }
       typed = '';
     });
     deck.addKeyBinding(8, (ev) => { if (forDeck(ev)) deck.prev(); });

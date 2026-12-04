@@ -135,7 +135,7 @@ test('a click on the current slide of the presenter view moves it on, and a righ
   try {
     await page.evaluate(`window.BeesonEditor.exec('play.rehearse')`);
     await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-    const count = () => page.evaluate(`document.querySelector('dialog.beeson-edit-presenter .count').textContent`);
+    const count = () => page.evaluate(`document.querySelector('dialog.beeson-edit-presenter .shot.current').previousElementSibling.textContent`);
     const first = await count();
     await click(page, 'dialog.beeson-edit-presenter .shot.current', { button: 'right' });
     assert.equal(await count(), first);

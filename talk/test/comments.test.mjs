@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { commentsOf, docstrings, hashComments, markupComments, scriptComments, styleComments, texComments } from './helpers/comments.mjs';
@@ -26,8 +26,10 @@ test('the files of the repository do not have comments, and a bundle has only it
   assert.deepEqual(hits, []);
 });
 
-test('each bundle opens with its legal banner', () => {
-  const bundles = tracked.filter((f) => BUNDLES.test(f));
+test('each bundle that npm run build writes opens with its legal banner', () => {
+  const bundles = readdirSync(join(root, 'theme'))
+    .map((f) => `theme/${f}`)
+    .filter((f) => BUNDLES.test(f));
   assert.equal(bundles.length, 9);
   for (const file of bundles) assert.match(readFileSync(join(root, file), 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho-talk\./, file);
 });

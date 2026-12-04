@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loginCommand, mergeThree, offlineBranchName, openProjectCommand, syncProjectCommand } from '../cli/slides.mjs';
+import { loginCommand, mergeThree, offlineBranchName, openProjectCommand, syncProjectCommand } from '../cli/tycho-talk.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const CLI = join(REPO_ROOT, 'app', 'cli', 'slides.mjs');
+const CLI = join(REPO_ROOT, 'app', 'cli', 'tycho-talk.mjs');
 
 const send = (base, cookie, path, body) =>
   fetch(`${base}${path}`, { method: 'POST', headers: { Cookie: cookie, Origin: base, 'x-slides-app': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -32,7 +32,7 @@ before(async () => {
   const res = await send(srv.url, '', '/api/auth/dev-login', { login: 'cv', name: 'Claudio Vestini' });
   cookie = res.headers.get('set-cookie').split(';')[0];
   const { token } = await (await send(srv.url, cookie, '/api/auth/cli-tokens', { name: 'Laptop' })).json();
-  env = { ...process.env, SLIDES_CLI_CONFIG: join(root, 'credentials.json'), SLIDES_CLI_TOKEN: '' };
+  env = { ...process.env, TYCHO_TALK_CLI_CONFIG: join(root, 'credentials.json'), TYCHO_TALK_CLI_TOKEN: '' };
   await loginCommand({ serverUrl: srv.url, token }, env);
 });
 
@@ -84,7 +84,7 @@ test('the branch of offline edits is named after the last word of the display na
   assert.equal(offlineBranchName({ name: '王', login: 'wang' }), 'wang/offline');
 });
 
-test('slides open writes the theme, the brand, and the TikZ style of the pinned version, which sync and git leave out', async () => {
+test('tycho-talk open writes the theme, the brand, and the TikZ style of the pinned version, which sync and git leave out', async () => {
   const { project, dir } = await makeProject(false);
   for (const rel of ['theme/beeson.css', 'theme/edit.mjs', 'theme/vendor/reveal/reveal.js', 'styles/beeson-tikz.sty', ...readdirSync(join(REPO_ROOT, 'brand')).filter((n) => !n.startsWith('.')).map((n) => `brand/${n}`)]) {
     assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(REPO_ROOT, rel))), rel);
@@ -100,7 +100,7 @@ test('slides open writes the theme, the brand, and the TikZ style of the pinned 
   assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'styles')), false);
 });
 
-test('slides open writes every file that a commit of the project holds, and the Files drawer lists the same files', async () => {
+test('tycho-talk open writes every file that a commit of the project holds, and the Files drawer lists the same files', async () => {
   const { project, dir, remote, opened } = await makeProject(true, 'demo');
   const served = srv.pool.projectDir(project.id);
   const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));
@@ -122,7 +122,7 @@ test('slides open writes every file that a commit of the project holds, and the 
   assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
 });
 
-test('slides open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
+test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
   const create = async (title) => (await (await send(srv.url, cookie, '/api/projects', { title, template: 'blank' })).json()).project;
   const sol = await create('Sol full test');
   const twins = [await create('Twin Talk'), await create('Twin Talk')];
@@ -251,7 +251,7 @@ test('without a terminal, the sync of a linked project waits for --branch, a pro
   const mine = readFileSync(join(linked.dir, 'index.html'), 'utf8');
   const waiting = await sync(linked.dir);
   assert.equal(waiting.status, 2, waiting.stderr);
-  assert.match(waiting.stderr, /slides sync --branch <name>/);
+  assert.match(waiting.stderr, /tycho-talk sync --branch <name>/);
   assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), mine);
   assert.equal(existsSync(join(linked.dir, '.slides-sync', 'conflicts')), false);
   const made = await sync(linked.dir, '--branch', 'vestini/offline');
@@ -273,8 +273,8 @@ test('without a terminal, the sync of a linked project waits for --branch, a pro
     assert.equal(clean.status, 0, clean.stderr);
   }
   const unreachable = 'http://127.0.0.1:9';
-  const saved = JSON.parse(readFileSync(env.SLIDES_CLI_CONFIG, 'utf8'));
-  writeFileSync(env.SLIDES_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
+  const saved = JSON.parse(readFileSync(env.TYCHO_TALK_CLI_CONFIG, 'utf8'));
+  writeFileSync(env.TYCHO_TALK_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
   const state = join(unlinked.dir, '.slides-sync', 'state.json');
   writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), serverUrl: unreachable }));
   const offline = await sync(unlinked.dir);

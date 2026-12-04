@@ -1,6 +1,6 @@
 # AGENTS.md of the template source
 
-The rules below are for changes to the template in beeson-group/slides: the theme, the editor, the exports, the tests, and the documentation. They add to the root `AGENTS.md`, whose sections from "Changes to the template" on are for the same changes. None of them applies when you write a talk.
+The rules below are for changes to the template in beeson-group/tycho-talk: the theme, the editor, the exports, the tests, and the documentation. They add to the root `AGENTS.md`, whose sections from "Changes to the template" on are for the same changes. None of them applies when you write a talk.
 
 ## Documentation
 
@@ -113,7 +113,7 @@ On a laptop, the whole suite of `npm test` takes over an hour, with every core b
 - Before you hand work over, run `npm run build`, `npm run typecheck`, the test files of your change, and `npm run check`. Hand work over only when all of them pass.
 - Run `node --test test/perf.test.mjs` yourself after you change how backdrops are drawn. This test is skipped on CI.
 - Keep `test/helpers/blocking-stdout.mjs` in the options of `npm test`. With `--test-force-exit`, a test file ends with `process.exit()`, and the reports still queued to a pipe would be dropped.
-- In the workflow `check`, `npm test` is run only in beeson-group/slides. In a talk, only the checks of the deck are run.
+- In the workflow `check`, `npm test` is run only in beeson-group/tycho-talk. In a talk, only the checks of the deck are run.
 - A PR is checked on Ubuntu only: the tests, the deck in Chrome and in Firefox, and the figures. Windows, macOS, and Safari are checked on `main` after each merge.
 - `npm test` is not run on macOS, since WebGL is drawn there by SwiftShader, too slowly for the timings of the tests.
 - Before the merge of a change that is specific to Windows, macOS, or Safari, start a round on every system with `gh workflow run check --ref <branch>`. Watch this round as well.

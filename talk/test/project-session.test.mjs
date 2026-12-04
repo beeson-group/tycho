@@ -561,17 +561,17 @@ test('a TikZ figure of a project is compiled in a staged folder, with an environ
   const latex = join(base, 'bin', 'latex');
   writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
   chmodSync(latex, 0o755);
-  process.env.SLIDES_INTERNAL_SECRET = 'server-only-value';
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'server-only-value';
   process.env.CONVEX_DEPLOY_KEY = 'convex-only-value';
   t.after(() => {
-    delete process.env.SLIDES_INTERNAL_SECRET;
+    delete process.env.TYCHO_TALK_INTERNAL_SECRET;
     delete process.env.CONVEX_DEPLOY_KEY;
   });
   const out = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\draw (0,0) -- (1,1);', tools: { latex, dvisvgm: latex }, isolated: true });
   const lines = out.errors.map((e) => e.message);
   const text = lines.join('\n');
   assert.ok(!text.includes('server-only-value') && !text.includes('convex-only-value'), text);
-  assert.ok(!/^(SLIDES_|CONVEX_|GITHUB_)/m.test(text), text);
+  assert.ok(!/^(TYCHO_TALK_|SLIDES_|CONVEX_|GITHUB_)/m.test(text), text);
   for (const line of ['openin_any=p', 'openout_any=p', 'shell_escape=f']) assert.ok(lines.includes(line), line);
   const pwd = lines.find((line) => line.startsWith('PWD='));
   assert.ok(pwd && !pwd.includes(join(base, 'talk')), pwd);

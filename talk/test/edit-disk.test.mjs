@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Authority, Disk, start } from '../theme/edit.mjs';
-import { appendOwnFile, readOwnFile } from '../src/edit/disk.ts';
+import { appendOwnFile, openOwnSync, readOwnFile } from '../src/edit/disk.ts';
 import { DECK, post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -58,6 +58,22 @@ test('a file of the session is neither read nor appended to through a linked par
     assert.throws(() => readOwnFile(linked), { code: 'ELOOP' });
     assert.throws(() => appendOwnFile(linked, 'c\n'), { code: 'ELOOP' });
   } else assert.equal(readOwnFile(linked), 'a\nb\n');
+});
+
+test('a file of the session is neither read nor appended to through a link without O_NOFOLLOW, as on Windows', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides nofollow-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'outside.json'), 'secret\n');
+  symlinkSync(join(dir, 'outside.json'), join(dir, 'linked.json'));
+  const append = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT;
+  assert.throws(() => openOwnSync(join(dir, 'linked.json'), fs.constants.O_RDONLY, 0), { code: 'ELOOP' });
+  assert.throws(() => openOwnSync(join(dir, 'linked.json'), append, 0), { code: 'ELOOP' });
+  assert.equal(readFileSync(join(dir, 'outside.json'), 'utf8'), 'secret\n');
+  const fd = openOwnSync(join(dir, 'new.jsonl'), append, 0);
+  writeSync(fd, 'a\n');
+  closeSync(fd);
+  closeSync(openOwnSync(join(dir, 'new.jsonl'), append, 0));
+  assert.equal(readFileSync(join(dir, 'new.jsonl'), 'utf8'), 'a\n');
 });
 
 test('a backward jump of the wall clock does not hold back the writes while typing goes on', { timeout: 60_000 }, async (t) => {

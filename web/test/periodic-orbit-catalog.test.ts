@@ -530,4 +530,22 @@ describe('a sketch compared with the members', () => {
     const dense = curveDistance(resample([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], 400), resample([0, 0, 2, 0, 1, 1, 2, 2, 0, 2], 400));
     expect(dense.largest).toBeCloseTo(Math.SQRT1_2, 2);
   });
+
+  it('compares two orbits in three dimensions, so that a halo member and its mirror image are apart', () => {
+    const made = catalog();
+    const north = orbitCurve(made.branch('earth-moon/halo/L1/N').orbit(1), 3);
+    const south = orbitCurve(made.branch('earth-moon/halo/L1/S').orbit(1), 3);
+    expect(north.length).toBeGreaterThan(300);
+    const apart = curveDistance(north, south, 3);
+    expect(apart.mean).toBeGreaterThan(0.01);
+    expect(apart.largest).toBeGreaterThan(0.05);
+
+    const n = north.length / 3;
+    const turned = Float64Array.from({ length: 3 * n }, (_, k) => north[3 * ((n + 7 - Math.floor(k / 3)) % n) + (k % 3)]!);
+    for (const other of [north, turned]) {
+      const same = curveDistance(north, other, 3);
+      expect(same.mean).toBeLessThan(1e-12);
+      expect(same.largest).toBeLessThan(1e-12);
+    }
+  });
 });

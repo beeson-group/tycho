@@ -14,6 +14,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `get` and `query` of pytycho read the periodic orbits of the catalog, by identifier and by the parameters of the periodic orbit API of JPL, from the static files of a release such as 2026.12, which `site/catalog/build.py` writes (#198, #199). The files are described on the [Catalog](https://pytycho.readthedocs.io/en/latest/catalog.html) page of the docs.
 - `show` opens objects on the object tool of tycho.observer with the objects in the link, and `contribute` prepares their contribution to the catalog as files and a filled issue form of GitHub, in pytycho and in the runtime (#199). The viewer draws itself into a PNG with `exportImage`.
 - `get`, `query`, and `members` of the runtime read the catalog in the browser with `fetch`, with the same answers as `get` and `query` of pytycho, and `members` gives the columns of one branch as typed arrays for the tools that draw a whole family (#199). The errors of both clients name the broken rule, e.g. `catalog-hash`.
+- The object tool of the site, at `o/`, draws the objects of a link, an address of the catalog, or a `.tyo` file, lists their identifier and parameters, tells whether a periodic orbit is a candidate, and offers them as a `.tyo` file, a link, a PNG, and a contribution (#200). The runtime gives the release and the path of an object of the catalog with `lookup`, the stability index of a monodromy matrix with `stabilityIndex`, and the libration points with `librationPoints`.
 
 ### Fixed
 

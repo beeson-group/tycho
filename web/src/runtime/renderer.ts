@@ -153,8 +153,7 @@ bool revealed(vec4 r) {
   return lo && hi && !(uSkip >= 0.0 && abs(trajectory - uSkip) < 0.5);
 }
 float along(vec4 r, float u) {
-  if (uFraction <= 0.0) return 1.0;
-  return clamp(1.0 - (r.z + r.w - (uRevolution + u)) / uFraction, 0.0, 1.0);
+  return uFraction <= 0.0 ? 1.0 : clamp(1.0 - (r.z + r.w - (uRevolution + u)) / uFraction, 0.0, 1.0);
 }
 float alphaOf(float tr) {
   return uKernel == 1 ? texelFetch(uAlphas, texelOf(tr), 0).x : uOpacity;
@@ -171,8 +170,8 @@ void trimSegment(const in vec4 start, inout vec4 end) {
 vec4 corner(vec3 a, vec3 b, float w) {
   vec4 va = modelViewMatrix * vec4(a, 1.0);
   vec4 vb = modelViewMatrix * vec4(b, 1.0);
+  bool behind = projectionMatrix[2][3] == -1.0 && va.z >= 0.0 && vb.z >= 0.0;
   if (projectionMatrix[2][3] == -1.0) {
-    if (va.z >= 0.0 && vb.z >= 0.0) return ${HIDDEN};
     if (va.z < 0.0 && vb.z >= 0.0) trimSegment(va, vb);
     else if (vb.z < 0.0 && va.z >= 0.0) trimSegment(vb, va);
   }
@@ -184,7 +183,7 @@ vec4 corner(vec3 a, vec3 b, float w) {
   vec2 nrm = vec2(-dir.y, dir.x);
   vec4 c = position.y > 0.5 ? cb : ca;
   c.xy += nrm * position.x * w / uResolution * c.w;
-  return c;
+  return behind ? ${HIDDEN} : c;
 }
 `;
 

@@ -189,25 +189,25 @@ test('a test file that does not end fails after 15 to 30 minutes', () => {
 
 test('the test job is not ended before the second run of a test file that reached its limit', () => {
   const file = Number(/^--test-timeout=(\d+)$/.exec(options.find((option) => option.startsWith('--test-timeout')) ?? '')?.[1]);
-  const workflow = readFileSync('.github/workflows/check.yml', 'utf8');
+  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const job = Number(/^  test:\n(?:.*\n)*?    timeout-minutes: (\d+)$/m.exec(workflow)?.[1]);
   assert.ok(job * 60000 >= 2 * file + 1200000, `the limit of the test job is ${job} min, and that of a test file ${file / 60000} min`);
 });
 
-test('the test step of the check workflow is the test command with the shard of its job', () => {
-  const workflow = readFileSync('.github/workflows/check.yml', 'utf8');
+test('the test step of the talk workflow is the test command with the shard of its job', () => {
+  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const step = /^ +(?:- )?run: (node .* scripts\/test\.mjs .*)$/m.exec(workflow)?.[1];
   const shards = /^ +shard: \[([\d, ]+)\]$/m.exec(workflow)?.[1].split(',').map(Number);
   assert.deepEqual(shards, shards?.map((_, k) => k + 1), 'the shards of the matrix are not 1 to their number');
   assert.equal(step?.replace(` --shard=\${{ matrix.shard }}/${shards.length}`, ''), command);
 });
 
-test('the check pass needs every other job of the check workflow, and is run after a failed job but not in a cancelled round', () => {
-  const workflow = readFileSync('.github/workflows/check.yml', 'utf8');
+test('the pass job needs every other job of the talk workflow, and is run after a failed job but not in a cancelled round', () => {
+  const workflow = readFileSync('../.github/workflows/talk.yml', 'utf8');
   const jobs = workflow.slice(workflow.search(/^jobs:$/m));
   const names = [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((row) => row[1]);
   const pass = jobs.slice(jobs.search(/^  pass:$/m)).split(/^  [\w-]+:$/m)[1];
   const needs = /^    needs: \[(.+)\]$/m.exec(pass)?.[1].split(', ');
   assert.deepEqual(needs?.toSorted(), names.filter((name) => name !== 'pass').toSorted());
-  assert.match(pass, /^    if: \$\{\{ !cancelled\(\) \}\}$/m);
+  assert.match(pass, /^    if: \$\{\{ !cancelled\(\)(?: && [^|]+)? \}\}$/m);
 });

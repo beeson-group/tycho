@@ -1035,3 +1035,15 @@ tbody td button {
     min-height: 0;
   }
 }
+
+#member [data-value='object'] dd {
+  min-width: 0;
+}
+
+#member [data-value='object'] a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}

@@ -21,7 +21,12 @@ OUT = SITE / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
 CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
-NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "excluded.json", "releases.json")
+CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
+CATALOG_MODULES = ("page.js", "catalog.js", "page.css")
+CATALOG_TOOL = ("index.html", "tool.css")
+SINGLE = "periodic-orbit-catalog.html"
+BYTES = "<span data-bytes></span>"
+NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog")
 TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
 
 HERO_BRANCH = "earth-moon/halo/L1/N"
@@ -132,10 +137,29 @@ def hero(out: Path) -> None:
     hero_scene(source, example).write(out / "hero" / "scene.tys", out / "hero" / "data.tyd")
 
 
-def catalog(out: Path) -> None:
-    if not CATALOG_INPUT.is_file():
+def catalog(out: Path, *, sample: bool = False) -> None:
+    if not sample and not CATALOG_INPUT.is_file():
         raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
-    load("catalog_release_build", SITE / "catalog" / "build.py").build(out / "catalog", CATALOG_INPUT)
+    if not (out / "tycho.js").is_file():
+        raise Skipped("the runtime was not built, and the single-file page holds it")
+    folder = out / "catalog"
+    example = load("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
+    runtime_text = (out / "tycho.js").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
+        if sample:
+            shutil.copytree(CATALOG_FIXTURE, folder)
+            single = example.build_sample(Path(scratch), runtime=runtime_text)
+        else:
+            load("catalog_release_build", SITE / "catalog" / "build.py").build(folder, CATALOG_INPUT)
+            single = example.build(CATALOG_INPUT, Path(scratch), runtime=runtime_text)
+        shutil.copyfile(single, folder / SINGLE)
+    for name in CATALOG_MODULES:
+        shutil.copyfile(CATALOG_EXAMPLE / name, folder / name)
+    for name in CATALOG_TOOL:
+        shutil.copyfile(SITE / "catalog" / name, folder / name)
+    page = folder / "index.html"
+    size = f"<span data-bytes>, {(folder / SINGLE).stat().st_size / 1e6:.1f} MB</span>"
+    page.write_text(page.read_text(encoding="utf-8").replace(BYTES, size), encoding="utf-8")
 
 
 def object_page(_out: Path) -> None:
@@ -160,14 +184,17 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
 )
 
 
-def build(out: Path = OUT) -> list[str]:
+def build(out: Path = OUT, *, sample: bool = False) -> list[str]:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     skipped = []
     for name, step in STEPS:
         try:
-            step(out)
+            if sample and step is catalog:
+                catalog(out, sample=True)
+            else:
+                step(out)
         except Skipped as reason:
             skipped.append(name)
             print(f"skipped {name}: {reason}")
@@ -179,8 +206,11 @@ def build(out: Path = OUT) -> list[str]:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Assembles the site into one folder, ready to be served.")
     parser.add_argument("--out", type=Path, default=OUT, help="the folder to write the site into, emptied first")
+    parser.add_argument(
+        "--sample", action="store_true", help="write the small catalog of spec/catalog/fixture, for tests, in place of the release"
+    )
     args = parser.parse_args(argv)
-    build(args.out)
+    build(args.out, sample=args.sample)
     sizes = sorted((p.stat().st_size, p.relative_to(args.out).as_posix()) for p in args.out.rglob("*") if p.is_file())
     for size, path in sizes:
         print(f"{size:>10,}  {path}")

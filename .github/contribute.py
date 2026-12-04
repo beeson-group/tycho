@@ -198,9 +198,9 @@ def _recomputed(obj: Mapping[str, Any], others: Sequence[Mapping[str, Any]]) -> 
     same = _same_orbit(obj, others)
     if same is not None:
         raise Refused(f"The periodic orbit `{ident}` is the same orbit as `{same}`, which is already in `contributions/`.")
-    closure = ty.closure(recipe)
-    path = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"]).states
-    extent = float(np.max(np.linalg.norm(path - path[0], axis=1)))
+    path = ty.propagate(recipe["state"], recipe["mass_ratio"], recipe["period"], rtol=ty.CHECK_TOLERANCE, atol=ty.CHECK_TOLERANCE).states
+    closure = float(np.linalg.norm(path[-1] - path[0]))
+    extent = float(np.max(np.linalg.norm(path[:, :3] - path[0, :3], axis=1)))
     if not closure <= CLOSURE_LIMIT * extent:
         return (
             f"`{ident}`, a periodic orbit, misses its initial state by {closure:.3g} after one period, "

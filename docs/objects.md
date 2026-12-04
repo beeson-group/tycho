@@ -245,8 +245,8 @@ Objects that fail a check are refused, and so are forms without an author, forms
 The reason is then written in a comment on the issue, and nothing is opened.
 An object attached as a `.zip`, or one that refers to arrays, is added by hand by a maintainer, as is said in a comment on the issue.
 Systems, and periodic orbits that are not checked within 10 minutes, are verified by hand by a maintainer, as is said in the pull request.
-So is a periodic orbit whose closure is larger than a hundredth of its extent, i.e. of the largest distance of its states from the initial one.
-The tolerance of `is_candidate` grows with the norm of the monodromy matrix, hence a long unstable arc, and a small arc beside a collinear point, are not candidates.
+So is a periodic orbit whose closure is larger than a hundredth of its extent, i.e. of the largest distance of its positions from the initial one.
+The tolerance of `is_candidate` grows with the norm of the monodromy matrix, hence a long unstable arc, a small arc beside a collinear point, or an arc with a close approach to a body may not be a candidate.
 
 Otherwise, the objects are written to `contributions/<identifier>.tyo`, where the identifier is that of the first object.
 The fields Author, Credit, and Method, the login of the author of the issue, the number of the issue, and the license are written to `contributions/<identifier>.credit.json`.

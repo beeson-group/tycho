@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -311,7 +312,17 @@ def small_arc_beside_a_collinear_point():
     return {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": state, "period": 6.28}
 
 
-@pytest.mark.parametrize("recipe", [long_unstable_arc(), small_arc_beside_a_collinear_point()], ids=["long", "small"])
+def arc_with_a_close_approach():
+    mass_ratio = ORBITS["earth-moon-halo"]["recipe"]["mass_ratio"]
+    period = 3 * 2 * math.pi * math.sqrt(0.005**3 / mass_ratio)
+    return {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": [1 - mass_ratio + 0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "period": period}
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [long_unstable_arc(), small_arc_beside_a_collinear_point(), arc_with_a_close_approach()],
+    ids=["long", "small", "close approach"],
+)
 def test_an_arc_that_is_not_a_candidate_but_misses_its_initial_state_is_left_to_a_maintainer(submit, recipe):
     assert not ty.is_candidate(recipe)
     runner = submit(form(text({"kind": "periodic-orbit", "recipe": recipe})))

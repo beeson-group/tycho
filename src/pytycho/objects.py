@@ -32,6 +32,7 @@ LINK_TEXT_LIMIT = 16 * 2**20
 """The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
 
 _OBJECT_KEYS = ("kind", "recipe", "parameters", "source", "system", "samples")
+_BODIES = ("primary", "secondary")
 _RECIPE_KEYS = {
     "system": {"model", "mass_ratio"},
     "periodic-orbit": {"model", "mass_ratio", "state", "period"},
@@ -164,16 +165,28 @@ def _check_reference(ref: Any, where: str) -> None:
         _fail("object-array", f"{where} has shape {shape!r}, not a nonempty list of counts")
 
 
+def _naif_codes_of_the_bodies(recipe: Mapping[str, Any]) -> dict[str, int]:
+    for body in _BODIES:
+        if body not in recipe:
+            _fail("object-recipe", f"the recipe of a system lacks {body}, the NAIF ID code of its {body}")
+        if not _is_integer(recipe[body]):
+            _fail("object-recipe", f"the {body} {_shown(recipe[body])} of the recipe of a system is not an integer NAIF ID code")
+    return {body: recipe[body] for body in _BODIES}
+
+
 def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
     keys = _RECIPE_KEYS[kind]
-    if set(recipe) != keys:
-        _fail("object-recipe", f"the recipe of a {kind} has the keys {sorted(recipe)}, not {sorted(keys)}")
+    named = set(recipe) - set(_BODIES) if kind == "system" else set(recipe)
+    if named != keys:
+        _fail("object-recipe", f"the recipe of a {kind} has the keys {sorted(named)}, not {sorted(keys)}")
     if recipe["model"] != MODEL:
         _fail("object-recipe", f"the model {recipe['model']!r} is not {MODEL!r}")
     mu = recipe["mass_ratio"]
     if not _is_number(mu) or not 0 < mu <= 0.5:
         _fail("object-recipe", f"the mass ratio {mu!r} is not a number in (0, 0.5]")
-    if kind == "periodic-orbit":
+    if kind == "system":
+        _naif_codes_of_the_bodies(recipe)
+    elif kind == "periodic-orbit":
         state, period = recipe["state"], recipe["period"]
         if not isinstance(state, list) or len(state) != 6 or not all(map(_is_number, state)):
             _fail("object-recipe", "the state is not a list of 6 numbers")
@@ -218,6 +231,15 @@ def _check_json(v: Any, where: str) -> None:
         _fail("object-envelope", f"{where}: {_shown(v)} is not a value that JSON text holds")
 
 
+def _check_system_against_recipe(obj: Mapping[str, Any]) -> None:
+    if obj["kind"] != "system":
+        return
+    for body, number in _naif_codes_of_the_bodies(obj["recipe"]).items():
+        given = obj.get("system", {}).get(f"{body}_naif", number)
+        if given != number:
+            _fail("object-envelope", f"the key {body}_naif of the block system is {given}, not {number}, the {body} of the recipe")
+
+
 def _check_blocks(obj: Mapping[str, Any]) -> None:
     for name in ("parameters", "source", "system", "samples"):
         if name in obj and not isinstance(obj[name], Mapping):
@@ -260,6 +282,7 @@ def validate_object(obj: Any) -> None:
     canonical_bytes(obj)
     _check_recipe(obj["kind"], obj["recipe"])
     _check_blocks(obj)
+    _check_system_against_recipe(obj)
 
 
 def _python_scalar(v: Any) -> Any:

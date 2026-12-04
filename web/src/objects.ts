@@ -39,6 +39,7 @@ const LINK = '#tyo=';
 /** The largest length in bytes of the inflated text of a link, 16 MiB, above which {@link decodeLink} refuses the link. */
 export const LINK_TEXT_LIMIT = 16 * 2 ** 20;
 const OBJECT_KEYS = ['kind', 'recipe', 'parameters', 'source', 'system', 'samples'];
+const BODIES = ['primary', 'secondary'] as const;
 const RECIPE_KEYS: Record<string, string[]> = {
   system: ['mass_ratio', 'model'],
   'periodic-orbit': ['mass_ratio', 'model', 'period', 'state'],
@@ -181,14 +182,25 @@ function checkReference(ref: unknown, where: string): asserts ref is ArrayRefere
   }
 }
 
+function naifCodesOfTheBodies(recipe: Record<string, unknown>): Record<(typeof BODIES)[number], number> {
+  for (const body of BODIES) {
+    if (!Object.hasOwn(recipe, body)) fail('object-recipe', `the recipe of a system lacks ${body}, the NAIF ID code of its ${body}`);
+    if (!isInteger(recipe[body])) fail('object-recipe', `the ${body} ${JSON.stringify(recipe[body])} of the recipe of a system is not an integer NAIF ID code`);
+  }
+  return { primary: recipe.primary as number, secondary: recipe.secondary as number };
+}
+
 function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   const keys = RECIPE_KEYS[kind]!;
-  if (!sameKeys(recipe, keys)) fail('object-recipe', `the recipe of a ${kind} has the keys ${Object.keys(recipe).sort().join(', ')}, not ${keys.join(', ')}`);
+  const named = Object.keys(recipe).filter((k) => kind !== 'system' || !(BODIES as readonly string[]).includes(k));
+  if (named.sort().join() !== keys.join()) fail('object-recipe', `the recipe of a ${kind} has the keys ${named.join(', ')}, not ${keys.join(', ')}`);
   if (recipe.model !== MODEL) fail('object-recipe', `the model ${JSON.stringify(recipe.model)} is not "${MODEL}"`);
   const mu = recipe.mass_ratio;
   if (!isNumber(mu) || !(mu > 0 && mu <= 0.5)) fail('object-recipe', `the mass ratio ${JSON.stringify(mu)} is not a number in (0, 0.5]`);
   const { state, period } = recipe;
-  if (kind === 'periodic-orbit') {
+  if (kind === 'system') {
+    naifCodesOfTheBodies(recipe);
+  } else if (kind === 'periodic-orbit') {
     if (!Array.isArray(state) || state.length !== 6 || !Array.from(state).every(isNumber)) fail('object-recipe', 'the state is not a list of 6 numbers');
     if (!isNumber(period) || !(period > 0)) fail('object-recipe', `the period ${JSON.stringify(period)} is not a positive number`);
   } else if (kind === 'family') {
@@ -227,6 +239,14 @@ function checkJson(v: unknown, where: string): void {
   }
 }
 
+function checkSystemAgainstRecipe(kind: string, recipe: Record<string, unknown>, system: ObjectSystem): void {
+  if (kind !== 'system') return;
+  for (const [body, number] of Object.entries(naifCodesOfTheBodies(recipe))) {
+    const given = system[`${body as (typeof BODIES)[number]}_naif`] ?? number;
+    if (given !== number) fail('object-envelope', `the key ${body}_naif of the block system is ${given}, not ${number}, the ${body} of the recipe`);
+  }
+}
+
 function checkBlocks(object: Record<string, unknown>): void {
   for (const name of ['parameters', 'source', 'system', 'samples']) {
     if (name in object && !isObject(object[name])) fail('object-envelope', `the block ${name} is not an object`);
@@ -260,6 +280,7 @@ export function validateObject(object: unknown): asserts object is TychoObject {
   canonicalBytes(object as unknown as TychoObject);
   checkRecipe(object.kind, object.recipe);
   checkBlocks(object);
+  checkSystemAgainstRecipe(object.kind, object.recipe, (object.system ?? {}) as ObjectSystem);
 }
 
 function envelopeText(objects: readonly TychoObject[]): string {

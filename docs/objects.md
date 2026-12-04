@@ -50,7 +50,7 @@ Every recipe holds the model and the mass ratio inline.
 
 | Kind | Recipe |
 |---|---|
-| `system` | `model`, `mass_ratio` |
+| `system` | `model`, `mass_ratio`, `primary`, `secondary` |
 | `periodic-orbit` | `model`, `mass_ratio`, `state`, `period` |
 | `family` | `model`, `mass_ratio`, `state`, `period`, with the state and the period of every member in two array references |
 
@@ -59,6 +59,9 @@ The primary and the secondary are placed on the x axis at `-mass_ratio` and `1 -
 The z axis points along the orbital angular momentum of the primary and the secondary.
 A state is `[x, y, z, vx, vy, vz]` in normalized units of length and velocity, and a period is given in normalized units of time.
 The mass ratio is a number in (0, 0.5].
+
+The `primary` and the `secondary` of a system are the NAIF ID codes of its bodies, i.e. the integers by which bodies are identified in SPICE, e.g. 399 for the Earth and 301 for the Moon.
+Hence two systems of the same mass ratio but of other bodies have two identifiers.
 
 The state of a periodic orbit is a list of 6 numbers, and its period is a positive number.
 The state of a family is a reference to an array of `float64` of shape `[n, 6]`, with one row per member.
@@ -87,10 +90,10 @@ The identifier of an object is computed from the canonical bytes of its kind and
 4. The SHA-256 is taken of the ASCII bytes of this text.
 5. Its first 20 bytes, i.e. 160 bits, are written as 32 characters of the lowercase Crockford base32 alphabet `0123456789abcdefghjkmnpqrstvwxyz`, 5 bits each, the most significant first.
 
-The canonical bytes of the Earth–Moon system are given below, and its identifier is `496d4szddkmqk17aabv0krv3k9yb7wms`.
+The canonical bytes of the Earth–Moon system are given below, and its identifier is `crwfj8z31617c89kf0nbg8x2m2a0fstj`.
 
 ```
-{"kind":"system","recipe":{"mass_ratio":"=3f88e267fe908e12","model":"cr3bp/1"}}
+{"kind":"system","recipe":{"mass_ratio":"=3f88e267fe908e12","model":"cr3bp/1","primary":"=4078f00000000000","secondary":"=4072d00000000000"}}
 ```
 
 The integer 1 and the number 1.0 are written alike, since both have the same binary64 bits.
@@ -115,6 +118,7 @@ Each is read as a binary64, rounded to nearest with ties to even.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
+  A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.

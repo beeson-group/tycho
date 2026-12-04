@@ -314,6 +314,9 @@ test('a release that an interrupted deploy had moved aside is put back and not i
   const aside = join(s.themesDir, '.0.9.0-beta.2.replaced');
   mkdirSync(join(aside, 'theme'), { recursive: true });
   writeFileSync(join(aside, 'theme', 'beeson.css'), '/* moved aside */\n');
+  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
+  assert.ok(s.lines.some((line) => line.startsWith('Release 0.9.0-beta.2 is installed')) && !s.lines.some((line) => line.includes('as release 0.9.0-beta.2')), s.lines.join('\n'));
+  assert.equal(existsSync(aside), true);
   assert.equal(await s.run(), 0, s.lines.join('\n'));
   assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.2', 'theme', 'beeson.css'), 'utf8'), '/* moved aside */\n');
   assert.equal(existsSync(aside), false);

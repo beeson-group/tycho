@@ -225,6 +225,31 @@ function fullRangeVideoFrame(g: CanvasRenderingContext2D, width: number, height:
   return new VideoFrame(pixels, { format: 'RGBX', codedWidth: width, codedHeight: height, ...time });
 }
 
+/** The options of an image export. */
+export interface ImageOptions {
+  /** Image pixels per CSS pixel, by default the whole ratio nearest `devicePixelRatio`, from 1 to 2. */
+  pixelRatio?: number;
+  /** Whether the image holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
+  kiosk?: boolean;
+}
+
+export async function exportImage(source: ExportSource, index: number, q: number, options: ImageOptions = {}): Promise<Blob> {
+  const ratio = options.pixelRatio ?? Math.min(2, Math.max(1, Math.round(typeof window === 'undefined' ? 1 : window.devicePixelRatio)));
+  const w = Math.max(1, Math.round(source.panelArea.w));
+  const h = Math.max(1, Math.round(source.panelArea.h));
+  const picture = await source.open(w, h, ratio);
+  try {
+    const { frame, g } = blackCanvasWithoutSubpixelText(Math.round(w * ratio), Math.round(h * ratio));
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    picture.draw(g, index, q);
+    return await new Promise<Blob>((resolve, reject) =>
+      frame.toBlob((blob) => (blob === null ? reject(new Error('the browser did not encode the image as a PNG')) : resolve(blob)), 'image/png'),
+    );
+  } finally {
+    picture.close();
+  }
+}
+
 export async function exportVideo(source: ExportSource, options: ExportOptions = {}): Promise<Blob> {
   const missing = webCodecsMissing();
   if (missing !== null) throw new Error(missing);

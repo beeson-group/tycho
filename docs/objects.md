@@ -173,3 +173,47 @@ ty.write("halo.tyo", [family])
 writer.write("halo.tyd")
 print(ty.identifier(family))
 ```
+
+## Showing and contributing objects
+
+With `show`, objects are opened on the object tool of tycho.observer, `https://tycho.observer/o/`, with the objects in the link.
+With `contribute`, a contribution of objects to the catalog is prepared, i.e. its files and the new-issue form of GitHub filled with the objects.
+Both functions are provided by pytycho and by the runtime under the same names.
+Another site is given with the argument `site`, e.g. while the object tool is served under another address.
+
+| pytycho | Runtime | Returns |
+|---|---|---|
+| `show(objects, path=None, *, site, browse=True)` | `show(objects, {site, target})` | The link `<site>o/#tyo=...`, or `<site>o/` above the limit of a link |
+| `contribute(objects, directory, arrays=(), *, browse=True)` | `contribute(objects, viewer)` | The files of the contribution, the link of the filled form, and the file to attach |
+
+A link of `show` longer than 1,800 characters is not built.
+The objects are then written to the `.tyo` file `<identifier>.tyo`, where the identifier is that of the first object.
+In pytycho, the file is written to `path`, by default in the current directory, and a `UserWarning` is issued with its path.
+In the runtime, the file is saved as a download.
+The object tool is then opened without the objects, and the file is dropped on it.
+In pytycho, the link is opened in the browser unless `browse` is false.
+In the runtime, the link is opened with `window.open` in the target `_blank` unless `target` is given, and nothing is opened or saved when `target` is null.
+
+The form of a contribution is `.github/ISSUE_TEMPLATE/contribute-object.yml` in the repository `beeson-group/tycho`.
+Its field Object is filled with the `.tyo` text when the link of the form is at most 6,000 characters long.
+Above this limit, the field is left empty, and the `.tyo` file is copied to `<identifier>.json`, a type that GitHub accepts as an attachment.
+The author drags this file into the field Files of the form, together with a figure or a video of the objects.
+The author then fills in the other fields, agrees to publish the data under CC BY 4.0, and submits the form.
+
+In pytycho, the `.tyo` file is written into `directory`, and the arrays to which the objects refer are written into `<identifier>.tyd`.
+Each array is looked up in `arrays` by its SHA-256.
+GitHub does not accept a `.tyd` file, hence both files are packed into `<identifier>.zip` to attach.
+The form is opened unless `browse` is false.
+A figure is not drawn by pytycho, and the figure of a contribution from Python is saved with the export of the viewer on the object tool.
+
+In the runtime, the files are returned as `File` objects, together with a PNG of `viewer` drawn with its method `exportImage`, and the form is not opened.
+Objects that refer to arrays are refused, since the runtime does not write a data container.
+
+```python
+import pytycho as ty
+
+orbit = ty.read("halo.tyo")
+ty.show(orbit)
+made = ty.contribute(orbit, "contribution")
+print(made.files, made.link)
+```

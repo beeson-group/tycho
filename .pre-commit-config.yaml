@@ -72,6 +72,7 @@ repos:
     rev: "0.39.0"
     hooks:
       - id: check-dependabot
+      - id: check-github-issue-forms
       - id: check-github-workflows
       - id: check-readthedocs
 

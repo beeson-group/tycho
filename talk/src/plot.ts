@@ -12,7 +12,8 @@ export type Region = Item & { points: Pair[]; opacity: number; iris: number; fro
 export type Curve = Item & { points: Pair[] | null; circle: [number, number, number] | null; width: number; dash: number[] | null; wipe: number };
 export type Label = Item & { at: Pair; text: string; anchor: Anchor; dx: number; dy: number };
 export type Margin = [number, number, number, number];
-export type Panel = { id: string; x: Axis; y: Axis; equal: boolean; axes: boolean; title: string; regions: Region[]; curves: Curve[]; labels: Label[]; size: number; margin: Margin };
+export type Cell = [number, number, number, number];
+export type Panel = { id: string; x: Axis; y: Axis; equal: boolean; axes: boolean; title: string; regions: Region[]; curves: Curve[]; labels: Label[]; size: number; margin: Margin; cell: Cell | null };
 export type PanelPatch = Partial<Pick<Panel, 'x' | 'y' | 'title' | 'regions' | 'curves' | 'labels'>>;
 export type Mark = Item & { id: string; panel: string; kind: Kind; size: number; width: number; hollow: boolean; ghost: boolean; fade: number; anchor: Anchor; dx: number; dy: number };
 export type PlotEvent = { frame: number; at: Pair; text: string };
@@ -152,6 +153,12 @@ function panel(v: unknown, path: string): Panel {
   }
   const size = num(v.size, `${path}.size`, 1);
   if (!(size > 0)) fail(`${path}.size`, 'a positive number is expected');
+  let cell: Cell | null = null;
+  if (v.cell !== undefined) {
+    const c = list(v.cell, `${path}.cell`).map((x, i) => num(x, `${path}.cell[${i}]`));
+    if (c.length !== 4 || !(c[2] > 0) || !(c[3] > 0)) fail(`${path}.cell`, 'a cell [x, y, width, height] with a positive width and height is expected');
+    cell = [c[0], c[1], c[2], c[3]];
+  }
   return written({
     id: str(v.id, `${path}.id`),
     x: axis(v.x, `${path}.x`),
@@ -164,6 +171,7 @@ function panel(v: unknown, path: string): Panel {
     labels: labels(v.labels, `${path}.labels`),
     size,
     margin,
+    cell,
   }, path);
 }
 
@@ -653,11 +661,12 @@ export class PlotView {
 
   private layout(): void {
     const panels = this.panelsNow(), row = (this.plot.layout ?? (this.W >= this.H ? 'row' : 'column')) === 'row';
-    const along = cells(panels.map((p) => p.size), row ? this.W : this.H, GAP);
+    const shared = panels.filter((p) => !p.cell);
+    const along = cells(shared.map((p) => p.size), row ? this.W : this.H, GAP);
     this.boxes.clear();
-    panels.forEach((p, i) => {
-      const [at, share] = along[i];
-      const cx = row ? at : 0, cy = row ? 0 : at, cw = row ? share : this.W, ch = row ? this.H : share;
+    panels.forEach((p) => {
+      const [at, share] = along[shared.indexOf(p)] ?? [0, 0];
+      const [cx, cy, cw, ch] = p.cell ?? (row ? [at, 0, share, this.H] : [0, at, this.W, share]);
       const [top, right, bottom, left] = p.margin;
       let x = cx + left, y = cy + top, w = cw - left - right, h = ch - top - bottom;
       const x0 = scaled(p.x, p.x.range[0]), y0 = scaled(p.y, p.y.range[0]);
@@ -953,7 +962,9 @@ export class PlotView {
       if (node instanceof HTMLElement) node.style.filter = `opacity(${Math.max(0, 1 - 2 * this.fade)})`;
       else node.style.opacity = String(1 - this.fade);
     }
-    this.value.textContent = formatNumber(valueAt(tab.values, u), this.plot.parameter.digits);
+    const value = valueAt(tab.values, u);
+    this.value.textContent = formatNumber(value, this.plot.parameter.digits);
+    this.el.dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value } }));
     const length = this.length;
     const at = `${(length > 0 ? this.timeOf(u) / length : 0) * 100}%`;
     this.fill.style.width = at;

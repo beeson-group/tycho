@@ -20,7 +20,7 @@ const PAD = { top: 10, side: 16 };
 const CSS = `
 html.beeson-editor body > .beeson-edit-pane { display: none; }
 html.beeson-editor.beeson-notes body > .beeson-edit-pane { display: block; }
-html.beeson-editor .beeson-edit-resize { position: fixed; left: var(--ed-nav-col); right: var(--ed-insp-col); bottom: calc(28px + var(--beeson-pane, 200px) - 4px); height: 8px; z-index: 56; display: none; cursor: row-resize; touch-action: none; }
+html.beeson-editor .beeson-edit-resize { position: fixed; left: var(--ed-nav-col); right: var(--ed-insp-col); height: 8px; z-index: 56; display: none; cursor: row-resize; touch-action: none; }
 html.beeson-editor.beeson-notes .beeson-edit-resize { display: block; }
 html.beeson-resizing-rows, html.beeson-resizing-rows * { cursor: row-resize !important; user-select: none !important; }
 html.beeson-editor .beeson-edit-resize::after { content: ''; position: absolute; left: 50%; top: 2px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--ed-faint); opacity: 0.6; }
@@ -74,6 +74,7 @@ export function install(app: App): void {
     if (!shown() || !app.stage) return;
     const slide = app.current();
     const box = pane.getBoundingClientRect();
+    resizer.style.top = `${box.top - 4}px`;
     if (!slide || !box.height) return;
     const s = app.stage.scale || 1;
     const sec = slide.getBoundingClientRect();
@@ -153,19 +154,21 @@ export function install(app: App): void {
     if (shown()) ensure()?.focus({ preventScroll: true });
   }
 
+  const drawn = () => pane.getBoundingClientRect().height || paneHeight;
   resizer.addEventListener('keydown', (ev) => {
     const step = ev.key === 'ArrowUp' ? 20 : ev.key === 'ArrowDown' ? -20 : 0;
     if (!step) return;
     ev.preventDefault();
     ev.stopPropagation();
-    setPane(paneHeight + step);
+    setPane(drawn() + step);
     store(PANE_KEY, String(paneHeight));
   });
   resizer.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
     const startY = ev.clientY;
-    const startHeight = paneHeight;
+    const before = paneHeight;
+    const startHeight = drawn();
     let wanted = startHeight;
     resizer.classList.add('dragging');
     resizer.setPointerCapture(ev.pointerId);
@@ -180,7 +183,7 @@ export function install(app: App): void {
       resizer.classList.remove('dragging');
       root.classList.remove('beeson-resizing-rows');
       if (wanted < HIDE) {
-        setPane(startHeight);
+        setPane(before);
         setShown(false);
       }
       store(PANE_KEY, String(paneHeight));

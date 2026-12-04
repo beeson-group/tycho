@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import type { Command, Context } from '../commands.ts';
 import { ask, type DialogOptions } from '../ui/dialog.ts';
-import { injectStyle, make, store, stored } from '../ui/dom.ts';
+import { injectStyle, make, phone, PHONE, store, stored } from '../ui/dom.ts';
 import { fillFormat as fillPanes } from '../inspector/inspector.ts';
 import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from '../ui/menu.ts';
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
@@ -28,7 +28,7 @@ const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
 const CSS = `
-html.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-notes-row: 0px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+html.beeson-editor { ${TOKENS_LIGHT} --ed-nav-col: 0px; --ed-insp-col: 0px; --ed-insp-row: 0px; --ed-notes-row: 0px; --ed-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
 @media (prefers-color-scheme: dark) { html.beeson-editor { ${TOKENS_DARK} } }
 html.beeson-editor.beeson-nav { --ed-nav-col: clamp(${NAV_MIN}px, calc(50vw - var(--ed-insp-col)), var(--ed-nav-w, ${NAV_DEFAULT}px)); }
 html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: ${INSPECTOR_W}px; }
@@ -52,6 +52,12 @@ html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) body > .b
   html.beeson-editor.beeson-nav { --ed-nav-col: ${NAV_MIN}px; }
   html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-nav-col: 0px; }
   html.beeson-editor.beeson-nav:is(.beeson-steps, .beeson-format, .beeson-comments) body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
+}
+@media ${PHONE} {
+  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments) { --ed-insp-col: 0px; }
+  html.beeson-editor:is(.beeson-steps, .beeson-format, .beeson-comments):not(.beeson-history) { --ed-insp-row: 45%; }
+  html.beeson-editor body.reveal-viewport { grid-template-rows: auto minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) 28px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
+  html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
 .beeson-edit-inspector .tabs button[hidden] { display: none; }
@@ -210,7 +216,7 @@ export function install(app: App): void {
       reopen = yielded;
       yielded = null;
     }
-    if (started && !app.readOnly) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
+    if (started && !app.readOnly && !phone() && (was !== tab || reopen)) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
     if (reopen) void app.commands.run(reopen).catch(fail);
   }
   const fail = (e: unknown) => app.fail(e);
@@ -296,8 +302,8 @@ export function install(app: App): void {
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown) setFormat(true);
     started = true;
+    if (stored(INSPECTOR_KEY) !== '0' && !app.steps.shown && !phone()) setFormat(true);
     syncInspector();
   }
 

@@ -1872,7 +1872,7 @@ ${places.map(([x, y], k) => `  <p style="position: absolute; left: ${x}px; top: 
 </section>
 `);
   const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
-  await a.evaluate(`window.BeesonEditor.exec('view.slideOnly')`);
+  assert.equal(await a.evaluate(`window.BeesonEditor.state('view.slideOnly').checked`), true);
   await show(a, 'One');
   for (const k of places.keys()) await postOn(a, 0, 'p', k, `On paragraph ${k + 1}`);
   await post(a, 0, 'On the slide');

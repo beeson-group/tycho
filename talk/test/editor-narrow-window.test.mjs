@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, contrast, drag, GROUND, INK, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, saveAndReopen, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Slide Only, Customize Toolbar, and Find scopes', () => {
@@ -1062,22 +1062,32 @@ describe('Slide Only twice, and the last small texts', () => {
   const stepOf = (page) => page.evaluate(`(() => { const m = document.querySelector(${js(DISPLAY)}).textContent.match(/Slide (\\d+) of \\d+.*?Step (\\d+) of (\\d+)/s); return m ? m.slice(1).map(Number) : null; })()`);
 
   for (const platform of PLATFORMS) {
-    test(`a typed slide number that jumps back lands before the steps of its slide in both shows (${platform})`, async (t) => {
+    test(`a typed slide number goes to the slide of this number, without the title and section slides, before its steps in both shows (#332) (${platform})`, async (t) => {
       const page = await load(t, platform, 'light');
       await page.evaluate(`Reveal.slide(5)`);
       await frames(page);
       const steps = await page.evaluate(`[2, 4].map((n) => Reveal.getSlides()[n].querySelectorAll('.fragment').length)`);
+      assert.deepEqual(await page.evaluate(`[0, 1].map((n) => Reveal.getSlides()[n].matches('.title, .section'))`), [true, true]);
       assert.ok(steps.every((n) => n > 0), js(steps));
       await page.evaluate(`(() => { window.open = () => null; return true; })()`);
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`, 20000);
       await sleep(300);
-      for (const [typed, want] of [['3', 3], ['5', 5]]) {
+      for (const [typed, want] of [['3', 3], ['1', 1]]) {
         for (const key of [typed, 'Enter']) await press(page, key);
         await sleep(200);
         const at = await stepOf(page);
         assert.deepEqual(at?.slice(0, 2), [want, 0], `the presenter display at ${js(at)} after ${typed} and Return`);
       }
+      await page.evaluate(`[...document.querySelectorAll('${DISPLAY} button')].find((b) => b.textContent.trim() === 'Reset').focus()`);
+      for (const key of ['3', 'Enter']) await press(page, key);
+      await sleep(200);
+      assert.deepEqual((await stepOf(page))?.slice(0, 2), [3, 0], 'a number typed with a button focused does not go to its slide');
+      await press(page, '2');
+      await page.evaluate(`[...document.querySelectorAll('${DISPLAY} button')].find((b) => b.textContent.trim() === 'Reset').click()`);
+      await press(page, 'Enter');
+      await sleep(200);
+      assert.deepEqual((await stepOf(page))?.slice(0, 2), [3, 0], 'a number typed before a click goes to its slide at the next Return');
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
       await page.evaluate(`Reveal.slide(5)`);
@@ -1085,7 +1095,7 @@ describe('Slide Only twice, and the last small texts', () => {
       await press(page, 'Mod+Enter');
       await page.waitFor(showReady, 20000);
       await sleep(300);
-      for (const [typed, h] of [['3', 2], ['5', 4]]) {
+      for (const [typed, h] of [['3', 4], ['1', 2]]) {
         for (const key of [typed, 'Enter']) await press(page, key);
         await sleep(300);
         const at = await page.evaluate(`(() => { const w = ${SHOW}; return { h: w.Reveal.getIndices().h, shown: w.Reveal.getCurrentSlide().querySelectorAll('.fragment.visible').length }; })()`);
@@ -1096,6 +1106,35 @@ describe('Slide Only twice, and the last small texts', () => {
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
+  }
+
+  const TOP_BAR = `(() => {
+    const bar = document.querySelector('dialog.beeson-edit-presenter .bar.top');
+    bar.querySelector('.clock').textContent = '12:59 PM';
+    const box = (el) => { const r = el.getBoundingClientRect(); return { name: el.className || el.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
+    const parts = [...bar.querySelectorAll('button, .title, .elapsed, .clock')].filter((el) => el.getClientRects().length).map(box);
+    const meets = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    const title = bar.querySelector('.title');
+    return {
+      overlaps: parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => meets(a, b)).map((b) => a.name + ' on ' + b.name)),
+      outside: parts.filter((p) => p.left < -0.5 || p.right > innerWidth + 0.5 || p.top < box(bar).top - 0.5 || p.bottom > box(bar).bottom + 0.5).map((p) => p.name),
+      clockLines: Math.round(box(bar.querySelector('.clock')).height / parseFloat(getComputedStyle(bar.querySelector('.clock')).fontSize)),
+      titleCut: title.scrollWidth > title.clientWidth + 1,
+    };
+  })()`;
+
+  for (const platform of PLATFORMS) {
+    for (const width of [390, 360]) {
+      test(`on a phone ${width} px wide, the top bar of Presenter View holds the clock on one line, beside Reset and the title${width > 360 ? ', without cutting them' : ''} (${platform})`, async (t) => {
+        const page = await load(t, platform, 'dark', { width, height: 844 });
+        await exec(page, 'play.rehearse');
+        await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
+        await frames(page);
+        const bar = await page.evaluate(TOP_BAR);
+        assert.deepEqual(bar, { overlaps: [], outside: [], clockLines: 1, titleCut: width > 360 ? false : bar.titleCut });
+        assert.deepEqual(page.errors, []);
+      });
+    }
   }
 
   async function resize(page, width, height) {
@@ -1288,4 +1327,79 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
   }
+});
+
+describe('the editor on a phone', () => {
+  let browser;
+  before(async () => {
+    browser = await launch();
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  const layout = (page) => page.evaluate(`(() => {
+    const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const shown = (s) => getComputedStyle(document.querySelector(s)).display !== 'none';
+    return { format: window.BeesonEditor.state('shell.format').checked, inspector: shown('.beeson-edit-inspector') ? box('.beeson-edit-inspector') : null, slide: box('.reveal .slides'), scale: Reveal.getScale(), width: innerWidth };
+  })()`);
+
+  test('on a phone, the slide is drawn at the width of the screen, and the Format pane opens below it only when asked (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, page: { width: 390, height: 844, mobile: true, scale: 2 } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const start = await layout(page);
+    assert.equal(start.format, false, 'the Format pane is open from the start');
+    assert.equal(start.inspector, null, 'the inspector is drawn from the start');
+    assert.ok(start.slide.width > 0.85 * start.width, `the slide is ${Math.round(start.slide.width)} px wide on a screen of ${start.width} px`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.waitFor(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().height > 100`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const open = await layout(page);
+    assert.ok(open.inspector, 'Format does not draw the inspector');
+    assert.ok(open.inspector.width >= open.width - 1, `the inspector is ${Math.round(open.inspector.width)} px wide on a screen of ${open.width} px`);
+    assert.ok(open.inspector.top >= open.slide.bottom - 1, `the inspector at ${Math.round(open.inspector.top)} px is not below the slide, which ends at ${Math.round(open.slide.bottom)} px`);
+    assert.ok(open.slide.width > 0.85 * open.width, `the slide is ${Math.round(open.slide.width)} px wide beside an open inspector, on a screen of ${open.width} px`);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('on a phone, Notes of a tall saved height and Format leave the slide on the screen above the status bar (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, client: `localStorage.setItem('beeson-pane', '550')`, page: { width: 599, height: 844, mobile: true } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate(`window.BeesonEditor.exec('view.notes')`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.waitFor(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().height > 0`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const boxes = await page.evaluate(`Object.fromEntries(['.beeson-edit-canvas', '.beeson-edit-pane', '.beeson-edit-inspector', '.beeson-edit-bottom', '.beeson-edit-resize'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }]; }))`);
+    assert.ok(boxes['.beeson-edit-canvas'].height >= 150, `the slide canvas is ${boxes['.beeson-edit-canvas'].height} px tall: ${JSON.stringify(boxes)}`);
+    assert.ok(boxes['.beeson-edit-pane'].height > 0 && boxes['.beeson-edit-inspector'].height > 0, JSON.stringify(boxes));
+    assert.ok(boxes['.beeson-edit-bottom'].bottom <= 844, `the status bar ends at ${boxes['.beeson-edit-bottom'].bottom} px`);
+    const divider = (boxes['.beeson-edit-resize'].top + boxes['.beeson-edit-resize'].bottom) / 2;
+    assert.ok(Math.abs(divider - boxes['.beeson-edit-pane'].top) <= 1, `the notes divider is at ${divider} px, not on the top of the notes: ${JSON.stringify(boxes)}`);
+    await page.evaluate(`document.querySelector('.beeson-edit-resize').focus()`);
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const lower = await page.evaluate(`document.querySelector('.beeson-edit-pane').getBoundingClientRect().height`);
+    assert.ok(Math.abs(lower - (boxes['.beeson-edit-pane'].height - 20)) <= 1, `the down arrow on the notes divider leaves the notes ${lower} px tall, from ${boxes['.beeson-edit-pane'].height} px`);
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    const again = await page.evaluate(`[document.querySelector('.beeson-edit-resize'), document.querySelector('.beeson-edit-pane')].map((e) => e.getBoundingClientRect()).map((r, i) => i ? r.top : (r.top + r.bottom) / 2)`);
+    assert.ok(Math.abs(again[0] - again[1]) <= 1, `with Format closed, the notes divider is at ${again[0]} px and the notes start at ${again[1]} px`);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('a phone leaves the saved choice of the Format pane as it was (#326)', { timeout: 120000 }, async (t) => {
+    const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, client: `if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('beeson-inspector', '1'); }`, page: { width: 390, height: 844, mobile: true } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+    assert.equal((await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked, false);
+    assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '1');
+    for (const width of [599, 600, 1200]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+      await page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
+      assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '1', `the saved choice of Format is changed by a window ${width} px wide`);
+    }
+    assert.deepEqual(page.errors, []);
+  });
 });

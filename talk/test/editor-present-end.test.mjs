@@ -5,6 +5,8 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, click, clickText, drag, press, saveAndReopen, selectFigure } from './helpers/editor.mjs';
 
+const SHOWN_AT = `(() => { const heading = (s) => s?.querySelector('h1, h2')?.textContent; const shown = document.querySelector('dialog.beeson-edit-presenter .shot.current .pic')?.shadowRoot?.querySelector('.slides > section'); return [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(shown)) + 1; })()`;
+
 describe('the end of Present past its last slide', () => {
   const PLATFORMS = ['mac', 'other'];
 
@@ -200,7 +202,7 @@ describe('the end of Present past its last slide', () => {
     await sleep(300);
     return page;
   }
-  const slideOf = (page) => page.evaluate(`(() => { const m = document.querySelector(${js(DISPLAY)}).textContent.match(/Slide (\\d+) of/); return m ? Number(m[1]) : null; })()`);
+  const slideOf = (page) => page.evaluate(SHOWN_AT);
 
   for (const platform of PLATFORMS) {
     test(`the presenter display drops a typed number at another key, and a number out of range goes to the first or the last slide (${platform})`, async (t) => {
@@ -408,7 +410,7 @@ describe('the slide shown after a show ends', () => {
         await page.waitFor(`${DISPLAY} && ${ready(TAB)}`, 20000);
         await sleep(1200);
         assert.equal(await page.evaluate(toStepEnd(TAB, LAST - 1)), true);
-        await page.waitFor(`/Slide 12 of/.test(document.querySelector('dialog.beeson-edit-presenter').textContent)`, 5000);
+        await page.waitFor(`${SHOWN_AT} === ${LAST}`, 5000);
         await sleep(1200);
         assert.equal(await page.evaluate('Reveal.getIndices().h'), LAST - 1);
         await page.evaluate(twice(TAB, how));

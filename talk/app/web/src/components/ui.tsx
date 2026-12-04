@@ -183,11 +183,11 @@ export function Toast({ text, error, onDone }: ToastProps) {
 }
 
 export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  if (words.length === 1) return Array.from(words[0]!).slice(0, 2).join('').toUpperCase();
+  return words
+    .filter((_, i) => i === 0 || i === words.length - 1)
+    .map((w) => Array.from(w)[0]!.toUpperCase())
     .join('');
 }
 

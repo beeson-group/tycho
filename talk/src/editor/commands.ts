@@ -20,7 +20,6 @@ export type Command = {
   undoable?: boolean;
   undo?: string;
   why?(app: App): string | null;
-  note?(app: App): string | null;
 };
 
 export type CommandState = { id: string; label: string; enabled: boolean; checked: boolean | null; why?: string };

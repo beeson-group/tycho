@@ -2,7 +2,7 @@ import type { App, Pane } from '../app.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
 import { draftChip, isDraft } from '../draft-slide.ts';
 import { nextShown, transitionOf } from '../review/transitions.ts';
-import { injectStyle, stored, store } from '../ui/dom.ts';
+import { injectStyle, phone, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { drawBackdrops, drawInto, stillViewers, type Thumbs } from './thumbs.ts';
 import { insertFiles } from '../media/actions.ts';
@@ -193,7 +193,7 @@ export class Navigator implements Pane {
     });
     window.addEventListener('drop', (ev) => this.onFileDrop(ev), true);
     new ResizeObserver(() => this.measure()).observe(this.list);
-    this.on = stored(KEY) !== '0';
+    this.on = stored(KEY) !== '0' && !phone();
     this.show(this.on);
   }
 

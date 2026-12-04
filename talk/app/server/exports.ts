@@ -103,6 +103,11 @@ const within = (root: string, path: string): boolean => {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 };
 
+export function projectTex(root: string, html: string): string | null {
+  const derived = deriveTex(root, html, true);
+  return derived.sources && !derived.unread.length ? derived.text : null;
+}
+
 export function localVideoFile(video: { sources: string[]; duration: number }, roots: string[]): string {
   const source = video.sources.find((url) => new URL(url).pathname.toLowerCase().endsWith('.mp4'));
   if (!source) throw new Error(`a video does not have an MP4 source: ${video.sources.join(', ') || 'no source'}`);
@@ -330,8 +335,7 @@ export class ExportQueue {
       const session = await this.pool.get(job.projectId, projectSlug, themeVersion);
       const html = session.authority.text;
       const root = session.root;
-      const derived = deriveTex(root, html);
-      const tex = derived.sources && !derived.unread.length ? derived.text : null;
+      const tex = projectTex(root, html);
       const resolved = resolveTheme(this.config, themeVersion);
 
       if (job.format === 'single') {

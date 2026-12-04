@@ -37,7 +37,7 @@ Every state is `x, y, z, vx, vy, vz` in the nondimensional rotating frame, with 
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
-| `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves in the xy plane and their distance, as described under the sketch test. |
+| `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `TOLERANCE`, `PARAMETERS` | The default tolerance of `propagate`, and the parameters by which members are filtered. |
 
 ## Integrator
@@ -78,6 +78,12 @@ A curve is a flat array of the x and the y of its points, in DU, and its last po
 const curve = resample(splineCurve(sketch.controlPoints), 256);
 const { mean, largest } = branch.distance(slot.member, curve);
 const nearest = branch.nearest(curve); // { index, mean, largest }
+```
+
+A sketch does not have a z, and it is therefore compared with an orbit in the xy plane. Two orbits are compared in space instead, since a halo orbit and its mirror image across the xy plane have the same xy curve. With the dimension 3, `orbitCurve` keeps the x, the y, and the z of each point, and `curveDistance` measures in space. `resample` takes curves in the xy plane only.
+
+```js
+const { mean, largest } = curveDistance(orbitCurve(a, 3), orbitCurve(b, 3), 3);
 ```
 
 `curveDistance` returns two numbers. The mean distance is the average of two means, from each point of one curve to the polyline of the other. The largest distance is the larger of the two largest such distances. Both are measured at the points of the two curves only. The largest distance is therefore near the Hausdorff distance of the curves only when both have many points, as the curves of `resample` and `orbitCurve` have. Both distances are independent of the direction and of the first point of a curve.

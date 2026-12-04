@@ -200,18 +200,18 @@ describe.skipIf(!FULL || !existsSync(join(FULL, 'releases.json')))('a full relea
   });
   const root = () => new URL(`file://${FULL!.endsWith('/') ? FULL : `${FULL}/`}`).href;
 
-  it('gives the member of each of 200 identifiers drawn at random over all branches', { timeout: 600_000 }, async () => {
+  it('gives the member of each of 200 identifiers spread over all branches', { timeout: 600_000 }, async () => {
     const releases = JSON.parse(readFileSync(join(FULL!, 'releases.json'), 'utf8')) as { releases: { release: string }[] };
     const manifest = JSON.parse(readFileSync(join(FULL!, releases.releases.at(-1)!.release, 'manifest.json'), 'utf8')) as {
       branches: { path: string; count: number }[];
     };
     for (let k = 0; k < 200; k++) {
-      const branch = manifest.branches[Math.floor(Math.random() * manifest.branches.length)]!;
+      const branch = manifest.branches[k % manifest.branches.length]!;
       const [sys, family, ...rest] = branch.path.split('/');
       const libr = /^L\d$/.test(rest[0] ?? '') ? rest.shift() : undefined;
       const orbits = await query({ sys: sys!, family: family!, libr, branch: rest[0] }, { catalog: root() });
       expect(orbits.length).toBe(branch.count);
-      const orbit = orbits[Math.floor(Math.random() * orbits.length)]!;
+      const orbit = orbits[(k * 7919) % orbits.length]!;
       const found = await get(`${identifier(orbit)}@${releases.releases.at(-1)!.release}/${branch.path}`, { catalog: root() });
       expect(json(found)).toEqual(json(orbit));
     }

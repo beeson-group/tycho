@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
@@ -34,11 +34,14 @@ function put(talk, path, bytes) {
   return file;
 }
 
+const FREE_BOX_OF_7_MIB = Buffer.concat([Buffer.from([0, 0x70, 0, 0]), Buffer.from('free'), Buffer.alloc(7 * 2 ** 20 - 8)]);
+
 function testTalk(t) {
   const deck = readFileSync('test-deck.html', 'utf8').replace('<div class="slides">', `<div class="slides">\n${EXTRA}`);
   const folder = talkFolder(t, deck);
   t.after(() => rmSync(folder.root, { recursive: true, force: true }));
   for (const name of ['theme', 'brand', 'demo', 'figures', 'tex.js']) cpSync(resolve(name), join(folder.talk, name), { recursive: true });
+  for (const clip of ['clip-dark.mp4', 'clip-light.mp4']) appendFileSync(join(folder.talk, 'demo', clip), FREE_BOX_OF_7_MIB);
   return folder;
 }
 

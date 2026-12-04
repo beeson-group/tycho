@@ -21,7 +21,7 @@ await build({
   entryPoints: [fileURLToPath(new URL('src/main.ts', root))],
   outfile: fileURLToPath(new URL('theme/beeson.js', root)),
   banner: {
-    js: `/*! beeson.js ${version}, the reveal.js theme of the Beeson group. MIT license. The orbit engine is ported from src/lib/orbits.ts of https://github.com/ClouD-161803/ClouD-161803.github.io (MIT). */`,
+    js: `/*! beeson.js ${version}, the reveal.js theme of the Beeson group. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. The orbit engine is ported from src/lib/orbits.ts of https://github.com/ClouD-161803/ClouD-161803.github.io (MIT). */`,
   },
 });
 
@@ -30,7 +30,7 @@ await build({
   entryPoints: [fileURLToPath(new URL('src/live-show.ts', root))],
   outfile: fileURLToPath(new URL('theme/live-show.js', root)),
   banner: {
-    js: `/*! live-show.js ${version}, live show sync for the beeson slides web app. MIT license. */`,
+    js: `/*! live-show.js ${version}, live show sync for the beeson slides web app. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */`,
   },
 });
 
@@ -41,21 +41,21 @@ const editor = await build({
   outfile: fileURLToPath(new URL('theme/editor.js', root)),
   metafile: true,
   minifySyntax: true,
-  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. MIT license. */` },
+  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 
 await build({
   ...common,
   entryPoints: [fileURLToPath(new URL('src/editor/tex/sheets.ts', root))],
   outfile: fileURLToPath(new URL('theme/editor-tex.js', root)),
-  banner: { js: `/*! editor-tex.js ${version}, the sheets of the preamble and the bibliography of the beeson editor. MIT license. */` },
+  banner: { js: `/*! editor-tex.js ${version}, the sheets of the preamble and the bibliography of the beeson editor. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 
 await build({
   ...common,
   entryPoints: [fileURLToPath(new URL('src/editor/pdf/render.ts', root))],
   outfile: fileURLToPath(new URL('theme/editor-pdf.js', root)),
-  banner: { js: `/*! editor-pdf.js ${version}, the renders of the PDF figures of the beeson editor and of npm run tex. MIT license. */` },
+  banner: { js: `/*! editor-pdf.js ${version}, the renders of the PDF figures of the beeson editor and of npm run tex. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 
 await build({
@@ -65,7 +65,7 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node20',
-  banner: { js: `/*! edit.mjs ${version}, the edit command of the synchronous editor of the beeson theme. MIT license. */` },
+  banner: { js: `/*! edit.mjs ${version}, the edit command of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 
 const realPathIgnoringCase = (path) => {
@@ -105,7 +105,7 @@ const engine = await build({
   outfile: fileURLToPath(new URL('theme/editor-session.js', root)),
   metafile: true,
   write: false,
-  banner: { js: `/*! editor-session.js ${version}, the engine of the port of a session of the beeson editor. MIT license. */` },
+  banner: { js: `/*! editor-session.js ${version}, the engine of the port of a session of the beeson editor. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 writeApart(engine, 'theme/editor-session.js', { allowed: 'may share no module with theme/editor.js, whose values it takes from src/editor/session/host.ts' });
 
@@ -119,7 +119,7 @@ const session = await build({
   minifySyntax: true,
   metafile: true,
   write: false,
-  banner: { js: `/*! session.js ${version}, the client of the synchronous editor of the beeson theme. MIT license. */` },
+  banner: { js: `/*! session.js ${version}, the client of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 writeApart(session, 'theme/session.js', sessionToEditor);
 
@@ -131,7 +131,7 @@ const history = await build({
   minifySyntax: true,
   metafile: true,
   write: false,
-  banner: { js: `/*! session-history.js ${version}, the Version History of the synchronous editor of the beeson theme. MIT license. */` },
+  banner: { js: `/*! session-history.js ${version}, the Version History of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho-talk. */` },
 });
 writeApart(history, 'theme/session-history.js', { from: inputsOf(session), shared: ['src/editor/tokens.ts', 'src/session/protocol.ts', 'src/session/slides.ts', 'src/session/client/dom.ts', 'src/session/client/labels.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/history.ts', write: false });
 writeApart(history, 'theme/session-history.js', sessionToEditor);

@@ -114,7 +114,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     { label: 'Present', onSelect: () => void window.open(`/p/${encodeURIComponent(p.id)}/index.html`, '_blank', 'noopener') },
     null,
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
-    ...(p.role === 'owner' || p.role === 'admin' ? [null, { label: 'Delete…', onSelect: () => void remove(p) }] : []),
+    ...(p.role === 'owner' ? [null, { label: 'Delete…', onSelect: () => void remove(p) }] : []),
   ];
 
   return (

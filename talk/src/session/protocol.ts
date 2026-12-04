@@ -6,9 +6,9 @@ export type Patch = { start: number; end: number; text: string };
 
 export type Token = string;
 
-export type Role = 'admin' | 'owner' | 'editor' | 'viewer' | 'show';
+export type Role = 'owner' | 'editor' | 'viewer' | 'show';
 
-export const canEdit = (role: Role): boolean => role === 'admin' || role === 'owner' || role === 'editor';
+export const canEdit = (role: Role): boolean => role === 'owner' || role === 'editor';
 
 export type AgentVendor = 'anthropic' | 'openai' | 'google' | 'other';
 

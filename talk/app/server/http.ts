@@ -963,7 +963,7 @@ export async function startAppServer(
         withGitLock(project.id, () => withProject(res, auth.tokenHash, access, allowed, false, work, denied));
       const membersOf = async () =>
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
-      const canManage = (r: ProjectAccess['role']) => r === 'admin' || r === 'owner';
+      const canManage = (r: ProjectAccess['role']) => r === 'owner';
 
       if (sub === 'git/status' && method === 'GET') {
         await withGit(anyRole, async ({ project: current }, session) => {

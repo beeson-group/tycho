@@ -8,7 +8,7 @@ export type DbWriter = GenericDatabaseWriter<DataModel>;
 export const query = queryGeneric as QueryBuilder<DataModel, 'public'>;
 export const mutation = mutationGeneric as MutationBuilder<DataModel, 'public'>;
 
-export type EffectiveRole = 'admin' | 'owner' | 'editor' | 'viewer';
+export type EffectiveRole = 'owner' | 'editor' | 'viewer';
 
 export function assertInternal(secret: string): void {
   const expected = process.env.TYCHO_TALK_INTERNAL_SECRET ?? '';
@@ -57,12 +57,11 @@ export async function requireAdmin(db: DbReader, tokenHash: string) {
 
 export async function effectiveRole(
   db: DbReader,
-  user: { _id: DataModel['users']['document']['_id']; role: 'admin' | 'member' },
+  user: { _id: DataModel['users']['document']['_id'] },
   projectId: DataModel['projects']['document']['_id'],
 ): Promise<EffectiveRole | null> {
   const project = await db.get(projectId);
   if (!project || project.archived) return null;
-  if (user.role === 'admin') return 'admin';
   if (project.ownerId === user._id) return 'owner';
   const membership = await db
     .query('memberships')
@@ -73,9 +72,9 @@ export async function effectiveRole(
 }
 
 export function canManageProject(role: EffectiveRole | null): boolean {
-  return role === 'admin' || role === 'owner';
+  return role === 'owner';
 }
 
 export function canEditProject(role: EffectiveRole | null): boolean {
-  return role === 'admin' || role === 'owner' || role === 'editor';
+  return role === 'owner' || role === 'editor';
 }

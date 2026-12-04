@@ -11,3 +11,9 @@ app/convex/_generated/
 app/.convex/
 app/.env.local
 app/.data/
+/theme/*.js
+/theme/*.mjs
+!/theme/mathjax-config.js
+/theme/vendor/*
+!/theme/vendor/agent-icons/
+!/theme/vendor/latin-modern/

@@ -252,7 +252,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
         await Promise.race([settingUp, targetLost]);
         listeners.delete(onCrash);
         const ask = call;
-        call = (method, params, limit) => (closed
+        call = (method, params = {}, limit = timeout) => (closed
           ? Promise.reject(new Error(`${method} was not sent, since the page is closed`))
           : ask(method, params, limit));
         break;

@@ -248,13 +248,10 @@ export function tile(orbit, span, most = 8192) {
   return { time, states, revolutions, rests };
 }
 
-export function orbitCurve(orbit) {
+export function orbitCurve(orbit, dimension = 2) {
   const n = orbit.time.length - 1;
-  const curve = new Float64Array(2 * n);
-  for (let r = 0; r < n; r++) {
-    curve[2 * r] = orbit.states[6 * r];
-    curve[2 * r + 1] = orbit.states[6 * r + 1];
-  }
+  const curve = new Float64Array(dimension * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < dimension; c++) curve[dimension * r + c] = orbit.states[6 * r + c];
   return curve;
 }
 
@@ -302,9 +299,38 @@ function fromPoints(a, b) {
   return [sum / (a.length >> 1), largest];
 }
 
-export function curveDistance(a, b) {
-  const [meanA, largestA] = fromPoints(a, b);
-  const [meanB, largestB] = fromPoints(b, a);
+function fromPoints3(a, b) {
+  let sum = 0;
+  let largest = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    let nearest = Infinity;
+    let x0 = b[b.length - 3];
+    let y0 = b[b.length - 2];
+    let z0 = b[b.length - 1];
+    for (let j = 0; j < b.length; j += 3) {
+      const dx = b[j] - x0;
+      const dy = b[j + 1] - y0;
+      const dz = b[j + 2] - z0;
+      const length2 = dx * dx + dy * dy + dz * dz;
+      const t = length2 > 0 ? Math.min(Math.max(((a[i] - x0) * dx + (a[i + 1] - y0) * dy + (a[i + 2] - z0) * dz) / length2, 0), 1) : 0;
+      const ex = a[i] - x0 - t * dx;
+      const ey = a[i + 1] - y0 - t * dy;
+      const ez = a[i + 2] - z0 - t * dz;
+      nearest = Math.min(nearest, ex * ex + ey * ey + ez * ez);
+      x0 = b[j];
+      y0 = b[j + 1];
+      z0 = b[j + 2];
+    }
+    sum += Math.sqrt(nearest);
+    largest = Math.max(largest, Math.sqrt(nearest));
+  }
+  return [sum / (a.length / 3), largest];
+}
+
+export function curveDistance(a, b, dimension = 2) {
+  const from = dimension === 3 ? fromPoints3 : fromPoints;
+  const [meanA, largestA] = from(a, b);
+  const [meanB, largestB] = from(b, a);
   return { mean: (meanA + meanB) / 2, largest: Math.max(largestA, largestB) };
 }
 

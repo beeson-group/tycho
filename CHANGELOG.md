@@ -6,6 +6,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+Scene format 0.6 and data container version 2 are written at this version, as at 0.4.1.
+
 ### Added
 
 - `<tycho-viewer kiosk="replay">` opens paused on the last frame of the timeline, and keeps one replay button below the panels, which plays the timeline from its start (#190). The s-to-z preview is such a kiosk, so that it opens on its final state.
@@ -227,7 +231,8 @@ Version 0.2.0 introduces the scene grammar, i.e. a general vocabulary from which
 - The npm package bundles three.js and mp4-muxer, and it does not have any runtime dependencies, hence installing it does not install any other package.
 - Both packages declare the license `Apache-2.0 AND MIT`, since the bundle carries MIT-licensed code, and they ship `NOTICE` and `THIRD_PARTY_NOTICES.md`. Every bundle starts with a comment listing the bundled packages. Every page that pytycho writes inlines the bundle, and thus carries the same comment.
 
-[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/beeson-group/tycho/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/beeson-group/tycho/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/beeson-group/tycho/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/beeson-group/tycho/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/beeson-group/tycho/compare/v0.3.0...v0.3.1

@@ -41,6 +41,13 @@ test('three.js is bundled into a classic script that defines THREE, with its lic
   assert.match(readFileSync(join(root, 'theme/vendor/three/LICENSE'), 'utf8'), /MIT License/);
 });
 
+test('the TyCHO runtime bundles the three.js of theme/vendor/three/, so that a surface is drawn alike with either', () => {
+  const version = (file, pattern) => readFileSync(file, 'utf8').slice(0, 1000).match(pattern)?.[1];
+  const bundled = version('theme/vendor/tycho/tycho.js', /\* three (\d+\.\d+\.\d+),/);
+  assert.ok(bundled);
+  assert.equal(bundled, version('theme/vendor/three/three.js', /three\.js (\d+\.\d+\.\d+),/));
+});
+
 test('the math font named in theme/mathjax-config.js is vendored with its license', (t) => {
   const font = readFileSync('theme/mathjax-config.js', 'utf8').match(/font: '([\w-]+)'/)[1];
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));

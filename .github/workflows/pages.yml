@@ -40,7 +40,7 @@ jobs:
       - run: uv run python site/build.py
       - name: The landing page and the catalog tool draw their viewers under a path prefix, on a desktop and on a phone
         working-directory: web
-        run: npx vitest run test/site-page.test.ts test/site-catalog-page.test.ts
+        run: npx vitest run test/site-page.test.ts test/site-catalog-page.test.ts test/object-page.test.ts
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

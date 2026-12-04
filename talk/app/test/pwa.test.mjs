@@ -385,6 +385,7 @@ test('the Git pane of the cloud menu and its diff say only what holds, each of i
   const PANE_TEXT = `(${PANE}?.innerText ?? '')`;
   const press = (label) => IN(`[...${PANE}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
   const openGit = async () => {
+    await page.waitFor(`!!${FRAME}.document.querySelector('.beeson-session-state')`, 10_000);
     await IN(`document.querySelector('.beeson-session-state').click()`);
     await page.waitFor(`!!${FRAME}.document.querySelector('.beeson-edit-menu')`, 5000);
     await IN(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Git and GitHub').click()`);

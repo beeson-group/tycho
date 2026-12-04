@@ -22,6 +22,7 @@ RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
 CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
 NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "excluded.json", "releases.json")
+OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
 TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
 
 HERO_BRANCH = "earth-moon/halo/L1/N"
@@ -138,8 +139,13 @@ def catalog(out: Path) -> None:
     load("catalog_release_build", SITE / "catalog" / "build.py").build(out / "catalog", CATALOG_INPUT)
 
 
-def object_page(_out: Path) -> None:
-    raise Skipped("the page of an object does not have a builder yet")
+def object_page(out: Path) -> None:
+    page = (out / "o" / "index.html").read_text(encoding="utf-8")
+    match = OBJECT_EXAMPLE.search(page)
+    if match is None:
+        raise SystemExit('o/index.html does not have the example link <a id="example" href="#<address>">')
+    if (out / "catalog" / "releases.json").is_file():
+        ty.get(match[1], catalog=out / "catalog")
 
 
 def tools(out: Path) -> None:

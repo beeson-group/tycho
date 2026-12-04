@@ -14,6 +14,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `get`, `query`, and `members` of the runtime read the catalog in the browser with `fetch`, with the same answers as `get` and `query` of pytycho, and `members` gives the columns of one branch as typed arrays for the tools that draw a whole family (#199). The errors of both clients name the broken rule, e.g. `catalog-hash`.
 - Objects, e.g. a system, a periodic orbit, or a family, are read from and written to `.tyo` files and links in pytycho and in the runtime, each with an identifier of 32 characters computed from its kind and its recipe (#197). A link whose inflated text is longer than `LINK_TEXT_LIMIT`, 16 MiB, is refused. The format is described on the [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs.
 - The site of TyCHO, in `site/`, is built by `site/build.py` and deployed with GitHub Pages at every push to `main` (#200). Its landing page shows a live viewer of the Earth-Moon L1 halo family, how TyCHO is used, and the list of the tools.
+- The object tool of the site, at `o/`, draws the objects of a link, an address of the catalog, or a `.tyo` file, lists their identifier and parameters, tells whether a periodic orbit is a candidate, and offers them as a `.tyo` file, a link, a PNG, and a contribution (#200). The runtime gives the release and the path of an object of the catalog with `lookup`, the stability index of a monodromy matrix with `stabilityIndex`, and the libration points with `librationPoints`.
 
 ### Fixed
 

@@ -10,8 +10,10 @@ import {
   distance,
   isCandidate,
   jacobi,
+  librationPoints,
   monodromy,
   propagate,
+  stabilityIndex,
   type PeriodicOrbit,
 } from '../src/cr3bp.js';
 
@@ -62,6 +64,34 @@ describe('the equations of motion', () => {
     derivative([9, 9, ...row], 0.0121, b, 2);
     expect(Array.from(b)).toEqual(Array.from(a));
     expect(jacobi([9, 9, ...row], 0.0121, 2)).toBe(jacobi(row, 0.0121));
+  });
+});
+
+describe('the libration points and the stability index', () => {
+  it('give the five libration points of JPL in their order', () => {
+    for (const system of fixture.systems) {
+      const points = librationPoints(system.mass_ratio);
+      expect(points.length).toBe(5);
+      points.forEach((p, k) => p.forEach((v, c) => expect(Math.abs(v - system.L[k]![c]!), `${system.id} L${k + 1}`).toBeLessThan(1e-9)));
+    }
+  });
+
+  it('give the stability index of JPL within 0.5 percent, as the eigenvalues of NumPy for the same matrix do, for every member', () => {
+    for (const b of fixture.branches) {
+      for (const row of b.rows) {
+        const index = stabilityIndex(monodromy([row, row[7]!, massRatio(b.key)]).matrix);
+        expect(Math.abs(index - row[8]!) / row[8]!, b.key).toBeLessThan(5e-3);
+      }
+    }
+  });
+
+  it('gives 1 for a matrix whose eigenvalues lie on the unit circle', () => {
+    const rotation = new Float64Array(36);
+    for (let i = 0; i < 6; i++) rotation[7 * i] = 1;
+    rotation[0] = rotation[7] = Math.cos(0.3);
+    rotation[1] = -Math.sin(0.3);
+    rotation[6] = Math.sin(0.3);
+    expect(stabilityIndex(rotation)).toBeCloseTo(1, 12);
   });
 });
 

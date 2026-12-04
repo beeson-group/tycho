@@ -1,0 +1,66 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{beeson-tikz}[2026/11/12 TikZ and pgfplots style of the Beeson slides]
+\newif\ifbeeson@dark
+\DeclareOption{dark}{\beeson@darktrue}
+\DeclareOption{light}{\beeson@darkfalse}
+\ExecuteOptions{light}
+\ProcessOptions\relax
+\RequirePackage{tikz}
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\ifbeeson@dark
+  \definecolor{bg}{HTML}{050505}
+  \definecolor{ink}{HTML}{F2F2EF}
+  \definecolor{subtle}{HTML}{A6A6A0}
+  \definecolor{muted}{HTML}{7C7C76}
+  \definecolor{line}{HTML}{232320}
+  \definecolor{accent}{HTML}{F08050}
+  \definecolor{violet}{HTML}{C94FE6}
+  \definecolor{blue}{HTML}{4F9DF5}
+  \definecolor{red}{HTML}{FF4D4D}
+  \definecolor{data1}{HTML}{E69F00}
+  \definecolor{data2}{HTML}{56B4E9}
+  \definecolor{data3}{HTML}{009E73}
+  \definecolor{data4}{HTML}{F0E442}
+  \definecolor{data5}{HTML}{0072B2}
+  \definecolor{data6}{HTML}{D55E00}
+  \definecolor{data7}{HTML}{CC79A7}
+  \definecolor{data8}{HTML}{F2F2EF}
+\else
+  \definecolor{bg}{HTML}{FAF8F3}
+  \definecolor{ink}{HTML}{141413}
+  \definecolor{subtle}{HTML}{55554F}
+  \definecolor{muted}{HTML}{8A8A84}
+  \definecolor{line}{HTML}{E3E0D8}
+  \definecolor{accent}{HTML}{C8571E}
+  \definecolor{violet}{HTML}{8A2BE2}
+  \definecolor{blue}{HTML}{1F5FD0}
+  \definecolor{red}{HTML}{C41E1E}
+  \definecolor{data1}{HTML}{E69F00}
+  \definecolor{data2}{HTML}{56B4E9}
+  \definecolor{data3}{HTML}{009E73}
+  \definecolor{data4}{HTML}{F0E442}
+  \definecolor{data5}{HTML}{0072B2}
+  \definecolor{data6}{HTML}{D55E00}
+  \definecolor{data7}{HTML}{CC79A7}
+  \definecolor{data8}{HTML}{000000}
+\fi
+
+\tikzset{every picture/.append style={color=ink, line width=0.5556pt}}
+\pgfplotsset{every axis/.append style={
+  axis lines*=left, axis line style={subtle, line width=0.5556pt}, tick style={subtle, line width=0.5556pt},
+  legend style={draw=none, fill=none}, legend cell align=left,
+  cycle list={{accent},{blue},{violet}}, every axis plot/.append style={line width=0.8333pt}}}
+
+\def\beeson@dvisvgm{pgfsys-dvisvgm.def}
+\ifx\pgfsysdriver\beeson@dvisvgm
+  \tikzset{part/.style={execute at begin scope={\special{dvisvgm:raw <g data-part='#1'>}},
+    execute at end scope={\special{dvisvgm:raw </g>}}}}
+  \pgfplotsset{part/.style={execute at begin plot visualization={\special{dvisvgm:raw <g data-part='#1'>}},
+    execute at end plot visualization={\special{dvisvgm:raw </g>}}}}
+\else
+  \tikzset{part/.style={}}
+  \pgfplotsset{part/.style={}}
+\fi
+\endinput

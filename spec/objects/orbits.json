@@ -131,6 +131,19 @@
    "extent": 1.5341113754512385,
    "candidate": true
   },
+  "origin-at-rest": {
+   "description": "The state at rest at the origin with a mass ratio of 0.5, whose derivative is exactly zero, hence its closure and its extent are zero.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.5,
+    "state": [0, 0, 0, 0, 0, 0],
+    "period": 20
+   },
+   "closure": 0.0,
+   "monodromy_norm": 2369121357386961.5,
+   "extent": 0.0,
+   "candidate": false
+  },
   "earth-moon-l1-above": {
    "description": "A state at rest 1e-6 above the L1 point of the Earth-Moon system, propagated over a period of 6.28.",
    "recipe": {

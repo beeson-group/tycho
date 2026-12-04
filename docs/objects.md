@@ -236,7 +236,7 @@ The checks below are made with the integrator of pytycho.
 - The identifier of each object is not the one of an object in `contributions/`.
 - A periodic orbit is not a candidate, as `is_candidate` tells.
 - A periodic orbit is not a point, i.e. the norm of the derivative of its state, times its period, is larger than `SAME_ORBIT_TOLERANCE`.
-  A state that does not move in floating point over its period, e.g. at an equilibrium point or with a period near zero, is refused by this check, although it is not a candidate.
+  A state that does not move in floating point over its period, e.g. a state at rest at the origin with a mass ratio of 0.5 or a state with a period of 1e-300, is refused by this check, although it is not a [candidate](guide/periodic-orbits.md#closure-and-candidates).
 - The Jacobi constant of a periodic orbit, when its parameters give one, differs by at most 1e-9 from the one computed from its state.
 - A periodic orbit is not the same orbit as another one in `contributions/` or in the contribution, i.e. their `distance` is larger than `SAME_ORBIT_TOLERANCE`.
 - The identifier of the first object is not the one of a branch `contribution/<identifier>` of another contribution.

@@ -48,7 +48,8 @@ This norm is large for a long unstable arc, for a small arc beside a collinear p
 Such an arc may miss its initial state grossly and still close within this tolerance.
 The closure of an orbit is therefore also compared with its [extent](../glossary.md#extent).
 An orbit is a candidate when its closure exceeds `EXTENT_TOLERANCE`, which is $10^{-2}$, times its extent.
-An equilibrium point, whose closure and extent are zero, is not a candidate.
+A state that does not move in floating point over its period, e.g. a state at rest at the origin with a mass ratio of 0.5, whose derivative is exactly zero, has a closure and an extent of zero, and it is not a candidate.
+A state at rest at a libration point that is computed for a real mass ratio, e.g. at L1 or L4 of the Earth–Moon system, drifts from it, and it is a candidate.
 An orbit that cannot be propagated over its period, e.g. through a body, is a candidate as well.
 Whether an orbit is a candidate is computed when it is asked for, and never stored.
 

@@ -228,18 +228,19 @@ The checks below are made with the integrator of pytycho.
 
 - The text is a valid `.tyo` text, and its objects do not refer to arrays.
 - The identifier of each object is not the one of an object in `contributions/`.
-- The identifier of the first object is not the one of a branch `contribution/<identifier>` of another contribution.
 - A periodic orbit is not a candidate, as `is_candidate` tells.
 - A periodic orbit is not a point, i.e. the norm of the derivative of its state, times its period, is larger than `SAME_ORBIT_TOLERANCE`.
   An equilibrium point, and a state with a period near zero, are refused by this check, although neither is a candidate.
 - The Jacobi constant of a periodic orbit, when its parameters give one, differs by at most 1e-9 from the one computed from its state.
 - A periodic orbit is not the same orbit as another one in `contributions/` or in the contribution, i.e. their `distance` is larger than `SAME_ORBIT_TOLERANCE`.
+- The identifier of the first object is not the one of a branch `contribution/<identifier>` of another contribution.
 
 Objects that fail a check are refused, and so are forms without an author, forms whose license box is not ticked, and issues that a bot opened.
 The reason is then written in a comment on the issue, and nothing is opened.
 An object attached as a `.zip`, or one that refers to arrays, is added by hand by a maintainer, as is said in a comment on the issue.
 Systems, and periodic orbits that are not checked within 10 minutes, are verified by hand by a maintainer, as is said in the pull request.
-So is a periodic orbit whose closure is larger than 1e-3, since the tolerance of `is_candidate` grows with the norm of the monodromy matrix, and a long unstable arc is then not a candidate.
+So is a periodic orbit whose closure is larger than a hundredth of its extent, i.e. of the largest distance of its states from the initial one.
+The tolerance of `is_candidate` grows with the norm of the monodromy matrix, hence a long unstable arc, and a small arc beside a collinear point, are not candidates.
 
 Otherwise, the objects are written to `contributions/<identifier>.tyo`, where the identifier is that of the first object.
 The fields Author, Credit, and Method, the login of the author of the issue, the number of the issue, and the license are written to `contributions/<identifier>.credit.json`.

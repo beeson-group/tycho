@@ -268,3 +268,53 @@ test('a failed health check leaves the release of the version of the checkout as
   assert.notEqual(await s.run(), 0);
   assert.deepEqual(snapshot(release), before);
 });
+
+test('a deploy without a data folder and a settings file of its own keeps the two of the installed LaunchAgent of the server', async (t) => {
+  const s = await setup(t);
+  assert.equal(await s.run({ dataDir: undefined, envFile: undefined, dryRun: true }), 0, s.lines.join('\n'));
+  assert.ok(s.lines[0].includes(`the data in ${s.dataDir} `), s.lines[0]);
+  assert.ok(s.lines[0].includes(`the settings in ${s.envFile}`), s.lines[0]);
+  assert.equal(await s.run({ dataDir: undefined, envFile: undefined }), 0, s.lines.join('\n'));
+  const server = readFileSync(join(s.agentsDir, `${SERVER}.plist`), 'utf8');
+  assert.match(server, new RegExp(`<key>TYCHO_TALK_DATA_DIR</key>\\s*<string>${s.dataDir}</string>`));
+  assert.match(server, new RegExp(`<string>--env-file=${s.envFile}</string>`));
+  assert.equal(existsSync(join(s.themesDir, '0.9.0-beta.2', 'theme', 'beeson.css')), true);
+});
+
+test('a deploy stops when its data folder or its settings file is not the one of the installed LaunchAgent of the server', async (t) => {
+  const s = await setup(t);
+  const plists = snapshot(s.agentsDir);
+  const otherEnv = join(s.root, 'other.env');
+  writeFileSync(otherEnv, '');
+  for (const [extra, flag] of [
+    [{ dataDir: join(s.root, 'other-data') }, '--data-dir'],
+    [{ envFile: otherEnv }, '--env-file'],
+  ]) {
+    assert.notEqual(await s.run(extra), 0);
+    assert.ok(s.lines.join('\n').includes(flag), s.lines.join('\n'));
+    assert.deepEqual(s.calls(), []);
+    assert.deepEqual(snapshot(s.agentsDir), plists);
+    assert.equal(existsSync(s.themesDir), false);
+    assert.equal(existsSync(join(s.root, 'other-data')), false);
+  }
+});
+
+test('a failed health check after an update in place does not claim that a previous checkout serves again', async (t) => {
+  const s = await setup(t, { answer: () => null });
+  assert.equal(await s.run({ previous: s.current, healthTimeoutMs: 300 }), 1);
+  const said = s.lines.join('\n');
+  assert.match(said, /in place/);
+  assert.doesNotMatch(said, /written back/);
+  assert.doesNotMatch(said, /serves 0\.9\.0-beta\.3 as well/);
+  assert.equal(s.calls().filter((c) => c.includes('launchctl bootout') && c.endsWith(SERVER)).length, 1);
+});
+
+test('a release that an interrupted deploy had moved aside is put back and not installed again', async (t) => {
+  const s = await setup(t);
+  const aside = join(s.themesDir, '.0.9.0-beta.2.replaced');
+  mkdirSync(join(aside, 'theme'), { recursive: true });
+  writeFileSync(join(aside, 'theme', 'beeson.css'), '/* moved aside */\n');
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.2', 'theme', 'beeson.css'), 'utf8'), '/* moved aside */\n');
+  assert.equal(existsSync(aside), false);
+});

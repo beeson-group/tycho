@@ -2,6 +2,10 @@
 
 The words used in TyCHO in a narrower sense than in everyday English, and the words coined for TyCHO, are defined here, each with one meaning across pytycho, the runtime, the schema, and the docs. An entry is added the moment a term is settled, hence the file grows as terms are settled, and the names in the code are chosen after it. Before a word is coined, the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English already has is used instead.
 
+## Array reference
+
+The JSON object `{"sha256", "dtype", "shape"}` with which an array of a data container is referred to in an object. The array is stored in the container with its SHA-256 as its name.
+
 ## Attribute
 
 One number of a whole trajectory set, such as the mass ratio of the system in which every member was computed.
@@ -23,6 +27,10 @@ The part of a family that is told apart by a symmetry or a resonance, such as th
 The control in the header of a panel that names the camera of the panel and lists the cameras that the panel can show, i.e. a 3d camera and the planes xy, xz, and yz of the display frame. The camera that is chosen is kept in the state of the page for this shown panel. A declared panel can leave the camera switch out.
 
 Avoid "view switch", "projection switch", and "2d/3d toggle".
+
+## Canonical bytes
+
+The ASCII text, with sorted keys and without whitespace, into which the kind and the recipe of an object are written before the SHA-256 of its identifier is taken. Each number is written there as `=` followed by the 16 hexadecimal digits of its binary64 bits.
 
 ## Caption
 
@@ -126,6 +134,10 @@ The integer number of an instant of the animation. Two indices that differ by a 
 
 Avoid "animation frame", "step", and "tick".
 
+## Frozen recipe
+
+The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, and family are frozen for the model `cr3bp/1`.
+
 ## Ghost
 
 The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the catalog page while the family that bifurcates is shown. A ghost does not change the axes of the panel.
@@ -133,6 +145,12 @@ The members of a family born at a bifurcation, drawn as a dashed curve in the pa
 ## Hard invariant
 
 A rule of TyCHO that is never traded away for another goal, and that an agent does not break without asking first. The hard invariants are listed at the top of `AGENTS.md`.
+
+## Identifier
+
+The 32 characters computed from the kind and the recipe of an object, i.e. the first 160 bits of the SHA-256 of its canonical bytes in lowercase Crockford base32.
+
+Avoid "hash" and "ID".
 
 ## Input
 
@@ -176,6 +194,12 @@ A drawing of a feed-forward neural network, in which the neurons of each layer o
 
 Avoid "sketch", which is a curve drawn on a board. Avoid "layer" for a column, "node" for a neuron, and "edge" for a connection, since a layer is a part of a panel and an edge is the outline of a marker.
 
+## Object
+
+One astrodynamics result, such as a system, a periodic orbit, or a family of periodic orbits, given by a kind and a recipe. Objects are exchanged between scripts and pages as `.tyo` files and as links.
+
+Avoid "record" and "entry".
+
 ## Page
 
 The one HTML file that a user shares, in which a scene and the runtime are embedded, and which works offline.
@@ -202,9 +226,9 @@ Avoid "chip".
 
 ## Parameter
 
-One number per trajectory, such as the Jacobi constant of each member of a family. An input of kind parameter holds a value of a parameter, and the member whose value is nearest is shown. The built-in parameter `@index` is the number of the member in its set.
+One number per trajectory, such as the Jacobi constant of each member of a family. An input of kind parameter holds a value of a parameter, and the member whose value is nearest is shown. The built-in parameter `@index` is the number of the member in its set. The parameters of an object are the numbers reported with it, which are kept outside its recipe.
 
-Avoid "selector".
+Avoid "selector", and "value" or "derived" for the parameters of an object.
 
 ## Parameter panel
 
@@ -258,6 +282,10 @@ One lighting of a network diagram, which starts at a time of the timeline and ru
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.
 
+## Recipe
+
+What is needed to compute an object again, e.g. the model, the mass ratio, the state, and the period of a periodic orbit. The identifier of an object is computed from its kind and its recipe alone.
+
 ## Reference trajectory
 
 The one trajectory that a panel follows, at whose current sample the bodies and the readouts of the panel are placed and read.
@@ -306,7 +334,9 @@ The choice of one family branch of a catalog and of one of its members, the curr
 
 ## Source
 
-Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN.
+Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN. The source of an object is where the object comes from, kept outside its recipe.
+
+Avoid "provenance".
 
 ## Step
 
@@ -319,6 +349,12 @@ Avoid "stage" and "chapter".
 A layer that draws a 3D height field over a 2D domain, from a stored height grid in `data.tyd` or a declared closed-form analytic field.
 
 Avoid "mesh" and "plot".
+
+## System
+
+A pair of bodies, the primary and the secondary, with one mass ratio and one model. In an object of kind system, the recipe is made of the model and the mass ratio alone, and the names of the bodies and the units are kept outside it.
+
+Avoid "mass parameter" for the mass ratio.
 
 ## Tabs
 

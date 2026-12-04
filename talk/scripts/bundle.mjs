@@ -31,7 +31,7 @@ function add(dir, rel) {
 }
 add('theme', 'theme');
 add('brand', 'brand');
-files.set('styles/beeson-tikz.sty', 'styles/beeson-tikz.sty');
+add('styles', 'styles');
 files.set('theme/REFERENCE.md', 'REFERENCE.md');
 for (const license of ['LICENSE', 'NOTICE', 'AUTHORS']) if (!files.has(`theme/${license}`)) files.set(`theme/${license}`, license);
 

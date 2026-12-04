@@ -9,6 +9,7 @@ import {
   decodeLink,
   encodeLink,
   identifier,
+  LINK_TEXT_LIMIT,
   read,
   resolveArray,
   sha256,
@@ -177,6 +178,18 @@ describe('links', () => {
 
   it.each(VECTORS.refused_links)('refuse $name', async (c) => {
     expect(await ruleOf(() => decodeLink(c.link))).toBe(c.rule);
+  });
+
+  it('refuse a link whose inflated text is above the limit', async () => {
+    const text = JSON.stringify({ format: 'tycho-objects', version: '1.0', objects: VALID.slice(0, 1) });
+    const linkOf = async (size: number) => {
+      const bytes = new TextEncoder().encode(text.padEnd(size));
+      const packed = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+      return '#tyo=' + Buffer.from(packed).toString('base64url');
+    };
+    expect(await decodeLink(await linkOf(LINK_TEXT_LIMIT))).toEqual(VALID.slice(0, 1));
+    expect(await ruleOf(async () => decodeLink(await linkOf(LINK_TEXT_LIMIT + 1)))).toBe('object-link');
+    expect(LINK_TEXT_LIMIT).toBe(16 * 2 ** 20);
   });
 
   it('carry objects there and back', async () => {

@@ -459,6 +459,16 @@
       "name": "a kind that is not frozen",
       "link": "#tyo=eNo1zOEKwiAUhuF7Ob-3pWuO8lZGhDqjU9Nj6oIQ7z0h-vnxvHwFbhSdyiAhf8ydetIPa3KCDt42JiTfhA-s7b_IpcAT_drAvnbcUEfcXR8IfW5ZtAaDBVnA0Wq3Vpl41OHAmzmV0jWqjASSDYyPXDBxEjM7z-PEpg5-J5LXeqlfqGAxgA",
       "rule": "object-kind"
+    },
+    {
+      "name": "bytes after the zlib stream",
+      "link": "#tyo=eNo1yUEKwjAQBdC7_LXWBne5ioik6ZRGTafMDEIJuXtn4_LxGhaWmgwRduSVrzy9KZvigh-JFt58wjC6_xMfDZ-yzR56qFH1E8plJ8SGyjN9vbLcp_0W_GpSfUmywojjEHp_9hMfqyboanVuaw",
+      "rule": "object-link"
+    },
+    {
+      "name": "a zlib stream that is cut short",
+      "link": "#tyo=eNo1yUEKwjAQBdC7_LXWBne5ioik6ZRGTafMDEIJuXtn4_LxGhaWmgwRduSVrzy9KZvigh-JFt58wjC6_xMfDZ-yzR56qFH1E8plJ8SGyjN9vbLcp_0W_GpSfUmywojjEHp_",
+      "rule": "object-link"
     }
   ]
 }

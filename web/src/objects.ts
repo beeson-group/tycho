@@ -36,6 +36,8 @@ const VERSION = '1.0';
 const MODEL = 'cr3bp/1';
 const FROZEN_KINDS = ['system', 'periodic-orbit', 'family'];
 const LINK = '#tyo=';
+/** The largest length in bytes of the inflated text of a link, 16 MiB, above which {@link decodeLink} refuses the link. */
+export const LINK_TEXT_LIMIT = 16 * 2 ** 20;
 const OBJECT_KEYS = ['kind', 'recipe', 'parameters', 'source', 'system', 'samples'];
 const RECIPE_KEYS: Record<string, string[]> = {
   system: ['mass_ratio', 'model'],
@@ -325,6 +327,27 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
   return new Uint8Array(await response.arrayBuffer());
 }
 
+async function inflate(packed: Uint8Array): Promise<Uint8Array> {
+  const reader = new Blob([packed as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (e) {
+      fail('object-link', `the bytes after #tyo= do not inflate as one zlib stream: ${(e as Error).message}`);
+    }
+    if (chunk.done) return new Uint8Array(await new Blob(chunks as Uint8Array<ArrayBuffer>[]).arrayBuffer());
+    if (size + chunk.value.length > LINK_TEXT_LIMIT) {
+      await reader.cancel().catch(() => undefined);
+      fail('object-link', `the bytes after #tyo= inflate to more than ${LINK_TEXT_LIMIT} bytes`);
+    }
+    chunks.push(chunk.value);
+    size += chunk.value.length;
+  }
+}
+
 /**
  * The fragment `#tyo=` followed by the base64url of the zlib-compressed `.tyo` text of `objects`, without padding. The objects travel in a link when this
  * fragment is appended to the URL of a page. A `.tyo` file is exchanged instead when the link would be longer than about 1,800 characters.
@@ -338,8 +361,8 @@ export async function encodeLink(objects: readonly TychoObject[]): Promise<strin
 
 /**
  * The objects of a link, i.e. of the text after `#tyo=` in `link`, which may be a whole URL or its fragment. It throws a TychoError of rule `object-link` on
- * a link without `#tyo=`, on text that is not base64url without padding, and on bytes that do not inflate. The inflated text is checked as {@link read}
- * checks a file.
+ * a link without `#tyo=`, on text that is not base64url without padding, on bytes that do not inflate as one zlib stream, and on an inflated text longer
+ * than {@link LINK_TEXT_LIMIT} bytes. The inflated text is checked as {@link read} checks a file.
  */
 export async function decodeLink(link: string): Promise<TychoObject[]> {
   const at = link.indexOf(LINK);
@@ -347,13 +370,7 @@ export async function decodeLink(link: string): Promise<TychoObject[]> {
   const payload = link.slice(at + LINK.length);
   if (!/^[A-Za-z0-9_-]*$/.test(payload) || payload.length % 4 === 1) fail('object-link', 'the text after #tyo= is not base64url without padding');
   const packed = base64ToBytes(payload.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (payload.length % 4)) % 4));
-  let bytes: Uint8Array;
-  try {
-    bytes = await pipe(packed, new DecompressionStream('deflate'));
-  } catch (e) {
-    fail('object-link', `the bytes after #tyo= do not inflate: ${(e as Error).message}`);
-  }
-  return parse(decodeUtf8(bytes));
+  return parse(decodeUtf8(await inflate(packed)));
 }
 
 /**

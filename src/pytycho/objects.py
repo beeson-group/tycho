@@ -28,6 +28,8 @@ VERSION = "1.0"
 MODEL = "cr3bp/1"
 FROZEN_KINDS = ("system", "periodic-orbit", "family")
 LINK = "#tyo="
+LINK_TEXT_LIMIT = 16 * 2**20
+"""The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
 
 _OBJECT_KEYS = ("kind", "recipe", "parameters", "source", "system", "samples")
 _RECIPE_KEYS = {
@@ -314,7 +316,8 @@ def decode_link(link: str) -> list[dict[str, Any]]:
     """The objects of a link, i.e. of the text after ``#tyo=`` in ``link``, which may be a whole URL or its fragment.
 
     Raises :class:`ObjectError` with rule `object-link` on a link without ``#tyo=``, on text that is not base64url without
-    padding, and on bytes that do not inflate. The inflated text is checked as :func:`read` checks a file.
+    padding, on bytes that do not inflate as one zlib stream, and on an inflated text longer than :data:`LINK_TEXT_LIMIT`
+    bytes. The inflated text is checked as :func:`read` checks a file.
     """
     at = link.find(LINK)
     if at < 0:
@@ -322,10 +325,15 @@ def decode_link(link: str) -> list[dict[str, Any]]:
     payload = link[at + len(LINK) :]
     if not _BASE64URL.fullmatch(payload) or len(payload) % 4 == 1:
         _fail("object-link", "the text after #tyo= is not base64url without padding")
+    stream = zlib.decompressobj()
     try:
-        data = zlib.decompress(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        data = stream.decompress(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)), LINK_TEXT_LIMIT + 1)
     except zlib.error as exc:
         _fail("object-link", f"the bytes after #tyo= do not inflate: {exc}")
+    if len(data) > LINK_TEXT_LIMIT:
+        _fail("object-link", f"the bytes after #tyo= inflate to more than {LINK_TEXT_LIMIT} bytes")
+    if not stream.eof or stream.unused_data:
+        _fail("object-link", "the bytes after #tyo= are not one whole zlib stream")
     return _parse(data)
 
 

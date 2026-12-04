@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -140,3 +142,15 @@ def test_an_ndarray_as_the_state_of_a_periodic_orbit_is_refused_as_the_runtime_r
     orbit = VALID[1]
     with pytest.raises(ObjectError, match=r"^object-canonical: "):
         ty.validate_object({**orbit, "recipe": {**orbit["recipe"], "state": np.array(orbit["recipe"]["state"])}})
+
+
+def _link_of(text: bytes) -> str:
+    return "#tyo=" + base64.urlsafe_b64encode(zlib.compress(text, 9)).decode("ascii").rstrip("=")
+
+
+def test_a_link_whose_inflated_text_is_above_the_limit_is_refused():
+    text = json.dumps({"format": "tycho-objects", "version": "1.0", "objects": VALID[:1]}).encode("utf-8")
+    assert ty.decode_link(_link_of(text.ljust(ty.LINK_TEXT_LIMIT))) == VALID[:1]
+    with pytest.raises(ObjectError, match=r"^object-link: "):
+        ty.decode_link(_link_of(text.ljust(ty.LINK_TEXT_LIMIT + 1)))
+    assert ty.LINK_TEXT_LIMIT == 16 * 2**20

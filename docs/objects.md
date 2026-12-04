@@ -121,6 +121,8 @@ The fragment is appended to the URL of a page, e.g. `https://tycho.observer/o/#t
 A `.tyo` file is exchanged instead when the link would be longer than about 1,800 characters.
 
 - `object-link`. A link is refused when it lacks `#tyo=`, when the text after `#tyo=` is not base64url without padding, or when its bytes do not inflate as one zlib stream.
+  A byte after the end of the zlib stream is refused, and so is a stream that is cut short.
+  A link is also refused when its inflated text is longer than 16 MiB, i.e. 16,777,216 bytes, the limit that pytycho and the runtime give as `LINK_TEXT_LIMIT`.
   The inflated text is then checked as a `.tyo` file.
 
 ## Functions

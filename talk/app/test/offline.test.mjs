@@ -120,6 +120,16 @@ test('tycho-talk open writes every file that a commit of the project holds but t
   assert.equal(readFileSync(join(dir, 'demo', 'tori.py'), 'utf8'), 'print("app")\n');
   const again = await syncProjectCommand(dir, env);
   assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
+
+  writeFileSync(join(served, 'demo', 'long.mp4'), Buffer.alloc(10 * 2 ** 20 + 1, 7));
+  assert.equal((await send(srv.url, cookie, `/api/projects/${project.id}/git/commit`, { message: 'Long video', sync: true })).status, 200);
+  const second = await openProjectCommand(project.slug, join(root, `second-${count}`), env);
+  assert.deepEqual(
+    second.skipped.map((s) => s.path),
+    ['demo/long.mp4'],
+  );
+  assert.equal(existsSync(join(second.dir, 'demo', 'long.mp4')), false);
+  assert.equal(existsSync(join(second.dir, 'demo', 'figure-dark.png')), true);
 });
 
 test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {

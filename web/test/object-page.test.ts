@@ -230,7 +230,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   );
 
   for (const size of SIZES) {
-    it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text`, async () => {
+    it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text, and shows the whole candidate mark`, async () => {
       await chrome.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }, '');
       await open('', size);
       const empty = await places();
@@ -245,6 +245,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         `new Promise((r) => { const t = setInterval(() => !document.getElementById('candidate').hidden && (clearInterval(t), r()), 50); })`,
       );
       expect(await places()).toEqual(empty);
+      const row = await chrome.evaluate<{ kind: number; mark: number; left: number; right: number }>(`(() => {
+        const mark = document.getElementById('candidate').getBoundingClientRect();
+        const row = document.getElementById('candidate').parentElement.getBoundingClientRect();
+        return { kind: document.getElementById('kind').getBoundingClientRect().right, mark: mark.left, left: row.left, right: row.right - mark.right };
+      })()`);
+      expect(row.right, 'the candidate mark ends inside its row').toBeGreaterThanOrEqual(0);
+      expect(row.mark, 'the candidate mark begins after the kind').toBeGreaterThanOrEqual(row.kind);
       for (const id of ['copy-identifier', 'copy-link']) {
         await chrome.evaluate(`document.getElementById('${id}').click(), new Promise((r) => setTimeout(r, 200))`);
         expect(await chrome.evaluate<string>(`document.getElementById('${id}').textContent`)).toBe('Copied');

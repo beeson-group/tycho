@@ -80,7 +80,7 @@ TyCHO (`https://github.com/beeson-group/tycho.git`) is the group's Python packag
 
 ## Changes to the template
 
-The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/slides, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
+The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/tycho-talk, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
 
 ## Web app rules of thumb
 

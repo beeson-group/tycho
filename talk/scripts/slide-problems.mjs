@@ -79,19 +79,88 @@ export const stepWatch = String.raw`(() => {
     });
     const figureSel = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, table, pre';
     const meets = (a, b) => a.bottom > b.top + 2 && a.top < b.bottom - 2 && a.right > b.left + 2 && a.left < b.right - 2;
+    const shapes = 'path, use, text, rect, circle, ellipse, line, polyline, polygon, image';
+    const visible = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const drawn = (part) => !part.closest('defs, clipPath, mask, symbol, pattern, marker');
+    const seen = (box) => box && (box.width > 0 || box.height > 0);
+    const boxOf = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    const cut = (a, b) => {
+      const left = Math.max(a.left, b.left);
+      const top = Math.max(a.top, b.top);
+      const width = Math.min(a.right, b.right) - left;
+      const height = Math.min(a.bottom, b.bottom) - top;
+      return width >= 0 && height >= 0 ? boxOf(left, top, width, height) : null;
+    };
+    const plotMarks = (plot) => {
+      const svg = plot.querySelector('.plot-area > svg');
+      const view = svg?.viewBox.baseVal;
+      if (!view?.width) return [];
+      const frame = svg.getBoundingClientRect();
+      const k = frame.width / view.width;
+      const clipped = (part) => {
+        let box = part.getBoundingClientRect();
+        for (let g = part.closest('[clip-path]'); box && g && svg.contains(g); g = g.parentElement.closest('[clip-path]')) {
+          const shape = svg.getElementById(g.getAttribute('clip-path').match(/#([^)]+)/)?.[1] ?? '')?.firstElementChild;
+          if (!shape) continue;
+          const clip = shape.getBBox();
+          box = cut(box, boxOf(frame.left + (clip.x - view.x) * k, frame.top + (clip.y - view.y) * k, clip.width * k, clip.height * k));
+        }
+        return box;
+      };
+      const marks = [...svg.querySelectorAll(shapes)].filter((part) => drawn(part) && !part.matches('.plot-region') && visible(part)).map(clipped);
+      const controls = [...plot.querySelectorAll('.plot-label, .plot-tabs button, .plot-bar > *')].filter(visible).map((el) => el.getBoundingClientRect());
+      return [...marks, ...controls].filter(seen);
+    };
+    const pictureOf = (el, box) => {
+      const style = getComputedStyle(el);
+      const width = el.naturalWidth ?? el.videoWidth ?? el.width;
+      const height = el.naturalHeight ?? el.videoHeight ?? el.height;
+      if (!['contain', 'scale-down'].includes(style.objectFit) || !width || !height || !/^(transparent|rgba\(.*,\s*0\))$/.test(style.backgroundColor)) return box;
+      const fit = Math.min(box.width / width, box.height / height, style.objectFit === 'scale-down' ? scale : Infinity);
+      const [x, y] = style.objectPosition.split(' ');
+      const at = (v, free) => (v.endsWith('%') ? (parseFloat(v) / 100) * free : parseFloat(v) * scale);
+      return boxOf(box.left + at(x, box.width - width * fit), box.top + at(y, box.height - height * fit), width * fit, height * fit);
+    };
+    const sample = document.createElement('canvas');
+    const inkOf = (canvas, box) => {
+      const k = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+      const w = Math.max(1, Math.round(canvas.width * k));
+      const h = Math.max(1, Math.round(canvas.height * k));
+      sample.width = w;
+      sample.height = h;
+      let alpha;
+      try {
+        const context = sample.getContext('2d', { willReadFrequently: true });
+        context.drawImage(canvas, 0, 0, w, h);
+        alpha = context.getImageData(0, 0, w, h).data;
+      } catch {
+        return box;
+      }
+      let left = w, top = h, right = -1, bottom = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!alpha[4 * (y * w + x) + 3]) continue;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+        }
+      }
+      if (right < 0) return box;
+      return boxOf(box.left + (left * box.width) / w, box.top + (top * box.height) / h, ((right + 1 - left) * box.width) / w, ((bottom + 1 - top) * box.height) / h);
+    };
     const partsOf = (f) => {
+      if (f.el.matches('canvas')) return [inkOf(f.el, pictureOf(f.el, f.r))];
+      if (f.el.matches('img, video')) return [pictureOf(f.el, f.r)];
+      if (f.el.matches('.plot')) return plotMarks(f.el);
       if (!f.el.matches('.tikz')) return [f.r];
-      const parts = [...f.el.querySelectorAll('svg path, svg use, svg text, svg rect, svg circle, svg ellipse, svg line, svg polyline, svg polygon, svg image')]
-        .filter((part) => !part.closest('defs, clipPath, mask, symbol, pattern, marker'))
-        .map((part) => part.getBoundingClientRect())
-        .filter((box) => box.width > 0 || box.height > 0);
+      const parts = [...f.el.querySelectorAll(shapes.replace(/(^|, )/g, '$1svg '))].filter(drawn).map((part) => part.getBoundingClientRect()).filter(seen);
       return parts.length ? parts : [f.r];
     };
     const figs = [...slide.querySelectorAll(figureSel)]
       .filter((f) => !f.closest('.plate, .backdrop, .surface, aside.notes') && !f.parentElement?.closest('.plot') && f.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
       .map((f) => ({ el: f, r: f.getBoundingClientRect(), kind: f.matches('table') ? 'table' : f.matches('pre') ? 'code' : f.matches('.plot') ? 'plot' : f.matches('.tikz') ? 'TikZ figure' : f.matches('.qr') ? 'QR code' : f.matches('video') ? 'video' : f.matches('tycho-viewer') ? 'scene' : 'figure' }))
-      .filter((f) => f.r.width > 2 && f.r.height > 2)
-      .map((f) => ({ ...f, parts: partsOf(f) }));
+      .filter((f) => f.r.width > 2 && f.r.height > 2);
     const textRects = (el) => {
       const out = [];
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -122,7 +191,7 @@ export const stepWatch = String.raw`(() => {
       if (!candidates.length) continue;
       const lines = textRects(el);
       for (const f of candidates) {
-        if (lines.some((l) => f.parts.some((part) => meets(l, part)))) overlaps.push({ text: textOf(el), kind: f.kind });
+        if (lines.some((l) => (f.parts ??= partsOf(f)).some((part) => meets(l, part)))) overlaps.push({ text: textOf(el), kind: f.kind });
       }
     }
     const before = last?.slide === slide ? last.seen : null;

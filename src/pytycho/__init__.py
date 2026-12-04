@@ -1,6 +1,20 @@
 __version__ = "0.5.0"
 
 from .container import Container, ContainerWriter
+from .cr3bp import (
+    CHECK_TOLERANCE,
+    CLOSURE_TOLERANCE,
+    INTEGRATOR_TOLERANCE,
+    SAME_ORBIT_TOLERANCE,
+    Propagation,
+    closure,
+    derivative,
+    distance,
+    is_candidate,
+    jacobi,
+    monodromy,
+    propagate,
+)
 from .html import build_embed, build_html, write_html
 from .scene import (
     Scene,
@@ -50,8 +64,13 @@ from .scene import (
 )
 
 __all__ = [
+    "CHECK_TOLERANCE",
+    "CLOSURE_TOLERANCE",
+    "INTEGRATOR_TOLERANCE",
+    "SAME_ORBIT_TOLERANCE",
     "Container",
     "ContainerWriter",
+    "Propagation",
     "Scene",
     "SceneError",
     "TrajectorySet",
@@ -72,23 +91,30 @@ __all__ = [
     "channel",
     "clock_time",
     "clock_value",
+    "closure",
+    "derivative",
+    "distance",
     "entry",
     "evenly_spaced",
     "fade",
     "follow",
     "grid",
     "inset_box",
+    "is_candidate",
+    "jacobi",
     "keyframed_number",
     "keyframes",
     "label",
     "layer_clock",
     "marker",
+    "monodromy",
     "morph",
     "morph_line",
     "morph_region",
     "nyquist",
     "parameter_layer",
     "points",
+    "propagate",
     "reference",
     "roc_status",
     "rotation",

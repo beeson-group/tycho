@@ -11,7 +11,7 @@ Hard invariants are never traded away for other goals. When a change would break
 2. Great performance on slow machines is always an objective.
 3. The best part is no part. Complexity is never favored when a simpler solution exists.
 <!-- shared:end -->
-4. Talks work without a toolchain. The bundles of `theme/`, from `npm run build`, are committed.
+4. Talks work without a toolchain. A talk needs only Node.js 20 or later. Its launcher downloads the theme of the version named in `project.json` from a release of TyCHO into `theme/`, which is not committed.
 5. Decks do not fetch anything at show time. Everything they load is vendored under `theme/vendor/` with its license.
 6. Editor saves keep every byte of `index.html` outside the edited text elements.
 7. Nothing in this repository is derived from DyLAN code.

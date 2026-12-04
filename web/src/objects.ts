@@ -182,12 +182,13 @@ function checkReference(ref: unknown, where: string): asserts ref is ArrayRefere
   }
 }
 
-function naifCodesOfTheBodies(recipe: Record<string, unknown>): Record<(typeof BODIES)[number], number> {
-  for (const body of BODIES) {
-    if (!Object.hasOwn(recipe, body)) fail('object-recipe', `the recipe of a system lacks ${body}, the NAIF ID code of its ${body}`);
+function naifCodesOfTheBodies(recipe: Record<string, unknown>): Partial<Record<(typeof BODIES)[number], number>> {
+  const given = BODIES.filter((body) => Object.hasOwn(recipe, body));
+  if (given.length === 1) fail('object-recipe', `the recipe of a system gives ${given[0]} alone, while primary and secondary are given both or not at all`);
+  for (const body of given) {
     if (!isInteger(recipe[body])) fail('object-recipe', `the ${body} ${JSON.stringify(recipe[body])} of the recipe of a system is not an integer NAIF ID code`);
   }
-  return { primary: recipe.primary as number, secondary: recipe.secondary as number };
+  return Object.fromEntries(given.map((body) => [body, recipe[body] as number]));
 }
 
 function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
@@ -241,9 +242,12 @@ function checkJson(v: unknown, where: string): void {
 
 function checkSystemAgainstRecipe(kind: string, recipe: Record<string, unknown>, system: ObjectSystem): void {
   if (kind !== 'system') return;
-  for (const [body, number] of Object.entries(naifCodesOfTheBodies(recipe))) {
-    const given = system[`${body as (typeof BODIES)[number]}_naif`] ?? number;
-    if (given !== number) fail('object-envelope', `the key ${body}_naif of the block system is ${given}, not ${number}, the ${body} of the recipe`);
+  const codes = naifCodesOfTheBodies(recipe);
+  for (const body of BODIES) {
+    const given = system[`${body}_naif`];
+    if (given !== undefined && given !== codes[body]) {
+      fail('object-envelope', `the key ${body}_naif of the block system is ${given}, while the ${body} of the recipe is ${codes[body]}`);
+    }
   }
 }
 

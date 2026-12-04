@@ -50,7 +50,7 @@ Every recipe holds the model and the mass ratio inline.
 
 | Kind | Recipe |
 |---|---|
-| `system` | `model`, `mass_ratio`, `primary`, `secondary` |
+| `system` | `model`, `mass_ratio`, and optionally `primary` and `secondary` |
 | `periodic-orbit` | `model`, `mass_ratio`, `state`, `period` |
 | `family` | `model`, `mass_ratio`, `state`, `period`, with the state and the period of every member in two array references |
 
@@ -62,6 +62,8 @@ The mass ratio is a number in (0, 0.5].
 
 The `primary` and the `secondary` of a system are the NAIF ID codes of its bodies, i.e. the integers by which bodies are identified in SPICE, e.g. 399 for the Earth and 301 for the Moon.
 Hence two systems of the same mass ratio but of other bodies have two identifiers.
+Both keys are given, or neither is.
+A system without them is given by its mass ratio alone, e.g. `496d4szddkmqk17aabv0krv3k9yb7wms` is the identifier of the system of the Earth–Moon mass ratio without its bodies.
 
 The state of a periodic orbit is a list of 6 numbers, and its period is a positive number.
 The state of a family is a reference to an array of `float64` of shape `[n, 6]`, with one row per member.
@@ -118,7 +120,7 @@ Each is read as a binary64, rounded to nearest with ties to even.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
-  A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe.
+  A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe, or is given while its recipe lacks them.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.

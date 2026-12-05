@@ -2971,6 +2971,7 @@ class Scene:
         label: str | None = None,
         opacity: Any = None,
         margin: Mapping[str, float] | None = None,
+        speed: float | None = None,
     ) -> str:
         """Declares a panel, given by a frame or a choice input over frames, a reference trajectory, and layers.
 
@@ -2981,6 +2982,9 @@ class Scene:
         The header of a shown panel offers the camera switch, with which the person at the page chooses a 3d camera or a 2d camera of
         the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
         only two dimensions.
+
+        With ``speed``, a number above 0, the clock advances at the playback speed times ``speed`` while the panel is the first shown
+        panel, e.g. a slower clock in a panel about a moon than in a panel of the whole system (rule `panel-speed`).
         """
         self._new(self._panels, id, "panel")
         if not isinstance(reference, Mapping) or set(reference) != {"sets", "member"}:
@@ -3001,6 +3005,8 @@ class Scene:
             raise SceneError(f"camera-switch: the camera_switch of panel {id!r} is {camera_switch!r}, not True or False")
         if not camera_switch:
             out["camera_switch"] = False
+        if speed is not None:
+            out["speed"] = _positive(speed, f"the speed of panel {id!r}", "panel-speed")
         if label is not None:
             out["label"] = _text(label, "a panel label")
         if margin is not None:
@@ -3308,6 +3314,29 @@ class Scene:
         self._add_show_range(ctrl, show_range)
         self._controls.append(ctrl)
 
+    def views_control(self, views: Sequence[tuple[str, Body | str]], *, label: str = "View") -> None:
+        """A views control, a row of round buttons, one per view ``(panel, body)``, each drawn as the ``image`` of its body.
+
+        A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
+        camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
+        planet, each a panel in a frame centered on the planet with a ``speed`` of its own.
+        """
+        if isinstance(views, (str, bytes, Mapping)) or not isinstance(views, Sequence):
+            raise SceneError(f"views-control: the views are {views!r}, not a list of (panel, body) pairs")
+        out = []
+        for v in views:
+            if isinstance(v, (str, bytes)) or not isinstance(v, Sequence) or len(v) != 2:
+                raise SceneError(f"views-control: a view is {v!r}, not a (panel, body) pair")
+            out.append(
+                {
+                    "panel": _check_id(v[0], "views-control: the panel of a view"),
+                    "body": _check_id(_id(v[1]), "views-control: the body of a view"),
+                }
+            )
+        if len(out) < 2:
+            raise SceneError(f"views-control: a views control has {len(out)} views, not two or more")
+        self._controls.append({"kind": "views", "label": _text(label, "a views label"), "views": out})
+
     def playback(self) -> None:
         """The playback, bound to the clock."""
         self._controls.append({"kind": "playback"})
@@ -3439,6 +3468,7 @@ class Scene:
                 ("layers.morph", any(layer["kind"] == "morph" for layer in layers)),
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
+                ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
@@ -4121,10 +4151,30 @@ class Scene:
                     out += _color_data(ts, layer.get("color"), where, "parameter-panel")
         return out
 
+    def _check_views(self, control: Mapping[str, Any]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for v in control["views"]:
+            panel, body = self._panels.get(v["panel"]), self._bodies.get(v["body"])
+            if panel is None:
+                out.append(f"views-control: a view shows panel {v['panel']!r}, which is not declared")
+            elif (panel.get("camera") or {}).get("kind") != "3d":
+                out.append(f"views-control: a view shows panel {v['panel']!r}, which does not have a 3d camera")
+            if v["panel"] in seen:
+                out.append(f"views-control: two views show panel {v['panel']!r}")
+            seen.add(v["panel"])
+            if body is None:
+                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which is not declared")
+            elif "image" not in body:
+                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which does not have an image")
+        return out
+
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:
         ckind = control["kind"]
         if ckind == "playback":
             return []
+        if ckind == "views":
+            return self._check_views(control)
         if ckind == "action":
             out: list[str] = []
             step_ids = {st["id"] for st in self._steps}

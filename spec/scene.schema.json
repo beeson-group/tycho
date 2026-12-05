@@ -2935,6 +2935,11 @@
           "description": "With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)",
           "type": "boolean"
         },
+        "speed": {
+          "description": "While the panel is the first shown panel, the clock advances at the playback speed times this number, which is above 0 and 1 by default. (rule `panel-speed`)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "reference": {
           "description": "The reference trajectory of the panel is given here.",
           "$ref": "#/$defs/reference"
@@ -3294,6 +3299,34 @@
           }
         },
         {
+          "description": "A views control has one round button per view, and a press of a button shows the panel of the view. (rule `views-control`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "label",
+            "views"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"views\".",
+              "const": "views"
+            },
+            "label": {
+              "description": "The name shown beside the buttons is plain text.",
+              "type": "string"
+            },
+            "views": {
+              "description": "The views are listed in the order of their buttons, and the first is the home view.",
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/view"
+              }
+            }
+          }
+        },
+        {
           "description": "A playback control plays and pauses the clock and switches the clock channel. A scene without one is static.",
           "type": "object",
           "additionalProperties": false,
@@ -3308,6 +3341,25 @@
           }
         }
       ]
+    },
+    "view": {
+      "description": "A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        }
+      }
     },
     "readout": {
       "description": "A readout is a text that shows current values, read at the reference trajectory.",

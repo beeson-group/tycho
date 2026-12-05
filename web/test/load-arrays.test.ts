@@ -87,6 +87,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
       setScene: vi.fn(),
       refit() {},
       renderAt: () => new Map(),
+      flightOf: () => null,
     };
     return v.renderer as { setScene: ReturnType<typeof vi.fn>; bind: ReturnType<typeof vi.fn> };
   }

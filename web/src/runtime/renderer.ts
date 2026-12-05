@@ -2548,6 +2548,23 @@ function pixelTarget(width: number, height: number, samples: number): THREE.WebG
   });
 }
 
+function veilPass(): { scene: THREE.Scene; material: THREE.ShaderMaterial } {
+  const material = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { uColor: { value: new THREE.Vector4() } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform vec4 uColor; out vec4 color; void main() { color = uColor; }',
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(quad);
+  return { scene, material };
+}
+
 function blitPass(): { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial } {
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -2621,6 +2638,9 @@ class PanelRender {
   board = false;
   readonly keptViews = new Map<string, KeptView>();
   transition: Transition | null = null;
+  flight: Flight | null = null;
+  flyTo: string | null = null;
+  flightCamera: AnyCamera | null = null;
   trueSize = false;
   depthTested = false;
 
@@ -2629,9 +2649,25 @@ class PanelRender {
   }
 
   get drawn(): AnyCamera {
-    return this.transition?.camera ?? this.camera;
+    return this.flightCamera ?? this.transition?.camera ?? this.camera;
   }
 }
+
+interface Flight {
+  from: PanelRender;
+  fromPanel: string;
+  body: string;
+  start: number | null;
+  s: number;
+  startPose: FlightPose | null;
+  readonly endPose: FlightPose;
+  readonly pose: FlightPose;
+  readonly map: FrameMap;
+  readonly ta: THREE.Vector3;
+  readonly tb: THREE.Vector3;
+}
+
+const emptyPose = (): FlightPose => ({ quaternion: new THREE.Quaternion(), half: 1, nx: 0, ny: 0, fov: 35 });
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
 
@@ -2768,6 +2804,92 @@ function showView(camera: THREE.PerspectiveCamera, view: TransitionView, aspect:
   camera.updateMatrixWorld();
 }
 
+export const FLIGHT_MS = 2500;
+const UNIFORM_SCALE_TOLERANCE = 1e-3;
+
+export interface FlightPose {
+  quaternion: THREE.Quaternion;
+  half: number;
+  nx: number;
+  ny: number;
+  fov: number;
+}
+
+export interface FrameMap {
+  matrix: THREE.Matrix4;
+  rotation: THREE.Quaternion;
+  scale: number;
+}
+
+const flightScratch = { v: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), p: new THREE.Vector3(), k: new THREE.Vector3() };
+
+export function smoothstep(t: number): number {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+}
+
+export function flightPose(camera: AnyCamera, target: THREE.Vector3, aspect: number, map: FrameMap | null, out: FlightPose): FlightPose {
+  const rel = flightScratch.v.copy(target).sub(camera.position).applyQuaternion(flightScratch.q.copy(camera.quaternion).invert());
+  const ortho = camera instanceof THREE.OrthographicCamera;
+  const half = ortho ? (camera.top - camera.bottom) / (2 * camera.zoom) : -rel.z * Math.tan((camera.fov * Math.PI) / 360);
+  out.half = half * (map?.scale ?? 1);
+  out.nx = rel.x / (half * aspect);
+  out.ny = rel.y / half;
+  out.fov = ortho ? 0 : camera.fov;
+  out.quaternion.copy(camera.quaternion);
+  if (map !== null) out.quaternion.premultiply(map.rotation);
+  return out;
+}
+
+export function blendPoses(a: FlightPose, b: FlightPose, s: number, out: FlightPose): FlightPose {
+  out.quaternion.slerpQuaternions(a.quaternion, b.quaternion, s);
+  out.half = a.half ** (1 - s) * b.half ** s;
+  out.nx = a.nx + (b.nx - a.nx) * s;
+  out.ny = a.ny + (b.ny - a.ny) * s;
+  out.fov = a.fov + (b.fov - a.fov) * s;
+  return out;
+}
+
+export function placeFlightCamera(camera: AnyCamera, pose: FlightPose, target: THREE.Vector3, aspect: number, map: FrameMap | null, reach: number): void {
+  const scale = 1 / (map?.scale ?? 1);
+  const half = pose.half * scale;
+  const ortho = camera instanceof THREE.OrthographicCamera;
+  const depth = ortho ? 0 : half / Math.tan((pose.fov * Math.PI) / 360);
+  camera.quaternion.copy(pose.quaternion);
+  if (map !== null) camera.quaternion.premultiply(flightScratch.q.copy(map.rotation).invert());
+  const rel = flightScratch.v.set(pose.nx * half * aspect, pose.ny * half, -depth).applyQuaternion(camera.quaternion);
+  camera.position.copy(target).sub(rel);
+  if (ortho) {
+    const r = Math.max(reach, 10 * half);
+    [camera.left, camera.right, camera.top, camera.bottom, camera.zoom, camera.near, camera.far] = [-half * aspect, half * aspect, half, -half, 1, -r, r];
+  } else {
+    camera.fov = pose.fov;
+    camera.aspect = aspect;
+    camera.near = depth / 1000;
+    camera.far = 1000 * depth + reach;
+  }
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
+
+function flightTarget(p: PanelRender, body: string, out: THREE.Vector3): THREE.Vector3 | null {
+  for (const lp of p.plan?.layers ?? []) {
+    if (lp.kind !== 'body' || lp.layer.body !== body) continue;
+    const d = p.draws.get(lp.index);
+    if (d instanceof BodyDraw && d.at !== null) return out.copy(d.at);
+  }
+  return null;
+}
+
+function flightReach(p: PanelRender, target: THREE.Vector3): number {
+  const box = p.box;
+  if (box === null || box.isEmpty()) return 0;
+  return 2 * (box.getCenter(flightScratch.p).distanceTo(target) + box.getSize(flightScratch.k).length());
+}
+
+const flies = (a: Camera, b: Camera): boolean =>
+  a.kind === '3d' && b.kind === '3d' && a.projection === b.projection && [a, b].every((c) => c.kind === '3d' && (c.stretch ?? [1, 1, 1]).every((k) => k === 1));
+
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
 const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
 const LOOK_AT_POLE_NUDGE = 1e-4;
@@ -2791,6 +2913,7 @@ export class PanelAreaRenderer implements ContextHolder {
   transitions: boolean;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly blit: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
+  private readonly veil: { scene: THREE.Scene; material: THREE.ShaderMaterial };
   private underlay: THREE.WebGLRenderTarget | null = null;
   private scratch: THREE.WebGLRenderTarget | null = null;
   private readonly viewport = new THREE.Vector4();
@@ -2813,6 +2936,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.coarseDrags = options.coarseDrags ?? true;
     this.transitions = options.transitions ?? false;
     this.blit = blitPass();
+    this.veil = veilPass();
     const theme = options.theme ?? sceneTheme(scene);
     this.background = new THREE.Color(...hexRgb(theme.background));
     this.ctx = { scene, geometry, shared: new Shared(), theme, disc: discTexture() };
@@ -2893,6 +3017,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private retireDraws(): void {
     for (const p of this.panels.values()) {
+      this.endFlight(p);
       for (const d of p.draws.values()) {
         d.group.removeFromParent();
         this.retired.push(d);
@@ -3101,7 +3226,7 @@ export class PanelAreaRenderer implements ContextHolder {
   private drawStatic(p: PanelRender): void {
     if (p.staticScene.children.length === 0) return;
     const gl = this.gl!;
-    if (!this.cacheStatic || turns(p.cameraSpec)) {
+    if (!this.cacheStatic || turns(p.cameraSpec) || p.flightCamera !== null) {
       gl.render(p.staticScene, p.drawn);
       return;
     }
@@ -3183,6 +3308,7 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private disposePanel(p: PanelRender): void {
+    for (const d of p.flight?.from.draws.values() ?? []) d.dispose();
     for (const d of p.draws.values()) d.dispose();
     p.draws.clear();
     p.controls?.dispose();
@@ -3190,8 +3316,114 @@ export class PanelAreaRenderer implements ContextHolder {
     this.panels.delete(p.id);
   }
 
+  fly(pid: string, body: string): void {
+    if (this.transitions) this.panel(pid).flyTo = body;
+  }
+
+  flightOf(pid: string): { from: string; s: number } | null {
+    const p = this.panels.get(pid);
+    if (p === undefined) return null;
+    if (p.flight !== null) return { from: p.flight.fromPanel, s: p.flight.s };
+    return p.flyTo !== null && p.plan !== null ? { from: p.plan.declaredId, s: 0 } : null;
+  }
+
+  private leave(p: PanelRender): PanelRender {
+    const a = new PanelRender(p.id);
+    a.plan = p.plan;
+    a.cameraSpec = p.cameraSpec;
+    a.camera = p.camera;
+    a.box = p.box;
+    a.rect = p.rect;
+    a.outer = p.outer;
+    a.trueSize = p.trueSize;
+    for (const [i, d] of p.draws) a.draws.set(i, d);
+    p.draws.clear();
+    a.scene.add(...p.scene.children);
+    a.staticScene.add(...p.staticScene.children);
+    a.scene.scale.copy(p.scene.scale);
+    a.staticScene.scale.copy(p.staticScene.scale);
+    const camera = () => (p.camera instanceof THREE.OrthographicCamera ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera());
+    a.flightCamera = camera();
+    p.flightCamera = camera();
+    p.staticKey = '';
+    p.underlayDirty = true;
+    return a;
+  }
+
+  private endFlight(p: PanelRender): void {
+    const f = p.flight;
+    if (f === null) return;
+    p.flight = null;
+    p.flightCamera = null;
+    for (const d of f.from.draws.values()) {
+      d.group.removeFromParent();
+      this.retired.push(d);
+    }
+    if (p.controls !== null) p.controls.enabled = true;
+    p.underlayDirty = true;
+    this.onChange();
+  }
+
+  private frameMap(a: PanelRender, b: PanelRender, state: State, q: number, out: FrameMap): boolean {
+    const pa = a.plan;
+    const pb = b.plan;
+    if (pa === null || pb === null) return false;
+    if (pa.display === pb.display) {
+      out.matrix.identity();
+      out.rotation.identity();
+      out.scale = 1;
+      return true;
+    }
+    const env = (plan: PanelPlan): LayerEnv => ({
+      scope: plan.scope,
+      frames: this.ctx.geometry.frames,
+      clock: this.ctx.scene.clock,
+      channel: state.clock.channel,
+      q,
+      display: plan.display,
+    });
+    const m = out.matrix;
+    if (pa.reference !== null) referenceMatrix(env(pa), pb.display, pa.reference, m);
+    else if (pb.reference !== null) referenceMatrix(env(pb), pa.display, pb.reference, m).invert();
+    else return false;
+    const k = flightScratch.k;
+    m.decompose(flightScratch.p, out.rotation, k);
+    out.scale = (k.x + k.y + k.z) / 3;
+    return out.scale > 0 && [k.x, k.y, k.z].every((x) => Math.abs(x - out.scale) <= UNIFORM_SCALE_TOLERANCE * out.scale);
+  }
+
+  private runFlight(p: PanelRender, state: State, q: number, now = performance.now()): void {
+    const f = p.flight;
+    if (f === null) return;
+    const a = f.from;
+    a.rect = p.rect;
+    a.outer = p.outer;
+    this.advance(a, state, q);
+    f.start ??= now;
+    const t = (now - f.start) / FLIGHT_MS;
+    const mapped = this.frameMap(a, p, state, q, f.map);
+    const ta = flightTarget(a, f.body, f.ta);
+    const tb = flightTarget(p, f.body, f.tb);
+    if (mapped && ta === null && tb !== null) f.ta.copy(tb).applyMatrix4(f.map.matrix);
+    if (mapped && tb === null && ta !== null) f.tb.copy(ta).applyMatrix4(flightScratch.m.copy(f.map.matrix).invert());
+    if (!(t < 1) || !mapped || (ta === null && tb === null) || a.camera.type !== p.camera.type) {
+      this.endFlight(p);
+      return;
+    }
+    if (p.controls !== null) p.controls.enabled = false;
+    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    f.startPose ??= flightPose(a.camera, f.ta, aspect, null, emptyPose());
+    flightPose(p.camera, f.tb, aspect, f.map, f.endPose);
+    f.s = smoothstep(t);
+    blendPoses(f.startPose, f.endPose, f.s, f.pose);
+    placeFlightCamera(a.flightCamera!, f.pose, f.ta, aspect, null, flightReach(a, f.ta));
+    placeFlightCamera(p.flightCamera!, f.pose, f.tb, aspect, f.map, flightReach(p, f.tb));
+  }
+
   private replan(p: PanelRender, state: State): void {
     const scene = this.ctx.scene;
+    const flyTo = p.flyTo;
+    p.flyTo = null;
     let plan: PanelPlan;
     try {
       plan = planPanel(scene, this.ctx.geometry, state, p.id);
@@ -3206,6 +3438,21 @@ export class PanelAreaRenderer implements ContextHolder {
     const prev = p.plan;
     const spec = plan.camera;
     const same = prev !== null && prev.declaredId === plan.declaredId;
+    if (!same) this.endFlight(p);
+    if (!same && prev !== null && flyTo !== null && flies(p.cameraSpec, spec))
+      p.flight = {
+        from: this.leave(p),
+        fromPanel: prev.declaredId,
+        body: flyTo,
+        start: null,
+        s: 0,
+        startPose: null,
+        endPose: emptyPose(),
+        pose: emptyPose(),
+        map: { matrix: new THREE.Matrix4(), rotation: new THREE.Quaternion(), scale: 1 },
+        ta: new THREE.Vector3(),
+        tb: new THREE.Vector3(),
+      };
     if (!same) p.keptViews.clear();
     const switched = same && prev.scope.scene === scene;
     if (!same || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
@@ -3457,20 +3704,10 @@ export class PanelAreaRenderer implements ContextHolder {
       this.autoRotate(p, q);
       this.follow(p);
       this.runTransition(p);
+      this.runFlight(p, state, q);
       depthRange(p);
-      for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
-      for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
-      const ortho = p.camera instanceof THREE.OrthographicCamera ? p.camera : null;
-      const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
-      const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);
-      for (const lp of p.plan?.layers ?? []) {
-        const d = p.draws.get(lp.index);
-        if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
-        if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
-      }
-      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
-      const zoom = zoomPastHome(p);
-      for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
+      this.dress(p, q, w, h, pixelRatio);
+      if (p.flight !== null) this.dress(p.flight.from, q, w, h, pixelRatio);
     }
     for (const [pid] of drawn) {
       const p = this.panel(pid);
@@ -3480,29 +3717,66 @@ export class PanelAreaRenderer implements ContextHolder {
         continue;
       }
       if (rect.w < 1 || rect.h < 1 || opacityAt(p.plan?.declared.opacity, s) <= 0) continue;
-      for (const d of p.draws.values()) d.resize?.(rect.w, rect.h);
-      for (const d of p.draws.values()) if (d instanceof InsetBoxDraw) d.place(p, d.target === null ? undefined : this.panels.get(d.target));
       const y = h - rect.y - rect.h;
       gl.setViewport(rect.x, y, rect.w, rect.h);
       gl.setScissor(rect.x, y, rect.w, rect.h);
-      if (p.trueSize || p.depthTested) testLiveDepth(p);
-      this.drawStatic(p);
-      if (p.trueSize) gl.clearDepth();
-      gl.render(p.scene, p.drawn);
+      const f = p.flight;
+      if (f === null) this.paint(p);
+      else {
+        this.paint(f.s < 0.5 ? p : f.from);
+        this.veil.material.uniforms.uColor!.value.set(
+          this.background.r,
+          this.background.g,
+          this.background.b,
+          1 - smoothstep(f.s < 0.5 ? 2 * f.s : 2 - 2 * f.s),
+        );
+        gl.render(this.veil.scene, this.blit.camera);
+        gl.clearDepth();
+        this.paint(f.s < 0.5 ? f.from : p);
+      }
       this.placeLabels(p);
     }
     gl.setScissorTest(false);
     this.dropRetired();
     for (const [pid] of tiles.panels) {
-      if (this.panels.get(pid)?.transition == null) continue;
+      const r = this.panels.get(pid);
+      if (r?.transition == null && r?.flight == null) continue;
       this.onChange();
       break;
     }
     return errors;
   }
 
+  private dress(p: PanelRender, q: number, w: number, h: number, pixelRatio: number): void {
+    for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
+    for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
+    const shown = p.flightCamera ?? p.camera;
+    const ortho = shown instanceof THREE.OrthographicCamera ? shown : null;
+    const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
+    const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);
+    for (const lp of p.plan?.layers ?? []) {
+      const d = p.draws.get(lp.index);
+      if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
+      if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
+    }
+    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
+    const zoom = zoomPastHome(p);
+    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
+  }
+
+  private paint(p: PanelRender): void {
+    const gl = this.gl!;
+    const rect = p.rect;
+    for (const d of p.draws.values()) d.resize?.(rect.w, rect.h);
+    for (const d of p.draws.values()) if (d instanceof InsetBoxDraw) d.place(p, d.target === null ? undefined : this.panels.get(d.target));
+    if (p.trueSize || p.depthTested) testLiveDepth(p);
+    this.drawStatic(p);
+    if (p.trueSize) gl.clearDepth();
+    gl.render(p.scene, p.drawn);
+  }
+
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
-    if (p.plan === null || p.transition !== null) return [];
+    if (p.plan === null || p.transition !== null || p.flight !== null) return [];
     type Item = PanelLabel & { hidden: boolean };
     const items: Item[] = [];
     const ticksAndTitles: Item[] = [];

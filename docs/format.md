@@ -291,6 +291,11 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   With a `show_range` of `[t_0, t_1]`, two finite times with `t_0 <= t_1`, the control is shown only during this part of the timeline.
   With a `points_2d` control, the person at the page edits the poles in its `input` and the zeros in its `secondary_input`, and each of its `presets` has 1 to 6 poles and at most as many zeros, up to 5.
 - `action-control`. An `action` control has a `label`, a start `from`, and a stop `to`, each the id of a declared step or a time in `[0, L]`, where `L` is the length of a loop.
+- `views-control`. A `views` control has a `label` and at least two `views`, each `{"panel": id, "body": id}`, and one button is shown per view, drawn as the `image` of its body.
+  Each `panel` is a declared panel with a `3d` camera, the panels of the views are distinct, and each `body` is a declared body with an `image`.
+  The first view is the home view.
+  When a button is pressed, the declared panel of the first shown panel in layout order is set to the `panel` of its view.
+  The button of the view whose `panel` is the declared panel of the first shown panel is marked as pressed.
 
 ## The timeline
 
@@ -324,6 +329,8 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   A part of a number may have `factor` and `offset`, and `factor * x + offset` is then shown.
   A channel whose `interp` is `hold` is shown at one sample, without the blend, so that a count steps from one value to the next.
 - `points`. In a `points` layer, the stored samples of the members are drawn, all of them with `reveal` `none`, and those up to the fraction along with `reveal` `grow`.
+- `panel-speed`. The clock advances at the speed chosen in the playback control times the `speed` of the declared panel of the first shown panel in layout order, which is a number above 0 and 1 by default.
+  A planet that takes years and a moon that takes hours can thus be watched on one clock, each in a panel of its own.
 - `steps`. The `steps` of a scene are the named times at which a presentation is paused, with distinct identifiers and nondecreasing times in `[0, L]`.
 
 ## Export
@@ -334,5 +341,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `panels.parameters`, `bodies.radius`, and `bodies.trajectory`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `panels.parameters`, `bodies.radius`, and `bodies.trajectory`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

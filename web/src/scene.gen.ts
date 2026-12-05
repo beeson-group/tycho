@@ -1245,6 +1245,22 @@ export type Control =
     }
   | {
       /**
+       * The kind is "views".
+       */
+      kind: 'views';
+      /**
+       * The name shown beside the buttons is plain text.
+       */
+      label: string;
+      /**
+       * The views are listed in the order of their buttons, and the first is the home view.
+       *
+       * @minItems 2
+       */
+      views: [View, View, ...View[]];
+    }
+  | {
+      /**
        * The kind is "playback".
        */
       kind: 'playback';
@@ -2370,6 +2386,10 @@ export interface Panel {
    */
   camera_switch?: boolean;
   /**
+   * While the panel is the first shown panel, the clock advances at the playback speed times this number, which is above 0 and 1 by default. (rule `panel-speed`)
+   */
+  speed?: number;
+  /**
    * The reference trajectory of the panel is given here.
    */
   reference: Reference;
@@ -2558,6 +2578,22 @@ export interface Points2DPreset {
    * The scalar gain for this preset, 1 by default.
    */
   gain?: number;
+}
+/**
+ * A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "view".
+ */
+export interface View {
+  /**
+   * The button shows the declared panel with this id, which has a 3d camera.
+   */
+  panel: Id;
+  /**
+   * The button is drawn as the image of the body with this id.
+   */
+  body: Id;
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.

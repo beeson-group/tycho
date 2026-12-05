@@ -55,7 +55,7 @@ import {
 
 const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
-const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'playback'];
+const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
 const isColormap = (c: unknown): boolean =>
@@ -79,7 +79,7 @@ const BODY_KEYS = ['label', 'frame', 'position', 'trajectory', 'before', 'after'
 const RINGS_KEYS = ['inner', 'outer', 'texture'];
 const PORTRAIT_KEYS = ['longitude', 'latitude'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
-const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'reference', 'layers', 'opacity', 'margin'];
+const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'];
 const PARAMETER_PANEL_KEYS = ['kind', 'label', 'x', 'y', 'log', 'layers'];
 const PARAMETER_LAYER_KEYS = ['sets', 'input', 'color', 'line'];
 const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
@@ -163,6 +163,24 @@ function checkQuery(scene: Scene, q: SetQuery): void {
 }
 
 const unit = (x: unknown): boolean => typeof x === 'number' && x >= 0 && x <= 1;
+
+function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void {
+  if (typeof c.label !== 'string') fail('views-control', `a views control has the label ${JSON.stringify(c.label)}, not a text`);
+  if (!Array.isArray(c.views) || c.views.length < 2)
+    fail('views-control', `a views control has ${JSON.stringify(c.views)} as views, not a list of two or more`);
+  const seen = new Set<string>();
+  for (const v of c.views) {
+    const panel = typeof v?.panel === 'string' && Object.hasOwn(scene.panels, v.panel) ? scene.panels[v.panel]! : undefined;
+    if (panel === undefined) fail('views-control', `a view shows panel ${JSON.stringify(v?.panel)}, which is not declared`);
+    if (isParameterPanel(panel) || panel.camera?.kind !== '3d') fail('views-control', `a view shows panel ${v.panel}, which does not have a 3d camera`);
+    if (seen.has(v.panel)) fail('views-control', `two views show panel ${v.panel}`);
+    seen.add(v.panel);
+    const bodies = scene.bodies ?? {};
+    const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
+    if (body === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${JSON.stringify(v.body)}, which is not declared`);
+    if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${v.body}, which does not have an image`);
+  }
+}
 
 function checkBodyRadius(id: string, b: Body): void {
   if (b.radius === undefined) {
@@ -806,6 +824,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     if ('evenly_spaced' in (panel!.reference.member as object))
       fail('members', `panel ${id}: the member of the reference trajectory is evenly_spaced, but a reference resolves to one trajectory`);
     if ('input' in panel!.reference.member) checkInputRef(scene, panel!.reference.member.input, 'parameter', 'members');
+    if (panel!.speed !== undefined && !(finite(panel!.speed) && panel!.speed > 0))
+      fail('panel-speed', `panel ${id}: the speed is ${JSON.stringify(panel!.speed)}, not a number above 0`);
     if (panel!.camera !== undefined && panel!.camera.kind !== '2d' && panel!.camera.kind !== '3d')
       fail('panel', `panel ${id}: a camera kind is ${JSON.stringify((panel!.camera as { kind: unknown }).kind)}, not 2d or 3d`);
     const aspect = (panel!.camera as { aspect?: unknown } | undefined)?.aspect;
@@ -923,7 +943,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       };
       checkTarget(c.from);
       checkTarget(c.to);
-    }
+    } else if (c.kind === 'views') checkViews(scene, c);
   }
   for (const r of scene.readouts ?? []) {
     if (r.place !== 'caption' && r.place !== 'panel') fail('control', `readout place ${JSON.stringify(r.place)} is not caption or panel`);

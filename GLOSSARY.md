@@ -132,6 +132,12 @@ Periodic orbits that are continued from each other. In a catalog, a family is gi
 
 A named part of the scene format that a scene declares in its `requires` list, so that a reader that does not implement the part rejects the scene.
 
+## Flight
+
+The move of the camera from one view of a views control to another, over 2.5 s, in place of a cut. The body of the view keeps its place on screen, or glides to its place in the new view along a straight line, while the width of the view changes by orders of magnitude.
+
+Avoid "zoom" and "transition".
+
 ## Frame
 
 A reference frame, i.e. the coordinate system in which positions are expressed, such as the rotating frame of the restricted three-body problem.
@@ -167,6 +173,10 @@ The members of a family born at a bifurcation, drawn as a dashed curve in the pa
 ## Hard invariant
 
 A rule of TyCHO that is never traded away for another goal, and that an agent does not break without asking first. The hard invariants are listed at the top of `AGENTS.md`.
+
+## Home view
+
+The first view of a views control, e.g. the whole solar system, from which the person at the page goes to the other views.
 
 ## Identifier
 
@@ -436,9 +446,13 @@ Avoid "degree" and "length" for it.
 
 ## View
 
-What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline.
+What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline. A view of a views control is the view of a declared panel from its declared camera.
 
 Avoid "view" for a panel or for an array of the data container.
+
+## Views control
+
+A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel.
 
 ## Viewer
 

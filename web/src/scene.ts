@@ -65,6 +65,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'layers.morph',
   'layers.surface',
   'controls.action',
+  'controls.views',
   'panels.parameters',
   'bodies.radius',
   'bodies.trajectory',

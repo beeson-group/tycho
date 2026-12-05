@@ -3614,6 +3614,125 @@ def body_trajectory():
     print(f"body-trajectory: {len(rejections)} rejections")
 
 
+def views():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("sun/image", np.frombuffer(_png([[(250, 200, 60, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("planet/image", np.frombuffer(_png([[(60, 120, 220, 255)]]), dtype=np.uint8), dtype="uint8")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["controls.views", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {"ecl": {}, "planet_c": {"parent": "ecl", "origin": {"body": "planet"}}},
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "image": "sun/image"},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "image": "planet/image"},
+        },
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": {
+                "frame": "ecl",
+                "reference": reference,
+                "layers": [{"kind": "body", "body": "sun"}, {"kind": "body", "body": "planet"}],
+                "camera": {"kind": "3d"},
+            },
+            "planet": {
+                "frame": "planet_c",
+                "reference": reference,
+                "layers": [{"kind": "body", "body": "planet"}, {"kind": "body", "body": "sun"}],
+                "camera": {"kind": "3d"},
+                "speed": 0.25,
+            },
+        },
+        "controls": [
+            {"kind": "views", "label": "View", "views": [{"panel": "full", "body": "sun"}, {"panel": "planet", "body": "planet"}]},
+            {"kind": "playback"},
+        ],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    cases = []
+    for panel in ("full", "planet"):
+        for i in (0, 4, 12):
+            p = np.array([np.cos(2 * np.pi * i / 32), np.sin(2 * np.pi * i / 32), 0.0])
+            layers = (
+                [{"kind": "body", "body": "sun", "position": [0.0, 0.0, 0.0]}, {"kind": "body", "body": "planet", "position": V(p)}]
+                if panel == "full"
+                else [{"kind": "body", "body": "planet", "position": [0.0, 0.0, 0.0]}, {"kind": "body", "body": "sun", "position": V(-p)}]
+            )
+            cases.append(
+                {
+                    "name": f"views-control and panel-speed, view {panel}, frame {i}: "
+                    "the frame index gives the clock value whatever the speed",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": panel}}},
+                    "frame_index": i,
+                    "tolerance": TOL,
+                    "expected": {"panels": {"p1": {"frame": "ecl" if panel == "full" else "planet_c", "layers": layers}}},
+                }
+            )
+    views_of = doc["controls"][0]["views"]
+    rejections = [
+        {
+            "name": "views-control: the body of a view does not have an image",
+            "rule": "views-control",
+            "scene": {"bodies": {"sun": {"image": None}}},
+        },
+        {
+            "name": "views-control: the panel of a view has a 2d camera",
+            "rule": "views-control",
+            "scene": {"panels": {"planet": {"camera": {"kind": "2d", "plane": "xy"}}}},
+        },
+        {
+            "name": "views-control: the panel of a view is not declared",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "gone", "body": "planet"}]}]},
+        },
+        {
+            "name": "views-control: two views show one panel",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "full", "body": "planet"}]}]},
+        },
+        {
+            "name": "views-control: a views control with one view",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0]]}]},
+        },
+        {
+            "name": "panel-speed: a panel with a speed of 0",
+            "rule": "panel-speed",
+            "scene": {"panels": {"planet": {"speed": 0}}},
+        },
+    ]
+    write("views", doc, w, cases)
+    (OUT / "views" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"views: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -3633,6 +3752,7 @@ def main():
     parameter_panel()
     true_size()
     body_trajectory()
+    views()
 
 
 if __name__ == "__main__":

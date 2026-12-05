@@ -1,0 +1,307 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Container } from '../src/container';
+import { FLIGHT_MS } from '../src/runtime/renderer';
+import type { Layer, Scene } from '../src/scene';
+import { validate } from '../src/validate';
+import { AUDIT } from './audit';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the flight test needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const FRAME_COUNT = 100000;
+const SECONDS = 100;
+const STEPS = (60 * FLIGHT_MS) / 1000;
+
+async function flightScene(): Promise<{ scene: Scene; data: Uint8Array }> {
+  const dir = join(root, 'spec/conformance/views');
+  const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
+  const data = new Uint8Array(readFileSync(join(dir, 'data.tyd')));
+  scene.title = 'Flight';
+  scene.clock = { ...scene.clock, frame_count: FRAME_COUNT, seconds: SECONDS };
+  scene.bodies!.planet = { ...scene.bodies!.planet!, radius: 2e-5, texture: 'planet/image' };
+  scene.bodies!.moon = { frame: 'planet_c', position: [1e-4, 0, 0], image: 'sun/image' };
+  const layers: Layer[] = [
+    { kind: 'body', body: 'planet', true_size: true },
+    { kind: 'body', body: 'moon' },
+  ];
+  scene.frames!.planet_m = { parent: 'planet_c', scale: 149597870700, unit: 'm', rotation: { axis: 'x', angle: -0.0345 } };
+  scene.panels.planet = { ...scene.panels.planet!, frame: 'planet_m', layers };
+  scene.panels.planet2 = { ...scene.panels.planet!, label: 'Second planet', speed: 0.5 };
+  scene.controls = [
+    {
+      kind: 'views',
+      label: 'View',
+      views: [
+        { panel: 'full', body: 'sun' },
+        { panel: 'planet', body: 'planet' },
+        { panel: 'planet2', body: 'planet' },
+      ],
+    },
+    { kind: 'playback' },
+  ];
+  validate(scene, await Container.parse(data));
+  return { scene, data };
+}
+
+function page(scene: Scene, data: Uint8Array): string {
+  const block = (kind: string, bytes: Uint8Array) =>
+    `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+html, body { margin: 0; height: 100%; background: #000; color: #ddd; font-family: "Helvetica Neue", Arial, sans-serif; }
+tycho-viewer { display: block; width: 100%; height: 100%; }
+</style><script src="tycho.js"></script></head><body>
+<tycho-viewer theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+</body></html>`;
+}
+
+const SIZES = [
+  { size: 'desktop', width: 1280, height: 720, mobile: false },
+  { size: 'phone', width: 390, height: 844, mobile: true },
+] as const;
+
+const frames = `for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`;
+const press = (i: number) => `[...v.shadowRoot.querySelectorAll('.views button')][${i}].click();`;
+const shown = `v.state.panels[Object.keys(v.state.panels)[0]].panel`;
+
+const HELPERS = `
+window.audit = ${AUDIT};
+window.fake = null;
+const realNow = performance.now.bind(performance);
+performance.now = () => window.fake ?? realNow();
+window.where = () => {
+  const r = v.renderer;
+  const p = r.panels.get(Object.keys(v.state.panels)[0]);
+  const at = (q) => {
+    const d = [...q.draws.values()].find((d) => d.layer?.body === 'planet' && d.at !== null);
+    if (d === undefined) return null;
+    const n = d.at.clone().project(q.drawn);
+    return [((n.x + 1) / 2) * q.rect.w + q.rect.x, ((1 - n.y) / 2) * q.rect.h + q.rect.y];
+  };
+  return { b: at(p), a: p.flight === null ? null : at(p.flight.from), s: p.flight?.s ?? null, drawn: r.panels.size + (p.flight === null ? 0 : 1) };
+};
+window.fly = async (button, steps) => {
+  window.fake = realNow();
+  const samples = [];
+  ${press(0).replace('[0]', '[button]')}
+  for (let k = 0; k <= steps; k++) {
+    if (k > 0) window.fake += ${FLIGHT_MS / STEPS};
+    ${frames}
+    samples.push({ ...where(), shown: ${shown} });
+  }
+  return samples;
+};
+window.pixels = async (png) => {
+  const shot = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const c = new OffscreenCanvas(shot.width, shot.height).getContext('2d');
+  c.drawImage(shot, 0, 0);
+  return c.getImageData(0, 0, shot.width, shot.height).data;
+};
+`;
+
+interface Sample {
+  b: [number, number] | null;
+  a: [number, number] | null;
+  s: number | null;
+  drawn: number;
+  shown: string;
+}
+
+const dist = (p: [number, number], q: [number, number]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+function maxStep(samples: Sample[]): number {
+  let most = 0;
+  for (let i = 1; i < samples.length; i++) most = Math.max(most, dist(samples[i]!.b!, samples[i - 1]!.b!));
+  return most;
+}
+
+describe.skipIf(chromePath === null)('the flight between two views', () => {
+  let chrome: Chrome;
+  let dir: string;
+  let opened = 0;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-flight-'));
+    await build({
+      entryPoints: [join(root, 'web/src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: join(dir, 'tycho.js'),
+      logLevel: 'error',
+    });
+    const { scene, data } = await flightScene();
+    writeFileSync(join(dir, 'flight.html'), page(scene, data));
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: 'localStorage.clear(); Storage.prototype.setItem = () => undefined;' });
+  }, 60000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function open(s: (typeof SIZES)[number], reduce = false): Promise<void> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'flight.html')}?${++opened}` });
+    await chrome.evaluate(`(async () => {
+      const t0 = Date.now();
+      while (!location.search.endsWith('?${opened}') || !document.querySelector('tycho-viewer')?.state) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not load');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      window.v = document.querySelector('tycho-viewer');
+      v.pause();
+      v.store.setFrame(0);
+      await document.fonts.ready;
+      ${HELPERS}
+      ${frames}
+    })()`);
+  }
+
+  const shot = async (s: (typeof SIZES)[number]): Promise<string> =>
+    ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: s.width, height: s.height, scale: 1 } })) as { data: string })
+      .data;
+
+  const differing = (a: string, b: string): Promise<number> =>
+    chrome.evaluate<number>(`(async () => {
+      const [x, y] = [await pixels('${a}'), await pixels('${b}')];
+      let n = 0;
+      for (let i = 0; i < x.length; i += 4) if (Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 24) n++;
+      return n / (x.length / 4);
+    })()`);
+
+  for (const s of SIZES) {
+    it(`moves the target along a straight line by at most the peak rate of the ease per image at 60 images per second, and ends on the camera of the cut, at the size of a ${s.size}`, async () => {
+      await open(s, true);
+      await chrome.evaluate(`(async () => { ${press(1)} ${frames} })()`);
+      const cut = await shot(s);
+      const cutAt = (await chrome.evaluate<Sample>('where()')).b!;
+      await open(s);
+      const before = (await chrome.evaluate<Sample>('where()')).b!;
+      const samples = await chrome.evaluate<Sample[]>(`fly(1, ${STEPS + 1})`);
+      const flying = samples.filter((x) => x.s !== null);
+      expect(flying.length).toBeGreaterThanOrEqual(30);
+      expect(samples.every((x) => x.b !== null && x.drawn <= 2)).toBe(true);
+      const [p0, p1] = [samples[0]!.b!, samples.at(-1)!.b!];
+      const span = dist(p0, p1);
+      const off = (p: [number, number]) => Math.abs((p1[0] - p0[0]) * (p0[1] - p[1]) - (p0[0] - p[0]) * (p1[1] - p0[1])) / span;
+      expect(Math.max(...samples.map((x) => off(x.b!)))).toBeLessThan(1);
+      expect(maxStep(samples)).toBeLessThan((1.55 * span) / STEPS);
+      expect(dist(samples[0]!.b!, before)).toBeLessThan(0.5);
+      expect(Math.max(...flying.map((x) => dist(x.a!, x.b!)))).toBeLessThan(0.5);
+      expect(samples.at(-1)!.s).toBe(null);
+      expect(dist(samples.at(-1)!.b!, cutAt)).toBeLessThan(1e-6);
+      expect(await differing(await shot(s), cut)).toBeLessThan(0.001);
+    }, 120000);
+  }
+
+  it('starts from a camera that was orbited before the press, without a jump', async () => {
+    const s = SIZES[0];
+    await open(s);
+    const drag = async (type: string, x: number, y: number) =>
+      chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await drag('mousePressed', 600, 400);
+    for (let k = 1; k <= 10; k++) await drag('mouseMoved', 600 + 8 * k, 400 + 3 * k);
+    await drag('mouseReleased', 680, 430);
+    await chrome.evaluate(`(async () => { ${frames} })()`);
+    const before = (await chrome.evaluate<Sample>('where()')).b!;
+    const start = await chrome.evaluate<Sample[]>(`(async () => { window.fake = performance.now(); ${press(1)} ${frames} return [where()]; })()`);
+    expect(start[0]!.s).toBe(0);
+    expect(dist(start[0]!.b!, before)).toBeLessThan(0.5);
+    expect(dist(start[0]!.a!, before)).toBeLessThan(0.5);
+  }, 60000);
+
+  it('blends the speed of the clock, which keeps playing without a jump, and a paused clock stays paused', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ most: number; least: number; playing: boolean; rates: [number, number][]; paused: number[] }>(`(async () => {
+      v.store.setFrame(1000);
+      v.play();
+      await new Promise((r) => setTimeout(r, 300));
+      const seen = [];
+      const rates = [];
+      let last = null;
+      const watch = (t) => {
+        const f = v.renderer.flightOf(Object.keys(v.state.panels)[0]);
+        if (last !== null) seen.push((v.store.frame - last.frame) / (t - last.t));
+        last = { frame: v.store.frame, t };
+        if (f !== null) rates.push([f.s, v.rate()]);
+        if (seen.length < 240) requestAnimationFrame(watch);
+      };
+      requestAnimationFrame(watch);
+      ${press(1)}
+      while (seen.length < 240) await new Promise((r) => setTimeout(r, 20));
+      const playing = v.store.playing;
+      v.pause();
+      ${press(0)}
+      const paused = [];
+      for (let k = 0; k < 20; k++) { ${frames} paused.push(v.store.frame); }
+      return { most: Math.max(...seen), least: Math.min(...seen), playing, rates, paused };
+    })()`);
+    const perMs = FRAME_COUNT / SECONDS / 1000;
+    expect(got.playing).toBe(true);
+    expect(got.most).toBeLessThan(1.5 * perMs);
+    expect(got.least).toBeGreaterThan(0.25 * perMs * 0.5);
+    expect(got.rates.length).toBeGreaterThan(10);
+    for (const [s, rate] of got.rates) expect(rate).toBeCloseTo(0.25 ** s, 6);
+    expect(new Set(got.paused).size).toBe(1);
+  }, 60000);
+
+  it('flies from one planet to another through the home view, with at most two panels drawn, and queues a press made during a flight', async () => {
+    await open(SIZES[0]);
+    await chrome.evaluate(`fly(1, ${STEPS + 2})`);
+    const legs = await chrome.evaluate<Sample[]>(`(async () => {
+      const all = await fly(2, ${STEPS + STEPS / 2});
+      ${press(1)}
+      for (let k = 0; k <= ${3 * STEPS + 6}; k++) {
+        window.fake += ${FLIGHT_MS / STEPS};
+        ${frames}
+        all.push({ ...where(), shown: ${shown} });
+      }
+      return all;
+    })()`);
+    const order = legs.map((x) => x.shown).filter((x, i, all) => i === 0 || all[i - 1] !== x);
+    expect(order).toEqual(['full', 'planet2', 'full', 'planet']);
+    expect(legs.every((x) => x.drawn <= 2)).toBe(true);
+    const span = Math.max(...legs.map((x) => dist(x.b!, legs[0]!.b!)));
+    expect(maxStep(legs)).toBeLessThan((1.55 * span) / STEPS);
+  }, 120000);
+
+  it('cuts in place of the flight under reduced motion', async () => {
+    await open(SIZES[0], true);
+    const got = await chrome.evaluate<{ shown: string; flight: unknown }>(
+      `(() => { ${press(1)} return { shown: ${shown}, flight: v.renderer.flightOf(Object.keys(v.state.panels)[0]) }; })()`,
+    );
+    expect(got).toEqual({ shown: 'planet', flight: null });
+  });
+
+  for (const s of SIZES)
+    it(`does not move the other parts during and after a flight, at the size of a ${s.size}`, async () => {
+      await open(s);
+      const moved = await chrome.evaluate<{ element: string }[][]>(`(async () => {
+        audit.snap();
+        window.fake = performance.now();
+        ${press(1)}
+        const found = [];
+        for (let k = 1; k <= 4; k++) {
+          window.fake += ${FLIGHT_MS} / 4 - 1;
+          ${frames}
+          found.push(audit.diff());
+        }
+        window.fake += 10;
+        ${frames}
+        found.push(audit.diff());
+        return found;
+      })()`);
+      expect(moved.flat().map((o) => JSON.stringify(o))).toEqual([]);
+    }, 60000);
+});

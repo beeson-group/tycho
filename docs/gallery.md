@@ -142,10 +142,12 @@ The page is attached to each [GitHub Release](https://github.com/beeson-group/ty
 The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft over 90 years, from the Horizons system of JPL.
 The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the rotation model of the IAU and lit by the Sun.
 
-- The View buttons fly the camera from the whole system to a planet and its moons, with a clock slowed for each planet.
+- Two presses of a View button fly the camera from the whole system to a planet and its moons, or to one moon, with a clock slowed for each view.
+  One press hides the body of the button in the other views.
   The camera of a planet view is placed so that, on 1972-01-01, the Sun is behind it and 35 degrees to one side, and the planet is seen on its day side.
+  The path of the planet about the Sun is drawn through its center.
   Dashed rings in the plane of the orbit of the planet about the Sun, one at the distance of each moon, show the tilt of the orbits of the moons against this plane.
-  A spacecraft that flies by the planet is shown with its path about the planet while it is inside the sphere of influence of the planet, and its path stays drawn after it leaves.
+  A spacecraft that flies by the planet is shown with its path about the planet while it is inside the sphere of influence of the planet, and its path is hidden once it leaves.
 - The steps jump to the launches and flybys of the five spacecraft and to the perihelia of Halley's comet.
 - The date is shown in TDB.
 

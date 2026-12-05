@@ -901,7 +901,7 @@ function buildSend() {
   const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, ui.sendItems);
   ui.sendButton = el(
     'button',
-    { type: 'button', name: 'send','aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
     tycho.icon('send'),
     el('span', { text: 'Send' }),
   );

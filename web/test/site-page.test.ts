@@ -128,4 +128,30 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     expect(after.viewers).toBe(1);
     expect(after.errors).toEqual([]);
   }, 60_000);
+
+  it('shows the scene of a touch screen after a touch screen takes the place of the mouse, without a resize', async () => {
+    const [desktop] = SIZES;
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: desktop!.width, height: desktop!.height, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+    await chrome.evaluate(DRAWN);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await chrome.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'hover', value: 'none' },
+        { name: 'pointer', value: 'coarse' },
+      ],
+    });
+    const scenes = await chrome.evaluate<string[]>(`(async () => {
+      const t0 = Date.now();
+      while (!window.__drawnScenes.includes('hero/wide.tys')) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of a touch screen');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return window.__drawnScenes;
+    })()`);
+    await chrome.send('Emulation.setEmulatedMedia', { features: [] });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    expect(scenes).toEqual(['hero/tall.tys', 'hero/wide.tys']);
+  }, 60_000);
 });

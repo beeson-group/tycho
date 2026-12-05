@@ -76,7 +76,7 @@ The step `hero` writes one scene for each shape of window.
 
 The ratio of the width to the height of the box of each scene is set once, as `--hero-aspect-<scene>` in `site.css`, and the cameras of the scene are framed for it in `build.py`.
 The media queries of `site.css` set `--hero-aspect` and `--hero-scene` for the window.
-A script of `index.html` shows the scene that `--hero-scene` names, at the load of the page and after every change of the size of the window.
+A script of `index.html` shows the scene that `--hero-scene` names, at the load of the page and after every change of the size of the window or of the kind of pointer.
 
 ## Previewing
 

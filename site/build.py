@@ -193,7 +193,7 @@ def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty
     first = layout["ratio"]
     shares = dict(zip(layout["panels"], (first, 1 - first), strict=True))
     aspects = {name: aspect * share if layout["dir"] == "row" else aspect / share for name, share in shares.items()}
-    turn = np.linspace(0, 2 * math.pi * HERO_MONTHS, HERO_REVOLUTIONS * len(time))
+    turn = np.concatenate([time + j * HERO_PERIOD for j in range(HERO_REVOLUTIONS)])
     whole = np.concatenate([positions] * HERO_REVOLUTIONS) - [-mu, 0, 0]
     closed = np.column_stack(
         [np.cos(turn) * whole[:, 0] - np.sin(turn) * whole[:, 1], np.sin(turn) * whole[:, 0] + np.cos(turn) * whole[:, 1], whole[:, 2]]

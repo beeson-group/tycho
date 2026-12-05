@@ -148,15 +148,18 @@ def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_cle
 
 def test_the_loop_of_the_landing_page_closes_in_the_inertial_frame_and_on_the_map_of_the_earth(built, site):
     out, _skipped = built
-    turns_of_the_frame = site.HERO_REVOLUTIONS * site.HERO_PERIOD / (2 * math.pi)
-    assert turns_of_the_frame == pytest.approx(round(turns_of_the_frame), abs=1e-12)
     for name in HERO_SCENES:
         scene = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))
+        assert scene["frames"]["inertial-primary"]["rotation"] == {"axis": "z", "angle": {"channel": "time"}}
+        assert scene["frames"]["primary-fixed"]["rotation"] == {"axis": "z", "angle": {"channel": "spin"}}
         assert scene["clock"]["revolutions"] == site.HERO_REVOLUTIONS
         assert scene["clock"]["seconds"] == 60
         assert scene["trajectory_sets"]["orbit"]["periodic"] is True
         assert all("texture" in scene["bodies"][key] for key in ("primary", "secondary"))
     container = ty.Container((out / "hero" / "data.tyd").read_bytes())
+    time = container.array("orbit/channels/time")
+    turns_of_the_frame = site.HERO_REVOLUTIONS * (time[-1] - time[0]) / (2 * math.pi)
+    assert turns_of_the_frame == pytest.approx(site.HERO_MONTHS, abs=1e-5)
     spin = container.array("orbit/channels/spin")
     turns_of_the_earth = (spin[-1] - spin[0]) / (2 * math.pi)
     assert turns_of_the_earth == pytest.approx(round(turns_of_the_earth), abs=1e-5)

@@ -166,9 +166,10 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .inner > .views { grid-area: 1 / 1; }
 .inner > .views.off { visibility: hidden; opacity: 0; pointer-events: none; }
 .inner.fade > .views { transition: opacity ${FLIGHT_MS}ms ease-in-out, visibility ${FLIGHT_MS}ms; }
-.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 2px var(--ring); }
-.toggles .views button[aria-pressed="false"] img { opacity: 0.4; }
-.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--fg); pointer-events: none; }
+.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 1px var(--ring); }
+.toggles .views button[aria-pressed="false"] img { opacity: 0.3; filter: saturate(0.4); }
+.toggles .views button[aria-pressed="false"]:hover img { filter: saturate(0.4) brightness(1.2); }
+.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid var(--fg); pointer-events: none; }
 .toggles .views button.holds::before { border-style: dashed; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); }
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
@@ -746,6 +747,20 @@ function flightBody(control: ViewsControl, from: string, to: string): string | u
   return b.depth < a.depth ? a.body : b.body;
 }
 
+function everyView(control: ViewsControl): (View | InnerView)[] {
+  return control.views.flatMap((v) => [v, ...(v.views ?? [])]);
+}
+
+function inputsNamed(value: unknown, out: Set<string>): Set<string> {
+  if (Array.isArray(value)) for (const x of value) inputsNamed(x, out);
+  else if (typeof value === 'object' && value !== null)
+    for (const [k, x] of Object.entries(value)) {
+      if (k === 'input' && typeof x === 'string') out.add(x);
+      else inputsNamed(x, out);
+    }
+  return out;
+}
+
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -844,6 +859,8 @@ export class TychoViewerElement extends Base {
   private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
   private lastPress: { panel: string; at: number; was: boolean } | null = null;
+  private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
+  private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
   private keepPanels = false;
   private slideMode = false;
@@ -1865,7 +1882,37 @@ export class TychoViewerElement extends Base {
     if (to !== panel) this.route = { control, panel };
     const body = flightBody(control, shown, to);
     if (flies && body !== undefined) renderer!.fly(first, body);
-    this.byControl(() => this.store!.update((s) => withDrop(this.scene!, s, first, 'centre', { kind: 'declared', panel: to })));
+    const values = this.swapViewValues(control, shown, to);
+    this.byControl(() =>
+      this.store!.update((s) =>
+        values.reduce((acc, [id, x]) => withInput(this.scene!, acc, id, x), withDrop(this.scene!, s, first, 'centre', { kind: 'declared', panel: to })),
+      ),
+    );
+  }
+
+  private swapViewValues(control: ViewsControl, from: string, to: string): [string, boolean][] {
+    const views = everyView(control);
+    if (!views.some((v) => v.off !== undefined)) return [];
+    const toggles = [...new Set(views.flatMap((v) => (v.toggle === undefined ? [] : [v.toggle])))];
+    let kept = this.viewValues.get(control);
+    if (kept === undefined) this.viewValues.set(control, (kept = new Map()));
+    kept.set(from, Object.fromEntries(toggles.map((id) => [id, this.toggleValue(id)])));
+    const off = views.find((v) => v.panel === to)?.off ?? [];
+    const values = kept.get(to) ?? Object.fromEntries(toggles.map((id) => [id, !off.includes(id) && inputDef(this.scene!, id)?.default === true]));
+    return Object.entries(values);
+  }
+
+  private reads(panel: string): Set<string> {
+    const declared = this.scene!.panels[panel];
+    if (declared === undefined) return new Set();
+    let found = this.panelReads.get(declared);
+    if (found === undefined) this.panelReads.set(declared, (found = inputsNamed(declared, new Set())));
+    return found;
+  }
+
+  private flippable(toggle: string): boolean {
+    const first = this.firstPanel();
+    return first !== null && this.reads(this.store!.state.panels[first]!.panel).has(toggle);
   }
 
   private continueRoute(): void {
@@ -2692,7 +2739,7 @@ export class TychoViewerElement extends Base {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
       if (ev.key === 'Enter') this.showView(control, v.panel);
-      else if (!ev.repeat) this.flipToggle(toggle);
+      else if (!ev.repeat && this.flippable(toggle)) this.flipToggle(toggle);
     });
     b.addEventListener('keyup', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') ev.preventDefault();
@@ -2719,7 +2766,7 @@ export class TychoViewerElement extends Base {
       return;
     }
     this.lastPress = { panel, at: now, was: this.toggleValue(toggle) };
-    this.flipToggle(toggle);
+    if (this.flippable(toggle)) this.flipToggle(toggle);
   }
 
   private viewsWidget(control: ViewsControl): Widget {
@@ -2751,7 +2798,7 @@ export class TychoViewerElement extends Base {
     this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
     const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
     const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
-      b.setAttribute('aria-pressed', String(this.toggleValue(v.toggle!)));
+      b.setAttribute('aria-pressed', String(!this.reads(shown).has(v.toggle!) || this.toggleValue(v.toggle!)));
       if (v.panel === shown) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
       b.classList.toggle('holds', holds);

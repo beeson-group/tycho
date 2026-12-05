@@ -21,8 +21,8 @@ const COLORS: Record<string, string> = { sun: 'rgb(250, 200, 60)', planet: 'rgb(
 const NAMES: Record<string, string> = { full: 'Home', planet: 'Planet', moon: 'Moon', moon2: 'Moon two' };
 const BODY: Record<string, string> = { full: 'sun', planet: 'planet', moon: 'moon', moon2: 'moon2' };
 
-async function viewToggles(): Promise<{ scene: Scene; data: Uint8Array }> {
-  const dir = join(root, 'spec/conformance/view-toggles');
+async function viewToggles(corpus = 'view-toggles'): Promise<{ scene: Scene; data: Uint8Array }> {
+  const dir = join(root, `spec/conformance/${corpus}`);
   const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
   const data = new Uint8Array(readFileSync(join(dir, 'data.tyd')));
   scene.title = 'View toggles';
@@ -112,6 +112,8 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     });
     const { scene, data } = await viewToggles();
     writeFileSync(join(dir, 'toggles.html'), page(scene, data));
+    const values = await viewToggles('view-values');
+    writeFileSync(join(dir, 'values.html'), page(values.scene, values.data));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: LOGS });
@@ -127,12 +129,12 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(s: (typeof SIZES)[number], reduce = true, keep = false): Promise<void> {
+  async function open(s: (typeof SIZES)[number], reduce = true, keep = false, file = 'toggles.html'): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
     await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] });
     const search = `?${++opened}${keep ? 'k' : ''}`;
-    await chrome.send('Page.navigate', { url: `file://${join(dir, 'toggles.html')}${search}` });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, file)}${search}` });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
       while (location.search !== '${search}' || !document.querySelector('tycho-viewer')?.state) {
@@ -244,6 +246,61 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     for (const x of Object.values(m)) expect(x.description).toContain('Enter');
     expect(m.Planet!.description).toContain('Moon');
     expect(await chrome.evaluate(`v.shadowRoot.querySelector('.views').getAttribute('aria-label')`)).toBe('View');
+  });
+
+  it('draws the rings of a button 1 px wide', async () => {
+    await open(SIZES[0]);
+    await chrome.evaluate(`(async () => { button('Planet').click(); button('Planet').click(); ${frames} })()`);
+    const m = await chrome.evaluate<Record<string, Marks>>('marks()');
+    expect(m.Planet!.ring).toMatch(/ 1px inset$|^inset .* 1px$/);
+    expect(m.Planet!.view).toMatch(/^solid /);
+    expect(await chrome.evaluate(`getComputedStyle(button('Planet'), '::before').borderTopWidth`)).toBe('1px');
+  });
+
+  it('marks as on and does not flip with one press a button whose toggle no layer of the shown panel reads, and shows its view with two', async () => {
+    await open(SIZES[0]);
+    await press('click', 'Planet', 2);
+    await pause();
+    await press('click', 'Moon two', 1);
+    await pause();
+    expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['planet', false, 'false']);
+    await press('click', 'Moon', 2);
+    await pause();
+    expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['moon', false, 'true']);
+    const before = await chrome.evaluate<Marks>('marks()["Moon two"]');
+    await press('click', 'Moon two', 1);
+    await pause();
+    expect(await chrome.evaluate('[shown(), toggles().show_moon2]')).toEqual(['moon', false]);
+    expect(await chrome.evaluate<Marks>('marks()["Moon two"]')).toEqual(before);
+    await chrome.evaluate(`button('Moon two').focus()`);
+    await key(' ');
+    expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['moon', false, 'true']);
+    await press('click', 'Moon two', 2);
+    expect(await chrome.evaluate('shown()')).toBe('moon2');
+  });
+
+  it('keeps the values of the toggles per view, from the off of each view, when a view names off', async () => {
+    await open(SIZES[0], true, false, 'values.html');
+    const state = 'Object.entries(toggles()).filter(([k, x]) => !x).map(([k]) => k).sort().join()';
+    expect(await chrome.evaluate(state)).toBe('');
+    await press('click', 'Planet', 1);
+    await pause();
+    expect(await chrome.evaluate(state)).toBe('show_planet');
+    await press('click', 'Planet', 2);
+    await pause();
+    expect(await chrome.evaluate(`[shown(), ${state}, drawn('sun'), drawn('moon2')]`)).toEqual(['planet', 'show_moon2,show_sun', false, false]);
+    expect(await chrome.evaluate('[marks().Home.pressed, marks()["Moon two"].pressed, marks().Moon.pressed]')).toEqual(['false', 'false', 'true']);
+    await press('click', 'Moon', 1);
+    await pause();
+    await press('click', 'Home', 2);
+    await pause();
+    expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['full', 'show_planet']);
+    await press('click', 'Planet', 2);
+    await pause();
+    expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['planet', 'show_moon,show_moon2,show_sun']);
+    await press('click', 'Moon two', 2);
+    await pause();
+    expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['moon2', '']);
   });
 
   it('does not print the label of the control, and the row keeps its height of one button', async () => {

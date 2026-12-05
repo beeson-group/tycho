@@ -18,11 +18,17 @@ The steps in `STEPS` of `build.py` are run in order.
 | Step | Output |
 |---|---|
 | `sources` | Every file of `site/` apart from `build.py`, this file, `_build/`, and `catalog/` |
+| `icons` | `brand/`, the logo of the Beeson group as the icon of the browser tab in three sizes, copied from `talk/brand/` |
 | `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
 | `hero` | `hero/scene.tys` and `hero/data.tyd`, the scene of the viewer of the landing page, drawn from the members of JPL's L1 halo family in `examples/periodic-orbit-catalog/sample/` |
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, the catalog tool, and the single-file page of the periodic orbit catalog |
 | `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
 | `tools` | The landing page, without the entries of the tools whose folder was not built |
+
+The icons are linked from the landing page and from the page of each tool.
+The terms of their use are in [`talk/brand/NOTICE.md`](../talk/brand/NOTICE.md).
+They are not written into the single-file page of the periodic orbit catalog or into the pages that are written with pytycho, since these pages are passed on outside the group.
+The source distribution of pytycho is without `talk/`, hence the icons are missing from a site that is built from it.
 
 A step whose input is missing raises `Skipped`, its reason is printed, and the next step is run.
 The input of the step `catalog` is `examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd`, which is downloaded as the `README.md` of that example describes.
@@ -65,6 +71,7 @@ python3 -m http.server --directory /tmp/tycho-site 8000
 ## Testing and deploying
 
 In `tests/test_site.py`, the site is built, and every link of its pages is checked to be relative and to point to a file of the output.
+These tests are skipped while `talk/brand/` is missing.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome on a desktop and on a phone.
 This page test is skipped while `site/_build/` is missing.
 In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same way, from `site/_build/` when it holds the tool, and otherwise from a site that the test builds with `--sample`.

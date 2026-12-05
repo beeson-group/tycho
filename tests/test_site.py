@@ -20,6 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data")
 PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
+ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
+ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
+ICONS = ["favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png"]
+BRAND = ROOT / "talk" / "brand"
+
+SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence the icons are missing from the built site"
+
+pytestmark = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
 
 
 def load_site() -> Any:
@@ -116,6 +124,31 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
             target = target / "index.html" if link.endswith("/") or target.is_dir() else target
             assert target.is_file(), f"{page.relative_to(out)} links to {link}, which is not a file of the output"
             assert target.is_relative_to(out.resolve()), f"{page.relative_to(out)} links to {link}, outside the output"
+
+
+@pytest.mark.parametrize("page", ["index.html", "catalog/index.html", "o/index.html"])
+def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the_brand_files_of_tycho_talk(page, sampled):
+    out, _skipped = sampled
+    linked = ICON.findall((out / page).read_text(encoding="utf-8"))
+    assert [Path(link).name for link in linked] == ICONS
+    for link in linked:
+        assert ((out / page).parent / link).read_bytes() == (BRAND / Path(link).name).read_bytes()
+
+
+def test_the_single_file_page_of_the_catalog_is_written_without_the_icons_of_the_beeson_group(sampled):
+    out, _skipped = sampled
+    single = (out / "catalog" / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
+    assert ANY_ICON.search(single) is None
+    assert ANY_ICON.search((out / "catalog" / "index.html").read_text(encoding="utf-8"))
+
+
+def test_the_icons_are_skipped_with_a_message_while_the_brand_files_are_missing(site, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(site, "BRAND", tmp_path / "brand")
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert "icons" in site.build(out)
+    assert "skipped icons: " in capsys.readouterr().out
+    assert not (out / "brand").exists()
 
 
 def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypatch):

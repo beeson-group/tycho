@@ -143,7 +143,8 @@ The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacec
 The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the rotation model of the IAU and lit by the Sun.
 
 - Two presses of a view button fly the camera from the whole system to a planet and its moons, or to one moon, with a clock slowed for each view.
-  One press hides the body of the button in the other views.
+  One press hides or shows the body of the button, and the button is lit while its body is drawn.
+  A planet view is opened with the other planets hidden, and a moon view with the other planets and the other moons of its planet hidden.
   The camera of a planet view is placed so that, on 1972-01-01, the Sun is behind it and 35 degrees to one side, and the planet is seen on its day side.
   The path of the planet about the Sun is drawn through its center.
   The camera looks from the north of the orbit, unless the plane of the moons would then be seen less than 15 degrees from edge-on.

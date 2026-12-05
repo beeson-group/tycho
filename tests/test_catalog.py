@@ -17,6 +17,7 @@ import pytest
 
 import pytycho as ty
 from pytycho import cr3bp
+from pytycho.catalog import _mirrored
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
@@ -352,13 +353,13 @@ def test_the_corrector_gives_the_periodic_orbit_nearest_to_a_member_that_does_no
     state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
     period = orbit["recipe"]["period"]
     assert cr3bp.is_candidate((state, period, mass_ratio))
-    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"], 1e-3)
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, orbit["parameters"]["stability"], 1e-3, [])
     member = corrector.corrected_member(task)
     assert not cr3bp.is_candidate((member["state"], member["period"], mass_ratio))
     assert max(abs(a - b) for a, b in zip(member["state"], orbit["recipe"]["state"], strict=True)) < 1e-6
     assert member["jacobi"] == pytest.approx(cr3bp.jacobi(member["state"], mass_ratio), rel=1e-15)
     assert member["stability"] == pytest.approx(orbit["parameters"]["stability"], rel=1e-4)
-    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"], 1e-3))
+    other = corrector.corrected_member((*task[:5], 2 * orbit["parameters"]["stability"], 1e-3, []))
     assert other == {"path": "earth-moon/halo/L1/N", "row": 20, "reason": corrector.OTHER_ORBIT}
 
 
@@ -367,10 +368,10 @@ def test_the_corrector_leaves_out_a_member_whose_nearest_periodic_orbit_is_far_f
     mass_ratio = orbit["recipe"]["mass_ratio"]
     state = [x + 2e-7 * (i % 2 * 2 - 1) for i, x in enumerate(orbit["recipe"]["state"])]
     task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, orbit["recipe"]["period"], orbit["parameters"]["stability"])
-    moved = sum((a - b) ** 2 for a, b in zip(corrector.corrected_member((*task, 1e-3))["state"], state, strict=True)) ** 0.5
+    moved = sum((a - b) ** 2 for a, b in zip(corrector.corrected_member((*task, 1e-3, []))["state"], state, strict=True)) ** 0.5
     assert 1e-8 < moved < 1e-6
-    assert "state" in corrector.corrected_member((*task, 1.01 * moved / corrector.SHIFT_LIMIT))
-    assert corrector.corrected_member((*task, 0.99 * moved / corrector.SHIFT_LIMIT)) == {
+    assert "state" in corrector.corrected_member((*task, 1.01 * moved / corrector.SHIFT_LIMIT, []))
+    assert corrector.corrected_member((*task, 0.99 * moved / corrector.SHIFT_LIMIT, [])) == {
         "path": "earth-moon/halo/L1/N",
         "row": 20,
         "reason": corrector.FAR,
@@ -545,7 +546,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert stored == 685922 - excluded
     corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
-    assert (excluded, len(corrected)) == (377, 337)
+    assert (excluded, len(corrected)) == (470, 337)
     mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
     one_member_of_each_branch = {e["path"]: e for e in corrected}.values()
     for member in one_member_of_each_branch:
@@ -558,3 +559,42 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     orbits = ty.query("earth-moon", "halo", 1, "S", catalog=root)
     assert ty.get(ty.identifier(orbits[1234]), catalog=root) == orbits[1234]
     print(f"built release 2026.12 in {elapsed:.1f} s, {summary['bytes']:,} bytes in {summary['files']} files")
+
+
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
+)
+def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corrector_does_not_close_both():
+    container = ty.Container(builder.INPUT.read_bytes())
+    mass_ratio = next(s["mass_ratio"] for s in container.meta["catalog"]["systems"] if s["id"] == "mars-phobos")
+    path, row = "mars-phobos/short/L4", 2
+    state = container.array(f"{path}/state")[row]
+    period = float(container.array(f"{path}/period")[row])
+    negate = builder.NEGATE["y"]
+    assert not cr3bp.is_candidate((state, period, mass_ratio))
+    assert cr3bp.is_candidate((_mirrored(state[None], negate)[0], period, mass_ratio))
+    assert corrector.is_candidate(state, period, mass_ratio, [negate])
+    excluded = {(e["path"], e["row"]): e for e in json.loads(builder.EXCLUDED.read_text(encoding="utf-8"))["2026.12"]}
+    stability = float(container.array(f"{path}/stability")[row])
+    task = (path, row, mass_ratio, state.tolist(), period, stability, 1.0, [negate])
+    assert (
+        corrector.corrected_member(task)
+        == excluded[(path, row)]
+        == {"path": path, "row": row, "reason": corrector.NOT_CLOSED.replace(corrector.CANDIDATE, corrector.MIRROR)}
+    )
+
+
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
+)
+def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
+    meta = ty.Container(builder.INPUT.read_bytes()).meta["catalog"]
+    mass_ratio = {s["id"]: s["mass_ratio"] for s in meta["systems"]}
+    branches = {b["key"]: b for b in meta["branches"]}
+    negations = {key: [builder.NEGATE[b["mirror"]] for b in branches.values() if b["mirror_of"] == key] for key in branches}
+    corrected = [e for e in json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"] if negations[e["path"]]]
+    assert corrected
+    for member in corrected:
+        orbit = (member["state"], member["period"], mass_ratio[branches[member["path"]]["system"]])
+        for negate in negations[member["path"]]:
+            assert not cr3bp.is_candidate((_mirrored(np.array([member["state"]]), negate)[0], *orbit[1:])), member

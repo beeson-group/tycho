@@ -43,6 +43,16 @@ It is computed at the tolerance `CHECK_TOLERANCE`, which is $10^{-14}$.
 An error of the integrator grows over one period by up to the Frobenius norm of the monodromy matrix, which exceeds $10^{8}$ for some orbits of the catalog.
 The closure of an orbit is therefore compared with this norm.
 An orbit is a candidate when its closure exceeds `CLOSURE_TOLERANCE`, which is $10^{-10}$, times this norm.
+
+This norm is large for a long unstable arc, for a small arc beside a collinear point, and for an arc with a close approach to a body.
+Such an arc may miss its initial state grossly and still close within this tolerance.
+The closure of an orbit is therefore also compared with its [extent](../glossary.md#extent).
+An orbit is a candidate when its closure exceeds `EXTENT_TOLERANCE`, which is $10^{-2}$, times its extent.
+A state that does not move in floating point over its period has a closure and an extent of zero.
+It is not a candidate.
+An example is a state at rest at the origin with a mass ratio of 0.5, whose derivative is exactly zero.
+A state at rest at a libration point that is computed for a real mass ratio, e.g. at L1 or L4 of the Earth–Moon system, drifts from the point.
+It is a candidate.
 An orbit that cannot be propagated over its period, e.g. through a body, is a candidate as well.
 Whether an orbit is a candidate is computed when it is asked for, and never stored.
 

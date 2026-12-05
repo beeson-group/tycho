@@ -4,6 +4,7 @@ export { TychoError } from './errors.js';
 export {
   CHECK_TOLERANCE,
   CLOSURE_TOLERANCE,
+  EXTENT_TOLERANCE,
   INTEGRATOR_TOLERANCE,
   SAME_ORBIT_TOLERANCE,
   closure,

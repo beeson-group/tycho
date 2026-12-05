@@ -5,6 +5,7 @@ from .container import Container, ContainerWriter
 from .cr3bp import (
     CHECK_TOLERANCE,
     CLOSURE_TOLERANCE,
+    EXTENT_TOLERANCE,
     INTEGRATOR_TOLERANCE,
     SAME_ORBIT_TOLERANCE,
     Propagation,
@@ -81,6 +82,7 @@ from .scene import (
 __all__ = [
     "CHECK_TOLERANCE",
     "CLOSURE_TOLERANCE",
+    "EXTENT_TOLERANCE",
     "INTEGRATOR_TOLERANCE",
     "LINK_TEXT_LIMIT",
     "SAME_ORBIT_TOLERANCE",

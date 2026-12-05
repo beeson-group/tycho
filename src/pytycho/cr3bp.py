@@ -26,6 +26,13 @@ CLOSURE_TOLERANCE = 1e-10
 A periodic orbit whose closure is larger is a candidate, as :func:`is_candidate` tells.
 """
 
+EXTENT_TOLERANCE = 1e-2
+"""The largest :func:`closure` of a periodic orbit of the catalog, relative to its extent.
+
+The extent is the largest distance of the positions of the samples of :func:`propagate` at :data:`CHECK_TOLERANCE` over one period from
+the initial position. A periodic orbit whose closure is larger is a candidate, as :func:`is_candidate` tells.
+"""
+
 SAME_ORBIT_TOLERANCE = 1e-9
 """The largest :func:`distance` of two periodic orbits that are the same orbit."""
 
@@ -302,23 +309,32 @@ def monodromy(orbit: Any) -> tuple[np.ndarray, np.ndarray]:
     The steps are those of :func:`propagate`, hence the state is the one of :func:`closure`.
     """
     state, period, mass_ratio = _periodic_orbit(orbit)
-    y = np.concatenate([state, np.eye(6).ravel()])
-    _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, False)
+    y, _ = _with_variations(state, period, mass_ratio, False)
     return y[:6].copy(), y[6:].reshape(6, 6).copy()
+
+
+def _with_variations(state: np.ndarray, period: float, mass_ratio: float, keep: bool) -> tuple[np.ndarray, np.ndarray]:
+    y = np.concatenate([state, np.eye(6).ravel()])
+    _, _, dense = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep)
+    return y, dense
 
 
 def is_candidate(orbit: Any) -> bool:
     """Whether a periodic orbit is a candidate.
 
     A candidate is a periodic orbit whose :func:`closure` is above :data:`CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy
-    matrix, or that cannot be propagated over its period.
+    matrix, or above :data:`EXTENT_TOLERANCE` times its extent, or that cannot be propagated over its period. The steps are those of
+    :func:`monodromy`.
     """
     state, period, mass_ratio = _periodic_orbit(orbit)
     try:
-        after, matrix = monodromy((state, period, mass_ratio))
+        y, dense = _with_variations(state, period, mass_ratio, True)
     except ValueError:
         return True
-    return not _norm(after - state) <= CLOSURE_TOLERANCE * _norm(matrix)
+    apart = np.vstack([dense[:, 2:5], y[:3]]) - state[:3]
+    extent = float(np.max(np.sqrt(apart[:, 0] * apart[:, 0] + apart[:, 1] * apart[:, 1] + apart[:, 2] * apart[:, 2])))
+    closure = _norm(y[:6] - state)
+    return not (closure <= CLOSURE_TOLERANCE * _norm(y[6:]) and closure <= EXTENT_TOLERANCE * extent)
 
 
 def _along_step(start: np.ndarray, length: float, point: np.ndarray, mu: float) -> float:

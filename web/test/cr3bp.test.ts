@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHECK_TOLERANCE,
   CLOSURE_TOLERANCE,
+  EXTENT_TOLERANCE,
   INTEGRATOR_TOLERANCE,
   SAME_ORBIT_TOLERANCE,
   closure,
@@ -29,13 +30,25 @@ interface Reference {
 const reference = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.pydylan.json', import.meta.url), 'utf-8')) as Reference;
 
 interface Shared {
-  orbits: Record<string, { recipe: PeriodicOrbit; closure: number; monodromy_norm: number; candidate: boolean }>;
+  orbits: Record<string, { recipe: PeriodicOrbit; closure: number; monodromy_norm: number; extent: number; candidate: boolean }>;
   pairs: { a: string; b: string; same: boolean; infinite?: boolean }[];
 }
 function norm(values: ArrayLike<number>): number {
   let sum = 0;
   for (let i = 0; i < values.length; i++) sum += values[i]! * values[i]!;
   return Math.sqrt(sum);
+}
+
+function extent(recipe: PeriodicOrbit): number {
+  const { states } = propagate(recipe.state, recipe.mass_ratio, recipe.period, { rtol: CHECK_TOLERANCE, atol: CHECK_TOLERANCE });
+  let largest = 0;
+  for (let at = 0; at < states.length; at += 6) {
+    const dx = states[at]! - recipe.state[0]!;
+    const dy = states[at + 1]! - recipe.state[1]!;
+    const dz = states[at + 2]! - recipe.state[2]!;
+    largest = Math.max(largest, Math.sqrt(dx * dx + dy * dy + dz * dz));
+  }
+  return largest;
 }
 
 const shared = JSON.parse(readFileSync(new URL('../../spec/objects/orbits.json', import.meta.url), 'utf-8')) as Shared;
@@ -248,12 +261,13 @@ describe('the integrator', () => {
 
 describe('the closure of a periodic orbit', () => {
   it('is checked against tolerances kept in one constant each', () => {
-    expect([INTEGRATOR_TOLERANCE, CHECK_TOLERANCE, CLOSURE_TOLERANCE, SAME_ORBIT_TOLERANCE]).toEqual([1e-12, 1e-14, 1e-10, 1e-9]);
+    expect([INTEGRATOR_TOLERANCE, CHECK_TOLERANCE, CLOSURE_TOLERANCE, EXTENT_TOLERANCE, SAME_ORBIT_TOLERANCE]).toEqual([1e-12, 1e-14, 1e-10, 1e-2, 1e-9]);
   });
 
-  it('gives the closure, the monodromy norm, and the candidates of the shared cases to the last bit', () => {
+  it('gives the closure, the monodromy norm, the extent, and the candidates of the shared cases to the last bit', () => {
     for (const [name, o] of Object.entries(shared.orbits)) {
       expect(norm(monodromy(o.recipe).matrix), name).toBe(o.monodromy_norm);
+      expect(extent(o.recipe), name).toBe(o.extent);
       expect(closure(o.recipe), name).toBe(o.closure);
       expect(isCandidate(o.recipe), name).toBe(o.candidate);
     }

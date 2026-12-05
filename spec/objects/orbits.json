@@ -1,5 +1,5 @@
 {
- "description": ["Periodic orbits of the circular restricted three-body problem, each as the recipe of an object of the kind periodic-orbit, and the answers that closure, the test for a candidate, and distance give for them in pytycho and in the runtime.", "The states of the orbits from another first point were propagated with the method DOP853 of SciPy at a tolerance of 1e-13, i.e. with another integrator than the one of TyCHO.", "The monodromy norm is the Frobenius norm of the monodromy matrix, summed by rows.", "The closure and the monodromy norm are checked for equality, since pytycho and the runtime give the same numbers on every machine.", "The distance is checked only against the tolerance of the same orbit."],
+ "description": ["Periodic orbits of the circular restricted three-body problem, each as the recipe of an object of the kind periodic-orbit, and the answers that closure, the test for a candidate, and distance give for them in pytycho and in the runtime.", "The states of the orbits from another first point were propagated with the method DOP853 of SciPy at a tolerance of 1e-13, i.e. with another integrator than the one of TyCHO.", "The monodromy norm is the Frobenius norm of the monodromy matrix, summed by rows.", "The extent is the largest distance of the positions of the samples of propagate at the check tolerance over one period from the initial position.", "The closure, the monodromy norm, and the extent are checked for equality, since pytycho and the runtime give the same numbers on every machine.", "The distance is checked only against the tolerance of the same orbit."],
  "orbits": {
   "earth-moon-halo": {
    "description": "A member of the northern L1 halo family of the Earth-Moon system in JPL's catalog.",
@@ -11,6 +11,7 @@
    },
    "closure": 4.007918719061844e-11,
    "monodromy_norm": 1888.9691290977585,
+   "extent": 1.1665894991361863,
    "candidate": false
   },
   "earth-moon-halo-later": {
@@ -23,6 +24,7 @@
    },
    "closure": 4.4461135190448995e-11,
    "monodromy_norm": 1712.9266448236822,
+   "extent": 0.8575770379756298,
    "candidate": false
   },
   "earth-moon-halo-neighbor": {
@@ -35,6 +37,7 @@
    },
    "closure": 4.4885631063052124e-11,
    "monodromy_norm": 1887.9727085255322,
+   "extent": 1.1662856026818424,
    "candidate": false
   },
   "earth-moon-halo-south": {
@@ -47,6 +50,7 @@
    },
    "closure": 4.007918719061844e-11,
    "monodromy_norm": 1888.9691290977585,
+   "extent": 1.1665894991361863,
    "candidate": false
   },
   "earth-moon-halo-other-mass-ratio": {
@@ -59,6 +63,7 @@
    },
    "closure": 0.05329048252500613,
    "monodromy_norm": 1875.0053379737824,
+   "extent": 1.1666412061145344,
    "candidate": true
   },
   "earth-moon-dro": {
@@ -71,6 +76,7 @@
    },
    "closure": 1.6148043169164595e-10,
    "monodromy_norm": 6135.157408934498,
+   "extent": 1.5573990978417704,
    "candidate": false
   },
   "earth-moon-resonant": {
@@ -83,6 +89,7 @@
    },
    "closure": 4.365881474929238e-7,
    "monodromy_norm": 743271970.8321102,
+   "extent": 0.9219917426191557,
    "candidate": false
   },
   "earth-moon-resonant-later": {
@@ -95,6 +102,7 @@
    },
    "closure": 4.0556148194642947e-10,
    "monodromy_norm": 49.57414582987432,
+   "extent": 1.6321475016662181,
    "candidate": false
   },
   "sun-earth-axial": {
@@ -107,6 +115,85 @@
    },
    "closure": 5.900384391297052e-7,
    "monodromy_norm": 44.24416644571477,
+   "extent": 1.7070221191965944,
+   "candidate": true
+  },
+  "earth-moon-l1-at-rest": {
+   "description": "The state at rest at the L1 point of the Earth-Moon system, propagated over a period of 20, in which it leaves L1 along the unstable direction.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.8369151257723572, 0, 0, 0, 0, 0],
+    "period": 20
+   },
+   "closure": 1.060139062591175,
+   "monodromy_norm": 4349387365706299904,
+   "extent": 1.5341113754512385,
+   "candidate": true
+  },
+  "origin-at-rest": {
+   "description": "The state at rest at the origin with a mass ratio of 0.5, whose derivative is exactly zero, hence its closure and its extent are zero.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.5,
+    "state": [0, 0, 0, 0, 0, 0],
+    "period": 20
+   },
+   "closure": 0.0,
+   "monodromy_norm": 2369121357386961.5,
+   "extent": 0.0,
+   "candidate": false
+  },
+  "earth-moon-l1-above": {
+   "description": "A state at rest 1e-6 above the L1 point of the Earth-Moon system, propagated over a period of 6.28.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.8369151257723572, 0, 0.000001, 0, 0, 0],
+    "period": 6.28
+   },
+   "closure": 0.0003729184369938037,
+   "monodromy_norm": 212410886.6964641,
+   "extent": 0.0001204047233488579,
+   "candidate": true
+  },
+  "earth-moon-close-approach": {
+   "description": "A state at rest 0.01 beyond the Moon, propagated over three periods of a circular orbit of radius 0.005 about the Moon, in which it falls past the Moon.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.997849414390376, 0, 0, 0, 0, 0],
+    "period": 0.06045852182568257
+   },
+   "closure": 0.0009421238608061369,
+   "monodromy_norm": 9739443870.975285,
+   "extent": 0.010000413859170746,
+   "candidate": true
+  },
+  "earth-moon-resonant-below-the-extent": {
+   "description": "The state of earth-moon-resonant with a period longer by 1.8e-6, whose closure is 0.009 of its extent.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.002408819753098206, 5.2183751990041324e-20, -6.814542639241355e-80, 5.974458149636297e-11, 11.542375330311808, -1.2052852739703684e-75],
+    "period": 6.264942
+   },
+   "closure": 0.008337606526646123,
+   "monodromy_norm": 743273353.846079,
+   "extent": 0.9219917426191557,
+   "candidate": false
+  },
+  "earth-moon-resonant-above-the-extent": {
+   "description": "The state of earth-moon-resonant with a period longer by 2.4e-6, whose closure is 0.012 of its extent.",
+   "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.002408819753098206, 5.2183751990041324e-20, -6.814542639241355e-80, 5.974458149636297e-11, 11.542375330311808, -1.2052852739703684e-75],
+    "period": 6.2649426
+   },
+   "closure": 0.011119863559637181,
+   "monodromy_norm": 743273483.4533796,
+   "extent": 0.9219917426191557,
    "candidate": true
   }
  },

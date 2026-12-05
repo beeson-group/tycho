@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import sys
@@ -14,6 +15,7 @@ import numpy as np
 
 import pytycho as ty
 from pytycho import cr3bp
+from pytycho.catalog import _mirrored
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -25,15 +27,36 @@ ITERATIONS = 20
 GOAL = 0.01
 STABILITY_TOLERANCE = 0.005
 SHIFT_LIMIT = 0.1
-NOT_CLOSED = "The member does not close with the mass ratio of its system, and the corrector does not close it."
-OTHER_ORBIT = (
-    "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it has another stability index."
-)
-DUPLICATE = "The member does not close with the mass ratio of its system, and the periodic orbit nearest to it is the orbit of a neighbor."
+CANDIDATE = "The member does not close with the mass ratio of its system"
+MIRROR = "The mirror image of the member does not close with the mass ratio of its system"
+NOT_CLOSED = f"{CANDIDATE}, and the corrector does not close it."
+OTHER_ORBIT = f"{CANDIDATE}, and the periodic orbit nearest to it has another stability index."
+DUPLICATE = f"{CANDIDATE}, and the periodic orbit nearest to it is the orbit of a neighbor."
 FAR = (
-    "The member does not close with the mass ratio of its system, "
-    "and the periodic orbit nearest to it is farther from it than a tenth of the distance to the nearer of its two neighbors."
+    f"{CANDIDATE}, and the periodic orbit nearest to it is farther from it than a tenth of the distance to the nearer of its two neighbors."
 )
+
+
+def _negate() -> dict[str, list[int]]:
+    spec = importlib.util.spec_from_file_location("site_catalog_build", HERE / "build.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.NEGATE
+
+
+NEGATE = _negate()
+
+
+def is_candidate(state: Any, period: float, mass_ratio: float, negations: list[list[int]]) -> bool:
+    states = [np.array(state, dtype=np.float64), *(_mirrored(np.array([state], dtype=np.float64), n)[0] for n in negations)]
+    return any(cr3bp.is_candidate((s, period, mass_ratio)) for s in states)
+
+
+def left_out(path: str, row: int, reason: str, state: Any, period: float, mass_ratio: float, negations: list[list[int]]) -> dict[str, Any]:
+    mirror = not cr3bp.is_candidate((state, period, mass_ratio)) and is_candidate(state, period, mass_ratio, negations)
+    return {"path": path, "row": row, "reason": reason.replace(CANDIDATE, MIRROR, 1) if mirror else reason}
 
 
 def miss(state: np.ndarray, period: float, mass_ratio: float) -> tuple[np.ndarray, np.ndarray, float]:
@@ -83,19 +106,19 @@ def stability_index(matrix: np.ndarray) -> float:
     return (largest + 1 / largest) / 2
 
 
-def corrected_member(task: tuple[str, int, float, list[float], float, float, float]) -> dict[str, Any]:
-    path, row, mass_ratio, state, period, stability, spacing = task
+def corrected_member(task: tuple[str, int, float, list[float], float, float, float, list[list[int]]]) -> dict[str, Any]:
+    path, row, mass_ratio, state, period, stability, spacing, negations = task
     try:
         x, t, matrix, _ = nearest_periodic_orbit(state, period, mass_ratio)
     except ValueError:
-        return {"path": path, "row": row, "reason": NOT_CLOSED}
-    if cr3bp.is_candidate((x, t, mass_ratio)):
-        return {"path": path, "row": row, "reason": NOT_CLOSED}
+        return left_out(path, row, NOT_CLOSED, state, period, mass_ratio, negations)
+    if is_candidate(x, t, mass_ratio, negations):
+        return left_out(path, row, NOT_CLOSED, state, period, mass_ratio, negations)
     index = stability_index(matrix)
     if abs(index - stability) > STABILITY_TOLERANCE * stability:
-        return {"path": path, "row": row, "reason": OTHER_ORBIT}
+        return left_out(path, row, OTHER_ORBIT, state, period, mass_ratio, negations)
     if float(np.linalg.norm(x - state)) > SHIFT_LIMIT * spacing:
-        return {"path": path, "row": row, "reason": FAR}
+        return left_out(path, row, FAR, state, period, mass_ratio, negations)
     return {"path": path, "row": row, "state": x.tolist(), "period": t, "jacobi": float(cr3bp.jacobi(x, mass_ratio)), "stability": index}
 
 
@@ -141,6 +164,9 @@ def correct(source: Path, release: str, excluded: Path, corrected: Path, process
         states = columns[path]["state"]
         return min((float(np.linalg.norm(states[row] - states[r])) for r in (row - 1, row + 1) if 0 <= r < len(states)), default=math.inf)
 
+    def negations(path: str) -> list[list[int]]:
+        return [NEGATE[b["mirror"]] for b in branches.values() if b["mirror_of"] == path]
+
     tasks = [
         (
             path,
@@ -150,6 +176,7 @@ def correct(source: Path, release: str, excluded: Path, corrected: Path, process
             float(columns[path]["period"][row]),
             float(columns[path]["stability"][row]),
             spacing(path, row),
+            negations(path),
         )
         for path, row in members
     ]
@@ -179,7 +206,8 @@ def correct(source: Path, release: str, excluded: Path, corrected: Path, process
         if not duplicates:
             break
         for path, row in duplicates:
-            results[(path, row)] = {"path": path, "row": row, "reason": DUPLICATE}
+            state, period = columns[path]["state"][row], float(columns[path]["period"][row])
+            results[(path, row)] = left_out(path, row, DUPLICATE, state, period, mass_ratio[branches[path]["system"]], negations(path))
     kept = [results[key] for key in results if "state" in results[key]]
     out = [results[key] for key in results if "state" not in results[key]]
     written(corrected, release, kept)

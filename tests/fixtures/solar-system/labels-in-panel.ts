@@ -10,6 +10,8 @@ type View = {
   distances?: Record<string, number>;
   unchecked?: string[];
   outside?: string[];
+  reveal?: string[];
+  revealed?: string[];
 };
 type Job = {
   page: string;
@@ -119,93 +121,112 @@ try {
         await chrome.evaluate(
           `${SHOW}(${JSON.stringify(view.view)}, ${seconds})`,
         );
-        let m = await measure();
-        let notches = 0;
-        if (job.zoomOut !== undefined) {
-          const [x, y] = [
-            (m.band.left + m.band.right) / 2,
-            (m.band.top + m.band.bottom) / 2,
+        for (const pass of view.reveal === undefined
+          ? ["opened"]
+          : ["opened", "revealed"]) {
+          if (pass === "revealed")
+            await chrome.evaluate(
+              `(async () => { for (const id of ${JSON.stringify(view.reveal)}) document.querySelector('tycho-viewer').setInput(id, true); for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r)); })()`,
+            );
+          const wanted = pass === "revealed" ? view.revealed! : view.labels;
+          const added = wanted.filter((x) => !view.labels.includes(x));
+          let m = await measure();
+          let notches = 0;
+          if (job.zoomOut !== undefined) {
+            const [x, y] = [
+              (m.band.left + m.band.right) / 2,
+              (m.band.top + m.band.bottom) / 2,
+            ];
+            const shown = () =>
+              m.spans.some(
+                (b) => b.text === job.zoomOut && inside(b, m.band),
+              ) &&
+              m.anchors
+                .filter((b) => b.text === job.zoomOut)
+                .every((b) => inside(b, m.band));
+            while (!shown() && notches < WHEEL_NOTCHES) {
+              await chrome.send("Input.dispatchMouseEvent", {
+                type: "mouseWheel",
+                x,
+                y,
+                deltaX: 0,
+                deltaY: 100,
+              });
+              notches++;
+              m = await measure();
+            }
+          }
+          const where = `${w}x${h} ${view.name}${pass === "revealed" ? " revealed" : ""} ${m.date}${notches > 0 ? ` after ${notches} wheel notches` : ""}`;
+          const texts = m.anchors.map((a) => a.text).sort();
+          if (JSON.stringify(texts) !== JSON.stringify([...wanted].sort()))
+            failures.push(
+              `${where}: labels ${texts.join(", ")}, not ${wanted.join(", ")}`,
+            );
+          const boxes = [
+            ...m.anchors.filter((a) => !a.outside && a.right > a.left),
+            ...m.spans,
           ];
-          const shown = () =>
-            m.spans.some((b) => b.text === job.zoomOut && inside(b, m.band)) &&
-            m.anchors
-              .filter((b) => b.text === job.zoomOut)
-              .every((b) => inside(b, m.band));
-          while (!shown() && notches < WHEEL_NOTCHES) {
-            await chrome.send("Input.dispatchMouseEvent", {
-              type: "mouseWheel",
-              x,
-              y,
-              deltaX: 0,
-              deltaY: 100,
-            });
-            notches++;
-            m = await measure();
+          for (const [i, a] of boxes.entries())
+            for (const b of boxes.slice(i + 1))
+              if (
+                a.left < b.right &&
+                b.left < a.right &&
+                a.top < b.bottom &&
+                b.top < a.bottom
+              )
+                (job.zoomOut !== undefined &&
+                [a.text, b.text].includes(job.zoomOut)
+                  ? failures
+                  : overlaps
+                ).push(
+                  `${where}: ${a.text} at ${[a.left, a.top, a.right, a.bottom].map(Math.round).join(",")} overlaps ${b.text} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(",")}`,
+                );
+          if (
+            job.zoomOut !== undefined &&
+            !m.spans.some((b) => b.text === job.zoomOut && inside(b, m.band))
+          )
+            failures.push(
+              `${where}: ${job.zoomOut} is not shown inside the panel`,
+            );
+          for (const [label, want] of Object.entries(view.distances ?? {}))
+            for (const a of m.anchors.filter((b) => b.text === label))
+              if (!(Math.abs(a.distance! - want) <= 0.01 * want))
+                failures.push(
+                  `${where}: ${label} is ${Math.round(a.distance!)} km from the center, not ${Math.round(want)} km`,
+                );
+          const placed = (b: Box) =>
+            b.outside
+              ? "none"
+              : [b.left, b.top, b.right, b.bottom].map(Math.round).join(",");
+          const band = [m.band.left, m.band.top, m.band.right, m.band.bottom]
+            .map(Math.round)
+            .join(",");
+          for (const b of [...m.anchors, ...m.spans]) {
+            if (
+              (job.zoomOut !== undefined && b.text !== job.zoomOut) ||
+              (view.unchecked ?? []).includes(b.text) ||
+              added.includes(b.text)
+            )
+              continue;
+            const away =
+              job.zoomOut === undefined &&
+              [...(job.outside ?? []), ...(view.outside ?? [])].includes(
+                b.text,
+              );
+            if (away && inside(b, m.band))
+              failures.push(
+                `${where}: ${b.text} at ${placed(b)}, inside ${band}`,
+              );
+            if (!away && !inside(b, m.band))
+              failures.push(
+                `${where}: ${b.text} at ${placed(b)}, outside ${band}`,
+              );
           }
         }
-        const where = `${w}x${h} ${view.name} ${m.date}${notches > 0 ? ` after ${notches} wheel notches` : ""}`;
-        const texts = m.anchors.map((a) => a.text).sort();
-        if (JSON.stringify(texts) !== JSON.stringify([...view.labels].sort()))
-          failures.push(
-            `${where}: labels ${texts.join(", ")}, not ${view.labels.join(", ")}`,
+        if (view.reveal !== undefined)
+          await chrome.evaluate(
+            `(async () => { for (const id of ${JSON.stringify(view.reveal)}) document.querySelector('tycho-viewer').setInput(id, false); })()`,
           );
-        const boxes = [
-          ...m.anchors.filter((a) => !a.outside && a.right > a.left),
-          ...m.spans,
-        ];
-        for (const [i, a] of boxes.entries())
-          for (const b of boxes.slice(i + 1))
-            if (
-              a.left < b.right &&
-              b.left < a.right &&
-              a.top < b.bottom &&
-              b.top < a.bottom
-            )
-              (job.zoomOut !== undefined &&
-              [a.text, b.text].includes(job.zoomOut)
-                ? failures
-                : overlaps
-              ).push(
-                `${where}: ${a.text} at ${[a.left, a.top, a.right, a.bottom].map(Math.round).join(",")} overlaps ${b.text} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(",")}`,
-              );
-        if (
-          job.zoomOut !== undefined &&
-          !m.spans.some((b) => b.text === job.zoomOut && inside(b, m.band))
-        )
-          failures.push(
-            `${where}: ${job.zoomOut} is not shown inside the panel`,
-          );
-        for (const [label, want] of Object.entries(view.distances ?? {}))
-          for (const a of m.anchors.filter((b) => b.text === label))
-            if (!(Math.abs(a.distance! - want) <= 0.01 * want))
-              failures.push(
-                `${where}: ${label} is ${Math.round(a.distance!)} km from the center, not ${Math.round(want)} km`,
-              );
-        const placed = (b: Box) =>
-          b.outside
-            ? "none"
-            : [b.left, b.top, b.right, b.bottom].map(Math.round).join(",");
-        const band = [m.band.left, m.band.top, m.band.right, m.band.bottom]
-          .map(Math.round)
-          .join(",");
-        for (const b of [...m.anchors, ...m.spans]) {
-          if (
-            (job.zoomOut !== undefined && b.text !== job.zoomOut) ||
-            (view.unchecked ?? []).includes(b.text)
-          )
-            continue;
-          const away =
-            job.zoomOut === undefined &&
-            [...(job.outside ?? []), ...(view.outside ?? [])].includes(b.text);
-          if (away && inside(b, m.band))
-            failures.push(
-              `${where}: ${b.text} at ${placed(b)}, inside ${band}`,
-            );
-          if (!away && !inside(b, m.band))
-            failures.push(
-              `${where}: ${b.text} at ${placed(b)}, outside ${band}`,
-            );
-        }
       }
     }
   }

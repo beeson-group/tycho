@@ -499,6 +499,15 @@ def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, A
     return ty.trajectories("bodies", index, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
 
 
+def far_planets(near: str, periods: dict[str, float], shown: dict[str, Any]) -> list[dict[str, Any]]:
+    layers = []
+    for planet in PLANETS:
+        if planet.name != near:
+            layers.append(path_about_the_sun(planet, periods) | {"visible": shown[planet.name]})
+            layers.append(ty.body(planet.name, size=PLANET_SIZE, visible=shown[planet.name]))
+    return layers
+
+
 def planet_panel(
     scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float], shown: dict[str, Any]
 ) -> tuple[str, list[str]]:
@@ -520,9 +529,10 @@ def planet_panel(
     )
     layers = [
         ty.grid(opacity=GRID_OPACITY),
+        *far_planets(planet.name, periods, shown),
         path_about_the_sun(planet, periods),
         ty.body(globe, size=PLANET_SIZE, true_size=True),
-        ty.body("sun", size=SUN_SIZE, true_size=True),
+        ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
@@ -579,18 +589,21 @@ def planet_panel(
     reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
     speed = view_speed(planet, moons[0][1]["period"] if moons else None)
     scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
-    return planet.name, [moon_panel(scene, source, moon, planet) for moon, _ in moons]
+    return planet.name, [moon_panel(scene, source, moon, planet, periods, shown) for moon, _ in moons]
 
 
-def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet) -> str:
+def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, periods: dict[str, float], shown: dict[str, Any]) -> str:
     r, v = state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], np.array([0.0, 0.0, 1.0]))
     view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"{moon.label}, inertial")
+    siblings = [m for m in MOONS if m.planet == planet.name and m != moon]
     layers = [
         ty.grid(opacity=GRID_OPACITY),
-        ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True),
-        ty.body("sun", size=SUN_SIZE, true_size=True),
+        *far_planets(planet.name, periods, shown),
+        ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True, visible=shown[planet.name]),
+        ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
+        *(ty.body(f"{m.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[m.name]) for m in siblings),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
     ]
     for name in L_POINTS:
@@ -672,12 +685,13 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
 
-    def view(panel: str, body: str, inner: Sequence[str] = ()) -> dict[str, Any]:
+    def view(panel: str, body: str, inner: Sequence[str] = (), off: Sequence[str] = ()) -> dict[str, Any]:
         toggle = shown["sun" if panel == home else panel]
-        nested = {"views": [view(moon, f"{moon}-globe") for moon in inner]} if inner else {}
-        return {"panel": panel, "body": body, "toggle": toggle} | nested
+        nested = {"views": [view(moon, f"{moon}-globe", off=[*off, *(m for m in inner if m != moon)]) for moon in inner]} if inner else {}
+        return {"panel": panel, "body": body, "toggle": toggle} | ({"off": [shown[name] for name in off]} if off else {}) | nested
 
-    scene.views_control([view(home, "sun")] + [view(planet, planet, moons) for planet, moons in views])
+    others = {planet: [p.name for p in PLANETS if p.name != planet] for planet, _ in views}
+    scene.views_control([view(home, "sun")] + [view(planet, planet, moons, others[planet]) for planet, moons in views])
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)

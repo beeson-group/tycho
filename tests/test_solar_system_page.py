@@ -209,6 +209,61 @@ def _hidden_by(doc) -> dict[str, list[tuple[str, str, Any]]]:
     return found
 
 
+def _far_planet(panel: str, k: int, name: str) -> list[tuple[str, str, Any]]:
+    return [(panel, "bodies", {"index": k}), (panel, name, None)]
+
+
+def _every_view(doc) -> list[dict[str, Any]]:
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    return [*views["views"], *(w for v in views["views"] for w in v.get("views", []))]
+
+
+def _buttons_shown(doc, panel: str) -> list[dict[str, Any]]:
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    owner = next((v for v in views["views"] if v["panel"] == panel or panel in {w["panel"] for w in v.get("views", [])}), None)
+    return [*views["views"], *(owner or {}).get("views", [])]
+
+
+def _named(value: Any) -> set[str]:
+    if isinstance(value, list):
+        return set().union(*(_named(x) for x in value))
+    if isinstance(value, dict):
+        return set().union(*({x} if k == "input" and isinstance(x, str) else _named(x) for k, x in value.items()))
+    return set()
+
+
+@NEEDS_EPHEMERIS
+def test_in_every_view_the_button_of_a_body_is_lit_exactly_while_the_body_is_drawn(solar):
+    doc = solar[0].to_document()
+    wrong = []
+    for view in _every_view(doc):
+        panel = doc["panels"][view["panel"]]
+        read = _named(panel)
+        for button in _buttons_shown(doc, view["panel"]):
+            drawing = [layer for layer in panel["layers"] if layer.get("body") in {button["body"], f"{button['body']}-globe"}]
+            always = [layer for layer in drawing if "visible" not in layer]
+            toggled = [layer for layer in drawing if layer.get("visible") == {"input": button["toggle"]}]
+            if button["toggle"] in read and (always or not toggled):
+                wrong.append(f"{view['panel']}: {button['body']} reads {button['toggle']} but is drawn always or never by it")
+            if button["toggle"] not in read and not always:
+                wrong.append(f"{view['panel']}: {button['body']} is lit but not drawn")
+    assert wrong == []
+
+
+@NEEDS_EPHEMERIS
+def test_a_planet_view_starts_with_the_other_planets_off_and_a_moon_view_with_the_other_planets_and_the_sibling_moons_off(solar):
+    doc = solar[0].to_document()
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    home, *planets = views["views"]
+    assert "off" not in home
+    for planet in planets:
+        others = [f"show-{p.name}" for p in build.PLANETS if p.name != planet["panel"]]
+        assert planet["off"] == others
+        for inner in planet.get("views", []):
+            siblings = [f"show-{m.name}" for m in build.MOONS if m.planet == planet["panel"] and m.name != inner["panel"]]
+            assert inner["off"] == others + siblings
+
+
 @NEEDS_EPHEMERIS
 def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_body_where_it_is_not_the_view(solar):
     doc = solar[0].to_document()
@@ -217,12 +272,19 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
     named = {v["panel"]: v["toggle"] for v in every}
     assert set(named) == set(doc["panels"])
     assert all(doc["inputs"][t] == {"kind": "toggle", "default": True, "scope": "shared"} for t in named.values())
-    expected: dict[str, list[tuple[str, str, Any]]] = {named["full"]: [("full", "sun", None)]}
+    expected: dict[str, list[tuple[str, str, Any]]] = {named["full"]: [(pid, "sun", None) for pid in doc["panels"]]}
     for k, planet in enumerate(build.PLANETS):
         expected[named[planet.name]] = [("full", "orbits", {"index": k}), ("full", planet.name, None)]
+        for other in build.PLANETS:
+            if other != planet:
+                expected[named[planet.name]] += [(other.name, "bodies", {"index": k}), (other.name, planet.name, None)]
+        for moon in build.MOONS:
+            drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, k, planet.name)
+            expected[named[planet.name]] += drawn
     for moon in build.MOONS:
         points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
-        expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points]
+        siblings = [(m.name, f"{moon.name}-globe", None) for m in build.MOONS if m.planet == moon.planet and m != moon]
+        expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
     found = _hidden_by(doc)
     assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
     assert set(found) == set(expected)
@@ -244,9 +306,11 @@ def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_
     panel = doc["panels"][moon.name]
     assert panel["label"] == moon.label
     assert doc["bodies"][f"{moon.name}-globe"]["label"] == moon.label
-    spheres = [layer for layer in panel["layers"] if layer["kind"] == "body" and doc["bodies"][layer["body"]].get("radius")]
-    assert sorted(layer["body"] for layer in spheres) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun"])
-    assert all(layer.get("true_size") for layer in spheres)
+    spheres = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body" and layer.get("true_size")]
+    siblings = [f"{m.name}-globe" for m in build.MOONS if m.planet == moon.planet and m != moon]
+    assert sorted(spheres) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun", *siblings])
+    dots = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body" and doc["bodies"][layer["body"]].get("radius")]
+    assert sorted(set(dots) - set(spheres)) == sorted(p.name for p in build.PLANETS if p.name != moon.planet)
     day = 1000.0
     _, ctx = tree.track_context(moon.planet, np.array([day]))
     moon_at = tree.transform(np.zeros((1, 3)), f"{moon.name}-center", panel["frame"], ctx)[0]
@@ -303,8 +367,7 @@ def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar):
     doc = solar[0].to_document()
     suns = {pid: [layer for layer in p["layers"] if layer["kind"] == "body" and layer["body"] == "sun"] for pid, p in doc["panels"].items()}
     assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.MOONS)}
-    drawn = {"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True}
-    assert suns.pop("full") == [drawn | {"visible": {"input": "show-sun"}}]
+    drawn = {"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True, "visible": {"input": "show-sun"}}
     assert all(layers == [drawn] for layers in suns.values())
 
 
@@ -509,7 +572,9 @@ def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the
     doc = solar[0].to_document()
     layers = doc["panels"][planet.name]["layers"]
     (full,) = [layer for layer in doc["panels"]["full"]["layers"] if layer.get("body") == planet.name]
-    (path,) = [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": "bodies"}]
+    (path,) = [
+        layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": "bodies"} and "visible" not in layer
+    ]
     assert doc["panels"][planet.name]["reference"]["member"] == path["members"] == {"index": build.PLANETS.index(planet)}
     assert (path["reveal"], path["trail"], path["read_from"], path["fit"]) == ("trail", full["trail"], "reference", False)
     assert path["color"] == planet.color
@@ -524,9 +589,15 @@ DISTANT_FLYBYS = ("new-horizons-at-jupiter",)
 PANEL_SIZES = ((1280, 720), (1440, 800), (390, 844))
 
 
-def _panel_labels(doc, panel: str) -> list[str]:
+def _off(doc, panel: str) -> list[str]:
+    return next(v.get("off", []) for v in _every_view(doc) if v["panel"] == panel)
+
+
+def _panel_labels(doc, panel: str, opened: bool = True) -> list[str]:
     labels = []
     for layer in doc["panels"][panel]["layers"]:
+        if opened and layer.get("visible", {}).get("input") in _off(doc, panel):
+            continue
         if layer["kind"] == "label":
             labels.append(layer["text"])
         elif (
@@ -556,6 +627,9 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
     def at(day: float) -> float:
         return (day - start) / (stop - start) * seconds
 
+    def reveal(panel: str) -> dict[str, Any]:
+        return {} if "zoomOut" in job else {"reveal": _off(doc, panel), "revealed": _panel_labels(doc, panel, opened=False)}
+
     for _, label, flyby in _flybys(source) if flybys else []:
         planet = flyby["planet"]
         t = source.array(f"{flyby['passage']}/time")
@@ -578,6 +652,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
                 "labels": _panel_labels(doc, planet),
                 "seconds": [0.0, half / (stop - start) * seconds],
             }
+            | reveal(planet)
         )
     for moon in [] if flybys else MOON_LABEL_VIEWS:
         planet = next(p for p in build.PLANETS if p.name == moon.planet)
@@ -590,6 +665,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
                 "outside": [] if planet.rings else [planet.label],
                 "unchecked": list(build.L_POINTS),
             }
+            | reveal(moon.name)
         )
     scene.write_html(tmp_path / "page.html")
     path = tmp_path / "job.json"
@@ -613,6 +689,17 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
     assert result["failures"] == [], "\n".join(result["failures"])
     assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5) at ", o)] == []
     assert [o for o in result["overlaps"] if o.split(" ")[1] in {m.name for m in build.MOONS}] == []
+    doc = solar[0].to_document()
+
+    def added(overlap: str) -> bool:
+        found = re.match(r"\S+ (\S+) revealed [^:]+:\d\d: (.+?) at \S+ overlaps (.+?) at ", overlap)
+        if found is None:
+            return False
+        panel, a, b = found.groups()
+        return bool({a, b} & (set(_panel_labels(doc, panel, opened=False)) - set(_panel_labels(doc, panel))))
+
+    revealed = [o for o in result["overlaps"] if added(o)]
+    assert revealed == []
     if result["overlaps"]:
         pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
 
@@ -740,9 +827,9 @@ def test_a_press_of_saturn_hides_it_in_place_a_second_shows_it_and_double_presse
         assert pressed["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert pressed["moved"] == back["moved"] == [], size
-        assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"]), size
+        assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"] | dict.fromkeys(_off(doc, "jupiter"), False)), size
         assert globe in flown["drawn"], size
-        assert (inner["shown"], inner["toggles"]) == ("europa", first["toggles"]), size
+        assert (inner["shown"], inner["toggles"]) == ("europa", first["toggles"] | dict.fromkeys(_off(doc, "europa"), False)), size
         assert all(not seen["scroll"] and seen["overlaps"] == [] for seen in (first, pressed, back, flown, inner)), size
         assert all(seen["header"] == first["header"] for seen in (pressed, back, flown, inner)), size
 

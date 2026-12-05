@@ -209,10 +209,8 @@ def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty
     keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout["inertial_raised"])
 
     clock = example.literal("CLOCK")
-    scene.clock(
-        **{**clock, "frame_count": clock["frame_count"] * HERO_REVOLUTIONS, "seconds": clock["seconds"] * HERO_REVOLUTIONS},
-        revolutions=HERO_REVOLUTIONS,
-    )
+    looped = {"frame_count": clock["frame_count"] * HERO_REVOLUTIONS, "seconds": clock["seconds"] * HERO_REVOLUTIONS}
+    scene.clock(**{**clock, **looped, "revolutions": HERO_REVOLUTIONS})
     reference = ty.reference(orbit, 0)
     for name, frame in (("rotating", rotating), ("inertial", inertial)):
         scene.panel(name, frame=frame, reference=reference, layers=layers[name], camera={"kind": "3d", "keyframes": [keyframes[name]]})

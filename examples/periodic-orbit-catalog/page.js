@@ -40,7 +40,13 @@ const TIP = {
   releasedAdded: "The members computed with pydylan past the ends of JPL's family.",
   object: 'The page of the orbit, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
+  send: 'The member is opened in a new tab, in the page of the Beeson group that is chosen in the menu. Pages that take only planar orbits are disabled for the members of families that leave the plane z = 0.',
 };
+const SENDS = [
+  { file: 'astrodynamics-slingshot.html', title: 'Astrodynamics slingshot', planar: true },
+  { file: 'periodic-orbit-sketch.html', title: 'Periodic orbit sketch', planar: true },
+];
+const LINK_LIMIT = 1800;
 const CHART =
   'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
   'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
@@ -144,6 +150,18 @@ function bifurcationTip(bifurcation) {
   return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
+async function privatePagesReachable(address) {
+  if (!address) return false;
+  try {
+    await fetch(address, { mode: 'no-cors', cache: 'no-store' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const privatePages = document.documentElement.dataset.privatePages;
+const reachable = privatePagesReachable(privatePages);
 const embedded = document.getElementById('catalog-data');
 const catalog = embedded
   ? new Catalog(await tycho.Container.parse(tycho.decodeEmbedded(embedded.textContent)))
@@ -459,6 +477,10 @@ function rest() {
 
 async function idle() {
   await loading;
+  for (let waited = null; waited !== sent; ) {
+    waited = sent;
+    await waited;
+  }
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();
@@ -669,17 +691,28 @@ function buildSettings() {
       'aria-label': 'Settings',
       'aria-expanded': 'false',
       'aria-controls': 'settings',
-      onclick: () => opened(panel.hidden),
     },
     tycho.icon('settings'),
   );
+  popup(toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+}
+
+let openPopup = null;
+
+function popup(toggle, panel, onopen) {
   const opened = (open) => {
+    if (open && openPopup !== null && openPopup !== opened) openPopup(false);
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
+    if (open) openPopup = opened;
+    else if (openPopup === opened) openPopup = null;
+    if (open) onopen?.();
   };
-  document.addEventListener('pointerdown', (event) => panel.hidden || event.target.closest('#settings, button[name=settings]') || opened(false));
+  toggle.addEventListener('click', () => opened(panel.hidden));
+  document.addEventListener('pointerdown', (event) => panel.hidden || panel.contains(event.target) || toggle.contains(event.target) || opened(false));
   document.addEventListener('keydown', (event) => event.key === 'Escape' && !panel.hidden && (opened(false), toggle.focus()));
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+  return opened;
 }
 
 const STEPS = 1000;
@@ -863,6 +896,61 @@ function buildMember() {
   );
 }
 
+function buildSend() {
+  ui.sendItems = SENDS.map(({ title }) => el('a', { role: 'menuitem', target: '_blank', rel: 'noopener', text: title }));
+  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, ui.sendItems);
+  ui.sendButton = el(
+    'button',
+    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    tycho.icon('send'),
+    el('span', { text: 'Send' }),
+  );
+  const usable = () => ui.sendItems.filter((item) => item.hasAttribute('href'));
+  ui.openSend = popup(ui.sendButton, menu, () => {
+    menu.style.left = '0';
+    menu.style.right = '';
+    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+      menu.style.left = 'auto';
+      menu.style.right = '0';
+    }
+    usable()[0]?.focus();
+  });
+  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return ui.openSend(false);
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const items = usable();
+    if (by === undefined || items.length === 0) return;
+    event.preventDefault();
+    items[(items.indexOf(document.activeElement) + by + items.length) % items.length].focus();
+  });
+  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
+}
+
+let sent = Promise.resolve();
+let sends = 0;
+
+function syncSend() {
+  if (ui.sendItems === undefined) return;
+  const ticket = ++sends;
+  const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
+  const applies = SENDS.map((page) => planar || !page.planar);
+  for (const item of ui.sendItems) item.removeAttribute('href');
+  sent = (applies.some(Boolean) ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve('')).then((fragment) => {
+    if (ticket !== sends) return;
+    ui.sendItems.forEach((item, k) => {
+      const href = new URL(SENDS[k].file, privatePages).href + fragment;
+      if (applies[k] && href.length <= LINK_LIMIT) {
+        item.href = href;
+        item.removeAttribute('aria-disabled');
+      } else item.setAttribute('aria-disabled', 'true');
+    });
+    const none = ui.sendItems.every((item) => item.hasAttribute('aria-disabled'));
+    if (none) ui.openSend(false);
+    ui.sendButton.disabled = none;
+  });
+}
+
 let moving = 0;
 let loading = Promise.resolve();
 
@@ -1032,6 +1120,7 @@ function syncMember() {
     const address = catalog.address(slot.record.key, slot.member);
     ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
   }
+  syncSend();
 }
 
 function buildChart() {
@@ -1727,6 +1816,11 @@ document.body.append(
   ui.tip,
 );
 placeView();
+reachable.then((reached) => {
+  if (!reached) return;
+  document.querySelector('#title button[name=settings]').before(buildSend());
+  syncSend();
+});
 syncChoice();
 syncTable(true);
 syncAbout();

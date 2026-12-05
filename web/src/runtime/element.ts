@@ -131,7 +131,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
 .root.kiosk-views { grid-template-rows: auto 1fr; }
 .root.kiosk-views.kiosk-replay { grid-template-rows: auto 1fr auto; }
-.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; padding: 8px 14px 0; }
+.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px 0; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
@@ -787,8 +787,10 @@ export class TychoViewerElement extends Base {
   private keepReplay = false;
   private keepViews = false;
   private viewRows: HTMLElement[] = [];
+  private viewImages: { img: HTMLImageElement; array: string; bytes: Uint8Array }[] = [];
   private viewsBar: HTMLElement | null = null;
   private anchorRate = 1;
+  private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
   private drawn = false;
   private keepPanels = false;
@@ -1141,6 +1143,10 @@ export class TychoViewerElement extends Base {
       return;
     }
     if (scene === old) {
+      for (const view of this.viewImages) {
+        const bytes = this.geometry.bytes(view.array);
+        if (bytes !== view.bytes) view.img.src = imageDataUrl((view.bytes = bytes));
+      }
       this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)], true);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
@@ -1615,6 +1621,10 @@ export class TychoViewerElement extends Base {
           time: now,
         };
       this.anchorRate = rate;
+    }
+    const first = this.firstPanel();
+    if (rate !== this.exportRate && (first === null || this.renderer?.flightOf(first) == null)) {
+      this.exportRate = rate;
       this.refreshExport?.();
     }
     if (store.playing) {
@@ -2405,7 +2415,7 @@ export class TychoViewerElement extends Base {
       const sch = frameSchedule(clock.frame_count, Number(fps.value), Number(loops.value), this.rate(), 0, loopSeconds(clock));
       const refused = checkExport(sch.count, Number(fps.value));
       const panels = size.value === 'panels' ? `${st.width}×${st.height}, ` : '';
-      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.rate()}× speed`;
+      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${formatNumber(this.rate())}× speed`;
       info.title = info.textContent;
       start.disabled = refused !== null;
     };
@@ -2626,7 +2636,10 @@ export class TychoViewerElement extends Base {
       const img = el('img');
       img.alt = '';
       img.draggable = false;
-      img.src = imageDataUrl(this.geometry!.bytes(scene.bodies![v.body]!.image!));
+      const array = scene.bodies![v.body]!.image!;
+      const bytes = this.geometry!.bytes(array);
+      img.src = imageDataUrl(bytes);
+      this.viewImages.push({ img, array, bytes });
       b.append(img);
       b.addEventListener('click', () => this.showView(control, v.panel));
       return b;
@@ -2673,6 +2686,7 @@ export class TychoViewerElement extends Base {
     this.varsEl.replaceChildren();
     this.sceneWidgets = [];
     this.viewRows = [];
+    this.viewImages = [];
     this.viewsBar?.remove();
     this.viewsBar = null;
     for (const p of this.pickers) p.dispose();
@@ -2693,9 +2707,8 @@ export class TychoViewerElement extends Base {
       if (w === null) continue;
       this.sceneWidgets.push(w);
       if (c.kind === 'views' && this.keepViews) {
-        this.viewsBar = el('div', 'viewsbar');
+        if (this.viewsBar === null) this.root.insertBefore((this.viewsBar = el('div', 'viewsbar')), this.panelArea);
         this.viewsBar.append(w.el);
-        this.root.insertBefore(this.viewsBar, this.panelArea);
       } else this.varsEl.appendChild(w.el);
     }
     this.buildAddGroup();

@@ -3406,8 +3406,8 @@ class Scene:
         """A step, a named time ``at`` of the timeline at which a presentation stops (rule `steps`).
 
         A step is placed by ``value``, a value of the clock channel, in place of ``at`` on an epoch clock with a ``range``, which is
-        declared before the step. Its time is then the time of the timeline at which the clock shows this value, e.g. the day of a
-        flyby on a clock in days.
+        declared before the step. Its time is then the first time of the timeline at which the clock shows this value, e.g. the day of
+        a flyby on a clock in days.
         """
         _check_id(id, "a step id")
         if any(st["id"] == id for st in self._steps):
@@ -3433,7 +3433,7 @@ class Scene:
         a, b = clock["range"]
         if not min(a, b) <= value <= max(a, b):
             raise SceneError(f"steps: {what} is placed at the clock value {value}, outside the clock range [{a}, {b}]")
-        return clock.get("seconds", 8.0) * (value - a) / (b - a)
+        return 0.0 if a == b else clock.get("seconds", 8.0) * (value - a) / (b - a)
 
     def text(self, text: Any, at: Sequence[float], **style: Any) -> None:
         """A text overlay over the whole panel area at the fractions ``at = (fx, fy)`` of its width and height.
@@ -3747,6 +3747,16 @@ class Scene:
             return [f"{what} names {iid!r}, which is a {spec['kind']}, not a {kind}"]
         return []
 
+    def _check_text(self, text: Any, what: str) -> list[str]:
+        out = []
+        for part in text if isinstance(text, list) else []:
+            if isinstance(part, Mapping) and "input" in part:
+                out += self._check_input(part["input"], None, f"control: {what}")
+                kind = self._inputs.get(part["input"], {}).get("kind")
+                if "date" in part and kind not in (None, "number", "parameter"):
+                    out.append(f"date: {what} gives a date to the {kind} input {part['input']!r}, whose value is not a number")
+        return out
+
     def _check_query(self, query: Mapping[str, Any], what: str) -> list[str]:
         if "set" in query:
             return [] if query["set"] in self._sets else [f"{what} names {query['set']!r}, which is not a trajectory set"]
@@ -3813,9 +3823,10 @@ class Scene:
                     out += self._check_query(at["sets"], f"set-query: a label of {where}")
                 if "frame" in at and at["frame"] not in self._frames:
                     out.append(f"label: a label of {where} has a point in {at['frame']!r}, which is not a frame")
-                for part in layer["text"] if isinstance(layer["text"], list) else []:
-                    if isinstance(part, Mapping) and "input" in part:
-                        out += self._check_input(part["input"], None, f"control: a label of {where}")
+                out += self._check_text(layer["text"], f"a label of {where}")
+            elif layer["kind"] == "axes":
+                for title in layer.get("titles", []):
+                    out += self._check_text(title, f"an axes title of {where}")
             elif layer["kind"] == "morph":
                 if isinstance(layer.get("period"), Mapping):
                     out += self._check_input(layer["period"]["input"], "number", f"morph: a morph period of {where}")
@@ -4156,6 +4167,25 @@ class Scene:
                             out.append(f"control: {where}: a label names attribute {part['attr']!r}, which trajectory set {d.id!r} lacks")
                         if "channel" in part and part["channel"] not in d.channels[0]:
                             out.append(f"control: {where}: a label names channel {part['channel']!r}, which trajectory set {d.id!r} lacks")
+        if (
+            tree is not None
+            and self.light is not None
+            and ((panel.get("camera") or {}).get("kind") == "3d" or _offers_camera_switch(panel))
+        ):
+            for layer in panel["layers"]:
+                body = layer["body"] if layer["kind"] == "body" else None
+                if body is None or not layer.get("true_size") or body == self.light or "radius" not in self._bodies[body]:
+                    continue
+                own = self._bodies[body].get("trajectory")
+                context = self._sets.get(own["set"]) if own is not None else references[0] if len(references) == 1 else None
+                if context is None:
+                    continue
+                channels, attrs = tree.body_requirements(self.light, frame)
+                if missing := sorted(channels - set(context.channels[0]) - {INDEX}) + sorted(attrs - set(context.attrs)):
+                    out.append(
+                        f"light: {where}: trajectory set {context.id!r} lacks {missing} for the light {self.light!r} on body {body!r} "
+                        f"in frame {frame!r}"
+                    )
         for key in (panel.get("camera") or {}).get("keyframes", []):
             for target in key.get("follow", []):
                 layer = panel["layers"][target["layer"]]
@@ -4312,12 +4342,8 @@ class Scene:
     ) -> list[str]:
         out = []
         parts = [p for p in readout["parts"] if isinstance(p, Mapping)]
+        out += self._check_text(parts, "a readout")
         for part in parts:
-            if "input" in part:
-                out += self._check_input(part["input"], None, "control: a readout")
-                kind = self._inputs.get(part["input"], {}).get("kind")
-                if "date" in part and kind not in (None, "number", "parameter"):
-                    out.append(f"date: a readout gives a date to the {kind} input {part['input']!r}, whose value is not a number")
             if "roc_status" in part:
                 rs = part["roc_status"]
                 out += self._check_input(rs["poles"]["input"], "points_2d", "control: a roc_status part")

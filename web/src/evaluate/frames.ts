@@ -182,6 +182,7 @@ export class Frames {
   private readonly edges = new Map<string, Edge>();
   private readonly routes = new Map<string, Map<string, Route>>();
   private readonly bodies = new Map<string, Known>();
+  private readonly clocks = new Map<string, TrajectoryClock>();
   private readonly timeChannel: { channel: string };
   private readonly origins: Vec3[] = [];
   private depth = 0;
@@ -260,7 +261,10 @@ export class Frames {
       const { set: id, member } = known.body.trajectory!;
       const set = this.sets.get(id);
       const context: Context = { set, trajectory: member, sample: 0, shifted: false, w: 0 };
-      t = { body: bodyId, frame: known.frame, set, trajectory: member, clock: new TrajectoryClock(set, member, channel), context, busy: false };
+      const key = `${id}\u0000${member}\u0000${channel}`;
+      let clock = this.clocks.get(key);
+      if (clock === undefined) this.clocks.set(key, (clock = new TrajectoryClock(set, member, channel)));
+      t = { body: bodyId, frame: known.frame, set, trajectory: member, clock, context, busy: false };
       known.tracks.set(channel, t);
     }
     return t;

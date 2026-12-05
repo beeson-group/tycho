@@ -1178,6 +1178,22 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         need(reference, scene.trajectory_sets[reference]!.frame, `body ${layer.body}`, frames.bodyRequirements(layer.body, display));
       }
     }
+    const light = scene.light;
+    if (light !== undefined && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
+      for (const layer of declared.layers) {
+        if (layer.kind !== 'body' || layer.true_size !== true || layer.body === light || scene.bodies?.[layer.body]?.radius === undefined) continue;
+        const context = scene.bodies[layer.body]!.trajectory?.set ?? reference;
+        if (context === null) continue;
+        const set = scene.trajectory_sets[context]!;
+        const req = frames.bodyRequirements(light, display);
+        const lacks = [
+          ...[...req.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c)).map((c) => `channel ${c}`),
+          ...[...req.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a)).map((a) => `attribute ${a}`),
+        ];
+        if (lacks.length > 0)
+          fail('light', `panel ${pid}: trajectory set ${context} lacks ${lacks.join(', ')} for the light ${light} on body ${layer.body} in frame ${display}`);
+      }
+    }
     const cam = declared.camera;
     if (cam?.kind === '2d' && cam.keyframes !== undefined) {
       for (const k of cam.keyframes) {

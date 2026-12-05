@@ -321,6 +321,12 @@ def test_a_step_placed_by_a_clock_value_is_written_at_its_time_on_the_timeline()
     ]
 
 
+def test_a_step_placed_by_a_clock_value_on_a_constant_clock_is_at_the_first_time():
+    scene, _ = base(clock={"mode": "epoch", "channels": ["t"], "frame_count": 10, "seconds": 5.0, "range": [42.0, 42.0]})
+    scene.step("hold", value=42.0)
+    assert scene.to_document()["steps"] == [{"id": "hold", "at": 0.0}]
+
+
 @pytest.mark.parametrize(
     ("clock", "kwargs", "message"),
     [

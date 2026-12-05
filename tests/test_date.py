@@ -80,9 +80,42 @@ def test_a_date_replaces_the_number_format(key):
         ty.clock_value(date="2000-01-01", **{key: 3})
 
 
-def test_a_date_on_a_toggle_is_refused():
+ON_DATE = {"input": "on", "date": "2000-01-01"}
+
+
+def add_label(scene: ty.Scene) -> None:
+    scene.panel(
+        "other",
+        frame="ecl",
+        reference=ty.reference("days", 0),
+        layers=[ty.label([ON_DATE], ty.at_point(0.5, 0.0))],
+        camera={"kind": "2d", "plane": "xy"},
+    )
+
+
+def add_axes_title(scene: ty.Scene) -> None:
+    scene.panel(
+        "other",
+        frame="ecl",
+        reference=ty.reference("days", 0),
+        layers=[ty.axes(titles=(["x"], [ON_DATE]))],
+        camera={"kind": "2d", "plane": "xy"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("add", "what"),
+    [
+        (lambda scene: scene.readout("caption", ON_DATE), "a readout"),
+        (lambda scene: scene.text([ON_DATE], at=(0.5, 0.5)), "a readout"),
+        (add_label, "a label of panel 'other'"),
+        (add_axes_title, "an axes title of panel 'other'"),
+    ],
+    ids=["readout", "text overlay", "label", "axes title"],
+)
+def test_a_date_on_a_toggle_is_refused(add, what):
     scene = date_scene()
     scene.toggle("on", default=True)
-    scene.readout("caption", {"input": "on", "date": "2000-01-01"})
-    with pytest.raises(ty.SceneError, match="date: a readout gives a date to the toggle input 'on', whose value is not a number"):
+    add(scene)
+    with pytest.raises(ty.SceneError, match=f"date: {what} gives a date to the toggle input 'on', whose value is not a number"):
         scene.to_document()

@@ -62,7 +62,7 @@ describe('the light of a sphere (light)', () => {
     expect(new Set(longitudes.map((l) => l.toFixed(3))).size).toBe(longitudes.length);
   });
 
-  it('lights a sphere from the evaluated direction in either panel of a flight', () => {
+  it('lights a sphere from the evaluated direction in the full panel and in the planet panel', () => {
     for (const panel of ['full', 'planet']) {
       const state: State = { ...corpus.scene.initial, panels: { p1: { panel } } };
       const want = evaluate(corpus.scene, corpus.data, state, 5).panels.p1!.layers as BodyLayerResult[];
@@ -75,6 +75,38 @@ describe('the light of a sphere (light)', () => {
         along(drawn).forEach((x, k) => expect(x).toBeCloseTo(want[j]!.light![k]!, 6));
       }
     }
+  });
+
+  it('follows a light on a trajectory, and lights a sphere at the position of the light from the viewer', () => {
+    const scene = structuredClone(corpus.scene);
+    scene.light = 'planet';
+    for (const i of [0, 4, 12, 28]) {
+      const v = progress(scene.clock.frame_count, i);
+      const p: Vec3 = [Math.cos(2 * Math.PI * v), Math.sin(2 * Math.PI * v), 0];
+      const toward = (from: Vec3): Vec3 =>
+        new THREE.Vector3(...p)
+          .sub(new THREE.Vector3(...from))
+          .normalize()
+          .toArray();
+      const [sun, planet, globe, rock] = evaluate(scene, corpus.data, scene.initial, i).panels.p1!.layers as BodyLayerResult[];
+      sun!.light!.forEach((x, k) => expect(x).toBeCloseTo(toward([0, 0, 0])[k]!, 12));
+      rock!.light!.forEach((x, k) => expect(x).toBeCloseTo(toward([0, 2, 0])[k]!, 12));
+      expect(planet!.light).toBeNull();
+      expect(globe!.light).toBeNull();
+      along(drawSphere(scene, 'full', 'rock', i, { kind: '3d' })).forEach((x, k) => expect(x).toBeCloseTo(toward([0, 2, 0])[k]!, 6));
+      for (const body of ['planet', 'globe']) {
+        const drawn = drawSphere(scene, 'full', body, i, { kind: '3d' });
+        expect(drawn.lit, body).toBe(false);
+        expect(drawn.sun.toArray().every(Number.isFinite), body).toBe(true);
+      }
+    }
+  });
+
+  it('draws a sphere under a 2d camera whose light needs a channel that the reference lacks, lit from the viewer', () => {
+    const scene = structuredClone(corpus.scene);
+    scene.bodies!.lamp = { frame: 'planet_fixed', position: [1, 0, 0] };
+    scene.light = 'lamp';
+    expect(drawSphere(scene, 'flat', 'rock', 5, { kind: '2d', plane: 'xy' }).lit).toBe(false);
   });
 
   it('leaves the light body, a sphere under a 2d camera, and a scene without a light lit from the viewer', () => {

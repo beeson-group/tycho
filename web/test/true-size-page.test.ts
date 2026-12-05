@@ -23,9 +23,17 @@ interface Page {
   center?: [number, number];
   guides?: boolean;
   frozen?: boolean;
+  enters?: boolean;
 }
 
-const page = ({ camera, width, center = [0, 0], guides = false, frozen = false }: Page): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = ({
+  camera,
+  width,
+  center = [0, 0],
+  guides = false,
+  frozen = false,
+  enters = false,
+}: Page): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script>${frozen ? 'window.fake = 1000; const realNow = performance.now.bind(performance); performance.now = () => window.fake ?? realNow();' : ''}</script>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
@@ -40,6 +48,7 @@ for (let i = 0; i < SAMPLES; i++) {
 }
 const camera = ${camera};
 camera.keyframes = [camera.kind === '2d' ? { at: 0, width: ${width}, center: ${JSON.stringify(center)} } : { at: 0, center: [0, 0, 0], width: ${width}, azimuth: -90, elevation: 20 }];
+${enters ? `camera.keyframes.push({ at: 1, width: ${width}, center: [0, 0], ease: 'hold' });` : ''}
 const scene = {
   format: 'tycho-scene', version: '0.6', title: 'A body at its true size', requires: ['bodies.radius'],
   frames: { a: {} },
@@ -113,6 +122,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
       fading: { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / (1.5 * DOT) },
       near: { camera: `{ kind: '2d' }`, width: 0.5 },
       edge: { camera: `{ kind: '2d' }`, width: 3, center: [-1.05, 0] },
+      outside: { camera: `{ kind: '2d' }`, width: 3, center: [-2.1, 0], enters: true },
     };
     for (const [name, p] of Object.entries(pages)) writeFileSync(join(dir, `${name}.html`), page(p));
     chrome = await Chrome.launch(chromePath!);
@@ -197,6 +207,16 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
       expect(r1 <= r0 + 1 && g1 >= g0 - 1 && b1 <= b0 + 1, `step ${k}: ${JSON.stringify(seen)}`).toBe(true);
     }
     expect(new Set(seen.map((c) => c.join())).size).toBeGreaterThan(8);
+  }, 60000);
+
+  it('decodes the map only once the projected disk of the sphere meets the panel', async () => {
+    await open('outside');
+    const held = () => chrome.evaluate<boolean>(`body().holding`);
+    expect(await held()).toBe(false);
+    expect(await chrome.evaluate<boolean>(`body().sphere.sphere.visible`)).toBe(false);
+    await chrome.evaluate(`(async () => { viewer.store.setFrame(119); for (let i = 0; i < 3; i++) await frame(); })()`);
+    expect(await chrome.evaluate<boolean>(`body().sphere.sphere.visible`)).toBe(true);
+    expect(await held()).toBe(true);
   }, 60000);
 
   it('puts the label 3 px beyond the limb of the sphere', async () => {

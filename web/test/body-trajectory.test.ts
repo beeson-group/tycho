@@ -27,6 +27,19 @@ describe('the segment of a body with a trajectory (body-trajectory)', () => {
     for (const u of reads) for (let hint = 0; hint < clock.m - 1; hint++) expect(clock.segment(u, hint), `u ${u} from segment ${hint}`).toBe(clock.locate(u).k);
   });
 
+  it('shares one clock among the bodies on one trajectory, whose answers are those of a body alone', () => {
+    const geo = new GeometryCache(corpus.scene, corpus.data);
+    const tracks = ['moon', 'l1', 'l4'].map((b) => geo.frames.track(b, 't')!);
+    expect(tracks[1]!.clock).toBe(tracks[0]!.clock);
+    expect(tracks[2]!.clock).toBe(tracks[0]!.clock);
+    expect(geo.frames.track('planet', 't')!.clock).not.toBe(tracks[0]!.clock);
+    for (const [j, u] of [0.9, 0.1, 0.5, 0.95, 0.02, 0.6].entries()) {
+      const track = tracks[j % 3]!;
+      const alone = new GeometryCache(corpus.scene, corpus.data).frames;
+      expect(geo.frames.trackPosition(track, 'ecl', u), `${track.body} at ${u}`).toEqual(alone.trackPosition(alone.track(track.body, 't')!, 'ecl', u));
+    }
+  });
+
   it('is at the origin of a frame about itself, with its trail', () => {
     const scene = structuredClone(corpus.scene);
     scene.frames.moon_c = { parent: 'planet_c', origin: { body: 'moon' } };

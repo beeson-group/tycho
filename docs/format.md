@@ -173,6 +173,8 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   A sphere under a `3d` camera is lit from the position of the light at the clock value, taken in the context of the sphere as in rule `body-context`.
   The direction of the light is the unit vector in the display frame from the center of the sphere toward the light.
   It does not depend on the rotation of the frame of the sphere, hence a globe that turns in a body-fixed frame turns under the light.
+  A panel can be shown under a `3d` camera when its camera is `3d` or its `camera_switch` is not `false`.
+  In such a panel, every channel and every attribute needed for the position of the light in the display frame is stored in the context of each lit sphere drawn at true size.
   The sphere of the light itself, a sphere at the position of the light, a sphere under a `2d` camera, and every sphere of a scene without a `light` are lit from the viewer.
 
 ## Inputs and references
@@ -342,7 +344,8 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   A channel whose `interp` is `hold` is shown at one sample, without the blend, so that a count steps from one value to the next.
 - `date`. A part of a number with a `date` shows its value `x`, after `factor` and `offset`, as the calendar date `x` days after the `epoch` of the date, in the proleptic Gregorian calendar with days of 86,400 seconds.
   The epoch is a date of the years 0001 to 9999 written as `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, or `YYYY-MM-DDTHH:MM:SS`, without a time zone.
-  The date is shown to the day as `YYYY-MM-DD`, or with `"to": "minute"` to the minute as `YYYY-MM-DD HH:MM`, hence the smallest date is `{"epoch": "2000-01-01"}`.
+  The date is shown to the day as `YYYY-MM-DD`, or with `"to": "minute"` to the minute as `YYYY-MM-DD HH:MM`.
+  A date without a `to`, e.g. `{"epoch": "2000-01-01"}`, is shown to the day.
   The time is rounded to the millisecond and then floored to the day or the minute, so that an exact minute computed in floating point is not shown as the minute before, and a date is not shown more than half a millisecond before it begins.
   A time before 0001-01-01 00:00 is shown as that date, a time after 9999-12-31 23:59 is shown as that date, and NaN is shown as dashes in place of the digits.
   The text thus has 10 or 16 characters at every value.

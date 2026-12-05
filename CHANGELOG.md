@@ -31,7 +31,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
-- The map of a sphere is decoded and uploaded to the GPU when the sphere is first drawn larger than its dot, and freed 10 s after no shown panel draws it so (#253). Until its map is decoded, a sphere is drawn in the color of its body, and the map then fades in over 250 ms. A map wider than the largest texture of the device is scaled down as it is decoded, and on a phone a map is at most 4096 pixels wide. An exported image waits for the maps it shows.
+- The map of a sphere is decoded and uploaded to the GPU when the sphere is first drawn larger than its dot and inside its panel, and freed 10 s after no shown panel draws it so (#253). Until its map is decoded, a sphere is drawn in the color of its body, and the map then fades in over 250 ms. A map wider than the largest texture of the device is scaled down as it is decoded, and on a phone a map is at most 4096 pixels wide. An exported image waits for the maps it shows.
 
 ### Fixed
 

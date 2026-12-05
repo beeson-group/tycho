@@ -6,6 +6,7 @@ import {
   arrowLayer,
   referenceContexts,
   referencePoint,
+  sphereLight,
   hasHead,
   labelLayer,
   layerEnv,
@@ -1971,6 +1972,7 @@ export class BodyDraw implements Draw {
   private readonly scratch = new Float64Array(3);
   private readonly trackPoint: Vec3 = [0, 0, 0];
   private readonly lightBody: string | null;
+  private light: string | null = null;
   private readonly lightAt: Vec3 = [0, 0, 0];
   private lit = false;
   private lightFrom: { display: string; set: string; trajectory: number; table: BodyTrailTable | null } = { display: '', set: '', trajectory: -1, table: null };
@@ -2138,6 +2140,8 @@ export class BodyDraw implements Draw {
     this.opacity = opacity;
     (this.point.material as THREE.PointsMaterial).opacity = opacity;
     (this.trail.material as THREE.LineBasicMaterial).opacity = 0.6 * opacity;
+    this.light = this.lightBody === null ? null : sphereLight(env, layer.body);
+    if (this.light === null) this.lit = false;
     const track = env.frames.track(layer.body, env.channel);
     if (track !== null) {
       this.updateTrack(env, layer, track);
@@ -2158,7 +2162,7 @@ export class BodyDraw implements Draw {
     const s = this.scratch;
     table.vertex(v, s);
     this.axes = this.radius === undefined ? null : table.axes(v, this.radius);
-    if (this.lightBody !== null) {
+    if (this.light !== null) {
       const l = this.lightAt;
       const p = this.trackPoint;
       p[0] = s[0]!;
@@ -2166,7 +2170,7 @@ export class BodyDraw implements Draw {
       p[2] = s[2]!;
       const from = this.lightFrom;
       if (from.display !== env.display || from.set !== set.id || from.trajectory !== trajectory)
-        this.lightFrom = { display: env.display, set: set.id, trajectory, table: this.geometry.bodyTrail(this.lightBody, env.display, set.id, trajectory) };
+        this.lightFrom = { display: env.display, set: set.id, trajectory, table: this.geometry.bodyTrail(this.light, env.display, set.id, trajectory) };
       this.lightFrom.table!.vertex(v, s);
       l[0] = s[0]!;
       l[1] = s[1]!;
@@ -2216,7 +2220,7 @@ export class BodyDraw implements Draw {
     }
     const p = env.frames.trackPosition(track, env.display, u, this.trackPoint);
     this.axes = this.radius === undefined ? null : trackAxes(env, track, u, p, this.radius);
-    if (this.lightBody !== null) this.lit = towardLight(p, env.frames.bodyOnTrack(this.lightBody, env.display, track, u, this.lightAt)) !== null;
+    if (this.light !== null) this.lit = towardLight(p, env.frames.bodyOnTrack(this.light, env.display, track, u, this.lightAt)) !== null;
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
     this.at = new THREE.Vector3(p[0], p[1], p[2]);
     const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2284,7 +2288,8 @@ export class BodyDraw implements Draw {
     const ry = px(up);
     const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? Math.sqrt(rx * ry) : 0;
     const fade = dotFade(this.size, rs);
-    if (fade === null) {
+    const outside = Math.abs((c.x * rect.w) / 2) - rs > rect.w / 2 || Math.abs((c.y * rect.h) / 2) - rs > rect.h / 2;
+    if (fade === null || outside) {
       sphere.hide();
       this.holdMaps(false);
       return;

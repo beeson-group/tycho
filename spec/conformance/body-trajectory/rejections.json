@@ -86,6 +86,28 @@
   }
  },
  {
+  "name": "body-trajectory: a body with a position and an after",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "after": "hidden"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body with a position and a before of clamp",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "before": "clamp"
+    }
+   }
+  }
+ },
+ {
   "name": "body: a body with both a position and a trajectory",
   "rule": "body",
   "scene": {

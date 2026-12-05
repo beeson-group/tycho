@@ -24,5 +24,22 @@
     }
    }
   }
+ },
+ {
+  "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+  "rule": "light",
+  "scene": {
+   "light": "lamp",
+   "bodies": {
+    "lamp": {
+     "frame": "planet_fixed",
+     "position": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
  }
 ]

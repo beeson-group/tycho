@@ -66,3 +66,30 @@ def test_the_light_may_be_given_as_a_body():
     ecl = scene.frame("ecl")
     sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0])
     assert ty.Scene(light=sun).light == "sun"
+
+
+def lamp_scene(camera: dict, *, camera_switch: bool = True) -> ty.Scene:
+    scene = ty.Scene(light="lamp")
+    ecl = scene.frame("ecl")
+    planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
+    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.describe("t", interp="linear")
+    planet = scene.body("planet", trajectory=(planets, 0), radius=0.05)
+    planet_c = scene.frame("planet_c", parent=ecl, origin=planet)
+    fixed = scene.frame("planet_fixed", parent=planet_c, rotation=ty.rotation("z", ty.channel("spin")))
+    scene.body("lamp", frame=fixed, position=[1.0, 0.0, 0.0])
+    scene.clock("epoch", channels=["t"], frame_count=32, range=[0.0, 1.0])
+    layers = [ty.body(planet, true_size=True)]
+    scene.panel("view", frame=planet_c, reference=ty.reference(planets, 0), layers=layers, camera=camera, camera_switch=camera_switch)
+    scene.show("p1", panel="view")
+    return scene
+
+
+@pytest.mark.parametrize("camera", [{"kind": "3d"}, {"kind": "2d", "plane": "xy"}])
+def test_a_panel_that_can_be_shown_under_a_3d_camera_needs_the_channels_of_the_light(camera):
+    with pytest.raises(ty.SceneError, match=r"light: panel 'view': trajectory set 'planets' lacks \['spin'\] for the light 'lamp'"):
+        lamp_scene(camera).to_document()
+
+
+def test_a_panel_that_is_only_shown_under_a_2d_camera_does_not_need_the_channels_of_the_light():
+    assert lamp_scene({"kind": "2d", "plane": "xy"}, camera_switch=False).to_document()["light"] == "lamp"

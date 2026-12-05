@@ -74,6 +74,16 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     writeFileSync(join(dir, 'plain.html'), page(scene, data, ''));
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
     writeFileSync(join(dir, 'kiosk-views.html'), page(scene, data, ' kiosk="views"'));
+    const all = (scene.controls![0] as { views: View[] }).views;
+    const two: Scene = {
+      ...scene,
+      controls: [
+        { kind: 'views', label: 'Inner', views: all.slice(0, 5) as [View, View, ...View[]] },
+        { kind: 'views', label: 'Outer', views: all.slice(5) as [View, View, ...View[]] },
+        { kind: 'playback' },
+      ],
+    };
+    writeFileSync(join(dir, 'kiosk-two-views.html'), page(two, data, ' kiosk="views"'));
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -82,7 +92,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(name: string, s: (typeof SIZES)[number]): Promise<void> {
+  async function open(name: string, s: { width: number; height: number; mobile: boolean }): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
     await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -173,6 +183,52 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
       `(() => { const b = ${buttons}[9].getBoundingClientRect(), a = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect(); return b.bottom <= a.top; })()`,
     );
     expect(inside).toBe(true);
+  });
+
+  for (const s of [{ ...SIZES[0], width: 1280 }, SIZES[1]]) {
+    it(`gives each of two views controls a place of its own on a kiosk page, where every button can be pressed, ${s.width} px wide`, async () => {
+      await open('kiosk-two-views.html', s);
+      const groups = await chrome.evaluate<{ x: number; y: number; r: number; b: number }[]>(
+        `[...v.shadowRoot.querySelectorAll('.views')].map((g) => { const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }; })`,
+      );
+      expect(groups.length).toBe(2);
+      const [a, b] = groups as [(typeof groups)[0], (typeof groups)[0]];
+      expect(a.r <= b.x || b.r <= a.x || a.b <= b.y || b.b <= a.y).toBe(true);
+      const hit = await chrome.evaluate<boolean[]>(
+        `${buttons}.map((b) => { const r = b.getBoundingClientRect(); return v.shadowRoot.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === b; })`,
+      );
+      expect(hit).toEqual(Array.from({ length: 10 }, () => true));
+      for (let i = 9; i >= 0; i--) {
+        await chrome.evaluate(`(async () => { ${buttons}[${i}].click(); ${frames} })()`);
+        expect(await chrome.evaluate(shown)).toBe(i === 0 ? 'full' : i === 1 ? 'planet' : `p${i}`);
+      }
+      expect(await chrome.evaluate('innerWidth >= document.documentElement.scrollWidth')).toBe(true);
+    });
+  }
+
+  it('shows in each button the image that updateArrays put in place of its array, and does not move the other parts', async () => {
+    await open('plain.html', SIZES[0]);
+    const sources = `${buttons}.map((b) => b.querySelector('img').src)`;
+    await chrome.evaluate(`(async () => {
+      const d = v.geometry.data;
+      const arrays = Object.fromEntries(d.names().map((n) => { const a = d.array(n); return [n, a.shape.length > 1 ? { data: a.data, shape: a.shape } : a.data]; }));
+      await v.loadArrays(v.scene, arrays);
+      v.pause();
+      ${frames}
+      audit.snap();
+    })()`);
+    const before = await chrome.evaluate<string[]>(sources);
+    const moved = await chrome.evaluate<unknown[]>(`(async () => {
+      await v.updateArrays({ 'sun/image': v.geometry.data.array('planet/image').data.slice() });
+      ${frames}
+      await new Promise((r) => setTimeout(r, 100));
+      ${frames}
+      return audit.diff();
+    })()`);
+    const after = await chrome.evaluate<string[]>(sources);
+    expect(after).toEqual(before.map((src, i) => (i % 2 === 0 ? before[1] : src)));
+    expect(before[0]).not.toBe(before[1]);
+    expect(moved).toEqual([]);
   });
 
   it('advances the clock at the speed of the shown panel, with a frame count of 4.7e7', async () => {

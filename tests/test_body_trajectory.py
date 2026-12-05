@@ -120,8 +120,9 @@ def test_a_body_has_a_position_or_a_trajectory():
         scene.body("a", frame=ecl)
     with pytest.raises(ty.SceneError, match="body: body 'b' has both a position and a trajectory"):
         scene.body("b", frame=ecl, position=[0, 0, 0], trajectory=("s", 0))
-    with pytest.raises(ty.SceneError, match="body-trajectory: body 'c' has a before or an after but not a trajectory"):
-        scene.body("c", frame=ecl, position=[0, 0, 0], before="hidden")
+    for before, after in (("hidden", None), (None, "hidden"), ("clamp", None), (None, "clamp"), ("hidden", "hidden")):
+        with pytest.raises(ty.SceneError, match="body-trajectory: body 'c' has a before or an after but not a trajectory"):
+            scene.body("c", frame=ecl, position=[0, 0, 0], before=before, after=after)
     with pytest.raises(ty.SceneError, match="body-trajectory: the after of body 'd' is 'gone', not clamp or hidden"):
         scene.body("d", trajectory=("s", 0), after="gone")
     with pytest.raises(ty.SceneError, match="body-trajectory: the member of the trajectory of body 'e' is -1, not an index"):

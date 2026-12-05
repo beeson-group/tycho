@@ -3706,6 +3706,16 @@ def body_trajectory():
             "scene": {"bodies": {"sun": {"before": "hidden"}}},
         },
         {
+            "name": "body-trajectory: a body with a position and an after",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"after": "hidden"}}},
+        },
+        {
+            "name": "body-trajectory: a body with a position and a before of clamp",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"before": "clamp"}}},
+        },
+        {
             "name": "body: a body with both a position and a trajectory",
             "rule": "body",
             "scene": {"bodies": {"sun": {"trajectory": {"set": "planets", "member": 0}}}},
@@ -3978,6 +3988,11 @@ def light():
             "name": "light: the light is a body that can be hidden",
             "rule": "light",
             "scene": {"light": "globe", "bodies": {"globe": {"after": "hidden"}}},
+        },
+        {
+            "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+            "rule": "light",
+            "scene": {"light": "lamp", "bodies": {"lamp": {"frame": "planet_fixed", "position": [1.0, 0.0, 0.0]}}},
         },
     ]
     write("light", doc, w, cases)

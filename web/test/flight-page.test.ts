@@ -27,6 +27,7 @@ async function flightScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   scene.title = 'Flight';
   scene.clock = { ...scene.clock, frame_count: FRAME_COUNT, seconds: SECONDS };
   scene.bodies!.planet = { ...scene.bodies!.planet!, radius: 2e-5, texture: 'planet/image' };
+  scene.light = 'sun';
   scene.bodies!.moon = { frame: 'planet_c', position: [1e-4, 0, 0], image: 'sun/image' };
   const layers: Layer[] = [
     { kind: 'body', body: 'planet', true_size: true },
@@ -34,7 +35,7 @@ async function flightScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   ];
   scene.frames!.planet_m = { parent: 'planet_c', scale: 149597870700, unit: 'm', rotation: { axis: 'x', angle: -0.0345 } };
   scene.panels.planet = { ...scene.panels.planet!, frame: 'planet_m', layers };
-  scene.panels.planet2 = { ...scene.panels.planet!, label: 'Second planet', speed: 0.5 };
+  scene.panels.planet2 = { ...scene.panels.planet!, label: 'Second planet', speed: 4 / 3 };
   scene.controls = [
     {
       kind: 'views',
@@ -337,6 +338,76 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       return { empty, logs: window.logs };
     })()`);
     expect(got).toEqual({ empty: true, logs: [] });
+  }, 60000);
+
+  it('writes the rate of the export info to six significant digits once, when the flight ends, and does not move the other parts', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ during: number; after: number; text: string; moved: unknown[] }>(`(async () => {
+      const q = (s) => v.shadowRoot.querySelector(s);
+      if (q('.exportbar').hidden) q('.disclose').click();
+      await new Promise((r) => setTimeout(r, 500));
+      const info = q('.exportbar .info');
+      let writes = 0;
+      new MutationObserver((records) => (writes += records.length)).observe(info, { childList: true, characterData: true, subtree: true, attributes: true });
+      audit.snap();
+      window.fake = performance.now();
+      ${press(2)}
+      const flying = () => v.renderer.flightOf(Object.keys(v.state.panels)[0]) !== null;
+      let during = 0;
+      for (let k = 0; k < 400 && flying(); k++) {
+        window.fake += 16;
+        await new Promise((r) => requestAnimationFrame(r));
+        if (flying()) during = writes;
+      }
+      ${frames}
+      return { during, after: writes, text: info.textContent, moved: audit.diff() };
+    })()`);
+    expect(got.during).toBe(0);
+    expect(got.after).toBeGreaterThan(0);
+    expect(got.text).toMatch(/ at 1\.33333× speed$/);
+    expect(got.moved).toEqual([]);
+  }, 60000);
+
+  it('lights the sphere of the planet from the evaluated direction in both panels during a flight', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ s: number; panel: string; lit: boolean; drawn: number[]; want: number[] }[]>(`(async () => {
+      const sid = Object.keys(v.state.panels)[0];
+      const seen = [];
+      const look = (q) => {
+        const d = [...q.draws.values()].find((d) => d.layer?.kind === 'body' && d.layer.body === 'planet' && d.at !== null);
+        if (d === undefined) return;
+        const sphere = d.group.children[2];
+        if (!sphere?.visible) return;
+        const basis = new tycho.THREE.Matrix3().setFromMatrix4(sphere.matrix);
+        const drawn = sphere.material.uniforms.sun.value.clone().applyMatrix3(basis).normalize().toArray();
+        const state = { ...v.state, panels: { [sid]: { panel: q.plan.declaredId } } };
+        const layers = tycho.evaluate(v.scene, d.geometry.data, state, v.store.frame).panels[sid].layers;
+        const want = layers.find((l) => l.kind === 'body' && l.body === 'planet').light;
+        seen.push({ s: p.flight?.s ?? 1, panel: q.plan.declaredId, lit: sphere.material.uniforms.lit.value === 1, drawn, want });
+      };
+      const p = v.renderer.panels.get(sid);
+      window.fake = performance.now();
+      ${press(1)}
+      for (let k = 0; k < 400 && v.renderer.flightOf(sid) !== null; k++) {
+        window.fake += ${FLIGHT_MS / STEPS};
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      ${press(2)}
+      for (let k = 0; k < 800 && v.renderer.flightOf(sid) !== null; k++) {
+        window.fake += ${FLIGHT_MS / STEPS};
+        await new Promise((r) => requestAnimationFrame(r));
+        if (p.flight === null) continue;
+        look(p);
+        look(p.flight.from);
+      }
+      return seen;
+    })()`);
+    const during = got.filter((x) => x.s > 0 && x.s < 1);
+    expect(new Set(during.map((x) => x.panel))).toEqual(new Set(['planet', 'planet2']));
+    for (const x of during) {
+      expect(x.lit, `${x.panel} at ${x.s}`).toBe(true);
+      x.drawn.forEach((c, k) => expect(c, `${x.panel} at ${x.s}`).toBeCloseTo(x.want[k]!, 5));
+    }
   }, 60000);
 
   it('cuts in place of the flight under reduced motion', async () => {

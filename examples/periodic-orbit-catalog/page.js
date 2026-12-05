@@ -40,11 +40,11 @@ const TIP = {
   releasedAdded: "The members computed with pydylan past the ends of JPL's family.",
   object: 'The page of the orbit, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
-  send: 'The member is opened in a new tab, in Astrodynamics slingshot or Periodic orbit sketch of the Beeson group. Only members of planar families, which stay in the plane z = 0, can be sent.',
+  send: 'The member is opened in a new tab, in the page of the Beeson group that is chosen in the menu. Pages that take only planar orbits are disabled for the members of families that leave the plane z = 0.',
 };
 const SENDS = [
-  ['astrodynamics-slingshot.html', 'Send to slingshot'],
-  ['periodic-orbit-sketch.html', 'Send to sketch'],
+  { file: 'astrodynamics-slingshot.html', title: 'Astrodynamics slingshot', planar: true },
+  { file: 'periodic-orbit-sketch.html', title: 'Periodic orbit sketch', planar: true },
 ];
 const LINK_LIMIT = 1800;
 const CHART =
@@ -689,17 +689,23 @@ function buildSettings() {
       'aria-label': 'Settings',
       'aria-expanded': 'false',
       'aria-controls': 'settings',
-      onclick: () => opened(panel.hidden),
     },
     tycho.icon('settings'),
   );
+  popup(toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+}
+
+function popup(toggle, panel, onopen) {
   const opened = (open) => {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
+    if (open) onopen?.();
   };
-  document.addEventListener('pointerdown', (event) => panel.hidden || event.target.closest('#settings, button[name=settings]') || opened(false));
+  toggle.addEventListener('click', () => opened(panel.hidden));
+  document.addEventListener('pointerdown', (event) => panel.hidden || panel.contains(event.target) || toggle.contains(event.target) || opened(false));
   document.addEventListener('keydown', (event) => event.key === 'Escape' && !panel.hidden && (opened(false), toggle.focus()));
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+  return opened;
 }
 
 const STEPS = 1000;
@@ -885,29 +891,57 @@ function buildMember() {
 }
 
 function buildSend() {
-  ui.send = SENDS.map(([file, text]) =>
-    el('a', { role: 'link', target: '_blank', rel: 'noopener', 'data-file': file }, tycho.icon('send'), el('span', { text })),
+  ui.sendItems = SENDS.map(({ title }) => el('a', { role: 'menuitem', target: '_blank', rel: 'noopener', text: title }));
+  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, ui.sendItems);
+  ui.sendButton = el(
+    'button',
+    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    tycho.icon('send'),
+    el('span', { text: 'Send' }),
   );
-  return el('div', { class: 'send' }, ui.send, info(TIP.send, 'sending'));
+  const usable = () => ui.sendItems.filter((item) => item.hasAttribute('href'));
+  ui.openSend = popup(ui.sendButton, menu, () => {
+    menu.style.left = '0';
+    menu.style.right = '';
+    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+      menu.style.left = 'auto';
+      menu.style.right = '0';
+    }
+    usable()[0]?.focus();
+  });
+  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return ui.openSend(false);
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const items = usable();
+    if (by === undefined || items.length === 0) return;
+    event.preventDefault();
+    items[(items.indexOf(document.activeElement) + by + items.length) % items.length].focus();
+  });
+  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
 }
 
 let sent = Promise.resolve();
 let sends = 0;
 
 function syncSend() {
-  if (ui.send === undefined) return;
+  if (ui.sendItems === undefined) return;
   const ticket = ++sends;
   const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
-  for (const link of ui.send) link.removeAttribute('href');
-  sent = (planar ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null)).then((fragment) => {
+  const applies = SENDS.map((page) => planar || !page.planar);
+  for (const item of ui.sendItems) item.removeAttribute('href');
+  sent = (applies.some(Boolean) ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve('')).then((fragment) => {
     if (ticket !== sends) return;
-    for (const link of ui.send) {
-      const href = fragment === null ? '' : new URL(link.dataset.file, privatePages).href + fragment;
-      if (href !== '' && href.length <= LINK_LIMIT) {
-        link.href = href;
-        link.removeAttribute('aria-disabled');
-      } else link.setAttribute('aria-disabled', 'true');
-    }
+    ui.sendItems.forEach((item, k) => {
+      const href = new URL(SENDS[k].file, privatePages).href + fragment;
+      if (applies[k] && href.length <= LINK_LIMIT) {
+        item.href = href;
+        item.removeAttribute('aria-disabled');
+      } else item.setAttribute('aria-disabled', 'true');
+    });
+    const none = ui.sendItems.every((item) => item.hasAttribute('aria-disabled'));
+    if (none) ui.openSend(false);
+    ui.sendButton.disabled = none;
   });
 }
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ORTHOGRAPHIC_DISC } from '../src/runtime/grid';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -149,21 +150,55 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.gaps, JSON.stringify(r)).toBe(0);
   }, 30000);
 
-  it('covers the view of an orthographic camera, with grid pixels in every tile of 50 by 50 pixels', async () => {
-    const png = await shot(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 24, azimuth: -60, elevation: 30 }, 'orthographic')`);
-    const empty = await chrome.evaluate<number[][]>(`(async () => {
+  async function reach(script: string): Promise<{ grid: number; inside: number; outside: number; extent: number }> {
+    const png = await shot(script);
+    return chrome.evaluate(`(async () => {
       const { data: d } = await pixels('${png}');
-      const empty = [];
-      for (let ty = 0; ty < ${H}; ty += 50)
-        for (let tx = 0; tx < ${W}; tx += 50) {
-          let n = 0;
-          for (let y = ty; y < ty + 50; y++) for (let x = tx; x < tx + 50; x++) if (gray(d, 4 * (y * ${W} + x))) n++;
-          if (n === 0) empty.push([tx, ty]);
+      const p = document.querySelector('tycho-viewer').renderer.panels.get('main');
+      const cam = p.camera;
+      const sine = Math.abs(cam.getWorldDirection(cam.position.clone()).z);
+      let grid = 0, inside = 0, outside = 0, extent = 0;
+      for (let y = 0; y < ${H}; y++)
+        for (let x = 0; x < ${W}; x++) {
+          if (!gray(d, 4 * (y * ${W} + x))) continue;
+          const r = Math.hypot(x + 0.5 - ${W / 2}, (y + 0.5 - ${H / 2}) / sine) / ${W};
+          grid++;
+          if (r < ${ORTHOGRAPHIC_DISC.full}) inside++;
+          if (r > ${ORTHOGRAPHIC_DISC.gone} + 0.01) outside++;
+          extent = Math.max(extent, r);
         }
-      return empty;
+      return { grid: grid / (${W} * ${H}), inside, outside, extent };
     })()`);
-    expect(empty).toEqual([]);
+  }
+
+  it('fades out an orthographic camera around the center of the view, over a disc tied to the shown width', async () => {
+    const r = await reach(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 24, azimuth: -60, elevation: 20 }, 'orthographic')`);
+    expect(r.inside, JSON.stringify(r)).toBeGreaterThan(500);
+    expect(r.outside, JSON.stringify(r)).toBe(0);
   }, 30000);
+
+  it('keeps the disc of an orthographic camera at the same size on the screen when zoomed fourfold in or out', async () => {
+    const view = (width: number) =>
+      `await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: ${width}, azimuth: -60, elevation: 20 }, 'orthographic')`;
+    const [a, b, c] = [await reach(view(6)), await reach(view(24)), await reach(view(96))];
+    const message = JSON.stringify({ a, b, c });
+    for (const r of [a, c]) {
+      expect(r.extent / b.extent, message).toBeGreaterThan(0.95);
+      expect(r.extent / b.extent, message).toBeLessThan(1.05);
+    }
+    expect(b.extent, message).toBeGreaterThan(ORTHOGRAPHIC_DISC.full);
+    for (const r of [a, b, c]) expect(r.extent, message).toBeLessThan(ORTHOGRAPHIC_DISC.gone + 0.01);
+  }, 60000);
+
+  it('hides the plane of an orthographic camera that looks along it, and shows it fully at 12 degrees above it', async () => {
+    const view = (elevation: number) =>
+      reach(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 24, azimuth: -60, elevation: ${elevation} }, 'orthographic')`);
+    const [flat, low, high] = [await view(1.5), await view(6), await view(12)];
+    const message = JSON.stringify({ flat, low, high });
+    expect(flat.grid, message).toBeLessThan(1e-4);
+    expect(low.grid, message).toBeGreaterThan(flat.grid);
+    expect(high.inside, message).toBeGreaterThan(500);
+  }, 60000);
 
   it('is drawn under the data, also where the data lies below the plane', async () => {
     const a = [-1.5, -1, -0.6];

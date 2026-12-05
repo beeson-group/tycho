@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { AUDIT } from "../../../web/test/audit.ts";
+import { Chrome, findChrome } from "../../../web/test/chrome-driver.ts";
+
+type Job = {
+  page: string;
+  sizes: [number, number][];
+  seconds: number;
+  hide: string;
+  fly: string;
+};
+type Seen = {
+  shown: string;
+  toggles: Record<string, boolean>;
+  drawn: number[];
+  labels: string[];
+  moved: { element: string; dx: number; dy: number; dw: number; dh: number }[];
+  scroll: boolean;
+};
+
+const constant = (file: string, name: string) =>
+  Number(
+    readFileSync(
+      new URL(`../../../web/src/runtime/${file}`, import.meta.url),
+      "utf8",
+    ).match(new RegExp(`export const ${name} = (\\d+);`))![1],
+  );
+const DOUBLE_PRESS_MS = constant("element.ts", "DOUBLE_PRESS_MS");
+const FLIGHT_MS = constant("renderer.ts", "FLIGHT_MS");
+const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
+const path = findChrome();
+if (path === null) {
+  console.log(JSON.stringify({ skip: "no Chrome" }));
+  process.exit(0);
+}
+
+const frames = `for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));`;
+const HELPERS = `
+window.audit = ${AUDIT};
+window.v = document.querySelector('tycho-viewer');
+window.button = (name) => [...v.shadowRoot.querySelectorAll('.views button')].find((b) => b.getAttribute('aria-label') === name);
+window.seen = () => {
+  const id = Object.keys(v.state.panels)[0];
+  const host = [...v.shadowRoot.querySelectorAll('.panel')].find((h) => h.getBoundingClientRect().width > 0);
+  const p = v.renderer.panels.get(id);
+  return {
+    shown: v.state.panels[id].panel,
+    toggles: Object.fromEntries(Object.entries(v.scene.inputs).map(([k, d]) => [k, (v.state.inputs ?? {})[k] ?? d.default])),
+    drawn: [...p.draws.entries()].filter(([, d]) => d.group.visible).map(([k]) => k).sort((a, b) => a - b),
+    labels: [...host.querySelectorAll('.labels > span')].filter((s) => !s.hidden && s.getClientRects().length > 0).map((s) => s.textContent).sort(),
+    scroll: innerWidth < document.documentElement.scrollWidth,
+  };
+};
+`;
+
+const out: Record<string, Seen[]> = {};
+const chrome = await Chrome.launch(path, ["--use-angle=swiftshader"]);
+try {
+  await chrome.send("Page.enable");
+  await chrome.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  });
+  for (const [w, h] of job.sizes) {
+    await chrome.send("Emulation.setDeviceMetricsOverride", {
+      width: w,
+      height: h,
+      deviceScaleFactor: 1,
+      mobile: w < 600,
+    });
+    await chrome.send("Page.navigate", { url: "about:blank" });
+    await chrome.send("Storage.clearDataForOrigin", {
+      origin: "file://",
+      storageTypes: "local_storage",
+    });
+    await chrome.send("Page.navigate", { url: pathToFileURL(job.page).href });
+    await chrome.evaluate(`(async () => {
+      const t0 = Date.now();
+      while (!document.querySelector('tycho-viewer')?.renderer?.canvas) {
+        if (Date.now() - t0 > 90000) throw new Error('the page did not load');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      ${HELPERS}
+      v.pause();
+      v.seek(${job.seconds});
+      ${frames}
+      await new Promise((r) => setTimeout(r, 300));
+      ${frames}
+    })()`);
+    const step = (code: string, wait: number) =>
+      chrome.evaluate<Seen>(`(async () => {
+        audit.snap();
+        ${code}
+        ${frames}
+        await new Promise((r) => setTimeout(r, ${wait}));
+        ${frames}
+        return { ...seen(), moved: audit.diff() };
+      })()`);
+    const name = JSON.stringify(job.hide);
+    const fly = JSON.stringify(job.fly);
+    out[`${w}x${h}`] = [
+      await step("", 0),
+      await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
+      await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
+      await step(
+        `button(${fly}).click(); button(${fly}).click()`,
+        FLIGHT_MS + 300,
+      ),
+    ];
+  }
+} finally {
+  await chrome.close();
+}
+console.log(JSON.stringify(out));

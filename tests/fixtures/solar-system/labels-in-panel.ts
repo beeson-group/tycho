@@ -4,7 +4,7 @@ import { Chrome, findChrome } from "../../../web/test/chrome-driver.ts";
 
 type View = {
   name: string;
-  button: number;
+  view: string;
   labels: string[];
   seconds: number[];
   distances?: Record<string, number>;
@@ -27,9 +27,11 @@ if (path === null) {
   process.exit(0);
 }
 
-const SHOW = `(async (button, seconds) => {
+const SHOW = `(async (view, seconds) => {
   const v = document.querySelector('tycho-viewer');
-  v.shadowRoot.querySelectorAll('.views button')[button].click();
+  const b = [...v.shadowRoot.querySelectorAll('.views button')].find((x) => x.getAttribute('aria-label') === view);
+  if (b.closest('.field').classList.contains('toggles')) b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  else b.click();
   v.pause();
   v.seek(seconds);
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
@@ -113,7 +115,9 @@ try {
     })()`);
     for (const view of job.views) {
       for (const seconds of view.seconds) {
-        await chrome.evaluate(`${SHOW}(${view.button}, ${seconds})`);
+        await chrome.evaluate(
+          `${SHOW}(${JSON.stringify(view.view)}, ${seconds})`,
+        );
         let m = await measure();
         let notches = 0;
         if (job.zoomOut !== undefined) {

@@ -5,6 +5,7 @@ import hashlib
 import inspect
 import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -435,19 +436,22 @@ def extent(positions: list[np.ndarray]) -> float:
     return float(np.linalg.norm(stacked.max(axis=0) - stacked.min(axis=0)))
 
 
-def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.ndarray) -> str:
+def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.ndarray, shown: dict[str, Any]) -> str:
     span = STOP_DAY - START_DAY
+    orbits = [p.name for p in PLANETS] + [name for name, _, _, _ in SMALL_BODIES]
     layers = [
-        ty.trajectories("orbits", "all", color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False),
-        ty.trajectories("spacecraft", "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False),
+        ty.trajectories("orbits", k, color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False, visible=shown.get(name))
+        for k, name in enumerate(orbits)
     ]
+    layers.append(ty.trajectories("spacecraft", "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False))
     for planet in PLANETS:
-        layers.append(ty.body(planet.name, size=PLANET_SIZE, trail=trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], span)))
+        trail = trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], span)
+        layers.append(ty.body(planet.name, size=PLANET_SIZE, trail=trail, visible=shown[planet.name]))
     layers.append(ty.body("ceres", size=DOT_SIZE + 2, trail=trail_fraction(TRAIL_REVOLUTIONS, periods["ceres"], span)))
     layers.append(ty.body("halley", size=DOT_SIZE, trail=trail_fraction(0.05, periods["halley"], span)))
     for name, _, _ in SPACECRAFT:
         layers.append(ty.body(name, size=DOT_SIZE))
-    layers.append(ty.body("sun", size=SUN_SIZE, true_size=True))
+    layers.append(ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]))
     camera = {
         "kind": "3d",
         "projection": "orthographic",
@@ -514,7 +518,9 @@ def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, A
     return ty.trajectories("bodies", index, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
 
 
-def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float]) -> tuple[str, list[str]]:
+def planet_panel(
+    scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float], shown: dict[str, Any]
+) -> tuple[str, list[str]]:
     span = STOP_DAY - START_DAY
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
@@ -558,8 +564,9 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods:
         crowd.append(tip[None, :])
         layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
     for moon, found in moons:
-        layers.append(ty.body(moon.name, size=1.0, trail=trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)))
-        layers.append(ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True))
+        trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)
+        layers.append(ty.body(moon.name, size=1.0, trail=trail, visible=shown[moon.name]))
+        layers.append(ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[moon.name]))
     for moon, found in moons:
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
@@ -574,7 +581,7 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods:
                 label=name if labeled else None,
                 color=L_POINT_COLOR,
             )
-            layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8))
+            layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8, visible=shown[moon.name]))
     flybys = [
         (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
     ]
@@ -683,16 +690,20 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    home = full_panel(scene, periods, planet_orbits)
-    views = [planet_panel(scene, source, planet, periods) for planet in PLANETS]
+    shown = {name: scene.toggle(f"show-{name}", default=True) for name in ["sun", *(p.name for p in PLANETS), *(m.name for m in MOONS)]}
+    home = full_panel(scene, periods, planet_orbits, shown)
+    views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
     panels = [home] + [id for planet, moons in views for id in (planet, *moons)]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
-    scene.views_control(
-        [(home, "sun")]
-        + [(planet, planet, [(moon, f"{moon}-globe") for moon in moons]) if moons else (planet, planet) for planet, moons in views]
-    )
+
+    def view(panel: str, body: str, inner: Sequence[str] = ()) -> dict[str, Any]:
+        toggle = shown["sun" if panel == home else panel]
+        nested = {"views": [view(moon, f"{moon}-globe") for moon in inner]} if inner else {}
+        return {"panel": panel, "body": body, "toggle": toggle} | nested
+
+    scene.views_control([view(home, "sun")] + [view(planet, planet, moons) for planet, moons in views])
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)

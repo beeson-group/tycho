@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -198,6 +199,43 @@ def test_the_views_control_starts_at_the_sun_and_shows_the_planets_in_order_each
     assert doc["initial"]["panels"]["view"]["panel"] == "full"
 
 
+def _hidden_by(doc) -> dict[str, list[tuple[str, str, Any]]]:
+    found: dict[str, list[tuple[str, str, Any]]] = {}
+    for pid, panel in doc["panels"].items():
+        for layer in panel["layers"]:
+            if "visible" in layer:
+                what = layer["body"] if layer["kind"] == "body" else layer["sets"]["set"]
+                found.setdefault(layer["visible"]["input"], []).append((pid, what, layer.get("members")))
+    return found
+
+
+@NEEDS_EPHEMERIS
+def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_body_where_it_is_not_the_view(solar):
+    doc = solar[0].to_document()
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    every = [*views["views"], *(w for v in views["views"] for w in v.get("views", []))]
+    named = {v["panel"]: v["toggle"] for v in every}
+    assert set(named) == set(doc["panels"])
+    assert all(doc["inputs"][t] == {"kind": "toggle", "default": True, "scope": "shared"} for t in named.values())
+    expected: dict[str, list[tuple[str, str, Any]]] = {named["full"]: [("full", "sun", None)]}
+    for k, planet in enumerate(build.PLANETS):
+        expected[named[planet.name]] = [("full", "orbits", {"index": k}), ("full", planet.name, None)]
+    for moon in build.MOONS:
+        points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
+        expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points]
+    found = _hidden_by(doc)
+    assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
+    assert set(found) == set(expected)
+
+
+@NEEDS_EPHEMERIS
+def test_the_full_view_draws_the_orbit_of_each_planet_ceres_and_halley_once(solar):
+    doc = solar[0].to_document()
+    layers = doc["panels"]["full"]["layers"]
+    orbits = [layer["members"] for layer in layers if layer["kind"] == "trajectories" and layer["sets"]["set"] == "orbits"]
+    assert sorted(m["index"] for m in orbits) == list(range(len(build.PLANETS) + len(build.SMALL_BODIES)))
+
+
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
 def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_the_sun_at_true_size(solar, moon):
@@ -230,7 +268,9 @@ def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar):
     doc = solar[0].to_document()
     suns = {pid: [layer for layer in p["layers"] if layer["kind"] == "body" and layer["body"] == "sun"] for pid, p in doc["panels"].items()}
     assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.MOONS)}
-    assert all(layers == [{"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True}] for layers in suns.values())
+    drawn = {"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True}
+    assert suns.pop("full") == [drawn | {"visible": {"input": "show-sun"}}]
+    assert all(layers == [drawn] for layers in suns.values())
 
 
 def _seconds(days: float, speed: float) -> float:
@@ -460,8 +500,6 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
         pytest.skip(f"needs a Node.js that runs a TypeScript file without flags (22.18, or 23.6 and later): {reason}")
     scene, _, source = solar
     doc = scene.to_document()
-    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
-    buttons = [v["panel"] for v in views["views"]]
     (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
     jobs = []
 
@@ -471,7 +509,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
     for _, label, flyby in _flybys(source) if flybys else []:
         planet = flyby["planet"]
         t = source.array(f"{flyby['passage']}/time")
-        base = {"name": flyby["passage"], "button": buttons.index(planet), "labels": _panel_labels(doc, planet)}
+        base = {"name": flyby["passage"], "view": doc["panels"][planet]["label"], "labels": _panel_labels(doc, planet)}
         unchecked = [label] if flyby["passage"] in DISTANT_FLYBYS else []
         closest = {"seconds": [at(flyby["time"])], "distances": {label: flyby["distance_km"]}, "unchecked": unchecked}
         jobs.append(base | closest | {"labels": [*base["labels"], label]})
@@ -486,7 +524,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
         jobs.append(
             {
                 "name": planet,
-                "button": buttons.index(planet),
+                "view": doc["panels"][planet]["label"],
                 "labels": _panel_labels(doc, planet),
                 "seconds": [0.0, half / (stop - start) * seconds],
             }
@@ -606,3 +644,36 @@ def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_
     for a, b in itertools.pairwise(frames):
         assert abs(a["across"] - b["across"]) <= 1.0, (a, b)
         assert abs(a["head"] - b["head"]) <= 1.0, (a, b)
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_a_press_of_saturn_hides_it_in_the_full_view_in_place_a_second_shows_it_and_a_double_press_of_jupiter_flies_to_it(solar, tmp_path):
+    scene = solar[0]
+    doc = scene.to_document()
+    (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
+    scene.write_html(tmp_path / "page.html")
+    job = {
+        "page": str(tmp_path / "page.html"),
+        "sizes": [[1280, 720], [390, 844]],
+        "seconds": (6000.0 - start) / (stop - start) * seconds,
+        "hide": "Saturn",
+        "fly": "Jupiter",
+    }
+    full = doc["panels"]["full"]["layers"]
+    saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
+    globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
+    for size, (first, pressed, back, flown) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
+        assert first["shown"] == pressed["shown"] == back["shown"] == "full", size
+        assert all(first["toggles"].values()), size
+        assert pressed["toggles"] == first["toggles"] | {"show-saturn": False}, size
+        assert set(saturn) <= set(first["drawn"]), size
+        assert pressed["drawn"] == [k for k in first["drawn"] if k not in saturn], size
+        assert "Saturn" in first["labels"], size
+        assert pressed["labels"] == [x for x in first["labels"] if x != "Saturn"], size
+        assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
+        assert pressed["moved"] == back["moved"] == [], size
+        assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"]), size
+        assert globe in flown["drawn"], size
+        assert not any(seen["scroll"] for seen in (first, pressed, back, flown)), size

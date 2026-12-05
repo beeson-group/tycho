@@ -78,6 +78,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   let chrome: Chrome;
   let server: Server;
   let origin: string;
+  let delay = 0;
+  let answered = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
@@ -105,7 +107,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       let file = join(base, inner.startsWith('catalog/') ? inner.slice('catalog/'.length) : inner);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(base) || !existsSync(file)) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      const answer = () => {
+        answered = Date.now();
+        res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      };
+      if (!inner.startsWith('catalog/') || delay === 0) return void answer();
+      answered = Date.now();
+      setTimeout(answer, delay);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -226,6 +234,33 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const next = await go(`#${ADDRESS}`);
       expect(next.identifier).toBe(ORBIT);
       expect(next.status).toBe('');
+    },
+    60_000,
+  );
+
+  it.each([
+    ['an address of the catalog', `#${ADDRESS}`],
+    ['an address that is not in the catalog', '#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'],
+  ])(
+    'shows the object of the fragment when the catalog answers %s late, after a newer link was opened',
+    async (_, older) => {
+      await open('');
+      const system = await linkOf(`{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }`);
+      delay = 300;
+      try {
+        await chrome.evaluate(`(location.hash = ${JSON.stringify(older)}, 0)`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await go(system);
+        while (Date.now() - answered < 1500) await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally {
+        delay = 0;
+      }
+      const at = await chrome.evaluate<Shown>(SETTLED);
+      expect(await chrome.evaluate<string>('location.hash')).toBe(system);
+      expect(at.kind).toBe('system');
+      expect(at.viewer).toBe(true);
+      expect(at.status).toBe('');
+      expect(at.errors).toEqual([]);
     },
     60_000,
   );

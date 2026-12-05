@@ -310,6 +310,11 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   The first view is the home view.
   When a button is pressed, the declared panel of the first shown panel in layout order is set to the `panel` of its view.
   The button of the view whose `panel` is the declared panel of the first shown panel is marked as pressed.
+  A view may have inner views, its `views`, a list of at least one `{"panel": id, "body": id}`, e.g. one inner view per moon of a planet.
+  An inner view does not have inner views, and its `panel` and its `body` follow the rules of the `panel` and the `body` of a view.
+  A declared panel is the `panel` of at most one view or inner view of the control.
+  The buttons of the inner views of the shown view are shown, and so are those of the view that the shown inner view belongs to.
+  When the `panel` of an inner view is the declared panel of the first shown panel, its button is marked as pressed and the button of its view is marked as the view that it belongs to.
 
 ## The timeline
 
@@ -363,5 +368,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

@@ -2622,6 +2622,28 @@ export interface View {
    * The button is drawn as the image of the body with this id.
    */
   body: Id;
+  /**
+   * The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)
+   *
+   * @minItems 1
+   */
+  views?: [InnerView, ...InnerView[]];
+}
+/**
+ * An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "inner_view".
+ */
+export interface InnerView {
+  /**
+   * The button shows the declared panel with this id, which has a 3d camera.
+   */
+  panel: Id;
+  /**
+   * The button is drawn as the image of the body with this id.
+   */
+  body: Id;
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.

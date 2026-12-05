@@ -4090,6 +4090,144 @@ def V3(x):
     return [float(c) for c in x]
 
 
+def inner_views():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("sun/image", np.frombuffer(_png([[(250, 200, 60, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("planet/image", np.frombuffer(_png([[(60, 120, 220, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("moon/image", np.frombuffer(_png([[(200, 200, 200, 255)]]), dtype=np.uint8), dtype="uint8")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    moon_at, moon2_at = [0.1, 0.0, 0.0], [0.0, 0.2, 0.0]
+
+    def panel(frame, layers, speed=None):
+        out = {"frame": frame, "reference": reference, "layers": [{"kind": "body", "body": b} for b in layers], "camera": {"kind": "3d"}}
+        return out if speed is None else {**out, "speed": speed}
+
+    views_of = [
+        {"panel": "full", "body": "sun"},
+        {"panel": "planet", "body": "planet", "views": [{"panel": "moon", "body": "moon"}, {"panel": "moon2", "body": "moon2"}]},
+    ]
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["controls.views", "controls.inner_views", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "moon_c": {"parent": "planet_c", "origin": {"body": "moon"}},
+            "moon2_c": {"parent": "planet_c", "origin": {"body": "moon2"}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "image": "sun/image"},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "image": "planet/image"},
+            "moon": {"frame": "planet_c", "position": moon_at, "image": "moon/image"},
+            "moon2": {"frame": "planet_c", "position": moon2_at, "image": "moon/image"},
+        },
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": panel("ecl", ["sun", "planet"]),
+            "planet": panel("planet_c", ["planet", "moon", "moon2", "sun"], 0.25),
+            "moon": panel("moon_c", ["moon", "planet", "sun"], 0.125),
+            "moon2": panel("moon2_c", ["moon2", "planet", "sun"], 0.125),
+        },
+        "controls": [{"kind": "views", "label": "View", "views": views_of}, {"kind": "playback"}],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    cases = []
+    for name, at, frame in (("moon", np.array(moon_at), "moon_c"), ("moon2", np.array(moon2_at), "moon2_c")):
+        for i in (0, 12):
+            p = np.array([np.cos(2 * np.pi * i / 32), np.sin(2 * np.pi * i / 32), 0.0])
+            layers = [
+                {"kind": "body", "body": name, "position": [0.0, 0.0, 0.0]},
+                {"kind": "body", "body": "planet", "position": V(-at)},
+                {"kind": "body", "body": "sun", "position": V(-p - at)},
+            ]
+            cases.append(
+                {
+                    "name": f"views-control, inner view {name}, frame {i}: the panel of an inner view is drawn as any declared panel",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": name}}},
+                    "frame_index": i,
+                    "tolerance": TOL,
+                    "expected": {"panels": {"p1": {"frame": frame, "layers": layers}}},
+                }
+            )
+
+    def inner(*views):
+        return {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {**views_of[1], "views": list(views)}]}]}
+
+    moon, moon2 = views_of[1]["views"]
+    rejections = [
+        {
+            "name": "views-control: an inner view has inner views",
+            "rule": "views-control",
+            "scene": inner({**moon, "views": [moon2]}),
+        },
+        {
+            "name": "views-control: a view has an empty list of inner views",
+            "rule": "views-control",
+            "scene": inner(),
+        },
+        {
+            "name": "views-control: the panel of an inner view has a 2d camera",
+            "rule": "views-control",
+            "scene": {"panels": {"moon2": {"camera": {"kind": "2d", "plane": "xy"}}}},
+        },
+        {
+            "name": "views-control: the body of an inner view does not have an image",
+            "rule": "views-control",
+            "scene": {"bodies": {"moon2": {"image": None}}},
+        },
+        {
+            "name": "views-control: the panel of an inner view is not declared",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "gone", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: the panel of an inner view is the panel of another view",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "full", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: the panel of an inner view is the panel of its view",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "planet", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: two inner views show one panel",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "moon", "body": "moon2"}),
+        },
+    ]
+    write("inner-views", doc, w, cases)
+    (OUT / "inner-views" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"inner-views: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4110,6 +4248,7 @@ def main():
     true_size()
     body_trajectory()
     views()
+    inner_views()
     light()
     date()
 

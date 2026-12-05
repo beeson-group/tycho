@@ -3370,25 +3370,50 @@ class Scene:
         self._add_show_range(ctrl, show_range)
         self._controls.append(ctrl)
 
-    def views_control(self, views: Sequence[tuple[str, Body | str]], *, label: str = "View") -> None:
+    def views_control(self, views: Sequence[tuple[Any, ...]], *, label: str = "View") -> None:
         """A views control, a row of round buttons, one per view ``(panel, body)``, each drawn as the ``image`` of its body.
 
         A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
         camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
         planet, each a panel in a frame centered on the planet with a ``speed`` of its own.
+
+        A view ``(panel, body, inner)`` has the inner views ``inner``, a list of at least one ``(panel, body)``, e.g. one per moon of
+        the planet. The buttons of the inner views of the shown view, or of the view that the shown inner view belongs to, are shown
+        in a second row. A declared panel is the panel of one view or inner view of the control only.
         """
-        if isinstance(views, (str, bytes, Mapping)) or not isinstance(views, Sequence):
+
+        def pair(v: Any, what: str) -> dict[str, Any]:
+            return {
+                "panel": _check_id(v[0], f"views-control: the panel of {what}"),
+                "body": _check_id(_id(v[1]), f"views-control: the body of {what}"),
+            }
+
+        def listed(v: Any) -> bool:
+            return not isinstance(v, (str, bytes, Mapping)) and isinstance(v, Sequence)
+
+        if not listed(views):
             raise SceneError(f"views-control: the views are {views!r}, not a list of (panel, body) pairs")
         out = []
         for v in views:
-            if isinstance(v, (str, bytes)) or not isinstance(v, Sequence) or len(v) != 2:
-                raise SceneError(f"views-control: a view is {v!r}, not a (panel, body) pair")
-            out.append(
-                {
-                    "panel": _check_id(v[0], "views-control: the panel of a view"),
-                    "body": _check_id(_id(v[1]), "views-control: the body of a view"),
-                }
-            )
+            if not listed(v) or len(v) not in (2, 3):
+                raise SceneError(f"views-control: a view is {v!r}, not a (panel, body) pair or a (panel, body, inner views) triple")
+            view = pair(v, "a view")
+            if len(v) == 3:
+                if not listed(v[2]):
+                    raise SceneError(
+                        f"views-control: the inner views of panel {view['panel']!r} are {v[2]!r}, not a list of (panel, body) pairs"
+                    )
+                if len(v[2]) == 0:
+                    raise SceneError(f"views-control: the view of panel {view['panel']!r} has 0 inner views, not one or more")
+                inner = []
+                for w in v[2]:
+                    if listed(w) and len(w) == 3:
+                        raise SceneError(f"views-control: the inner view {w!r} has inner views of its own")
+                    if not listed(w) or len(w) != 2:
+                        raise SceneError(f"views-control: an inner view is {w!r}, not a (panel, body) pair")
+                    inner.append(pair(w, "an inner view"))
+                view["views"] = inner
+            out.append(view)
         if len(out) < 2:
             raise SceneError(f"views-control: a views control has {len(out)} views, not two or more")
         self._controls.append({"kind": "views", "label": _text(label, "a views label"), "views": out})
@@ -3530,6 +3555,7 @@ class Scene:
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
+                ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
@@ -4249,7 +4275,7 @@ class Scene:
     def _check_views(self, control: Mapping[str, Any]) -> list[str]:
         out: list[str] = []
         seen: set[str] = set()
-        for v in control["views"]:
+        for v in [w for view in control["views"] for w in (view, *view.get("views", ()))]:
             panel, body = self._panels.get(v["panel"]), self._bodies.get(v["body"])
             if panel is None:
                 out.append(f"views-control: a view shows panel {v['panel']!r}, which is not declared")

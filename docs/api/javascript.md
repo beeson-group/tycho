@@ -78,6 +78,9 @@ To show another scene, call `load`.
 The viewer fills its CSS box, which must be given a size.
 
 A press of a button of a views control flies the camera to the view in 2.5 s, through the home view when neither view is the home view.
+A flight between a view and one of its inner views is direct, and a flight between two inner views of one view passes through this view.
+A flight from an inner view to another view passes through the home view.
+The buttons of the inner views fade in and out over the flight.
 The clock keeps playing or stays paused, and its speed changes gradually from the speed of one panel to the speed of the other.
 Under `prefers-reduced-motion: reduce`, neither `autoplay` nor `kiosk` starts the clock.
 Under `prefers-reduced-motion: reduce`, a press of a button of a views control shows the view at once.

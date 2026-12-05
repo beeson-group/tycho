@@ -3362,6 +3362,33 @@
         "body": {
           "description": "The button is drawn as the image of the body with this id.",
           "$ref": "#/$defs/id"
+        },
+        "views": {
+          "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/inner_view"
+          }
+        }
+      }
+    },
+    "inner_view": {
+      "description": "An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
         }
       }
     },

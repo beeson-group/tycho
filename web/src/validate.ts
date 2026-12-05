@@ -52,6 +52,8 @@ import {
   type TrajectorySet,
   type TextPart,
   type Box,
+  type View,
+  type InnerView,
 } from './scene.js';
 
 const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
@@ -170,7 +172,7 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
   if (!Array.isArray(c.views) || c.views.length < 2)
     fail('views-control', `a views control has ${JSON.stringify(c.views)} as views, not a list of two or more`);
   const seen = new Set<string>();
-  for (const v of c.views) {
+  const check = (v: View | InnerView): void => {
     const panel = typeof v?.panel === 'string' && Object.hasOwn(scene.panels, v.panel) ? scene.panels[v.panel]! : undefined;
     if (panel === undefined) fail('views-control', `a view shows panel ${JSON.stringify(v?.panel)}, which is not declared`);
     if (isParameterPanel(panel) || panel.camera?.kind !== '3d') fail('views-control', `a view shows panel ${v.panel}, which does not have a 3d camera`);
@@ -180,6 +182,17 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
     const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
     if (body === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${JSON.stringify(v.body)}, which is not declared`);
     if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${v.body}, which does not have an image`);
+  };
+  for (const v of c.views) {
+    check(v);
+    if (v.views === undefined) continue;
+    if (!Array.isArray(v.views) || v.views.length < 1)
+      fail('views-control', `the view of panel ${v.panel} has ${JSON.stringify(v.views)} as inner views, not a list of one or more`);
+    for (const inner of v.views) {
+      if (typeof inner === 'object' && inner !== null && 'views' in inner)
+        fail('views-control', `the inner view of panel ${JSON.stringify(inner.panel)} has inner views of its own`);
+      check(inner);
+    }
   }
 }
 

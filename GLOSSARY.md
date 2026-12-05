@@ -186,6 +186,10 @@ The first view of a views control, e.g. the whole solar system, from which the p
 
 The 32 characters computed from the kind and the recipe of an object, by which the object is cited, linked, and found.
 
+## Inner view
+
+A view of a views control that belongs to another view of the control, e.g. a moon of a planet. The buttons of the inner views of the shown view are shown in a second row of the control, and so are those of the view that the shown inner view belongs to.
+
 ## Input
 
 A value that the person at the page can change, such as the member shown, a numeric slider, a list of 2D coordinates, or whether a layer is visible. An input is of kind parameter, choice, toggle, number, or points_2d, and it is either shared by every panel or held per panel.
@@ -462,7 +466,7 @@ Avoid "view" for a panel or for an array of the data container.
 
 ## Views control
 
-A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel.
+A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel. A view may have inner views.
 
 ## Viewer
 

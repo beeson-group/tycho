@@ -24,13 +24,26 @@
 
 <main>
 <section class="hero" aria-labelledby="claim">
-  <tycho-viewer class="stage" scene="hero/scene.tys" data="hero/data.tyd" kiosk theme="dark" noexport aria-describedby="caption"></tycho-viewer>
+  <tycho-viewer class="stage" scene="hero/wide.tys" data="hero/data.tyd" kiosk theme="dark" noexport aria-describedby="caption"></tycho-viewer>
+  <script>
+    const showSceneOfTheWindow = () => {
+      const shown = document.querySelector('.stage');
+      const scene = `hero/${getComputedStyle(document.documentElement).getPropertyValue('--hero-scene').trim()}.tys`;
+      if (shown.getAttribute('scene') === scene) return;
+      const viewer = shown.cloneNode(false);
+      viewer.setAttribute('scene', scene);
+      shown.replaceWith(viewer);
+    };
+    showSceneOfTheWindow();
+    addEventListener('resize', showSceneOfTheWindow);
+    matchMedia('(pointer: coarse)').addEventListener('change', showSceneOfTheWindow);
+  </script>
   <div class="hero-text">
     <div class="claim">
       <h1 id="claim">Trajectories, as pages you can turn.</h1>
       <p>With TyCHO, trajectories computed by any library become animated pages. Each page is one HTML file that works offline and on a phone.</p>
     </div>
-    <p class="caption" id="caption"><span class="ramp"></span>The Earth–Moon L1 halo family in the rotating frame, with the members of JPL’s catalog colored by their Jacobi constant. Drag to turn it.</p>
+    <p class="caption" id="caption"><span class="ramp"></span>The Earth–Moon L1 halo family in the rotating frame, with the members of JPL’s catalog colored by their Jacobi constant. The bold orbit is also drawn in the inertial frame of the Earth, in which it closes after 5 revolutions, i.e. after 2 months. Drag to turn it.</p>
   </div>
 </section>
 

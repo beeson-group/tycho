@@ -3386,7 +3386,14 @@ class Scene:
         ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
         The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
         In a control with toggles, a press of a button flips its toggle, e.g. one that is the ``visible`` of the body and its trail,
-        and a double press shows its view and leaves the toggle as it was. The toggle does not need a control of its own.
+        and a double press shows its view and leaves the toggle as it was. The toggle does not need a control of its own. A press
+        does not flip a toggle that no layer of the shown panel reads, e.g. the one of the body of the shown view, and its button is
+        then marked as on.
+
+        A view of a control with toggles may also name ``off``, a list of toggles of the control, e.g. ``{"panel": "mars", "body":
+        mars, "toggle": show_mars, "off": [show_venus, show_earth]}``. When a view names ``off``, the control keeps the values of its
+        toggles per view. A view that is first shown starts with the toggles in its ``off`` false and the others at their default,
+        and a view that is shown again has the values that it was left with.
         """
 
         def listed(v: Any) -> bool:
@@ -3397,13 +3404,13 @@ class Scene:
             if isinstance(v, Mapping):
                 if inner and "views" in v:
                     raise SceneError("views-control: an inner view has the key views, which only a view has")
-                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "views"}:
-                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, and views")
-                panel, body, toggle, nested = v["panel"], v["body"], v.get("toggle"), v.get("views")
+                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", "views"}:
+                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, and views")
+                panel, body, toggle, off, nested = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views")
             elif listed(v) and len(v) == 3 and inner:
                 raise SceneError(f"views-control: the inner view {v!r} has inner views of its own")
             elif listed(v) and len(v) in ((2,) if inner else (2, 3)):
-                panel, body, toggle, nested = v[0], v[1], None, v[2] if len(v) == 3 else None
+                panel, body, toggle, off, nested = v[0], v[1], None, None, v[2] if len(v) == 3 else None
             else:
                 pairs = "a (panel, body) pair" if inner else "a (panel, body) pair or a (panel, body, inner views) triple"
                 raise SceneError(f"views-control: {what} is {v!r}, not {pairs}")
@@ -3413,6 +3420,10 @@ class Scene:
             }
             if toggle is not None:
                 out["toggle"] = _input_ref(toggle, f"views-control: the toggle of {what}")["input"]
+            if off is not None:
+                if not listed(off):
+                    raise SceneError(f"views-control: the off of {what} is {off!r}, not a list of toggles")
+                out["off"] = [_input_ref(t, f"views-control: the off of {what}")["input"] for t in off]
             if nested is not None:
                 if not listed(nested):
                     raise SceneError(
@@ -4289,7 +4300,9 @@ class Scene:
         out: list[str] = []
         seen: set[str] = set()
         toggles = "toggle" in control["views"][0]
-        for v in [w for view in control["views"] for w in (view, *view.get("views", ()))]:
+        every = [w for view in control["views"] for w in (view, *view.get("views", ()))]
+        named = {w["toggle"] for w in every if "toggle" in w}
+        for v in every:
             panel, body = self._panels.get(v["panel"]), self._bodies.get(v["body"])
             if panel is None:
                 out.append(f"views-control: a view shows panel {v['panel']!r}, which is not declared")
@@ -4302,6 +4315,15 @@ class Scene:
                 out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which is not declared")
             elif "image" not in body:
                 out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which does not have an image")
+            if "off" in v and not toggles:
+                out.append(f"views-control: the view of panel {v['panel']!r} names off in a control without toggles")
+            elif "off" in v:
+                of = f"views-control: the off of the view of panel {v['panel']!r} names"
+                for i, t in enumerate(v["off"]):
+                    if t not in named:
+                        out.append(f"{of} {t!r}, which no view of the control names as its toggle")
+                    elif t in v["off"][:i]:
+                        out.append(f"{of} toggle {t!r} twice")
             if ("toggle" in v) != toggles:
                 unlike = "does not name" if toggles else "names"
                 out.append(f"views-control: the view of panel {v['panel']!r} {unlike} a toggle, unlike the first view")

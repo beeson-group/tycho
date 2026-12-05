@@ -4238,7 +4238,7 @@ def inner_views():
     print(f"inner-views: {len(rejections)} rejections")
 
 
-def view_toggles():
+def _view_toggles_doc():
     doc, w, _ = _inner_views_doc()
     bodies = ("sun", "planet", "moon", "moon2")
     doc["requires"] = ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
@@ -4259,6 +4259,15 @@ def view_toggles():
         },
     ]
     doc["controls"] = [{"kind": "views", "label": "View", "views": views_of}, {"kind": "playback"}]
+    return doc, w, views_of
+
+
+def _views_control(*views):
+    return {"controls": [{"kind": "views", "label": "View", "views": list(views)}]}
+
+
+def view_toggles():
+    doc, w, views_of = _view_toggles_doc()
     cases = []
     for panel, hidden, shown in (
         ("full", "planet", [("sun", [0.0, 0.0, 0.0])]),
@@ -4282,9 +4291,7 @@ def view_toggles():
             }
         )
 
-    def control(*views):
-        return {"controls": [{"kind": "views", "label": "View", "views": list(views)}]}
-
+    control = _views_control
     full, planet = views_of
     rejections = [
         {
@@ -4321,6 +4328,63 @@ def view_toggles():
     print(f"view-toggles: {len(rejections)} rejections")
 
 
+def view_values():
+    doc, w, views_of = _view_toggles_doc()
+    doc["inputs"]["show_grid"] = {"kind": "toggle", "default": True, "scope": "shared"}
+    full, planet = views_of
+    moon, moon2 = planet["views"]
+    planet["off"] = ["show_sun", "show_moon2"]
+    moon["off"] = ["show_sun"]
+    cases = [
+        {
+            "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not drawn",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_sun": False, "show_moon2": False}, "panels": {"p1": {"panel": "planet"}}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "planet_c",
+                        "layers": [
+                            {"kind": "body", "body": "planet", "position": [0.0, 0.0, 0.0]},
+                            {"kind": "body", "body": "moon", "position": [0.1, 0.0, 0.0]},
+                        ],
+                    }
+                }
+            },
+        }
+    ]
+    rejections = [
+        {
+            "name": "views-control: the off of a view names a toggle that no view of the control names",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "off": ["show_grid"]}),
+        },
+        {
+            "name": "views-control: the off of an inner view names a toggle twice",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "views": [{**moon, "off": ["show_sun", "show_sun"]}, moon2]}),
+        },
+        {
+            "name": "views-control: a view of a control without toggles names off",
+            "rule": "views-control",
+            "scene": _views_control(
+                {"panel": "full", "body": "sun"},
+                {
+                    "panel": "planet",
+                    "body": "planet",
+                    "off": ["show_sun"],
+                    "views": [{"panel": "moon", "body": "moon"}, {"panel": "moon2", "body": "moon2"}],
+                },
+            ),
+        },
+    ]
+    write("view-values", doc, w, cases)
+    (OUT / "view-values" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-values: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4343,6 +4407,7 @@ def main():
     views()
     inner_views()
     view_toggles()
+    view_values()
     light()
     date()
 

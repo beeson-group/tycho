@@ -3367,6 +3367,14 @@
           "description": "A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
           "$ref": "#/$defs/id"
         },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
         "views": {
           "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
           "type": "array",
@@ -3397,6 +3405,14 @@
         "toggle": {
           "description": "A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
           "$ref": "#/$defs/id"
+        },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
         }
       }
     },

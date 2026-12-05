@@ -322,7 +322,16 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   When the `panel` of an inner view is the declared panel of the first shown panel, its button is marked as pressed and the button of its view is marked as the view that it belongs to.
   A view or an inner view may name a `toggle`, the id of a declared toggle input with the scope `shared`, and either every view and inner view of the control names a toggle or none does.
   In a control with toggles, a press of a button flips its toggle, and two presses in quick succession show its view and leave its toggle as it was before the first press.
-  In a control with toggles, the button of a view is marked by the value of its toggle, and the button of the view whose `panel` is the declared panel of the first shown panel is marked as the shown view.
+  In a control with toggles, a toggle is read in a declared panel when a layer or an item of the panel names it as `{"input": id}`.
+  In a control with toggles, the button of a view whose toggle is read in the declared panel of the first shown panel is marked by the value of its toggle, and every other button is marked as on.
+  In a control with toggles, a press of a button whose toggle is not read in the declared panel of the first shown panel does not flip its toggle, and two presses in quick succession still show its view.
+  In a control with toggles, the button of the view whose `panel` is the declared panel of the first shown panel is marked as the shown view.
+  In a control with toggles, a view or an inner view may name `off`, a list of distinct ids of toggles that views or inner views of the control name.
+  When a view or an inner view of the control names `off`, the control keeps the values of its toggles per view, and its toggles hold the values of the shown view.
+  The values of the view that is shown when the page opens are those of the state of the page.
+  When the control shows a view for the first time, each toggle of the control is false when the `off` of the view names it, and it holds its `default` otherwise.
+  When the control shows a view again, each toggle of the control holds the value that it held when the view was last left.
+  The values are switched when the declared panel of the first shown panel is set, i.e. at the start of a flight to the view, and over the flight the view that is left is drawn with its own values.
 
 ## The timeline
 

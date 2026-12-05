@@ -2627,6 +2627,10 @@ export interface View {
    */
   toggle?: Id;
   /**
+   * The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)
+   */
+  off?: Id[];
+  /**
    * The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)
    *
    * @minItems 1
@@ -2652,6 +2656,10 @@ export interface InnerView {
    * A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
    */
   toggle?: Id;
+  /**
+   * The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)
+   */
+  off?: Id[];
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.

@@ -151,7 +151,9 @@ def test_an_inner_view_does_not_have_inner_views_and_a_list_of_inner_views_is_no
         views_scene(views=[("full", "sun"), ("planet", "planet", [], "x")])
 
 
-def view_toggles_scene(*, sun_toggle: Any = None, moon2_toggle: Any = "show", planet_toggle: bool = True, per_panel: bool = False):
+def view_toggles_scene(
+    *, sun_toggle: Any = None, moon2_toggle: Any = "show", planet_toggle: bool = True, per_panel: bool = False, off: dict | None = None
+):
     scene = ty.Scene()
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
@@ -168,6 +170,8 @@ def view_toggles_scene(*, sun_toggle: Any = None, moon2_toggle: Any = "show", pl
         b: scene.toggle(f"show_{b}", default=True, scope="per_panel" if per_panel and b == "sun" else "shared")
         for b in ("sun", "planet", "moon", "moon2")
     }
+    if off is not None:
+        scene.toggle("show_grid", default=True)
     scene.clock("epoch", channels=["t"], frame_count=32, range=[0.0, 1.0])
     ref = ty.reference(planets, 0)
     bodies = {"sun": sun, "planet": planet, "moon": moon, "moon2": moon2}
@@ -185,6 +189,9 @@ def view_toggles_scene(*, sun_toggle: Any = None, moon2_toggle: Any = "show", pl
     planet_view = {"panel": "planet", "body": planet, "views": inner}
     if planet_toggle:
         planet_view["toggle"] = show["planet"]
+    for v in [planet_view, *inner]:
+        if off is not None and v["panel"] in off:
+            v["off"] = [show.get(b, b) for b in off[v["panel"]]]
     scene.views_control([{"panel": "full", "body": sun, "toggle": sun_toggle if sun_toggle is not None else show["sun"]}, planet_view])
     scene.playback()
     scene.show("p1", panel="full")
@@ -222,10 +229,44 @@ def test_a_toggle_of_a_view_is_a_toggle_input_and_a_view_has_the_keys_of_a_view(
     ):
         scene.to_document()
     with pytest.raises(
-        ty.SceneError, match=re.escape("views-control: a view has the keys ['panel', 'speed'], not panel, body, toggle, and views")
+        ty.SceneError, match=re.escape("views-control: a view has the keys ['panel', 'speed'], not panel, body, toggle, off, and views")
     ):
         views_scene(views=[("full", "sun"), {"panel": "planet", "speed": 2}])
     with pytest.raises(ty.SceneError, match=re.escape("views-control: an inner view has the key views, which only a view has")):
         views_scene(
             views=[("full", "sun"), {"panel": "planet", "body": "planet", "views": [{"panel": "full", "body": "sun", "views": []}]}]
         )
+
+
+VIEW_VALUES = {"planet": ["sun", "moon2"], "moon": ["sun"]}
+
+
+def test_the_api_writes_the_corpus_scene_with_view_values():
+    doc = view_toggles_scene(off=VIEW_VALUES).to_document()
+    assert doc["requires"] == ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
+    assert doc["controls"][0]["views"][1]["off"] == ["show_sun", "show_moon2"]
+    assert doc["controls"][0]["views"][1]["views"][0]["off"] == ["show_sun"]
+    assert_writes_the_corpus_scene(view_toggles_scene(off=VIEW_VALUES), "view-values")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "rule"),
+    [
+        (
+            {"off": {"planet": ["show_grid"]}},
+            "views-control: the off of the view of panel 'planet' names 'show_grid', which no view of the control names as its toggle",
+        ),
+        ({"off": {"moon": ["sun", "sun"]}}, "views-control: the off of the view of panel 'moon' names toggle 'show_sun' twice"),
+    ],
+)
+def test_the_rules_of_the_view_values_rejections_are_checked_when_a_scene_is_written(kwargs, rule):
+    with pytest.raises(ty.SceneError, match=re.escape(rule)):
+        view_toggles_scene(**kwargs).to_document()
+
+
+def test_the_off_of_a_view_is_a_list_of_toggles_of_a_control_with_toggles():
+    scene = views_scene(views=[("full", "sun"), {"panel": "planet", "body": "planet", "off": ["show_sun"]}])
+    with pytest.raises(ty.SceneError, match=re.escape("views-control: the view of panel 'planet' names off in a control without toggles")):
+        scene.to_document()
+    with pytest.raises(ty.SceneError, match=re.escape("views-control: the off of a view is 'show_sun', not a list of toggles")):
+        views_scene(views=[("full", "sun"), {"panel": "planet", "body": "planet", "off": "show_sun"}])

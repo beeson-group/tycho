@@ -202,6 +202,19 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
       check(inner);
     }
   }
+  const named = new Set(c.views.flatMap((v) => [v, ...(v.views ?? [])]).flatMap((v) => (v.toggle === undefined ? [] : [v.toggle])));
+  for (const v of c.views.flatMap((v) => [v, ...(v.views ?? [])])) {
+    if (v.off === undefined) continue;
+    if (!toggles) fail('views-control', `the view of panel ${v.panel} names off in a control without toggles`);
+    if (!Array.isArray(v.off)) fail('views-control', `the view of panel ${v.panel} has ${JSON.stringify(v.off)} as off, not a list of toggles`);
+    const once = new Set<string>();
+    for (const id of v.off) {
+      if (!named.has(id))
+        fail('views-control', `the off of the view of panel ${v.panel} names ${JSON.stringify(id)}, which no view of the control names as its toggle`);
+      if (once.has(id)) fail('views-control', `the off of the view of panel ${v.panel} names toggle ${id} twice`);
+      once.add(id);
+    }
+  }
 }
 
 function checkBodyRadius(id: string, b: Body): void {

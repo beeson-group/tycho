@@ -37,6 +37,7 @@ const halo = {
   kind: 'periodic-orbit',
   recipe: { model: 'cr3bp/1', mass_ratio: 0.01215058560962404, state: [-0.4145618480314011, 0, 0.9075312043329507, 0, 1.4076145460136695, 0], period: 3.123314392276159 },
 };
+const saved = window.ClipboardItem;
 async function measure(blob) {
   const image = await createImageBitmap(blob);
   const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
@@ -93,6 +94,81 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     expect(screen.bright, 'the white circle is drawn').toBeGreaterThan(0.002);
     const kiosk = await chrome.evaluate<{ width: number; height: number }>(`viewer.exportImage({ kiosk: true, pixelRatio: 1 }).then(measure)`);
     expect(kiosk).toMatchObject({ width: 640, height: 480 });
+  });
+
+  it('cuts the margins in which only the background is drawn with trim, and keeps what is drawn', async () => {
+    const full = await chrome.evaluate<{ width: number; height: number; bright: number }>(`viewer.exportImage({ kiosk: true, pixelRatio: 1 }).then(measure)`);
+    const cut = await chrome.evaluate<{ width: number; height: number; bright: number }>(
+      `viewer.exportImage({ kiosk: true, pixelRatio: 1, trim: true }).then(measure)`,
+    );
+    expect(cut.width).toBeLessThan(full.width);
+    expect(cut.height).toBeLessThan(full.height);
+    expect(cut.bright * cut.width * cut.height).toBeCloseTo(full.bright * full.width * full.height, -1);
+  });
+
+  const clipboard = (write: string, item = 'window.ClipboardItem') => `(() => {
+    window.written = [];
+    window.ClipboardItem = ${item};
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: ${write} } });
+  })()`;
+
+  it('writes the PNG to the clipboard as the promise of a ClipboardItem, made before the call returns', async () => {
+    await chrome.evaluate(clipboard(`(items) => { written.push(items); return Promise.resolve(); }`, 'saved'));
+    const got = await chrome.evaluate<{
+      sync: number;
+      types: string[];
+      png: { type: string; width: number };
+      full: { width: number };
+      resolved: string;
+    }>(`(async () => {
+      const copied = viewer.copyImage({ kiosk: true, pixelRatio: 1, trim: true });
+      const sync = written.length;
+      const blob = await copied;
+      const item = written[0][0];
+      return {
+        sync,
+        types: item.types,
+        png: await measure(await item.getType('image/png')),
+        full: await viewer.exportImage({ kiosk: true, pixelRatio: 1 }).then(measure),
+        resolved: blob.type,
+      };
+    })()`);
+    expect(got.sync).toBe(1);
+    expect(got.types).toEqual(['image/png']);
+    expect(got.png.type).toBe('image/png');
+    expect(got.png.width).toBeLessThan(got.full.width);
+    expect(got.resolved).toBe('image/png');
+  });
+
+  it('rejects with a TychoError when the browser cannot write an image to the clipboard, or refuses to', async () => {
+    const reason = `viewer.copyImage().then(() => 'copied', (e) => e.name + ': ' + e.message)`;
+    await chrome.evaluate(clipboard(`() => Promise.resolve()`, 'undefined'));
+    expect(await chrome.evaluate<string>(reason)).toMatch(/^TychoError: \[clipboard\] this browser cannot write an image to the clipboard/);
+    await chrome.evaluate(clipboard(`() => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`, 'saved'));
+    expect(await chrome.evaluate<string>(reason)).toMatch(
+      /^TychoError: \[clipboard\] the browser refused to write the image to the clipboard: Write permission denied/,
+    );
+  });
+
+  it('copies the trimmed image from the Copy image button of the export capsule, and tells the person how the copy went', async () => {
+    const button = `viewer.shadowRoot.querySelector('.cap.export [aria-label="Copy image"]')`;
+    const note = `viewer.shadowRoot.querySelector('.copynote')`;
+    const press = `(async () => {
+      ${button}.click();
+      for (let t = 0; t < 100 && ${note}.hidden; t++) await new Promise((r) => setTimeout(r, 50));
+      return { text: ${note}.textContent, role: ${note}.getAttribute('role'), live: written.length };
+    })()`;
+    expect(await chrome.evaluate<{ title: string; svg: boolean }>(`({ title: ${button}.title, svg: !!${button}.querySelector('svg.i-image') })`)).toEqual({
+      title: 'Copy image',
+      svg: true,
+    });
+    await chrome.evaluate(clipboard(`(items) => { written.push(items); return Promise.resolve(); }`, 'saved'));
+    expect(await chrome.evaluate(press)).toMatchObject({ text: expect.stringMatching(/^copied the image, \d+×\d+$/), role: 'status', live: 1 });
+    await chrome.evaluate(`${note}.hidden = true`);
+    await chrome.evaluate(clipboard(`() => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`, 'saved'));
+    expect((await chrome.evaluate<{ text: string }>(press)).text).toBe(
+      'copy failed: the browser refused to write the image to the clipboard: Write permission denied.',
+    );
   });
 
   it('gives the PNG of the viewer with the files of a contribution', async () => {

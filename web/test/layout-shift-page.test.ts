@@ -129,6 +129,10 @@ const has = (sel: string) => `!!${q(sel)}`;
 const visible = (sel: string) => `(() => { const e = ${q(sel)}; return !!e && e.getClientRects().length > 0; })()`;
 const expandPad = `if (${q('.picker.collapsed')}) ${q('.picker-toggle')}.click();`;
 const openExport = `if (${q('.exportbar')}.hidden) ${q('.disclose')}.click();`;
+const clipboard = (answer: string) =>
+  `Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: () => ${answer} } }); window.ClipboardItem ??= class { constructor(o) { this.o = o; } };`;
+const until = (cond: string) => `for (let t = 0; t < 200 && !(${cond}); t++) await new Promise((r) => setTimeout(r, 50));`;
+const copy = `${q('.cap.export [aria-label="Copy image"]')}.click(); ${until(`!${q('.copynote')}.hidden`)}`;
 const memory = `Object.fromEntries(v.geometry.data.names().map((n) => { const a = v.geometry.data.array(n); return [n, { data: a.data.slice(), shape: a.shape }]; }))`;
 
 async function dragColorbar(chrome: Chrome): Promise<void> {
@@ -278,6 +282,24 @@ const CHANGES: Change[] = [
     when: visible('.disclose:not(:disabled)'),
     setup: `${frame(5)} ${openExport} ${q('.exportbar .btn.primary')}.click(); ${wait(500)}`,
     act: `${q('.exportbar .btn:not(.primary)')}.click(); ${wait(300)}`,
+  },
+  {
+    name: 'copy the image with its button',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')}`,
+    act: copy,
+  },
+  {
+    name: 'copy the image with its button, which the browser refuses',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard(`Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`)}`,
+    act: copy,
+  },
+  {
+    name: 'let the message of a copy disappear',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')} ${copy}`,
+    act: until(`${q('.copynote')}.hidden`),
   },
 ];
 

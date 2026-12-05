@@ -263,6 +263,22 @@ def test_the_globe_of_a_moon_takes_a_third_of_the_height_of_a_panel_of_the_wides
     assert _seconds(build.planet_day(moon), panel["speed"]) == pytest.approx(12.0)
 
 
+def _moon_view_points(doc, moon) -> list[dict[str, Any]]:
+    layers = doc["panels"][moon.name]["layers"]
+    return [doc["bodies"][layer["body"]] | {"layer": layer} for layer in layers if layer["kind"] == "body" and "-l" in layer["body"]]
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_with_their_labels_and_no_others(solar, moon):
+    doc = solar[0].to_document()
+    points = _moon_view_points(doc, moon)
+    assert [p["frame"] for p in points] == [f"{moon.name}-l{k}" for k in range(1, 6)]
+    assert [p["label"] for p in points] == list(build.L_POINTS)
+    assert all(p["trajectory"] == {"set": moon.name, "member": 0} for p in points)
+    assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
+
+
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
 def test_the_z_axis_of_a_moon_view_is_the_normal_of_the_orbit_of_the_moon_about_its_planet_at_j2000(solar, moon):
@@ -572,6 +588,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
                 "labels": _panel_labels(doc, moon.name),
                 "seconds": [0.0, build.planet_day(moon) / 2 / (stop - start) * seconds],
                 "outside": [] if planet.rings else [planet.label],
+                "unchecked": list(build.L_POINTS),
             }
         )
     scene.write_html(tmp_path / "page.html")
@@ -595,6 +612,7 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
     result = _label_boxes(solar, tmp_path, PANEL_SIZES, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
     assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5) at ", o)] == []
+    assert [o for o in result["overlaps"] if o.split(" ")[1] in {m.name for m in build.MOONS}] == []
     if result["overlaps"]:
         pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
 

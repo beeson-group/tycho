@@ -593,6 +593,15 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
         ty.body("sun", size=SUN_SIZE, true_size=True),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
     ]
+    for name in L_POINTS:
+        point = scene.body(
+            f"{moon.name}-view-{name.lower()}",
+            trajectory=(moon.name, 0),
+            frame=f"{moon.name}-{name.lower()}",
+            label=name,
+            color=L_POINT_COLOR,
+        )
+        layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8))
     width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT
     camera = {
         "kind": "3d",

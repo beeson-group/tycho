@@ -78,6 +78,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   let chrome: Chrome;
   let server: Server;
   let origin: string;
+  let delay = 0;
+  let answered = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
@@ -95,6 +97,17 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   const places = () => chrome.evaluate<string[]>(PLACES);
   const linkOf = (expression: string) => chrome.evaluate<string>(`(async () => tycho.encodeLink([${expression}]))()`);
   const member = `await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' })`;
+  const SYSTEM = `{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }`;
+  const drop = (content: string, late: number) =>
+    chrome.evaluate(`(async () => {
+      const content = ${content};
+      const file = new File([content], 'dropped.tyo');
+      file.arrayBuffer = () => new Promise((resolve) => setTimeout(resolve, ${late})).then(() => content.arrayBuffer());
+      const drop = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, 'dataTransfer', { value: { files: [file] } });
+      document.dispatchEvent(drop);
+      globalThis.objectPage.drawn = false;
+    })()`);
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -105,7 +118,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       let file = join(base, inner.startsWith('catalog/') ? inner.slice('catalog/'.length) : inner);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(base) || !existsSync(file)) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      const answer = () => {
+        answered = Date.now();
+        res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      };
+      if (!inner.startsWith('catalog/') || delay === 0) return void answer();
+      answered = Date.now();
+      setTimeout(answer, delay);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -226,6 +245,65 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const next = await go(`#${ADDRESS}`);
       expect(next.identifier).toBe(ORBIT);
       expect(next.status).toBe('');
+    },
+    60_000,
+  );
+
+  it.each([
+    ['an address of the catalog', `#${ADDRESS}`],
+    ['an address that is not in the catalog', '#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'],
+  ])(
+    'shows the object of the fragment when the catalog answers %s late, after a newer link was opened',
+    async (_, older) => {
+      await open('');
+      const system = await linkOf(SYSTEM);
+      delay = 1000;
+      try {
+        await chrome.evaluate(`(location.hash = ${JSON.stringify(older)}, 0)`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await go(system);
+        while (Date.now() - answered < 2000) await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally {
+        delay = 0;
+      }
+      const at = await chrome.evaluate<Shown>(SETTLED);
+      expect(await chrome.evaluate<string>('location.hash')).toBe(system);
+      expect(at.kind).toBe('system');
+      expect(at.viewer).toBe(true);
+      expect(at.status).toBe('');
+      expect(at.errors).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('draws an orbit of a dropped file, and writes its link into the address', async () => {
+    await open('');
+    await drop(`tycho.write([${member}])`, 0);
+    await chrome.evaluate(`new Promise((r) => { const t = setInterval(() => globalThis.objectPage.shown.length > 0 && (clearInterval(t), r()), 50); })`);
+    const at = await chrome.evaluate<Shown>(SETTLED);
+    expect(at.identifier).toBe(ORBIT);
+    expect(at.viewer).toBe(true);
+    expect(await chrome.evaluate<string>('location.hash')).toBe(await linkOf(member));
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ['a file of an orbit', `tycho.write([${member}])`],
+    ['a file without objects', `new Blob(['{'])`],
+  ])(
+    'shows the object of the fragment when %s is read late, after a newer link was opened',
+    async (_, content) => {
+      await open('');
+      const system = await linkOf(SYSTEM);
+      await drop(content, 1500);
+      await go(system);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const at = await chrome.evaluate<Shown>(SETTLED);
+      expect(await chrome.evaluate<string>('location.hash')).toBe(system);
+      expect(at.kind).toBe('system');
+      expect(at.viewer).toBe(true);
+      expect(at.status).toBe('');
+      expect(at.errors).toEqual([]);
     },
     60_000,
   );

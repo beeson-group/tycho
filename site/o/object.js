@@ -543,8 +543,7 @@ async function membersOf(shown) {
   }
 }
 
-async function show(found, what) {
-  const load = ++page.loads;
+async function show(found, what, load = ++page.loads) {
   if (found.length === 0) {
     clear();
     say(`No object is in ${what}.`);
@@ -589,28 +588,32 @@ async function show(found, what) {
 
 async function openFragment() {
   const fragment = location.hash.slice(1);
+  const load = ++page.loads;
   say("");
   if (fragment === "") {
-    page.loads++;
     clear();
     return;
   }
   try {
     if (fragment.startsWith("tyo=")) {
       const objects = await tycho.decodeLink(location.hash);
+      if (load !== page.loads) return;
       await show(
         objects.map((object) => ({ object })),
         "the link",
+        load,
       );
     } else {
       const address = decodeURIComponent(fragment);
       const found = await tycho.lookup(address, { catalog: CATALOG });
       const shown = { ...found };
-      if (found.object.kind === "family")
+      if (found.object.kind === "family" && load === page.loads)
         shown.members = await membersOf(found);
-      await show([shown], "the catalog");
+      if (load !== page.loads) return;
+      await show([shown], "the catalog", load);
     }
   } catch (error) {
+    if (load !== page.loads) return;
     page.loads++;
     clear();
     say(
@@ -623,16 +626,20 @@ async function openFragment() {
 }
 
 async function openFile(file) {
+  const load = ++page.loads;
   say("");
   try {
     const objects = await tycho.read(file);
     const link = await tycho.encodeLink(objects);
+    if (load !== page.loads) return;
     history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
     await show(
       objects.map((object) => ({ object })),
       `the file ${file.name}`,
+      load,
     );
   } catch (error) {
+    if (load !== page.loads) return;
     page.loads++;
     clear();
     say(

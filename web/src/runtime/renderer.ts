@@ -150,6 +150,7 @@ uniform float uOpacity;
 uniform float uFraction;
 uniform float uTaperOpacity;
 uniform float uFade;
+uniform vec3 uAnchor;
 ivec2 texelOf(float tr) {
   int t = int(tr + 0.5);
   return ivec2(t % uRangesWidth, t / uRangesWidth);
@@ -230,7 +231,7 @@ void main() {
   vDist = dist - restartAt(float(gl_VertexID / 2));
 #endif
   vColor = vec4(rgb, uFade * alphaOf(trajectory) * mix(uTaperOpacity, 1.0, s));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position - uAnchor, 1.0);
 }
 `;
 
@@ -278,7 +279,7 @@ void main() {
   vDist = (atEnd ? distEnd : distStart) - restartAt(float(gl_InstanceID));
 #endif
   vColor = vec4(rgb, uFade * alphaOf(trajectory) * mix(uTaperOpacity, 1.0, s));
-  gl_Position = corner(instanceStart, instanceEnd, uWidth * mix(uTaperWidth, 1.0, s));
+  gl_Position = corner(instanceStart - uAnchor, instanceEnd - uAnchor, uWidth * mix(uTaperWidth, 1.0, s));
 }
 `;
 
@@ -1354,6 +1355,9 @@ export class TrajectoryDraw implements Draw {
   private readonly uniforms: Record<string, THREE.IUniform>;
   private readonly baseHolder = new THREE.Object3D();
   private readonly hiHolder = new THREE.Object3D();
+  private readonly anchor = new THREE.Vector3();
+  private readonly unanchored = new Float64Array(3);
+  private readonly inverse = new THREE.Matrix4();
   private readonly passes = new Map<string, Pass>();
   private readonly pieces: Pieces;
   private heads: MarkerSprites | null = null;
@@ -1432,6 +1436,7 @@ export class TrajectoryDraw implements Draw {
       uTaperWidth: { value: this.taperWidth },
       uTaperOpacity: { value: this.fraction > 0 ? this.taperOpacity : 1 },
       uFade: { value: 1 },
+      uAnchor: { value: this.anchor },
       ...(dash ?? {}),
       ...(this.dashFrom === null ? {} : { uDashFrom: { value: this.dashFrom.texture }, uDashWidth: { value: this.dashFrom.width } }),
     };
@@ -1622,6 +1627,20 @@ export class TrajectoryDraw implements Draw {
     if (reference === null) return;
     referenceMatrix(env, this.set.def.frame, reference, this.group.matrix, this.geometry.readings(reference.set.id, env.channel).clocks[reference.trajectory]);
     this.group.matrixWorldNeedsUpdate = true;
+    const origin = this.inverse.copy(this.group.matrix).invert().elements;
+    const [x, y, z] = [origin[12]!, origin[13]!, origin[14]!].map(Math.fround);
+    if (x === this.anchor.x && y === this.anchor.y && z === this.anchor.z) return;
+    this.anchor.set(x!, y!, z!);
+    for (const o of [this.baseHolder, this.hiHolder, this.pieces.mesh, this.heads?.points, this.glow?.points]) o?.position.copy(this.anchor);
+    this.filled = false;
+  }
+
+  private anchoredVertex(t: number, v: Vertex, out: Float32Array, o: number): void {
+    const p = this.unanchored;
+    this.geo.vertex(t, v, p);
+    out[o] = p[0]! - this.anchor.x;
+    out[o + 1] = p[1]! - this.anchor.y;
+    out[o + 2] = p[2]! - this.anchor.z;
   }
 
   private fade(s: number): number {
@@ -1689,7 +1708,7 @@ export class TrajectoryDraw implements Draw {
         for (const piece of rev.pieces) {
           const o = PIECE_FLOATS * this.pieces.n++;
           piece.forEach((v, e) => {
-            this.geo.vertex(t, v, P, o + 3 * e);
+            this.anchoredVertex(t, v, P, o + 3 * e);
             this.colorAt(t, v, P, o + 6 + 4 * e);
             const sv = tapered ? clamp01(1 - (rev.loop! - vertexReading(tc!, v)) / this.fraction) : 1;
             P[o + 9 + 4 * e] = alpha * (tapered ? this.taperOpacity + (1 - this.taperOpacity) * sv : 1);
@@ -1699,14 +1718,14 @@ export class TrajectoryDraw implements Draw {
         }
       }
       if (hp !== undefined && hc !== undefined && rev.head !== null && heads < hp.count) {
-        this.geo.vertex(t, rev.head, hp.array as Float32Array, 3 * heads);
+        this.anchoredVertex(t, rev.head, hp.array as Float32Array, 3 * heads);
         if (this.headColor !== null) (hc.array as Float32Array).set(this.headColor, 3 * heads);
         else this.colorAt(t, rev.head, hc.array as Float32Array, 3 * heads);
         heads++;
         if (gp !== undefined && glowValues !== null) {
           const v = rev.head;
           const k = 'sample' in v ? v.sample : v.w >= 1 ? v.k + 1 : v.k;
-          if (glowValues[this.set.start(t) + k]! > 0) this.geo.vertex(t, v, gp.array as Float32Array, 3 * glows++);
+          if (glowValues[this.set.start(t) + k]! > 0) this.anchoredVertex(t, v, gp.array as Float32Array, 3 * glows++);
         }
       }
       if (this.fill !== null && !rev.hidden) this.fillTrajectory(t, tc, rev.loop, fillVerts);
@@ -3678,8 +3697,8 @@ export class PanelAreaRenderer implements ContextHolder {
         const d = p.draws.get(lp.index);
         if (d instanceof TrajectoryDraw && lp.kind === 'trajectories') {
           d.planeAxes = axes;
-          if (d.update(lp, scene, q) && d.isStatic) p.underlayDirty = true;
           if (d.referenceContext) d.place(env, plan.reference);
+          if (d.update(lp, scene, q) && d.isStatic) p.underlayDirty = true;
         } else if (d instanceof ArrowDraw && lp.kind === 'arrow') d.update(layerEnv(env, lp.layer), lp as ArrowPlan & { set: SetData });
         else if (d instanceof InsetBoxDraw && lp.kind === 'inset_box') d.update(env, plan.reference);
         else if (d instanceof BodyDraw && lp.kind === 'body') d.update(env, lp.layer, plan.reference);

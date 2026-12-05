@@ -2959,6 +2959,10 @@ export function blendPoses(a: FlightPose, b: FlightPose, s: number, out: FlightP
   return out;
 }
 
+export function posesFly(a: FlightPose, b: FlightPose): boolean {
+  return a.half > 0 && b.half > 0 && Number.isFinite(a.half) && Number.isFinite(b.half);
+}
+
 export function placeFlightCamera(camera: AnyCamera, pose: FlightPose, target: THREE.Vector3, aspect: number, map: FrameMap | null, reach: number): void {
   const scale = 1 / (map?.scale ?? 1);
   const half = pose.half * scale;
@@ -3525,6 +3529,10 @@ export class PanelAreaRenderer implements ContextHolder {
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     f.startPose ??= flightPose(a.camera, f.ta, aspect, null, emptyPose());
     flightPose(p.camera, f.tb, aspect, f.map, f.endPose);
+    if (!posesFly(f.startPose, f.endPose)) {
+      this.endFlight(p);
+      return;
+    }
     f.s = smoothstep(t);
     blendPoses(f.startPose, f.endPose, f.s, f.pose);
     placeFlightCamera(a.flightCamera!, f.pose, f.ta, aspect, null, flightReach(a, f.ta));

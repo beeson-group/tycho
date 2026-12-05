@@ -159,4 +159,5 @@ jobs:
         run: npm run vendor && npm run build
       - run: npm --prefix app ci
       - run: npm --prefix app run build
+      - run: npm --prefix app run typecheck
       - run: npm test -- app/test/*.test.mjs

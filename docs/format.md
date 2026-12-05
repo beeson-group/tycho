@@ -111,7 +111,8 @@ In the context "set `halo`, trajectory 3, sample 42", `{"attr": "mu"}` is the `m
 
 - `context-number`. A scalar in a form that is not allowed in its key is rejected, e.g. the channel `@index` in a transform.
 - `sample-context`. A drawn sample is transformed in its own context, unless its layer has `read_from: reference` (rule `read-from`).
-  A body does not have samples, hence it is transformed in the context of the sample of the reference trajectory of its panel at which it is drawn.
+  A body without a trajectory does not have samples, hence it is transformed in the context of the reference trajectory of its panel, at the point at which it is drawn (rule `body-layer`).
+  A body with a trajectory is transformed in its own context (rule `body-context`).
   The orbit of a body fixed in the rotating frame is thus drawn in an inertial frame.
 
 ## Frames
@@ -157,11 +158,16 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   A moon that is stored in a frame turning at its mean rate thus stays on its orbit between two samples, where the chord of rule `segment` would cut inside it.
   A body may be declared in another frame than the one of its set, e.g. a libration point is the position of a moon in a frame that is scaled or rotated about the planet.
   The `before` and the `after` of the body, each `clamp` by default, apply as in rule `before-after`, and a hidden body is not drawn.
+  A `before` or an `after` on a body without a trajectory is rejected.
   A body with a trajectory is allowed only on an `epoch` clock whose first channel is not `@index`, and every clock channel but `@index` is stored in its set.
 - `body-context`. A body with a trajectory is transformed in its own context, i.e. its set, its trajectory, and the weight `w` between two of its samples.
   At an edge whose origin is a body with a trajectory, the position of this body is taken in its own context at the value of the first clock channel in the current context.
   The other scalars of the edge, and the edges after it, are taken in the current context.
   A sample of a trajectory about the Moon is thus placed about the Moon at the time of the sample.
+  In the context of the reference trajectory at the fraction along, the origin is the position of the body at the shared value `v` of the clock channel instead, also when the fraction along is clamped to `[0, 1]`.
+  This context places a body without a trajectory, a layer with `read_from: reference`, a label at a point, and an inset box.
+  At a vertex of a trail of a body without a trajectory between samples `j` and `j + 1` of the reference trajectory, at the weight `w` of rule `segment`, the origin is the position of the body at `(1 - w) * c_j + w * c_(j+1)`, where `c` is the clock channel.
+  A Sun fixed in the root frame is thus drawn about a planet at its place at the clock value, whatever the time grid of the reference trajectory.
   A body whose `before` or `after` is `hidden` is not allowed as an origin.
 
 ## Inputs and references
@@ -221,7 +227,7 @@ In `epoch` mode, the trajectories are synchronized by the value of the clock cha
 
 The panels that a page may show are declared in `panels`, and one declared panel may be shown several times.
 The `reference` of a declared panel is a set query and a member reference of one trajectory, the reference trajectory of the panel.
-The bodies, the readouts, and the layers with `read_from: reference` of the panel are drawn in the context of the reference trajectory.
+The bodies without a trajectory, the readouts, and the layers with `read_from: reference` of the panel are drawn in the context of the reference trajectory.
 The `reveal` of a `trajectories` layer is `none`, `grow`, or `trail`.
 With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its first sample to the fraction along, and with `trail`, from the total fraction along `U - n * fraction` to the fraction along, where `fraction` is `trail.fraction`.
 
@@ -230,10 +236,11 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   The choice is kept as the `camera` of the shown panel in the state.
   A chosen camera other than the declared one does not have keyframes.
   The switch is left out of a declared panel with `"camera_switch": false`, e.g. for data of two dimensions, and a `camera_switch` that is not a boolean is rejected.
-- `body-layer`. In a `body` layer, the body is drawn at the fraction along the reference trajectory, clamped to `[0, 1]`.
+- `body-layer`. In a `body` layer, a body without a trajectory is drawn at the fraction along the reference trajectory, clamped to `[0, 1]`.
   Its `trail` is the path of the body over the vertices of a trail of the reference trajectory, each in the context of its vertex, and a body fixed in the rotating frame thus has a trail along its path in an inertial frame.
   A body with a trajectory is drawn at the shared clock value instead (rule `body-trajectory`), also when the panel does not have a reference trajectory.
-  Its trail is drawn through its positions at 65 evenly spaced fractions along its own trajectory, from `u - fraction`, or 0 when this is lower, to `u`, where `u` is the fraction along of the body clamped to `[0, 1]`.
+  Its trail is drawn through its positions at 65 evenly spaced fractions along its own trajectory, from `u - fraction`, or 0 when this is lower, to `u`, where `u` is the fraction along its trajectory, clamped to `[0, 1]`.
+  The `fraction` of its trail is thus a fraction of the span of its own trajectory, and bodies whose trajectories span different times have trails of different durations.
 - `true-size`. In a `body` layer with `"true_size": true`, the body is drawn at its `radius`, as a sphere under a `3d` camera, and as its portrait under a `2d` camera, i.e. seen from above the point of its `portrait`, with north up.
   A `true_size` that is not a boolean is rejected, and so is `true` for a body without a `radius`.
 - `visible`. The `visible` of a layer or of an item is the id of a toggle, and the layer or the item is not drawn while the toggle is false.

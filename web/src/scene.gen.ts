@@ -446,7 +446,7 @@ export type Layer =
        */
       body: Id;
       /**
-       * With a trail, the path of the body over the trail of the reference trajectory is drawn as well. (rule `body-layer`)
+       * With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)
        */
       trail?: Trail;
       /**
@@ -2696,7 +2696,7 @@ export interface Clock {
  */
 export interface Trail {
   /**
-   * The length of the trail is a fraction of the whole loop, in (0, 1]. (rule `panel`)
+   * The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)
    */
   fraction: number;
   /**

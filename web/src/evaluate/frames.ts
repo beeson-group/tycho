@@ -11,6 +11,12 @@ export interface Context {
   shifted: boolean;
   revolution?: number;
   w?: number;
+  clock?: ClockAt;
+}
+
+export interface ClockAt {
+  channel: string;
+  value: number;
 }
 
 export function scalarValue(s: Scalar | ConstantScalar, ctx: Context): number {
@@ -33,13 +39,22 @@ function point(p: unknown, what: string, channels = false): Scalar[] {
   return p as Scalar[];
 }
 
-function rotate(p: Vec3, axis: 'x' | 'y' | 'z', angle: number, transpose: boolean): Vec3 {
+function rotate(q: Vec3, axis: 'x' | 'y' | 'z', angle: number, transpose: boolean): void {
   const c = Math.cos(angle);
   const s = transpose ? -Math.sin(angle) : Math.sin(angle);
-  const [x, y, z] = p;
-  if (axis === 'z') return [c * x - s * y, s * x + c * y, z];
-  if (axis === 'x') return [x, c * y - s * z, s * y + c * z];
-  return [c * x + s * z, y, -s * x + c * z];
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  if (axis === 'z') {
+    q[0] = c * x - s * y;
+    q[1] = s * x + c * y;
+  } else if (axis === 'x') {
+    q[1] = c * y - s * z;
+    q[2] = s * y + c * z;
+  } else {
+    q[0] = c * x + s * z;
+    q[2] = -s * x + c * z;
+  }
 }
 
 export class FrameTree {
@@ -127,18 +142,36 @@ const scalarNeeds = (s: Scalar | ConstantScalar | undefined, req: Requirements):
 };
 
 interface Edge {
+  child: string;
   parent: string;
   origin: Scalar[] | { body: string } | undefined;
   rotation: Frame['rotation'];
   scale: Scalar | undefined;
+  at?: { known: Known; route: Route };
+}
+
+interface Route {
+  up: Edge[];
+  down: Edge[];
 }
 
 type Body = NonNullable<NonNullable<Scene['bodies']>[string]>;
 
 export interface Track {
-  set: SetData;
-  trajectory: number;
-  clock: TrajectoryClock;
+  readonly body: string;
+  readonly frame: string;
+  readonly set: SetData;
+  readonly trajectory: number;
+  readonly clock: TrajectoryClock;
+  readonly context: Context;
+  busy: boolean;
+}
+
+interface Known {
+  id: string;
+  body: Body;
+  frame: string;
+  tracks: Map<string, Track> | null;
 }
 
 export class Frames {
@@ -147,9 +180,11 @@ export class Frames {
   private readonly sets: SetCache | undefined;
   private readonly active = new Set<string>();
   private readonly edges = new Map<string, Edge>();
-  private readonly bodies = new Map<string, { body: Body; frame: string }>();
-  private readonly tracks = new Map<string, Track>();
+  private readonly routes = new Map<string, Map<string, Route>>();
+  private readonly bodies = new Map<string, Known>();
   private readonly timeChannel: { channel: string };
+  private readonly origins: Vec3[] = [];
+  private depth = 0;
 
   constructor(scene: Scene, sets?: SetCache) {
     this.scene = scene;
@@ -159,7 +194,7 @@ export class Frames {
     for (const id of Object.keys(scene.frames)) this.requirements(id, this.tree.root);
   }
 
-  private known(bodyId: string): { body: Body; frame: string } {
+  private known(bodyId: string): Known {
     const known = this.bodies.get(bodyId);
     if (known !== undefined) return known;
     const bodies = this.scene.bodies ?? {};
@@ -169,14 +204,16 @@ export class Frames {
     if (hasPosition === (body.trajectory !== undefined))
       fail('body', `body ${bodyId} has ${hasPosition ? 'both a position and a trajectory' : 'neither a position nor a trajectory'}`);
     let frame = body.frame;
-    if (body.trajectory === undefined) point(body.position, `the position of body ${bodyId}`);
-    else {
+    if (body.trajectory === undefined) {
+      point(body.position, `the position of body ${bodyId}`);
+      if (body.before !== undefined || body.after !== undefined) fail('body-trajectory', `body ${bodyId} has a before or an after but not a trajectory`);
+    } else {
       const set = this.trackSet(bodyId, body.trajectory);
       frame ??= set.frame;
     }
     if (frame === undefined || !Object.hasOwn(this.scene.frames, frame))
       fail('body', `body ${bodyId} is in frame ${JSON.stringify(frame)}, which is not declared`);
-    const found = { body, frame };
+    const found: Known = { id: bodyId, body, frame, tracks: body.trajectory === undefined ? null : new Map() };
     this.bodies.set(bodyId, found);
     return found;
   }
@@ -211,27 +248,44 @@ export class Frames {
   }
 
   track(bodyId: string, channel: string): Track | null {
-    const trajectory = this.body(bodyId).trajectory;
-    if (trajectory === undefined) return null;
-    const key = `${bodyId}\0${channel}`;
-    let t = this.tracks.get(key);
+    return this.trackOf(this.known(bodyId), channel);
+  }
+
+  private trackOf(known: Known, channel: string): Track | null {
+    if (known.tracks === null) return null;
+    let t = known.tracks.get(channel);
     if (t === undefined) {
+      const bodyId = known.id;
       if (this.sets === undefined) fail('body-trajectory', `body ${bodyId} has a trajectory, and its data is not loaded`);
-      const set = this.sets.get(trajectory.set);
-      t = { set, trajectory: trajectory.member, clock: new TrajectoryClock(set, trajectory.member, channel) };
-      this.tracks.set(key, t);
+      const { set: id, member } = known.body.trajectory!;
+      const set = this.sets.get(id);
+      const context: Context = { set, trajectory: member, sample: 0, shifted: false, w: 0 };
+      t = { body: bodyId, frame: known.frame, set, trajectory: member, clock: new TrajectoryClock(set, member, channel), context, busy: false };
+      known.tracks.set(channel, t);
     }
     return t;
   }
 
-  trackPosition(bodyId: string, frame: string, track: Track, u: number, axis = -1, offset = 0): Vec3 {
-    const { set, trajectory } = track;
-    const { k, w } = track.clock.locate(u);
-    const a = set.position(trajectory, k);
-    const b = set.position(trajectory, k + 1);
-    const p: Vec3 = [(1 - w) * a[0] + w * b[0], (1 - w) * a[1] + w * b[1], (1 - w) * a[2] + w * b[2]];
-    if (axis >= 0) p[axis]! += offset;
-    return this.transform(p, this.bodyFrame(bodyId), frame, { set, trajectory, sample: k, shifted: false, w });
+  trackPosition(track: Track, frame: string, u: number, out: Vec3 = [0, 0, 0], axis = -1, offset = 0): Vec3 {
+    return this.trackAlong(track, this.route(track.frame, frame), u, out, axis, offset);
+  }
+
+  private trackAlong(track: Track, route: Route, u: number, out: Vec3, axis: number, offset: number): Vec3 {
+    const busy = track.busy;
+    const ctx = busy ? { ...track.context } : track.context;
+    const k = track.clock.segment(u, ctx.sample);
+    const w = track.clock.weight(u, k);
+    ctx.sample = k;
+    ctx.w = w;
+    track.set.blend(track.trajectory, k, w, out);
+    if (axis >= 0) out[axis]! += offset;
+    track.busy = true;
+    try {
+      this.along(out, route, ctx);
+    } finally {
+      track.busy = busy;
+    }
+    return out;
   }
 
   private edgeOf(child: string): Edge {
@@ -239,18 +293,37 @@ export class Frames {
     if (e === undefined) {
       const f = this.tree.frame(child);
       const origin = Array.isArray(f.origin) ? point(f.origin, `the origin of frame ${child}`, true) : f.origin;
-      e = { parent: f.parent!, origin, rotation: f.rotation, scale: f.scale };
+      e = { child, parent: f.parent!, origin, rotation: f.rotation, scale: f.scale };
       this.edges.set(child, e);
     }
     return e;
   }
 
   transform(p: Vec3, from: string, to: string, ctx: Context): Vec3 {
-    const { up, down } = this.tree.path(from, to);
-    let q = p;
-    for (const child of up) q = this.edge(child, q, ctx, true);
-    for (const child of down) q = this.edge(child, q, ctx, false);
+    const q: Vec3 = [p[0], p[1], p[2]];
+    this.transformInto(q, from, to, ctx);
     return q;
+  }
+
+  private route(from: string, to: string): Route {
+    let byTarget = this.routes.get(from);
+    let r = byTarget?.get(to);
+    if (r === undefined) {
+      const { up, down } = this.tree.path(from, to);
+      r = { up: up.map((c) => this.edgeOf(c)), down: down.map((c) => this.edgeOf(c)) };
+      if (byTarget === undefined) this.routes.set(from, (byTarget = new Map()));
+      byTarget.set(to, r);
+    }
+    return r;
+  }
+
+  transformInto(q: Vec3, from: string, to: string, ctx: Context): void {
+    this.along(q, this.route(from, to), ctx);
+  }
+
+  private along(q: Vec3, { up, down }: Route, ctx: Context): void {
+    for (let i = 0; i < up.length; i++) this.edge(up[i]!, q, ctx, true);
+    for (let i = 0; i < down.length; i++) this.edge(down[i]!, q, ctx, false);
   }
 
   bodyRadius(bodyId: string): number | undefined {
@@ -258,39 +331,76 @@ export class Frames {
   }
 
   bodyPosition(bodyId: string, frame: string, ctx: Context, axis = -1, offset = 0): Vec3 {
-    const body = this.body(bodyId);
-    const track = this.track(bodyId, this.timeChannel.channel);
-    if (track !== null) return this.trackPosition(bodyId, frame, track, bound(track.clock.fraction(scalarValue(this.timeChannel, ctx)))!, axis, offset);
-    const p = body.position!.map((s) => scalarValue(s, ctx)) as Vec3;
-    if (axis >= 0) p[axis]! += offset;
-    return this.transform(p, this.bodyFrame(bodyId), frame, ctx);
+    return this.bodyPositionInto(bodyId, frame, ctx, [0, 0, 0], axis, offset);
   }
 
-  private edge(child: string, p: Vec3, ctx: Context, inverse: boolean): Vec3 {
-    const f = this.edgeOf(child);
-    let o: Vec3 = [0, 0, 0];
-    if (Array.isArray(f.origin)) o = [scalarValue(f.origin[0]!, ctx), scalarValue(f.origin[1]!, ctx), scalarValue(f.origin[2]!, ctx)];
-    else if (f.origin !== undefined) {
-      if (this.active.has(child)) fail('body-origin-cycle', `the origin of frame ${child} depends on itself`);
-      this.active.add(child);
-      try {
-        o = this.bodyPosition(f.origin.body, f.parent, ctx);
-      } finally {
-        this.active.delete(child);
+  private bodyPositionInto(bodyId: string, frame: string, ctx: Context, out: Vec3, axis = -1, offset = 0): Vec3 {
+    const known = this.known(bodyId);
+    return this.place(known, this.route(known.frame, frame), ctx, out, axis, offset);
+  }
+
+  private place(known: Known, route: Route, ctx: Context, out: Vec3, axis = -1, offset = 0): Vec3 {
+    if (known.tracks !== null) {
+      const at = ctx.clock;
+      const track = this.trackOf(known, at === undefined ? this.timeChannel.channel : at.channel)!;
+      const value = at === undefined ? scalarValue(this.timeChannel, ctx) : at.value;
+      return this.trackAlong(track, route, bound(track.clock.fraction(value))!, out, axis, offset);
+    }
+    const position = known.body.position!;
+    out[0] = scalarValue(position[0]!, ctx);
+    out[1] = scalarValue(position[1]!, ctx);
+    out[2] = scalarValue(position[2]!, ctx);
+    if (axis >= 0) out[axis]! += offset;
+    this.along(out, route, ctx);
+    return out;
+  }
+
+  private edge(f: Edge, q: Vec3, ctx: Context, inverse: boolean): void {
+    let o0 = 0;
+    let o1 = 0;
+    let o2 = 0;
+    if (Array.isArray(f.origin)) {
+      o0 = scalarValue(f.origin[0]!, ctx);
+      o1 = scalarValue(f.origin[1]!, ctx);
+      o2 = scalarValue(f.origin[2]!, ctx);
+    } else if (f.origin !== undefined) {
+      const o = (this.origins[this.depth] ??= [0, 0, 0]);
+      this.depth++;
+      let at = f.at;
+      if (at === undefined) {
+        const known = this.known(f.origin.body);
+        at = f.at = { known, route: this.route(known.frame, f.parent) };
       }
+      try {
+        this.place(at.known, at.route, ctx, o);
+      } finally {
+        this.depth--;
+      }
+      o0 = o[0];
+      o1 = o[1];
+      o2 = o[2];
     }
     const scale = f.scale === undefined ? 1 : scalarValue(f.scale, ctx);
-    if (scale === 0) fail('origin', `the scale of frame ${child} is zero`);
+    if (scale === 0) fail('origin', `the scale of frame ${f.child} is zero`);
     const rot = f.rotation;
     const angle = rot === undefined ? 0 : scalarValue(rot.angle, ctx);
     if (!inverse) {
-      let d: Vec3 = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
-      if (rot !== undefined) d = rotate(d, rot.axis, angle, false);
-      return [scale * d[0], scale * d[1], scale * d[2]];
+      q[0] = q[0] - o0;
+      q[1] = q[1] - o1;
+      q[2] = q[2] - o2;
+      if (rot !== undefined) rotate(q, rot.axis, angle, false);
+      q[0] = scale * q[0];
+      q[1] = scale * q[1];
+      q[2] = scale * q[2];
+      return;
     }
-    let d: Vec3 = [p[0] / scale, p[1] / scale, p[2] / scale];
-    if (rot !== undefined) d = rotate(d, rot.axis, angle, true);
-    return [o[0] + d[0], o[1] + d[1], o[2] + d[2]];
+    q[0] = q[0] / scale;
+    q[1] = q[1] / scale;
+    q[2] = q[2] / scale;
+    if (rot !== undefined) rotate(q, rot.axis, angle, true);
+    q[0] = o0 + q[0];
+    q[1] = o1 + q[1];
+    q[2] = o2 + q[2];
   }
 
   requirements(from: string, to: string, req: Requirements = { channels: new Set(), attrs: new Set() }): Requirements {

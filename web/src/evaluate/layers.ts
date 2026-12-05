@@ -16,10 +16,10 @@ import {
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
 import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
-import { scalarValue, type Context, type Frames, type Track } from './frames.js';
+import { scalarValue, type ClockAt, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
-import { checkKeyframed, isOpacity, opacityAt, timeAt } from './timeline.js';
+import { checkKeyframed, clockValue, isOpacity, opacityAt, timeAt } from './timeline.js';
 import type { SetData } from './sets.js';
 import type {
   ArrowLayerResult,
@@ -38,7 +38,7 @@ import type {
 } from './types.js';
 
 export type Vertex = { sample: number; shifted: boolean; revolution?: number } | BlendVertex;
-export type BlendVertex = { k: number; w: number; shifted: boolean; revolution?: number };
+export type BlendVertex = { k: number; w: number; shifted: boolean; revolution?: number; clock?: ClockAt };
 
 export function point(tc: TrajectoryClock, u: number, shifted: boolean, revolution = 0): BlendVertex {
   const { k, w } = tc.locate(u);
@@ -86,8 +86,8 @@ export function hasHead(layer: TrajectoriesLayer): boolean {
 export function vertexPosition(v: Vertex, set: SetData, trajectory: number, f: (ctx: Context) => Vec3): Vec3 {
   const revolution = v.revolution ?? 0;
   if ('sample' in v) return f({ set, trajectory, sample: v.sample, shifted: v.shifted, revolution });
-  const a = f({ set, trajectory, sample: v.k, shifted: v.shifted, revolution });
-  const b = f({ set, trajectory, sample: v.k + 1, shifted: v.shifted, revolution });
+  const a = f({ set, trajectory, sample: v.k, shifted: v.shifted, revolution, clock: v.clock });
+  const b = f({ set, trajectory, sample: v.k + 1, shifted: v.shifted, revolution, clock: v.clock });
   const w = v.w;
   return [(1 - w) * a[0] + w * b[0], (1 - w) * a[1] + w * b[1], (1 - w) * a[2] + w * b[2]];
 }
@@ -121,13 +121,24 @@ export function referencePoint(
   const revolutions = clockRevolutions(env.clock);
   const loopReading = revolutions * bound(tc.reading(env.clock, env.q))!;
   const revolution = revolutionOf(loopReading, revolutions);
-  return { tc, loopReading, at: point(tc, revolution.u, false, revolution.revolution) };
+  const at = point(tc, revolution.u, false, revolution.revolution);
+  if (env.clock.mode === 'epoch') at.clock = { channel: env.channel, value: clockValue(env.clock, env.q) };
+  return { tc, loopReading, at };
+}
+
+export function clocked(tc: TrajectoryClock, channel: string, v: Vertex): Vertex {
+  return 'sample' in v ? v : { ...v, clock: { channel, value: tc.value(v.k, v.w) } };
 }
 
 export function referenceContexts(reference: NonNullable<Reference>, at: BlendVertex): { a: Context; b: Context; w: number } {
   const revolution = at.revolution ?? 0;
   const { set, trajectory } = reference;
-  return { a: { set, trajectory, sample: at.k, shifted: false, revolution }, b: { set, trajectory, sample: at.k + 1, shifted: false, revolution }, w: at.w };
+  const clock = at.clock;
+  return {
+    a: { set, trajectory, sample: at.k, shifted: false, revolution, clock },
+    b: { set, trajectory, sample: at.k + 1, shifted: false, revolution, clock },
+    w: at.w,
+  };
 }
 
 export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: SetData | null, reference: Reference = null): TrajectoriesLayerResult {
@@ -278,19 +289,20 @@ function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
 
 export const TRACK_TRAIL_POINTS = 65;
 
-export function trackFraction(env: LayerEnv, bodyId: string, track: Track): number | null {
-  const body = env.scope.scene.bodies![bodyId]!;
+export function trackFraction(env: LayerEnv, track: Track): number | null {
+  const body = env.scope.scene.bodies![track.body]!;
   return bound(track.clock.reading(env.clock, env.q), body.before, body.after);
 }
 
-export function trackTrail(env: LayerEnv, bodyId: string, track: Track, u: number, fraction: number, put: (p: Vec3, i: number) => void): void {
+export function trackTrail(env: LayerEnv, track: Track, u: number, fraction: number, scratch: Vec3, put: (p: Vec3, i: number) => void): void {
   const tail = Math.max(0, u - fraction);
-  for (let i = 0; i < TRACK_TRAIL_POINTS; i++) put(env.frames.trackPosition(bodyId, env.display, track, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1)), i);
+  for (let i = 0; i < TRACK_TRAIL_POINTS; i++)
+    put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch), i);
 }
 
-export function trackAxes(env: LayerEnv, bodyId: string, track: Track, u: number, p: Vec3, radius: number): [Vec3, Vec3, Vec3] {
+export function trackAxes(env: LayerEnv, track: Track, u: number, p: Vec3, radius: number): [Vec3, Vec3, Vec3] {
   const axis = (j: number): Vec3 => {
-    const q = env.frames.trackPosition(bodyId, env.display, track, u, j, radius);
+    const q = env.frames.trackPosition(track, env.display, u, [0, 0, 0], j, radius);
     return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
   };
   return [axis(0), axis(1), axis(2)];
@@ -303,14 +315,14 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   if (radius !== undefined) result.axes = null;
   const track = env.frames.track(layer.body, env.channel);
   if (track !== null) {
-    const u = trackFraction(env, layer.body, track);
+    const u = trackFraction(env, track);
     const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer);
     if (fraction !== undefined) result.trail = [];
     if (u === null) return result;
-    const p = env.frames.trackPosition(layer.body, env.display, track, u);
+    const p = env.frames.trackPosition(track, env.display, u);
     result.position = p;
-    if (radius !== undefined) result.axes = trackAxes(env, layer.body, track, u, p, radius);
-    if (fraction !== undefined) trackTrail(env, layer.body, track, u, fraction, (q) => result.trail!.push(q));
+    if (radius !== undefined) result.axes = trackAxes(env, track, u, p, radius);
+    if (fraction !== undefined) trackTrail(env, track, u, fraction, [0, 0, 0], (q) => result.trail!.push([q[0], q[1], q[2]]));
     return result;
   }
   if (reference === null) {
@@ -331,7 +343,9 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
     result.axes = [axis(0), axis(1), axis(2)];
   }
   if (layer.trail !== undefined) {
-    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) => vertexPosition(v, set, trajectory, f));
+    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) =>
+      vertexPosition(clocked(tc, env.channel, v), set, trajectory, f),
+    );
   }
   return result;
 }

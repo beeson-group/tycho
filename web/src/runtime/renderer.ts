@@ -1943,7 +1943,7 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   return t;
 }
 
-class BodyDraw implements Draw {
+export class BodyDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
   readonly label: string | null;
@@ -1962,6 +1962,7 @@ class BodyDraw implements Draw {
   private readonly baseAlphaTest: number;
   private readonly geometry: GeometryCache;
   private readonly scratch = new Float64Array(3);
+  private readonly trackPoint: Vec3 = [0, 0, 0];
   private capacity = 0;
   private readonly layer: BodyLayer;
   readonly ready: Promise<void>;
@@ -2074,10 +2075,8 @@ class BodyDraw implements Draw {
     const revolutions = clockRevolutions(env.clock);
     const tc = this.geometry.readings(set.id, env.channel).clocks[trajectory]!;
     const table = this.geometry.bodyTrail(layer.body, env.display, set.id, trajectory);
-    const loopReading = revolutions * bound(tc.reading(env.clock, env.q))!;
-    const at = revolutionOf(loopReading, revolutions);
+    const { loopReading, at: v } = referencePoint(env, reference, tc);
     const s = this.scratch;
-    const v = point(tc, at.u, false, at.revolution);
     table.vertex(v, s);
     this.axes = this.radius === undefined ? null : table.axes(v, this.radius);
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
@@ -2101,7 +2100,7 @@ class BodyDraw implements Draw {
       this.trail.geometry = g;
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const n = table.polyline(tc, tail, loopReading, revolutions, a.array as Float32Array);
+    const n = table.polyline(tc, env.channel, tail, loopReading, revolutions, a.array as Float32Array);
     a.clearUpdateRanges();
     a.addUpdateRange(0, 3 * n);
     a.needsUpdate = true;
@@ -2110,7 +2109,7 @@ class BodyDraw implements Draw {
   }
 
   private updateTrack(env: LayerEnv, layer: BodyLayer, track: Track): void {
-    const u = trackFraction(env, layer.body, track);
+    const u = trackFraction(env, track);
     if (u === null) {
       this.point.visible = false;
       this.trail.visible = false;
@@ -2118,8 +2117,8 @@ class BodyDraw implements Draw {
       this.axes = null;
       return;
     }
-    const p = env.frames.trackPosition(layer.body, env.display, track, u);
-    this.axes = this.radius === undefined ? null : trackAxes(env, layer.body, track, u, p, this.radius);
+    const p = env.frames.trackPosition(track, env.display, u, this.trackPoint);
+    this.axes = this.radius === undefined ? null : trackAxes(env, track, u, p, this.radius);
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
     this.at = new THREE.Vector3(p[0], p[1], p[2]);
     const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2138,7 +2137,7 @@ class BodyDraw implements Draw {
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
-    trackTrail(env, layer.body, track, u, layer.trail.fraction, (q, i) => out.set(q, 3 * i));
+    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i));
     a.clearUpdateRanges();
     a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
     a.needsUpdate = true;

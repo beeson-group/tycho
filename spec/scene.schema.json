@@ -311,7 +311,7 @@
               "maxItems": 3
             },
             {
-              "description": "The origin is placed at the position of a body, in the parent frame and in the same context. (rule `body-origin-cycle`)",
+              "description": "The origin is placed at the position of a body, in the parent frame and in the same context, and a body with a trajectory at the clock value of this context. (rules `body-origin-cycle` and `body-context`)",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -1244,7 +1244,7 @@
       ],
       "properties": {
         "fraction": {
-          "description": "The length of the trail is a fraction of the whole loop, in (0, 1]. (rule `panel`)",
+          "description": "The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)",
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 1
@@ -1679,7 +1679,7 @@
           }
         },
         {
-          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory. (rule `body-layer`)",
+          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory, or at the clock value along its own trajectory. (rule `body-layer`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1696,7 +1696,7 @@
               "$ref": "#/$defs/id"
             },
             "trail": {
-              "description": "With a trail, the path of the body over the trail of the reference trajectory is drawn as well. (rule `body-layer`)",
+              "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)",
               "$ref": "#/$defs/trail"
             },
             "size": {

@@ -2,6 +2,7 @@
  "format": "tycho-scene",
  "version": "0.6",
  "requires": [
+  "layers.label",
   "bodies.trajectory"
  ],
  "generator": "pytycho 0.5.0, spec/conformance/generate.py",
@@ -76,6 +77,12 @@
    },
    "before": "hidden",
    "after": "hidden"
+  },
+  "beacon": {
+   "trajectory": {
+    "set": "craft",
+    "member": 0
+   }
   }
  },
  "trajectory_sets": {
@@ -87,6 +94,10 @@
    "channels": {
     "t": {
      "array": "planets/t",
+     "interp": "linear"
+    },
+    "tau": {
+     "array": "planets/tau",
      "interp": "linear"
     }
    },
@@ -100,6 +111,10 @@
    "channels": {
     "t": {
      "array": "moons/t",
+     "interp": "linear"
+    },
+    "tau": {
+     "array": "moons/tau",
      "interp": "linear"
     },
     "theta": {
@@ -118,6 +133,10 @@
     "t": {
      "array": "craft/t",
      "interp": "linear"
+    },
+    "tau": {
+     "array": "craft/tau",
+     "interp": "linear"
     }
    },
    "periodic": false
@@ -126,7 +145,8 @@
  "clock": {
   "mode": "epoch",
   "channels": [
-   "t"
+   "t",
+   "tau"
   ],
   "frame_count": 32,
   "range": [
@@ -195,6 +215,65 @@
     {
      "kind": "body",
      "body": "sun"
+    }
+   ]
+  },
+  "late": {
+   "frame": "planet_c",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "craft"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "sun",
+     "trail": {
+      "fraction": 0.5
+     }
+    },
+    {
+     "kind": "label",
+     "text": "Sun",
+     "at": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "ecl"
+     }
+    }
+   ]
+  },
+  "clamp": {
+   "frame": "ecl",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "craft"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "beacon"
+    },
+    {
+     "kind": "body",
+     "body": "probe"
     }
    ]
   }

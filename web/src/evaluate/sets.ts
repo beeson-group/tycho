@@ -64,6 +64,25 @@ export class SetData {
     return [p[row]!, p[row + 1]!, this.dim === 3 ? p[row + 2]! : 0];
   }
 
+  positionInto(t: number, i: number, out: Vec3): Vec3 {
+    const row = (this.offsets[t]! + i) * this.dim;
+    const p = this.positions;
+    out[0] = p[row]!;
+    out[1] = p[row + 1]!;
+    out[2] = this.dim === 3 ? p[row + 2]! : 0;
+    return out;
+  }
+
+  blend(t: number, k: number, w: number, out: Vec3): Vec3 {
+    const a = (this.offsets[t]! + k) * this.dim;
+    const b = a + this.dim;
+    const p = this.positions;
+    out[0] = (1 - w) * p[a]! + w * p[b]!;
+    out[1] = (1 - w) * p[a + 1]! + w * p[b + 1]!;
+    out[2] = this.dim === 3 ? (1 - w) * p[a + 2]! + w * p[b + 2]! : 0;
+    return out;
+  }
+
   hasChannel(name: string): boolean {
     return name === INDEX_CHANNEL || Object.hasOwn(this.def.channels ?? {}, name);
   }

@@ -3448,17 +3448,21 @@ def body_trajectory():
     P, M, R, GAMMA = 0.25, 1.0, 0.01, 0.15
     t_p = np.linspace(0.0, 1.0, 9)
     t_m = np.linspace(0.0, 1.0, 17)
-    t_c = np.array([0.25, 0.75])
+    t_c = np.array([0.25, 0.5, 0.75])
     planet = np.stack([np.cos(2 * np.pi * t_p / M), np.sin(2 * np.pi * t_p / M), 0 * t_p], axis=1)
     moon = np.tile([R, 0.0, 0.0], (len(t_m), 1))
     theta = -2 * np.pi * t_m / P
-    craft = np.array([[0.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
+    craft = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 2.0, 0.0]])
+
+    def tau(t):
+        return 4 * t - 1
+
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     sets = {}
     for name, pos, channels, frame in (
-        ("planets", planet, {"t": t_p}, "ecl"),
-        ("moons", moon, {"t": t_m, "theta": theta}, "moon_mean"),
-        ("craft", craft, {"t": t_c}, "ecl"),
+        ("planets", planet, {"t": t_p, "tau": tau(t_p)}, "ecl"),
+        ("moons", moon, {"t": t_m, "tau": tau(t_m), "theta": theta}, "moon_mean"),
+        ("craft", craft, {"t": t_c, "tau": tau(t_c)}, "ecl"),
     ):
         w.add_array(f"{name}/offsets", np.array([0, len(pos)]), dtype="uint32")
         w.add_array(f"{name}/positions", pos, dtype="float64")
@@ -3475,7 +3479,7 @@ def body_trajectory():
     doc = {
         "format": "tycho-scene",
         "version": "0.6",
-        "requires": ["bodies.trajectory"],
+        "requires": ["layers.label", "bodies.trajectory"],
         "generator": w.generator,
         "frames": {
             "ecl": {},
@@ -3491,9 +3495,10 @@ def body_trajectory():
             "l1": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l1"},
             "l4": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l4"},
             "probe": {"trajectory": {"set": "craft", "member": 0}, "before": "hidden", "after": "hidden"},
+            "beacon": {"trajectory": {"set": "craft", "member": 0}},
         },
         "trajectory_sets": sets,
-        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "clock": {"mode": "epoch", "channels": ["t", "tau"], "frame_count": 32, "range": [0.0, 1.0]},
         "panels": {
             "ecl": {
                 "frame": "ecl",
@@ -3514,6 +3519,24 @@ def body_trajectory():
                     {"kind": "body", "body": "l1"},
                     {"kind": "body", "body": "l4"},
                     {"kind": "body", "body": "sun"},
+                ],
+            },
+            "late": {
+                "frame": "planet_c",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "craft"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "sun", "trail": {"fraction": 0.5}},
+                    {"kind": "label", "text": "Sun", "at": {"point": [0.0, 0.0, 0.0], "frame": "ecl"}},
+                ],
+            },
+            "clamp": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "craft"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "beacon"},
+                    {"kind": "body", "body": "probe"},
                 ],
             },
         },
@@ -3540,48 +3563,112 @@ def body_trajectory():
     def moon_c(t):
         return rz(2 * np.pi * t / P) @ np.array([R, 0.0, 0.0])
 
+    def craft_at(t):
+        return None if not t_c[0] <= t <= t_c[-1] else V(lerp(t_c, craft, t))
+
+    def shown_pair(channel, t):
+        tail = max(0.0, t - 0.125)
+        trail = [V(moon_c(tail + (t - tail) * j / 64)) for j in range(65)]
+        state = {**doc["initial"], "clock": {"channel": channel}}
+        return state, {
+            "a": {
+                "frame": "ecl",
+                "layers": [
+                    {"kind": "body", "body": "planet", "position": V(lerp(t_p, planet, t))},
+                    {"kind": "body", "body": "moon", "position": V(lerp(t_p, planet, t) + moon_c(t))},
+                    {"kind": "body", "body": "probe", "position": craft_at(t)},
+                ],
+            },
+            "b": {
+                "frame": "planet_c",
+                "layers": [
+                    {"kind": "body", "body": "moon", "position": V(moon_c(t)), "trail": trail},
+                    {"kind": "body", "body": "l1", "position": V((1 - GAMMA) * moon_c(t))},
+                    {"kind": "body", "body": "l4", "position": V(rz(np.pi / 3) @ moon_c(t))},
+                    {"kind": "body", "body": "sun", "position": V(-lerp(t_p, planet, t))},
+                ],
+            },
+        }
+
     cases = []
-    for i in (1, 3, 16):
+    for i in (1, 3, 16, 24, 28):
         t = i / 32
-        k = min(int(t * 8), 7)
-        sun = -lerp(t_p, planet, t)
-        sun_ref = -((1 - (t * 8 - k)) * planet[k] + (t * 8 - k) * planet[k + 1])
-        assert np.allclose(sun, sun_ref)
-        u = t
-        tail = max(0.0, u - 0.125)
-        trail = [V(moon_c(tail + (u - tail) * j / 64)) for j in range(65)]
-        probe = None if not 0.25 <= t <= 0.75 else V(lerp(t_c, craft, t))
+        state, panels = shown_pair("t", t)
         cases.append(
             {
                 "name": f"body-trajectory and body-context, frame {i}: the moon stays at its distance between samples, "
                 "L1 and L4 are taken in their own frames, and the probe is hidden outside its trajectory",
                 "source": "analytic",
-                "state": doc["initial"],
+                "state": state,
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {"panels": panels},
+            }
+        )
+    for i in (4, 16):
+        t = (i / 32 + 1) / 4
+        state, panels = shown_pair("tau", t)
+        cases.append(
+            {
+                "name": f"body-trajectory, frame {i} on the clock channel tau: every body is located by tau along its own trajectory",
+                "source": "analytic",
+                "state": state,
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {"panels": panels},
+            }
+        )
+    late_state = {
+        **doc["initial"],
+        "panels": {"c": {"panel": "late"}, "d": {"panel": "clamp"}},
+        "layout": {"kind": "split", "dir": "row", "ratio": 0.5, "a": {"kind": "panel", "id": "c"}, "b": {"kind": "panel", "id": "d"}},
+    }
+    for i in (4, 12, 28):
+        t = i / 32
+        u = min(max((t - t_c[0]) / (t_c[-1] - t_c[0]), 0.0), 1.0)
+        trail_times = {4: [0.25], 12: [0.25, 0.375], 28: [0.5, 0.75]}[i]
+        cases.append(
+            {
+                "name": f"sample-context and body-trajectory, frame {i}: at the fraction along a reference on another time grid, "
+                "an origin at a body with a trajectory is taken at the clock value, also before and after the reference, "
+                "and a body with a trajectory is clamped to its ends",
+                "source": "analytic",
+                "state": late_state,
                 "frame_index": i,
                 "tolerance": TOL,
                 "expected": {
                     "panels": {
-                        "a": {
-                            "frame": "ecl",
-                            "layers": [
-                                {"kind": "body", "body": "planet", "position": V(lerp(t_p, planet, t))},
-                                {"kind": "body", "body": "moon", "position": V(lerp(t_p, planet, t) + moon_c(t))},
-                                {"kind": "body", "body": "probe", "position": probe},
-                            ],
-                        },
-                        "b": {
+                        "c": {
                             "frame": "planet_c",
                             "layers": [
-                                {"kind": "body", "body": "moon", "position": V(moon_c(t)), "trail": trail},
-                                {"kind": "body", "body": "l1", "position": V((1 - GAMMA) * moon_c(t))},
-                                {"kind": "body", "body": "l4", "position": V(rz(np.pi / 3) @ moon_c(t))},
-                                {"kind": "body", "body": "sun", "position": V(sun)},
+                                {
+                                    "kind": "body",
+                                    "body": "sun",
+                                    "position": V(-lerp(t_p, planet, t)),
+                                    "trail": [V(-lerp(t_p, planet, s)) for s in trail_times],
+                                },
+                                {"kind": "label", "position": V(-lerp(t_p, planet, t))},
+                            ],
+                        },
+                        "d": {
+                            "frame": "ecl",
+                            "layers": [
+                                {"kind": "body", "body": "beacon", "position": V(lerp(t_c, craft, t_c[0] + u * (t_c[-1] - t_c[0])))},
+                                {"kind": "body", "body": "probe", "position": craft_at(t)},
                             ],
                         },
                     }
                 },
             }
         )
+    tau_only = {
+        "frame": "ecl",
+        "trajectories": 1,
+        "offsets": "craft/offsets",
+        "positions": "craft/positions",
+        "channels": {"tau": {"array": "craft/tau", "interp": "linear"}},
+        "periodic": False,
+    }
     rejections = [
         {
             "name": "body-trajectory: a body with a trajectory on a fraction clock",
@@ -3594,6 +3681,16 @@ def body_trajectory():
             "scene": {"trajectory_sets": {"moons": {"channels": {"t": None}}}},
         },
         {
+            "name": "body-trajectory: the set of a body lacks the second clock channel",
+            "rule": "body-trajectory",
+            "scene": {"trajectory_sets": {"moons": {"channels": {"tau": None}}}},
+        },
+        {
+            "name": "body-trajectory: a body with a trajectory on a clock whose first channel is @index",
+            "rule": "body-trajectory",
+            "scene": {"clock": {"channels": ["@index", "t", "tau"]}},
+        },
+        {
             "name": "body-trajectory: a member past the trajectories of the set",
             "rule": "body-trajectory",
             "scene": {"bodies": {"moon": {"trajectory": {"member": 1}}}},
@@ -3604,9 +3701,38 @@ def body_trajectory():
             "scene": {"bodies": {"l1": {"trajectory": {"set": "gone"}}}},
         },
         {
+            "name": "body-trajectory: a body with a position and a before",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"before": "hidden"}}},
+        },
+        {
+            "name": "body: a body with both a position and a trajectory",
+            "rule": "body",
+            "scene": {"bodies": {"sun": {"trajectory": {"set": "planets", "member": 0}}}},
+        },
+        {
+            "name": "body: a body with neither a position nor a trajectory",
+            "rule": "body",
+            "scene": {"bodies": {"sun": {"position": None}}},
+        },
+        {
             "name": "body-context: a body that can be hidden as an origin",
             "rule": "body-context",
             "scene": {"bodies": {"planet": {"after": "hidden"}}},
+        },
+        {
+            "name": "transform-channels: the set of a body with a trajectory lacks a channel on the path from the frame of the body",
+            "rule": "transform-channels",
+            "scene": {"bodies": {"l4": {"trajectory": {"set": "planets"}}}},
+        },
+        {
+            "name": "transform-channels: the reference set lacks the first clock channel in a display frame about a body with a trajectory",
+            "rule": "transform-channels",
+            "scene": {
+                "trajectory_sets": {"tau_only": tau_only},
+                "panels": {"planet": {"reference": {"sets": {"set": "tau_only"}}}},
+                "initial": {"clock": {"channel": "tau"}},
+            },
         },
     ]
     write("body-trajectory", doc, w, cases)

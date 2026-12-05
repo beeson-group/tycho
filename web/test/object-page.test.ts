@@ -331,8 +331,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       })()`);
       expect(row.right, 'the candidate mark ends inside its row').toBeGreaterThanOrEqual(0);
       expect(row.mark, 'the candidate mark begins after the kind').toBeGreaterThanOrEqual(row.kind);
-      for (const id of ['copy-identifier', 'copy-link']) {
-        await chrome.evaluate(`document.getElementById('${id}').click(), new Promise((r) => setTimeout(r, 200))`);
+      for (const id of ['copy-identifier', 'copy-link', 'copy-figure']) {
+        await chrome.evaluate(`(async () => {
+          const button = document.getElementById('${id}');
+          button.click();
+          for (let t = 0; t < 100 && button.textContent !== 'Copied' && button.textContent !== 'Failed'; t++) await new Promise((r) => setTimeout(r, 50));
+        })()`);
         expect(await chrome.evaluate<string>(`document.getElementById('${id}').textContent`)).toBe('Copied');
         expect(await places()).toEqual(empty);
       }

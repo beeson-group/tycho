@@ -15,8 +15,11 @@ const PREFIX = '/tycho/';
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.tys': 'application/json' };
 
 const SIZES = [
-  { name: 'a desktop', width: 1440, height: 900, phone: false },
-  { name: 'a phone', width: 390, height: 844, phone: true },
+  { name: 'a desktop', width: 1440, height: 900, phone: false, scene: 'tall' },
+  { name: 'a phone', width: 390, height: 844, phone: true, scene: 'narrow' },
+  { name: 'a phone held sideways', width: 844, height: 390, phone: true, scene: 'wide' },
+  { name: 'a tablet held upright', width: 820, height: 1180, phone: true, scene: 'wide' },
+  { name: 'a tablet held sideways', width: 1280, height: 800, phone: true, scene: 'wide' },
 ];
 
 const DRAWN = `(async () => {
@@ -28,7 +31,10 @@ const DRAWN = `(async () => {
   const v = document.querySelector('tycho-viewer');
   const box = v.getBoundingClientRect();
   const fetched = performance.getEntriesByType('resource');
+  const text = document.querySelector('.hero-text').getBoundingClientRect();
   return {
+    scenes: fetched.map((e) => e.name).filter((url) => url.endsWith('.tys')).map((url) => url.split('/').pop()),
+    textInView: text.bottom <= innerHeight && text.top >= 0,
     drawn: window.__drawn,
     box: [box.width, box.height],
     wide: document.documentElement.scrollWidth - innerWidth,
@@ -43,6 +49,11 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
   let chrome: Chrome;
   let server: Server;
   let origin: string;
+
+  const emulate = async (width: number, height: number, touch: boolean) => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
+  };
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -59,8 +70,8 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `window.__drawn = 0; window.__errors = [];
-        addEventListener('tycho-drawn', () => __drawn++);
+      source: `window.__drawn = 0; window.__errors = []; window.__drawnScenes = [];
+        addEventListener('tycho-drawn', (e) => { __drawn++; __drawnScenes.push(e.target.getAttribute('scene')); });
         addEventListener('DOMContentLoaded', () => { window.__before = JSON.stringify(document.querySelector('h1').getBoundingClientRect()); });
         addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
         addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason)));
@@ -74,14 +85,23 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     await new Promise((resolve) => server?.close(resolve));
   });
 
-  for (const { name, width, height, phone } of SIZES) {
+  for (const { name, width, height, phone, scene } of SIZES) {
     it(`draws the viewer on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
-      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await emulate(width, height, phone);
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
-      const at = await chrome.evaluate<{ drawn: number; box: number[]; wide: number; errors: string[]; moved: boolean; requests: string[]; failed: string[] }>(
-        DRAWN,
-      );
+      const at = await chrome.evaluate<{
+        scenes: string[];
+        textInView: boolean;
+        drawn: number;
+        box: number[];
+        wide: number;
+        errors: string[];
+        moved: boolean;
+        requests: string[];
+        failed: string[];
+      }>(DRAWN);
+      expect(at.scenes).toEqual([`${scene}.tys`]);
+      if (scene === 'tall') expect(at.textInView).toBe(true);
       expect(at.drawn).toBe(1);
       expect(Math.min(...at.box)).toBeGreaterThan(200);
       expect(at.wide).toBeLessThanOrEqual(0);
@@ -92,4 +112,40 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
       expect(at.requests.filter((url) => !url.startsWith(`${origin}${PREFIX}`) && !url.startsWith('data:'))).toEqual([]);
     }, 60_000);
   }
+
+  it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
+    const [desktop, phone] = SIZES;
+    await emulate(desktop!.width, desktop!.height, false);
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+    await chrome.evaluate(DRAWN);
+    await emulate(phone!.width, phone!.height, false);
+    const after = await chrome.evaluate<{ viewers: number; drawn: string[]; errors: string[] }>(`(async () => {
+      const t0 = Date.now();
+      while (!window.__drawnScenes.includes('hero/${phone!.scene}.tys')) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of the new shape');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return { viewers: document.querySelectorAll('tycho-viewer').length, drawn: window.__drawnScenes, errors: window.__errors };
+    })()`);
+    expect(after.drawn).toEqual([`hero/${desktop!.scene}.tys`, `hero/${phone!.scene}.tys`]);
+    expect(after.viewers).toBe(1);
+    expect(after.errors).toEqual([]);
+  }, 60_000);
+
+  it('shows the scene of a touch screen after a touch screen takes the place of the mouse, without a resize', async () => {
+    const [desktop] = SIZES;
+    await emulate(desktop!.width, desktop!.height, false);
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+    await chrome.evaluate(DRAWN);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const scenes = await chrome.evaluate<string[]>(`(async () => {
+      const t0 = Date.now();
+      while (!window.__drawnScenes.includes('hero/wide.tys')) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of a touch screen');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return window.__drawnScenes;
+    })()`);
+    expect(scenes).toEqual(['hero/tall.tys', 'hero/wide.tys']);
+  }, 60_000);
 });

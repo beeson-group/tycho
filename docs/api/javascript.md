@@ -56,7 +56,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the Add panel group, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel group, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
-| `noexport` | Hides the Export video button, and cancels an export started from it. `exportVideo` still works |
+| `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
 
 A page written by pytycho embeds both files in the viewer instead.
@@ -219,6 +219,23 @@ A stored board that cannot be read is left out, and blocked local storage is ign
 import { exportVideo } from '@beeson-group/tycho';
 
 const blob = await exportVideo(viewer, { size: '1080p', fps: 30, loops: 2 });
+```
+
+## Image export
+
+The method `exportImage` of the viewer draws the viewer as it is shown into a PNG, and the method `copyImage` writes the same PNG to the clipboard, as the [Copy image button](../guide/html.md#the-image-copy) does.
+Both take the options of `ImageOptions`.
+With `trim: true`, the rows and the columns at the border of the image in which every pixel has the color of the background are cut, and a margin of 8 CSS pixels is kept around what is drawn.
+The write to the clipboard is started before `copyImage` returns, hence Safari accepts a call from the handler of a click.
+The promise of `copyImage` resolves to the PNG, and is rejected with a TychoError of rule `clipboard` when the browser cannot write an image to the clipboard or refuses to.
+
+```js
+const copy = document.createElement('button');
+copy.textContent = 'Copy image';
+copy.addEventListener('click', () => {
+  viewer.copyImage({ trim: true }).catch((error) => (copy.title = error.message));
+});
+document.body.append(copy);
 ```
 
 ## Reading and evaluating

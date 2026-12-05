@@ -302,6 +302,14 @@ def test_the_pole_of_triton_is_held_at_its_iau_pole_of_2017_and_stays_within_ten
     assert build.pole_error_deg(triton) < 10.0
 
 
+def test_mars_turns_about_its_iau_pole_with_the_term_of_71000_years_and_not_about_the_constant_term_alone():
+    mars = next(p for p in build.PLANETS if p.name == "mars")
+    pole, (w0, rate) = build.held_rotation(mars)
+    assert pole == pytest.approx((317.68143, 52.88650), abs=1e-3)
+    assert w0 == pytest.approx(176.630, abs=5e-3)
+    assert rate == pytest.approx(350.89198226, abs=1e-6)
+
+
 @NEEDS_EPHEMERIS
 def test_the_steps_are_the_launches_the_flybys_and_the_perihelia_of_halley_in_order(solar):
     scene, _, source = solar

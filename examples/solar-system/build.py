@@ -111,7 +111,13 @@ MOONS = (
     Moon("charon", "Charon", "pluto", 606.0, 105.88, "#a8a098", (132.993, -6.163), (122.695, 56.3625225)),
 )
 TRITON_N7 = (177.85, 52.316 / DAYS_PER_CENTURY)
+MARS_SLOW_RATE = 0.5042615 / DAYS_PER_CENTURY
 PERIODIC_TERMS = {
+    "mars": (
+        ((79.398797, MARS_SLOW_RATE), 0.419057, 0.0, 0.0),
+        ((166.325722, MARS_SLOW_RATE), 0.0, 1.591274, 0.0),
+        ((95.391654, MARS_SLOW_RATE), 0.0, 0.0, 0.584542),
+    ),
     "moon": (
         ((125.045, -0.0529921), -3.8787, 1.5419, 3.5610),
         ((250.089, -0.1059842), -0.1204, 0.0239, 0.1208),
@@ -137,7 +143,7 @@ PERIODIC_TERMS = {
         )
     ),
 }
-HELD_AT_MIDDLE = ("triton",)
+HELD_AT_MIDDLE = ("mars", "triton")
 SMALL_BODIES = (("ceres", "Ceres", 469.7, "#b0aaa0"), ("halley", "Halley", None, "#d8ecff"))
 SPACECRAFT = (
     ("pioneer-10", "Pioneer 10", "#ff9f40"),
@@ -332,7 +338,7 @@ def plane_frame(scene: ty.Scene, id: str, parent: Any, normal: np.ndarray, label
     return id
 
 
-def iau_rotation(moon: Moon, day: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def iau_rotation(moon: Planet | Moon, day: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     day = np.asarray(day, dtype=float)
     alpha = np.full(day.shape, moon.pole_deg[0])
     delta = np.full(day.shape, moon.pole_deg[1])
@@ -343,7 +349,7 @@ def iau_rotation(moon: Moon, day: np.ndarray) -> tuple[np.ndarray, np.ndarray, n
     return alpha, delta, w
 
 
-def held_rotation(moon: Moon) -> tuple[tuple[float, float], tuple[float, float]]:
+def held_rotation(moon: Planet | Moon) -> tuple[tuple[float, float], tuple[float, float]]:
     if moon.name not in HELD_AT_MIDDLE:
         return moon.pole_deg, moon.meridian_deg
     alpha, delta, _ = iau_rotation(moon, np.array((START_DAY + STOP_DAY) / 2))
@@ -352,7 +358,7 @@ def held_rotation(moon: Moon) -> tuple[tuple[float, float], tuple[float, float]]
     return (float(alpha), float(delta)), (float(w_start - rate * START_DAY), float(rate))
 
 
-def pole_error_deg(moon: Moon) -> float:
+def pole_error_deg(moon: Planet | Moon) -> float:
     days = np.arange(START_DAY, STOP_DAY + 1.0)
     alpha, delta, _ = iau_rotation(moon, days)
     held = pole(held_rotation(moon)[0])
@@ -500,7 +506,7 @@ def planet_panel(
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
     )
-    spin = spin_frame(scene, f"{planet.name}-fixed", centered, planet.pole_deg, planet.meridian_deg)
+    spin = spin_frame(scene, f"{planet.name}-fixed", centered, *held_rotation(planet))
     globe = scene.body(
         f"{planet.name}-globe",
         trajectory=spin,
@@ -521,7 +527,7 @@ def planet_panel(
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
-    plane = pole(planet.pole_deg) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
+    plane = pole(held_rotation(planet)[0]) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], view_rotation(normal) @ plane)
     seen = [found["reach"] @ view_rotation(normal).T for _, found in moons] or [
         MOONLESS_VIEW_RADII * planet.radius_km * np.vstack([np.eye(3), -np.eye(3)])

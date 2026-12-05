@@ -42,6 +42,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A camera that the person turned, moved, or zoomed stays where it was left when an input changes the layers that a panel shows, e.g. when a press of a button of the views control hides a body (#261). The panel was fitted again, and a keyed camera went back to its keyframes.
 - `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.
 - On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide lines (#222).
 - A body without a trajectory, such as a Sun fixed in the root frame, is drawn at its place at the clock value in a panel about a body with a trajectory, whatever the time grid of the reference trajectory (#249).

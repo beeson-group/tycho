@@ -3569,7 +3569,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
-      if (!p.keepView) this.refit(p.id);
+      if (!p.keepView && !(same && p.userMoved)) this.refit(p.id);
     }
     p.keepView = false;
     p.plan = plan;

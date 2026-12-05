@@ -132,4 +132,35 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
     },
     60000,
   );
+
+  it.each(['3d', 'perspective', '2d'])(
+    'keeps the camera that the person moved in a %s panel with a keyed camera when a toggle changes the layers shown',
+    async (name) => {
+      await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
+      await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
+      await chrome.evaluate(`ready`);
+      const button = 'left';
+      const path = [
+        [W / 2, H / 2],
+        [W / 2 + 40, H / 2 + 20],
+        [W / 2 + 80, H / 2 + 40],
+      ];
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: path[0]![0], y: path[0]![1], button, buttons: 1, clickCount: 1 });
+      for (const [x, y] of path.slice(1)) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button, buttons: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: path[2]![0], y: path[2]![1], button, buttons: 0, clickCount: 1 });
+      const pose = `(async () => {
+        for (let i = 0; i < 3; i++) await frame();
+        const p = viewer.renderer.panels.get('p1');
+        const c = p.camera;
+        return { off: viewer.renderer.offKeys('p1'), pose: [...c.position.toArray(), ...c.quaternion.toArray(), c.zoom].map((x) => x.toPrecision(9)).join() };
+      })()`;
+      const moved = await chrome.evaluate<{ off: boolean; pose: string }>(pose);
+      expect(moved.off).toBe(true);
+      for (const shown of [false, true]) {
+        await chrome.evaluate(`viewer.setInput('show', ${shown})`);
+        expect({ shown, ...(await chrome.evaluate<{ off: boolean; pose: string }>(pose)) }).toEqual({ shown, ...moved });
+      }
+    },
+    60000,
+  );
 });

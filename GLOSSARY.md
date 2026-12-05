@@ -22,6 +22,10 @@ A panel with a 2d camera on which the person at the page draws with the pointer,
 
 Avoid "canvas" and "whiteboard".
 
+## Body-fixed frame
+
+The frame of a planet or a moon that turns with its surface, with its z axis on the north pole and its x axis on the prime meridian, as in the rotation model of the IAU.
+
 ## Branch
 
 The part of a family that is told apart by a symmetry or a resonance, such as the northern and the southern halo orbits, or the periapsis and the apoapsis branch of a Broucke family.

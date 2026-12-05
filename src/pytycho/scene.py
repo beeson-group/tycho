@@ -26,7 +26,7 @@ import numpy as np
 
 from . import __version__
 from ._complex import ZETA_MAX_TERMS, line_samples, region_samples, zeta
-from ._frames import Context, FrameTree
+from ._frames import Context, FrameTree, _rotate
 from ._thin import select
 from .container import ContainerWriter
 
@@ -109,6 +109,7 @@ _PORTRAITS = {
 }
 _SATURN_RADIUS_KM = 60268.0
 _SATURN_RINGS_KM = (74658.0, 136775.0)
+_OBLIQUITY_J2000 = math.radians(84381.448 / 3600)
 
 
 def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True) -> bytes:
@@ -2665,6 +2666,87 @@ class Scene:
             }
         return out
 
+    def body_fixed_frame(
+        self,
+        id: str,
+        *,
+        parent: Any,
+        pole: Sequence[float],
+        prime_meridian: Sequence[float],
+        clock_span: Sequence[float],
+        clock_channel: str | None = None,
+        obliquity: float = _OBLIQUITY_J2000,
+        spin_set: str = "spin",
+    ) -> tuple[TrajectorySet, int]:
+        """Declares the body-fixed frame ``id`` of a planet or a moon, which turns with its surface, and returns its spin trajectory.
+
+        The body-fixed frame follows the rotation model of the IAU Working Group on Cartographic Coordinates and Rotational Elements.
+        Its z axis is the north pole of the body, and its x axis points to longitude 0 on the prime meridian. ``parent`` is a frame
+        centered on the body with the axes of the ecliptic of J2000, e.g. a frame whose origin is the body of the planet in an
+        ephemeris. ``obliquity`` is the angle in radians between this ecliptic and the equator of J2000, 84381.448 arcseconds by
+        default. ``pole`` is the right ascension and the declination of the north pole, ``alpha0`` and ``delta0``, in radians in the
+        equatorial frame of J2000. ``prime_meridian`` is ``(W0, Wdot)``, and the angle of the prime meridian east of the node of the
+        equator of the body on the equator of J2000 is ``W = W0 + Wdot * v`` at the clock value ``v``. On a clock in days from J2000,
+        the IAU values go in directly, e.g. the Earth has the pole (0, pi/2) and the prime meridian (190.147 degrees, 360.9856235
+        degrees per day), both in radians. The pole is held at its value of J2000.
+
+        The frame is the last of the frames ``id + "_node"``, ``id + "_equator"``, and ``id``, each turned about one axis against the
+        one before, the last one by the channel ``spin``. The angle of the frame is linear in the clock value, hence it is stored at
+        the two ends of ``clock_span``, the first and the last clock value of the page, as one trajectory of the trajectory set
+        ``spin_set``, which this method declares at its first call and which all bodies of a scene share. Its positions are zeros,
+        and its channels are ``spin`` and ``clock_channel``, the first clock channel of the scene by default. The return value is the
+        trajectory set and the index of the trajectory, as ``trajectory`` of :meth:`body` takes them. A body with this trajectory, the
+        frame ``id``, and a ``radius`` is the globe of the planet, at its center and turning at its true rate.
+        """
+        if isinstance(pole, (str, bytes)) or len(pole) != 2:
+            raise SceneError(f"transform: the pole of frame {id!r} is a right ascension and a declination, not {pole!r}")
+        if isinstance(prime_meridian, (str, bytes)) or len(prime_meridian) != 2:
+            raise SceneError(f"transform: the prime meridian of frame {id!r} is (W0, Wdot), not {prime_meridian!r}")
+        if isinstance(clock_span, (str, bytes)) or len(clock_span) != 2:
+            raise SceneError(f"body-trajectory: the clock span of frame {id!r} is two clock values, not {clock_span!r}")
+        alpha0, delta0 = (_finite(x, f"the pole of frame {id!r}") for x in pole)
+        w0, w_rate = (_finite(x, f"the prime meridian of frame {id!r}") for x in prime_meridian)
+        start, stop = (_finite(x, f"the clock span of frame {id!r}") for x in clock_span)
+        if not start < stop:
+            raise SceneError(f"body-trajectory: the clock span of frame {id!r} goes from {start} to {stop}, not forward")
+        eps = _finite(obliquity, "the obliquity")
+        if clock_channel is None:
+            if self._clock is None:
+                raise SceneError(f"body-trajectory: frame {id!r} needs a clock channel, and the scene does not have a clock yet")
+            clock_channel = self._clock["channels"][0]
+        clock_channel = _text(clock_channel, "a clock channel")
+        if spin_set in self._sets and self._sets[spin_set].channels and set(self._sets[spin_set].channels[0]) != {"spin", clock_channel}:
+            raise SceneError(f"body-trajectory: trajectory set {spin_set!r} holds other channels than spin and {clock_channel!r}")
+
+        def turn(p: np.ndarray, *steps: tuple[str, float, bool]) -> np.ndarray:
+            for axis, angle, inverse in steps:
+                p = _rotate(p, axis, np.array([[angle]]), inverse=inverse)
+            return p
+
+        equatorial_pole = np.array([[math.cos(delta0) * math.cos(alpha0), math.cos(delta0) * math.sin(alpha0), math.sin(delta0)]])
+        x, y, z = turn(equatorial_pole, ("x", eps, True))[0]
+        longitude, latitude = math.atan2(y, x), math.asin(max(-1.0, min(1.0, z)))
+        node, tilt = -(longitude + math.pi / 2), latitude - math.pi / 2
+        meridian = turn(
+            np.array([[1.0, 0.0, 0.0]]),
+            ("x", delta0 - math.pi / 2, True),
+            ("z", -(alpha0 + math.pi / 2), True),
+            ("x", eps, True),
+            ("z", node, False),
+            ("x", tilt, False),
+        )[0]
+        offset = math.atan2(meridian[1], meridian[0])
+        node_frame = self.frame(f"{id}_node", parent=parent, rotation=rotation("z", node))
+        equator = self.frame(f"{id}_equator", parent=node_frame, rotation=rotation("x", tilt))
+        self.frame(id, parent=equator, rotation=rotation("z", channel("spin")))
+        if spin_set not in self._sets:
+            root = next(fid for fid, f in self._frames.items() if "parent" not in f)
+            self.trajectory_set(spin_set, frame=root, dtype="float64")
+        ts = self._sets[spin_set]
+        values = np.array([start, stop])
+        member = ts.add(np.zeros((2, 3)), channels={clock_channel: values, "spin": -(w0 + offset + w_rate * values)})
+        return ts, member
+
     def trajectory_set(
         self,
         id: str,
@@ -3235,11 +3317,20 @@ class Scene:
         _enum(place, ("caption", "panel"), "control: a readout place")
         self._readouts.append({"place": place, "parts": [_text_part(p) for p in parts]})
 
-    def step(self, id: str, at: float, *, label: str | None = None) -> str:
-        """A step, a named time ``at`` of the timeline at which a presentation stops (rule `steps`)."""
+    def step(self, id: str, at: float | None = None, *, value: float | None = None, label: str | None = None) -> str:
+        """A step, a named time ``at`` of the timeline at which a presentation stops (rule `steps`).
+
+        A step is placed by ``value``, a value of the clock channel, in place of ``at`` on an epoch clock with a ``range``, which is
+        declared before the step. Its time is then the time of the timeline at which the clock shows this value, e.g. the day of a
+        flyby on a clock in days.
+        """
         _check_id(id, "a step id")
         if any(st["id"] == id for st in self._steps):
             raise SceneError(f"steps: step {id!r} is declared twice")
+        if (at is None) == (value is None):
+            raise SceneError(f"steps: step {id!r} has {'neither a time nor' if at is None else 'both a time and'} a clock value")
+        if value is not None:
+            at = self._time_of_value(_finite(value, f"steps: the clock value of step {id!r}"), f"step {id!r}")
         spec: dict[str, Any] = {"id": id, "at": _finite(at, f"steps: the time of step {id!r}")}
         if self._steps and spec["at"] < self._steps[-1]["at"]:
             raise SceneError(f"steps: step {id!r} at {spec['at']} comes before step {self._steps[-1]['id']!r} at {self._steps[-1]['at']}")
@@ -3247,6 +3338,17 @@ class Scene:
             spec["label"] = _text(label, "a step label")
         self._steps.append(spec)
         return id
+
+    def _time_of_value(self, value: float, what: str) -> float:
+        clock = self._clock
+        if clock is None or clock["mode"] != "epoch":
+            raise SceneError(f"steps: {what} is placed by a clock value, and the scene does not have an epoch clock yet")
+        if "range" not in clock:
+            raise SceneError(f"steps: {what} is placed by a clock value, and the clock has keyframes in place of a range")
+        a, b = clock["range"]
+        if not min(a, b) <= value <= max(a, b):
+            raise SceneError(f"steps: {what} is placed at the clock value {value}, outside the clock range [{a}, {b}]")
+        return clock.get("seconds", 8.0) * (value - a) / (b - a)
 
     def text(self, text: Any, at: Sequence[float], **style: Any) -> None:
         """A text overlay over the whole panel area at the fractions ``at = (fx, fy)`` of its width and height.

@@ -506,7 +506,13 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
     }
 
 
-def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
+def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, Any]:
+    trail = trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], STOP_DAY - START_DAY)
+    index = PLANETS.index(planet)
+    return ty.trajectories("bodies", index, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
+
+
+def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float]) -> str:
     span = STOP_DAY - START_DAY
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
@@ -523,7 +529,11 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
         texture=planet.name,
         rings="saturn" if planet.rings else None,
     )
-    layers = [ty.body(globe, size=PLANET_SIZE, true_size=True), ty.body("sun", size=SUN_SIZE, true_size=True)]
+    layers = [
+        path_about_the_sun(planet, periods),
+        ty.body(globe, size=PLANET_SIZE, true_size=True),
+        ty.body("sun", size=SUN_SIZE, true_size=True),
+    ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     normal = np.array(source.meta["bodies"][moons[-1][0].name]["normal"]) if moons else pole(planet.pole_deg)
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
@@ -646,7 +656,7 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    panels = [full_panel(scene, periods, planet_orbits)] + [planet_panel(scene, source, planet) for planet in PLANETS]
+    panels = [full_panel(scene, periods, planet_orbits)] + [planet_panel(scene, source, planet, periods) for planet in PLANETS]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)

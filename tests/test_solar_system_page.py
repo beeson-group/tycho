@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import re
 import shutil
@@ -361,7 +362,7 @@ def test_each_ring_has_the_median_distance_of_its_moon_and_at_most_128_points(so
 @pytest.mark.parametrize("planet", build.PLANETS, ids=[p.name for p in build.PLANETS])
 def test_every_planet_view_has_the_rings_and_one_label_of_them_unless_no_point_of_the_outermost_ring_keeps_it_clear(solar, planet):
     layers = solar[0].to_document()["panels"][planet.name]["layers"]
-    assert [layer for layer in layers if layer["kind"] == "trajectories" and "passages" not in layer["sets"]["set"]] == [
+    assert [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"]["set"].endswith("-orbit-plane")] == [
         {
             "kind": "trajectories",
             "sets": {"set": f"{planet.name}-orbit-plane"},
@@ -379,6 +380,21 @@ def test_every_planet_view_has_the_rings_and_one_label_of_them_unless_no_point_o
     assert [layer["text"] for layer in layers if layer["kind"] == "label" and "Orbit plane" in layer["text"]] == (
         [] if unclear else [f"Orbit plane of {planet.label}"]
     )
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("planet", build.PLANETS, ids=[p.name for p in build.PLANETS])
+def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the_planet_below_its_globe_and_moons(solar, planet):
+    doc = solar[0].to_document()
+    layers = doc["panels"][planet.name]["layers"]
+    (full,) = [layer for layer in doc["panels"]["full"]["layers"] if layer.get("body") == planet.name]
+    (path,) = [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": "bodies"}]
+    assert doc["panels"][planet.name]["reference"]["member"] == path["members"] == {"index": build.PLANETS.index(planet)}
+    assert (path["reveal"], path["trail"], path["read_from"], path["fit"]) == ("trail", full["trail"], "reference", False)
+    assert path["color"] == planet.color
+    drawn = [layer.get("body", "") for layer in layers]
+    assert layers.index(path) < drawn.index(f"{planet.name}-globe")
+    assert all(layers.index(path) < drawn.index(m.name) for m in build.MOONS if m.planet == planet.name)
 
 
 LABEL_VIEWS = tuple(p.name for p in build.PLANETS)
@@ -509,3 +525,52 @@ def test_at_each_flyby_step_the_spacecraft_is_in_its_planet_panel_but_the_distan
     assert result["failures"] == [], "\n".join(result["failures"])
     if result["overlaps"]:
         pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+
+
+def _node_fixture(tmp_path, script: str, job: dict) -> dict:
+    probe = tmp_path / "probe.ts"
+    probe.write_text("const typed: number = 1;\n")
+    stripped = subprocess.run(["node", str(probe)], capture_output=True, text=True, timeout=60, check=False)
+    if stripped.returncode != 0:
+        reason = stripped.stderr.strip().splitlines()[0]
+        pytest.skip(f"needs a Node.js that runs a TypeScript file without flags (22.18, or 23.6 and later): {reason}")
+    path = tmp_path / "job.json"
+    path.write_text(json.dumps(job))
+    run = subprocess.run(
+        ["node", str(ROOT / "tests" / "fixtures" / "solar-system" / script), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=900,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    if "skip" in result:
+        pytest.skip(result["skip"])
+    return result
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_without_jitter_while_the_view_plays(solar, tmp_path):
+    scene = solar[0]
+    doc = scene.to_document()
+    (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
+    scene.write_html(tmp_path / "page.html")
+    job = {
+        "page": str(tmp_path / "page.html"),
+        "size": [1280, 720],
+        "view": "Earth",
+        "seconds": (5000.0 - start) / (stop - start) * seconds,
+        "step": doc["panels"]["earth"]["speed"] / 60.0,
+        "frames": 20,
+        "reach": 60,
+    }
+    frames = _node_fixture(tmp_path, "trail-through-planet.ts", job)["frames"]
+    assert [f for f in frames if "error" in f] == []
+    assert max(abs(f["across"]) for f in frames) <= 1.0, frames
+    assert max(abs(f["head"]) for f in frames) <= 1.0, frames
+    for a, b in itertools.pairwise(frames):
+        assert abs(a["across"] - b["across"]) <= 1.0, (a, b)
+        assert abs(a["head"] - b["head"]) <= 1.0, (a, b)

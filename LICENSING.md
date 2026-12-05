@@ -21,7 +21,7 @@ The files of Tycho Talk that are included in a talk are still under AGPL-3.0-onl
 
 - The TyCHO runtime is bundled with three.js and mp4-muxer, both under MIT. Their license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Each folder of `talk/theme/vendor/` is a third-party work under the license in the `LICENSE` file of the folder. The copy of the TyCHO runtime in `talk/theme/vendor/tycho/` is still under Apache-2.0.
-- The files of `talk/brand/` are trademarks of Princeton University and of the Beeson group. They are outside both licenses, and the terms of their use are in [talk/brand/NOTICE.md](talk/brand/NOTICE.md).
+- The files of `talk/brand/` are trademarks of Princeton University and of the Beeson group. They are outside both licenses, and the terms of their use are in [talk/brand/NOTICE.md](talk/brand/NOTICE.md). The three icons of the browser tab among them are copied into the built site by `site/build.py`, and these copies are under the same terms.
 
 ## Moving code between the two works
 

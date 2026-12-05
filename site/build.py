@@ -19,6 +19,8 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
 OUT = SITE / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
+BRAND = ROOT / "talk" / "brand"
+ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
 CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
 CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
@@ -53,6 +55,14 @@ def load(name: str, path: Path):
 
 def sources(out: Path) -> None:
     shutil.copytree(SITE, out, ignore=shutil.ignore_patterns(*NOT_COPIED), dirs_exist_ok=True)
+
+
+def icons(out: Path) -> None:
+    if not all((BRAND / name).is_file() for name in ICONS):
+        raise Skipped(f"the icons are missing from {BRAND}, hence also from the output")
+    (out / "brand").mkdir(exist_ok=True)
+    for name in ICONS:
+        shutil.copyfile(BRAND / name, out / "brand" / name)
 
 
 def runtime(out: Path) -> None:
@@ -182,6 +192,7 @@ def tools(out: Path) -> None:
 
 STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("sources", sources),
+    ("icons", icons),
     ("runtime", runtime),
     ("hero", hero),
     ("catalog", catalog),

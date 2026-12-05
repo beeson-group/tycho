@@ -439,18 +439,22 @@ export class Catalog {
     return candidates[0];
   }
 
-  address(key, i) {
+  object(key, i) {
     if (this.release === undefined) return null;
     const branch = this.branch(key);
     const system = this.system(branch.record.system);
-    const object = {
+    return {
       kind: 'periodic-orbit',
       recipe: { model: 'cr3bp/1', mass_ratio: system.mass_ratio, state: Array.from(branch.state.subarray(6 * i, 6 * i + 6)), period: branch.period[i] },
       parameters: { jacobi: branch.jacobi[i], stability: branch.stability[i] },
       source: { name: this.release.sources[branch.source[i]] },
       system: { ...system.system },
     };
-    return `${tycho.identifier(object)}@${this.release.name}/${key}`;
+  }
+
+  address(key, i) {
+    if (this.release === undefined) return null;
+    return `${tycho.identifier(this.object(key, i))}@${this.release.name}/${key}`;
   }
 
   system(id) {

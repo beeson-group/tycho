@@ -90,6 +90,7 @@ import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
 const MAX_PANELS = 8;
+const COPY_NOTE_MS = 4000;
 const MIN_COLORBAR_ROOM = 56;
 const TOP_BAR_COMPACT_TABS_MIN_CHOICES = 8;
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
@@ -356,6 +357,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .fps { box-sizing: content-box; min-width: 7ch; padding: 0 6px 0 4px; }
 .speed { font-variant-numeric: tabular-nums; }
 .why { color: var(--dim); }
+footer { position: relative; }
+.copynote { position: absolute; right: 14px; bottom: 100%; z-index: 7; box-sizing: border-box; max-width: calc(100% - 28px); padding: 2px 8px; font-size: 12px;
+  overflow-wrap: anywhere; color: var(--dim); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; pointer-events: none; }
+.copynote:empty { opacity: 0; }
 .disclose { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: 6px;
   background: none; color: var(--fg); cursor: pointer; overflow: hidden; }
 .disclose:hover { background: var(--raised); }
@@ -2110,6 +2115,27 @@ export class TychoViewerElement extends Base {
     return runImage(source, this.store.frame, this.time / timelineSeconds(this.scene.clock), options);
   }
 
+  /**
+   * Writes the PNG of {@link exportImage} to the clipboard, and resolves to it as a blob. The options are described under {@link ImageOptions}. The
+   * write is started before the call returns, as Safari requires within the handler of a click. The promise is rejected without a scene, and with a
+   * TychoError of rule `clipboard` when the browser cannot write an image to the clipboard or refuses to.
+   */
+  copyImage(options: ImageOptions = {}): Promise<Blob> {
+    if (this.scene === null) return Promise.reject(new Error('the viewer has not loaded a scene'));
+    const write = typeof navigator === 'undefined' ? undefined : navigator.clipboard?.write?.bind(navigator.clipboard);
+    if (write === undefined || typeof ClipboardItem === 'undefined')
+      return Promise.reject(new TychoError('clipboard', 'this browser cannot write an image to the clipboard'));
+    const png = this.exportImage(options);
+    png.catch(() => undefined);
+    return write([new ClipboardItem({ 'image/png': png })]).then(
+      () => png,
+      (e: unknown) =>
+        png.then(() => {
+          throw new TychoError('clipboard', `the browser refused to write the image to the clipboard: ${(e as Error).message}`);
+        }),
+    );
+  }
+
   private pictureSize(kiosk: boolean): { w: number; h: number } {
     if (kiosk) return { w: this.clientWidth, h: this.clientHeight };
     const stats = this.kiosk ? 0 : this.statsEl.offsetHeight;
@@ -2184,9 +2210,27 @@ export class TychoViewerElement extends Base {
     button.type = 'button';
     button.append(icon('download'), el('span', undefined, 'Export video'), icon('chevronRight', 'chev'));
     const bar = el('div', 'exportbar');
-    cap.appendChild(button);
-    this.footer.appendChild(cap);
-    this.exportParts.push(cap);
+    const copy = iconButton('image', 'Copy image', 'Copy image');
+    const note = el('span', 'copynote');
+    note.setAttribute('role', 'status');
+    let fade = 0;
+    const tell = (text: string) => {
+      note.textContent = text;
+      window.clearTimeout(fade);
+      fade = window.setTimeout(() => (note.textContent = ''), COPY_NOTE_MS);
+    };
+    copy.addEventListener('click', () => {
+      this.copyImage({ trim: true })
+        .then((blob) => createImageBitmap(blob))
+        .then((image) => {
+          tell(`copied the image, ${image.width}×${image.height}`);
+          image.close();
+        })
+        .catch((e: unknown) => tell(`copy failed: ${(e as Error).message.replace(/^\[clipboard\] /, '')}`));
+    });
+    cap.append(button, copy);
+    this.footer.append(cap, note);
+    this.exportParts.push(cap, note);
     const missing = webCodecsMissing();
     if (missing !== null) {
       button.disabled = true;

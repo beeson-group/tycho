@@ -243,6 +243,10 @@
   margin: 18px 0 0;
 }
 
+.actions button:last-child {
+  grid-column: 1 / -1;
+}
+
 .open {
   margin-top: 28px;
   padding-top: 20px;

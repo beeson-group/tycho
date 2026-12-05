@@ -23,6 +23,11 @@ PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
 ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
 ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
 ICONS = ["favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png"]
+BRAND = ROOT / "talk" / "brand"
+
+SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence the icons are missing from the built site"
+
+pytestmark = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
 
 
 def load_site() -> Any:
@@ -127,7 +132,7 @@ def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the
     linked = ICON.findall((out / page).read_text(encoding="utf-8"))
     assert [Path(link).name for link in linked] == ICONS
     for link in linked:
-        assert ((out / page).parent / link).read_bytes() == (ROOT / "talk" / "brand" / Path(link).name).read_bytes()
+        assert ((out / page).parent / link).read_bytes() == (BRAND / Path(link).name).read_bytes()
 
 
 def test_the_single_file_page_of_the_catalog_is_written_without_the_icons_of_the_beeson_group(sampled):

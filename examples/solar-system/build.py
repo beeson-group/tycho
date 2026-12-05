@@ -93,14 +93,14 @@ class Moon(NamedTuple):
 
 
 PLANETS = (
-    Planet("mercury", "Mercury", 2439.7, 22031.868551, "#a8a8a8", (281.0103, 61.4155), (329.5988, 6.1385108)),
-    Planet("venus", "Venus", 6051.8, 324858.592, "#e3c58f", (272.76, 67.16), (160.20, -1.4813688)),
-    Planet("earth", "Earth", 6371.0, 398600.435507, "#4f8fe6", (0.0, 90.0), (190.147, 360.9856235)),
-    Planet("mars", "Mars", 3389.5, 42828.375816, "#d9603b", (317.269202, 54.432516), (176.049863, 350.891982443297)),
-    Planet("jupiter", "Jupiter", 69911.0, 126686531.9, "#d8a878", (268.056595, 64.495303), (284.95, 870.5360000)),
-    Planet("saturn", "Saturn", 58232.0, 37931206.234, "#e3cf8f", (40.589, 83.537), (38.90, 810.7939024), rings=True),
-    Planet("uranus", "Uranus", 25362.0, 5793951.256, "#9fd9e3", (257.311, -15.175), (203.81, -501.1600928)),
-    Planet("neptune", "Neptune", 24622.0, 6835099.97, "#5b7fe8", (299.36, 43.46), (249.978, 541.1397757)),
+    Planet("mercury", "Mercury", 2439.7, 22031.868551, "#CECCD1", (281.0103, 61.4155), (329.5988, 6.1385108)),
+    Planet("venus", "Venus", 6051.8, 324858.592, "#8B91A1", (272.76, 67.16), (160.20, -1.4813688)),
+    Planet("earth", "Earth", 6371.0, 398600.435507, "#8CB1DE", (0.0, 90.0), (190.147, 360.9856235)),
+    Planet("mars", "Mars", 3389.5, 42828.375816, "#E27B58", (317.269202, 54.432516), (176.049863, 350.891982443297)),
+    Planet("jupiter", "Jupiter", 69911.0, 126686531.9, "#D39C7E", (268.056595, 64.495303), (284.95, 870.5360000)),
+    Planet("saturn", "Saturn", 58232.0, 37931206.234, "#A49B72", (40.589, 83.537), (38.90, 810.7939024), rings=True),
+    Planet("uranus", "Uranus", 25362.0, 5793951.256, "#93B8BE", (257.311, -15.175), (203.81, -501.1600928)),
+    Planet("neptune", "Neptune", 24622.0, 6835099.97, "#3E54E8", (299.36, 43.46), (249.978, 541.1397757)),
     Planet("pluto", "Pluto", 1188.3, 869.6, "#c9b49a", (132.993, -6.163), (302.695, 56.3625225)),
 )
 MOONS = (
@@ -155,6 +155,7 @@ SPACECRAFT = (
     ("new-horizons", "New Horizons", "#ff6ad5"),
 )
 SUN_RADIUS_KM = 695700.0
+SUN_COLOR = "#FFCC33"
 SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
 OBLIQUITY = inspect.signature(ty.Scene.body_fixed_frame).parameters["obliquity"].default
@@ -405,7 +406,9 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
 def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
     ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
-    scene.body("sun", trajectory=spin, frame="sun-fixed", label="Sun", radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun")
+    scene.body(
+        "sun", trajectory=spin, frame="sun-fixed", label="Sun", color=SUN_COLOR, radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun"
+    )
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets, Ceres, and Halley")
     craft = scene.trajectory_set("spacecraft", frame=ecliptic, label="spacecraft")
     orbits = scene.trajectory_set("orbits", frame=ecliptic, label="orbits")

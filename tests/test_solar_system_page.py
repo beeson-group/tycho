@@ -677,3 +677,22 @@ def test_a_press_of_saturn_hides_it_in_the_full_view_in_place_a_second_shows_it_
         assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"]), size
         assert globe in flown["drawn"], size
         assert not any(seen["scroll"] for seen in (first, pressed, back, flown)), size
+
+
+@NEEDS_EPHEMERIS
+def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_buttons_with_and_pluto_keeps_its_own(solar):
+    bodies = solar[0].to_document()["bodies"]
+    colors = {
+        "sun": "#FFCC33",
+        "mercury": "#CECCD1",
+        "venus": "#8B91A1",
+        "earth": "#8CB1DE",
+        "mars": "#E27B58",
+        "jupiter": "#D39C7E",
+        "saturn": "#A49B72",
+        "uranus": "#93B8BE",
+        "neptune": "#3E54E8",
+        "pluto": "#c9b49a",
+    }
+    assert {name: bodies[name]["color"].upper() for name in colors} == {name: c.upper() for name, c in colors.items()}
+    assert all(bodies[f"{name}-globe"]["color"].upper() == c.upper() for name, c in colors.items() if name != "sun")

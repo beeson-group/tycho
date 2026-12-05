@@ -112,9 +112,11 @@ _SATURN_RINGS_KM = (74658.0, 136775.0)
 _OBLIQUITY_J2000 = math.radians(84381.448 / 3600)
 
 
-def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True) -> bytes:
+def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True, shipped: bool = True) -> bytes:
     if isinstance(value, (bytes, bytearray, memoryview)):
         raw = bytes(value)
+    elif shipped and isinstance(value, str) and not os.path.isfile(value):
+        raise SceneError(f"{rule}: {what} is {value!r}, which is neither a file nor one of the shipped maps {', '.join(_SHIPPED_MAPS)}")
     else:
         with open(value, "rb") as fh:
             raw = fh.read()
@@ -2655,7 +2657,9 @@ class Scene:
             if not 0.0 < inner < outer:
                 raise SceneError(f"body-radius: the rings of body {id!r} go from {inner} to {outer}, not from a positive inner radius out")
             name = f"bodies/{id}/rings"
-            self._images[name] = _image_bytes(rings["texture"], f"the texture of the rings of body {id!r}", "body-radius", jpeg=False)
+            self._images[name] = _image_bytes(
+                rings["texture"], f"the texture of the rings of body {id!r}", "body-radius", jpeg=False, shipped=False
+            )
             out["rings"] = {"inner": inner, "outer": outer, "texture": name}
         if portrait is not None:
             if isinstance(portrait, (str, bytes)) or len(portrait) != 2:

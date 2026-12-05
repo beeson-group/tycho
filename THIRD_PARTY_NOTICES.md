@@ -136,7 +136,16 @@ and of the Scientific Visualization Studio, https://svs.gsfc.nasa.gov/help/.
 JPL lets its images be used for any purpose with their credit, as stated at
 https://www.jpl.nasa.gov/jpl-image-use-policy. The SDO data are used under
 the rules at https://sdo.gsfc.nasa.gov/data/rules.php. The OPAL maps of
-Uranus and Neptune are used under the Creative Commons Attribution 4.0
-International license, https://creativecommons.org/licenses/by/4.0/, and we
-resampled them, joined the columns at longitude -180 and 180, and filled
-their unimaged parts.
+Uranus and Neptune, and their disks of 128 by 128 pixels, are used under the
+Creative Commons Attribution 4.0 International license,
+https://creativecommons.org/licenses/by/4.0/, and we resampled them, joined
+the columns at longitude -180 and 180, filled their unimaged parts, and
+rendered the disks from them.
+
+The Photojournal pages of PIA16298, PIA11707, PIA21860, and PIA18668 credit
+NASA together with the institutions named in the table and do not name a
+copyright holder. NASA marks third-party works on its sites with the name of
+their copyright holder, as stated at
+https://www.nasa.gov/nasa-brand-center/images-and-media/, and JPL notes in the
+caption when an image is owned by others, as stated at
+https://www.jpl.nasa.gov/jpl-image-use-policy.

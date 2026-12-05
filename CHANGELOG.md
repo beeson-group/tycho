@@ -31,6 +31,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide lines (#222).
 - A body without a trajectory, such as a Sun fixed in the root frame, is drawn at its place at the clock value in a panel about a body with a trajectory, whatever the time grid of the reference trajectory (#249).
 - A scene with a `before` or an `after` on a body without a trajectory is refused by the runtime, as it is by pytycho (#249).
+- A name given to `image=` or `texture=` of `scene.body` that is neither a file nor a shipped map is refused with a `SceneError` that lists the names of the shipped maps (#248).
 
 ## [0.5.0] - 2026-12-03
 

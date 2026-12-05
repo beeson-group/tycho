@@ -1400,6 +1400,17 @@ def test_the_image_named_after_a_shipped_map_is_its_portrait_disk_of_128_by_128_
     assert tuple(1 + int.from_bytes(stored[at : at + 3], "little") for at in (24, 27)) == (128, 128)
 
 
+@pytest.mark.parametrize("name", ["eris", "Io", "disks/io"])
+@pytest.mark.parametrize(("key", "rule"), [("image", "timeline"), ("texture", "body-radius")])
+def test_a_name_that_is_neither_a_file_nor_a_shipped_map_is_refused_with_the_shipped_names(name, key, rule):
+    with pytest.raises(
+        ty.SceneError,
+        match=rf"^{rule}: the {key} of body 'b1' is {name!r}, which is neither a file nor one of the shipped maps "
+        r"sun, mercury, .*, pluto, charon$",
+    ):
+        true_size(radius=0.1, **{key: name})
+
+
 def test_every_map_in_the_package_is_shipped():
     disks = {p.stem for p in (Path(ty.scene.__file__).parent / "_maps" / "disks").glob("*.webp")}
     assert disks == set(ty.scene._SHIPPED_MAPS)

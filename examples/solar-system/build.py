@@ -45,21 +45,13 @@ MOON_VIEW_ASPECT = 2.0
 SATURN_RING_OUTER_RADII = 136775.0 / 60268.0
 PLANET_VIEW_ELEVATION = 30.0
 PHASE_ANGLE_DEG = 35.0
+MIN_PLANE_OPENING_DEG = 15.0
 DATE = {"epoch": "2000-01-01T12:00", "to": "minute"}
 LABEL_SEPARATION_PX = 40.0
 PHONE_WIDTH_PX = 390.0
 THEME = {"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}
 ORBIT_COLOR = "#5a5a5a"
-ORBIT_PLANE_OPACITY = 0.35
-ORBIT_PLANE_POINTS = 128
-ORBIT_PLANE_DASH = (4.0, 4.0)
-MOONLESS_RING_RADII = 3.0
-ORBIT_PLANE_LABEL_GAP_PX = 14.0
-LABEL_CHAR_PX = 6.5
-LABEL_HEIGHT_PX = 12.0
-BODY_LABEL_PX = 60.0
-BODY_LABEL_HALF_HEIGHT_PX = 9.5
-LABEL_CHECK_WIDTHS_PX = (390.0, 1280.0, 1440.0)
+GRID_OPACITY = 0.6
 L_POINT_COLOR = "#8c8c8c"
 SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
@@ -295,13 +287,24 @@ def sun_in_view(source: ty.Container, planet: Planet, normal: np.ndarray, day: n
     return sun @ view_rotation(normal).T / np.linalg.norm(sun, axis=1, keepdims=True)
 
 
-def day_side_camera(sun: np.ndarray) -> tuple[float, float]:
+def day_side_camera(sun: np.ndarray, plane: np.ndarray | None = None) -> tuple[float, float]:
     sun_azimuth, sun_elevation = np.arctan2(sun[1], sun[0]), np.arcsin(np.clip(sun[2], -1.0, 1.0))
     above = PLANET_VIEW_ELEVATION - np.degrees(sun_elevation) <= PHASE_ANGLE_DEG
-    elevation_deg = PLANET_VIEW_ELEVATION if above else -PLANET_VIEW_ELEVATION
-    elevation = np.radians(elevation_deg)
-    turn = (np.cos(np.radians(PHASE_ANGLE_DEG)) - np.sin(elevation) * np.sin(sun_elevation)) / (np.cos(elevation) * np.cos(sun_elevation))
-    return float(np.degrees(sun_azimuth + np.arccos(np.clip(turn, -1.0, 1.0)))), elevation_deg
+    candidates = []
+    for elevation_deg in (PLANET_VIEW_ELEVATION, -PLANET_VIEW_ELEVATION) if above else (-PLANET_VIEW_ELEVATION, PLANET_VIEW_ELEVATION):
+        elevation = np.radians(elevation_deg)
+        turn = (np.cos(np.radians(PHASE_ANGLE_DEG)) - np.sin(elevation) * np.sin(sun_elevation)) / (
+            np.cos(elevation) * np.cos(sun_elevation)
+        )
+        for side in (1.0, -1.0):
+            candidates.append((float(np.degrees(sun_azimuth + side * np.arccos(np.clip(turn, -1.0, 1.0)))), elevation_deg))
+    if plane is None or plane_opening(candidates[0], plane) >= MIN_PLANE_OPENING_DEG:
+        return candidates[0]
+    return max(candidates, key=lambda c: plane_opening(c, plane))
+
+
+def plane_opening(camera: tuple[float, float], plane: np.ndarray) -> float:
+    return float(np.degrees(np.arcsin(min(1.0, abs(camera_direction(*camera) @ plane)))))
 
 
 def camera_direction(azimuth: float, elevation: float) -> np.ndarray:
@@ -320,37 +323,6 @@ def fitted_width(points: np.ndarray, azimuth: float, elevation: float) -> float:
     right, up = screen_axes(azimuth, elevation)
     across, upward = 2 * np.abs(points @ right).max(), 2 * np.abs(points @ up).max()
     return float(VIEW_MARGIN * max(across, upward * WIDEST_PANEL_ASPECT))
-
-
-def orbit_plane_rings(position: np.ndarray, velocity: np.ndarray, radii: list[float]) -> list[np.ndarray]:
-    toward = position / np.linalg.norm(position)
-    normal = np.cross(position, velocity)
-    side = np.cross(normal / np.linalg.norm(normal), toward)
-    angle = np.linspace(0.0, 2 * np.pi, ORBIT_PLANE_POINTS)[:, None]
-    return [radius * (np.cos(angle) * toward + np.sin(angle) * side) for radius in radii]
-
-
-def clear_point(
-    ring: np.ndarray, crowd: np.ndarray, azimuth: float, elevation: float, width: float, text: str
-) -> tuple[np.ndarray, bool] | None:
-    right, up = screen_axes(azimuth, elevation)
-    x, y, qx, qy = ring @ right, ring @ up, crowd @ right, crowd @ up
-    dx, dy = qx[None, :] - x[:, None], qy[None, :] - y[:, None]
-    clear = np.ones((2, len(ring)), dtype=bool)
-    gap, tall = ORBIT_PLANE_LABEL_GAP_PX, LABEL_HEIGHT_PX
-    bands = ((-gap - tall, -gap), (gap, gap + tall))
-    for panel_px in LABEL_CHECK_WIDTHS_PX:
-        km = width / panel_px
-        half = LABEL_CHAR_PX * len(text) / 2 * km
-        across = (dx > -half - BODY_LABEL_PX * km) & (dx < half)
-        clear &= np.abs(x) + half < width / 2
-        for side, (lo, hi) in enumerate(bands):
-            hit = across & (dy - BODY_LABEL_HALF_HEIGHT_PX * km < hi * km) & (dy + BODY_LABEL_HALF_HEIGHT_PX * km > lo * km)
-            clear[side] &= ~hit.any(axis=1)
-    for side, outward in ((0, y), (1, -y)):
-        if clear[side].any():
-            return ring[np.flatnonzero(clear[side])[np.argmin(outward[clear[side]])]], side == 0
-    return None
 
 
 def plane_frame(scene: ty.Scene, id: str, parent: Any, normal: np.ndarray, label: str | None = None) -> str:
@@ -541,30 +513,22 @@ def planet_panel(
         rings="saturn" if planet.rings else None,
     )
     layers = [
+        ty.grid(opacity=GRID_OPACITY),
         path_about_the_sun(planet, periods),
         ty.body(globe, size=PLANET_SIZE, true_size=True),
         ty.body("sun", size=SUN_SIZE, true_size=True),
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
-    normal = np.array(source.meta["bodies"][moons[-1][0].name]["normal"]) if moons else pole(planet.pole_deg)
-    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
+    r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
+    normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
+    plane = pole(planet.pole_deg) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
+    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], view_rotation(normal) @ plane)
     seen = [found["reach"] @ view_rotation(normal).T for _, found in moons] or [
         MOONLESS_VIEW_RADII * planet.radius_km * np.vstack([np.eye(3), -np.eye(3)])
     ]
-    r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
-    rings = orbit_plane_rings(r, v, [found["distance"] for _, found in moons] or [MOONLESS_RING_RADII * planet.radius_km])
-    plane = scene.trajectory_set(f"{planet.name}-orbit-plane", frame=centered)
-    for ring in rings:
-        plane.add(ring)
-    layers.insert(
-        0, ty.trajectories(plane, "all", fit=False, color=ORBIT_COLOR, opacity=ORBIT_PLANE_OPACITY, width=1.0, dash=ORBIT_PLANE_DASH)
-    )
-    rings_in_view = [ring @ view_rotation(normal).T for ring in rings]
-    width = fitted_width(np.vstack(seen + rings_in_view), azimuth, elevation)
-    crowd = [np.zeros((1, 3))]
+    width = fitted_width(np.vstack(seen), azimuth, elevation)
     if planet.rings:
         tip = screen_axes(azimuth, elevation)[0] * SATURN_RING_OUTER_RADII * planet.radius_km
-        crowd.append(tip[None, :])
         layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
     for moon, found in moons:
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)
@@ -573,8 +537,6 @@ def planet_panel(
     for moon, found in moons:
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
-        paths = np.split(found["reach"] @ view_rotation(normal).T, 4)
-        crowd += [paths[0], *(paths[1:3] if collinear else []), *(paths[3:] if far else [])]
         for name in L_POINTS:
             labeled = collinear if name in ("L1", "L2") else far
             point = scene.body(
@@ -602,14 +564,6 @@ def planet_panel(
             )
         )
         layers += [ty.body(flyby["passage"], size=DOT_SIZE) for flyby, _, _ in flybys]
-    text = f"Orbit plane of {planet.label}"
-    clear = clear_point(rings_in_view[-1], np.vstack(crowd), azimuth, elevation, width, text)
-    if clear is not None:
-        at, below = clear
-        gap, baseline = (ORBIT_PLANE_LABEL_GAP_PX, "top") if below else (-ORBIT_PLANE_LABEL_GAP_PX, "bottom")
-        layers.append(
-            ty.label(text, ty.at_point(*at), offset=(0.0, gap), align="center", baseline=baseline, size=11.0, color=L_POINT_COLOR)
-        )
     view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"{planet.label}, inertial")
     camera = {
         "kind": "3d",

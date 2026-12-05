@@ -342,6 +342,38 @@ def test_the_camera_of_a_planet_view_has_the_sun_behind_it_at_the_phase_angle_on
     assert abs(keyframe["elevation"]) == build.PLANET_VIEW_ELEVATION
 
 
+def _plane_of_moons(tree, source, planet) -> np.ndarray:
+    moons = [m for m in build.MOONS if m.planet == planet.name]
+    if planet.rings or not moons:
+        return _direction(tree, f"{planet.name}-fixed", f"{planet.name}-view", f"{planet.name}-globe", build.START_DAY, (0.0, 0.0, 1.0))
+    normal = source.meta["bodies"][moons[-1].name]["normal"]
+    return _direction(tree, planet.name, f"{planet.name}-view", planet.name, build.START_DAY, normal)
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("planet", build.PLANETS, ids=[p.name for p in build.PLANETS])
+def test_the_camera_of_a_planet_view_sees_the_plane_of_its_moons_at_least_15_degrees_open_and_stays_north_where_it_can(solar, planet):
+    scene, tree, source = solar
+    keyframe = scene.to_document()["panels"][planet.name]["camera"]["keyframes"][0]
+    camera = build.camera_direction(keyframe["azimuth"], keyframe["elevation"])
+    opening = np.degrees(np.arcsin(abs(camera @ _plane_of_moons(tree, source, planet))))
+    assert build.MIN_PLANE_OPENING_DEG == 15.0
+    assert opening >= build.MIN_PLANE_OPENING_DEG
+    assert (keyframe["elevation"] > 0) == (planet.name not in ("saturn", "neptune"))
+
+
+@NEEDS_EPHEMERIS
+def test_the_saturn_view_sees_the_lit_face_of_the_rings_on_the_first_date(solar):
+    scene, tree, source = solar
+    keyframe = scene.to_document()["panels"]["saturn"]["camera"]["keyframes"][0]
+    camera = build.camera_direction(keyframe["azimuth"], keyframe["elevation"])
+    saturn = next(p for p in build.PLANETS if p.name == "saturn")
+    rings = _plane_of_moons(tree, source, saturn)
+    sun = _direction(tree, "ecliptic", "saturn-view", "saturn", build.START_DAY)
+    assert np.sign(camera @ rings) == np.sign(sun @ rings)
+    assert np.degrees(np.arcsin(abs(camera @ rings))) > 45.0
+
+
 def _date(doc, value: float) -> str:
     (readout,) = doc["readouts"]
     (part,) = [p for p in readout["parts"] if isinstance(p, dict) and "date" in p]
@@ -370,20 +402,14 @@ def _l_labels(doc, planet: str) -> list[str]:
 def test_the_collinear_l1_and_l2_are_labeled_where_they_stand_apart_and_l3_to_l5_where_the_planet_has_one_moon(solar):
     doc = solar[0].to_document()
     assert _l_labels(doc, "earth") == ["L3", "L4", "L5"]
-    assert _l_labels(doc, "pluto") == ["L1", "L2", "L3", "L4", "L5"]
+    assert _l_labels(doc, "pluto") == ["L3", "L4", "L5"]
     assert _l_labels(doc, "neptune") == ["L3", "L4", "L5"]
     assert _l_labels(doc, "mars") == []
     assert _l_labels(doc, "jupiter") == []
 
 
-def _rings(scene, planet: str) -> list[np.ndarray]:
-    return [np.asarray(p, dtype=np.float64) for p in scene._sets[f"{planet}-orbit-plane"].positions]
-
-
-def _ring_normal(scene, planet: str) -> np.ndarray:
-    points = np.vstack(_rings(scene, planet))
-    normal = np.linalg.svd(points - points.mean(axis=0))[2][-1]
-    return normal * np.sign(normal @ np.cross(points[0], points[1]))
+def _view_normal(tree, planet: str) -> np.ndarray:
+    return _direction(tree, f"{planet}-view", planet, planet, 0.0, (0.0, 0.0, 1.0))
 
 
 def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
@@ -392,66 +418,46 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("planet", [p.name for p in build.PLANETS])
-def test_the_rings_of_a_planet_view_lie_in_the_plane_of_the_orbit_of_the_planet_at_j2000(solar, planet):
-    scene, _, source = solar
-    normal = _ring_normal(scene, planet)
+def test_the_z_axis_of_a_planet_view_is_the_normal_of_the_orbit_of_the_planet_about_the_sun_at_j2000(solar, planet):
+    _, tree, source = solar
     r, v = build.state_at_j2000(source.array(f"{planet}/time"), source.array(f"{planet}/positions"))
-    assert abs(_angle_deg(normal, r) - 90.0) < 0.01
-    assert abs(_angle_deg(normal, v) - 90.0) < 0.01
-    assert _angle_deg(normal, np.cross(r, v)) < 90.0
-
-
-@NEEDS_EPHEMERIS
-def test_the_rings_of_the_earth_lie_in_the_ecliptic(solar):
-    assert _angle_deg(_ring_normal(solar[0], "earth"), np.array([0.0, 0.0, 1.0])) < 0.01
-
-
-@NEEDS_EPHEMERIS
-@pytest.mark.parametrize(("planet", "moon", "degrees", "tolerance"), [("earth", "moon", 5.1, 0.3), ("uranus", "titania", 97.8, 1.0)])
-def test_the_orbit_of_a_moon_at_j2000_is_tilted_against_the_rings_by_its_known_inclination(solar, planet, moon, degrees, tolerance):
-    scene, _, source = solar
-    r, v = build.state_at_j2000(source.array(f"{moon}/time"), source.array(f"{moon}/positions"))
-    assert _angle_deg(_ring_normal(scene, planet), np.cross(r, v)) == pytest.approx(degrees, abs=tolerance)
+    assert _angle_deg(_view_normal(tree, planet), np.cross(r, v)) < 1e-5
 
 
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("planet", [p.name for p in build.PLANETS])
-def test_each_ring_has_the_median_distance_of_its_moon_and_at_most_128_points(solar, planet):
-    scene, _, source = solar
-    rings = _rings(scene, planet)
-    moons = [m.name for m in build.MOONS if m.planet == planet]
-    radii = [float(np.median(np.linalg.norm(source.array(f"{m}/positions"), axis=1))) for m in moons]
-    if not moons:
-        radii = [build.MOONLESS_RING_RADII * next(p.radius_km for p in build.PLANETS if p.name == planet)]
-        assert build.MOONLESS_RING_RADII < build.MOONLESS_VIEW_RADII
-    assert len(rings) == len(radii)
-    for ring, radius in zip(rings, radii, strict=True):
-        assert len(ring) <= 128
-        assert np.linalg.norm(ring, axis=1) == pytest.approx(np.full(len(ring), radius), rel=1e-4)
+def test_the_sun_lies_within_half_a_degree_of_the_xy_plane_of_a_planet_view_from_1972_to_2062(solar, planet):
+    _, tree, _ = solar
+    for day in np.linspace(build.START_DAY, build.STOP_DAY, 7):
+        sun = _direction(tree, "ecliptic", f"{planet}-view", planet, day)
+        assert abs(np.degrees(np.arcsin(sun[2]))) < 0.5, (planet, build.date(day))
+
+
+@NEEDS_EPHEMERIS
+def test_the_xy_plane_of_the_earth_view_is_the_ecliptic(solar):
+    assert _angle_deg(_view_normal(solar[1], "earth"), np.array([0.0, 0.0, 1.0])) < 0.01
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize(("planet", "moon", "degrees", "tolerance"), [("earth", "moon", 5.1, 0.3), ("uranus", "titania", 97.8, 1.0)])
+def test_the_orbit_of_a_moon_at_j2000_is_tilted_against_the_xy_plane_of_its_planet_view_by_its_known_inclination(
+    solar, planet, moon, degrees, tolerance
+):
+    _, tree, source = solar
+    r, v = build.state_at_j2000(source.array(f"{moon}/time"), source.array(f"{moon}/positions"))
+    assert _angle_deg(_view_normal(tree, planet), np.cross(r, v)) == pytest.approx(degrees, abs=tolerance)
 
 
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("planet", build.PLANETS, ids=[p.name for p in build.PLANETS])
-def test_every_planet_view_has_the_rings_and_one_label_of_them_unless_no_point_of_the_outermost_ring_keeps_it_clear(solar, planet):
-    layers = solar[0].to_document()["panels"][planet.name]["layers"]
-    assert [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"]["set"].endswith("-orbit-plane")] == [
-        {
-            "kind": "trajectories",
-            "sets": {"set": f"{planet.name}-orbit-plane"},
-            "members": "all",
-            "reveal": "none",
-            "fit": False,
-            "color": build.ORBIT_COLOR,
-            "opacity": build.ORBIT_PLANE_OPACITY,
-            "width": 1.0,
-            "dash": list(build.ORBIT_PLANE_DASH),
-        }
-    ]
-    assert layers[0]["kind"] == "trajectories"
-    unclear = planet.name in ("saturn", "pluto")
-    assert [layer["text"] for layer in layers if layer["kind"] == "label" and "Orbit plane" in layer["text"]] == (
-        [] if unclear else [f"Orbit plane of {planet.label}"]
-    )
+def test_every_planet_view_draws_one_grid_under_its_other_layers_and_no_dashed_rings_or_label_of_its_orbit_plane(solar, planet):
+    doc = solar[0].to_document()
+    layers = doc["panels"][planet.name]["layers"]
+    grid = {"kind": "grid", "opacity": build.GRID_OPACITY}
+    assert [layer for layer in layers if layer["kind"] == "grid"] == [grid]
+    assert layers[0] == grid
+    assert [name for name in doc["trajectory_sets"] if name.endswith("-orbit-plane")] == []
+    assert [layer["text"] for layer in layers if layer["kind"] == "label" and "Orbit plane" in layer["text"]] == []
 
 
 @NEEDS_EPHEMERIS
@@ -561,7 +567,7 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
 ):
     result = _label_boxes(solar, tmp_path, PANEL_SIZES, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5|Orbit plane of \w+) at ", o)] == []
+    assert [o for o in result["overlaps"] if re.search(r"(L3|L4|L5) at ", o)] == []
     if result["overlaps"]:
         pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
 

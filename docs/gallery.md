@@ -146,7 +146,8 @@ The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the 
   One press hides the body of the button in the other views.
   The camera of a planet view is placed so that, on 1972-01-01, the Sun is behind it and 35 degrees to one side, and the planet is seen on its day side.
   The path of the planet about the Sun is drawn through its center.
-  Dashed rings in the plane of the orbit of the planet about the Sun, one at the distance of each moon, show the tilt of the orbits of the moons against this plane.
+  The camera looks from the north of the orbit, unless the plane of the moons would then be seen less than 15 degrees from edge-on.
+  A grid in the plane of the orbit of the planet about the Sun shows the tilt of the orbits of the moons against this plane.
   A spacecraft that flies by the planet is shown with its path about the planet while it is inside the sphere of influence of the planet, and its path is hidden once it leaves.
 - The steps jump to the launches and flybys of the five spacecraft and to the perihelia of Halley's comet.
 - The date is shown in TDB.

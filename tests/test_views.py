@@ -13,6 +13,7 @@ from test_scene import assert_writes_the_corpus_scene
 _png = _generate()._png
 
 T = np.linspace(0.0, 1.0, 9)
+CIRCLE = np.round(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), 12) + 0.0
 SUN_IMAGE = _png([[(250, 200, 60, 255)]])
 PLANET_IMAGE = _png([[(60, 120, 220, 255)]])
 
@@ -21,7 +22,7 @@ def views_scene(*, planet_camera: str = "3d", sun_image: bool = True, views: lis
     scene = ty.Scene()
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
-    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.add(CIRCLE, channels={"t": T})
     planets.describe("t", interp="linear")
     sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0], image=SUN_IMAGE if sun_image else None)
     planet = scene.body("planet", trajectory=(planets, 0), image=PLANET_IMAGE)
@@ -84,7 +85,7 @@ def inner_views_scene(*, moon2_camera: str = "3d", moon2_image: bool = True, inn
     scene = ty.Scene()
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
-    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.add(CIRCLE, channels={"t": T})
     planets.describe("t", interp="linear")
     sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0], image=SUN_IMAGE)
     planet = scene.body("planet", trajectory=(planets, 0), image=PLANET_IMAGE)
@@ -154,7 +155,7 @@ def view_toggles_scene(*, sun_toggle: Any = None, moon2_toggle: Any = "show", pl
     scene = ty.Scene()
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
-    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.add(CIRCLE, channels={"t": T})
     planets.describe("t", interp="linear")
     sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0], image=SUN_IMAGE)
     planet = scene.body("planet", trajectory=(planets, 0), image=PLANET_IMAGE)

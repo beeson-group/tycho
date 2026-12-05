@@ -26,7 +26,7 @@ def moons_scene(
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
     planets.add(
-        np.stack([np.cos(2 * np.pi * T_PLANET), np.sin(2 * np.pi * T_PLANET), 0 * T_PLANET], axis=1),
+        np.round(np.stack([np.cos(2 * np.pi * T_PLANET), np.sin(2 * np.pi * T_PLANET), 0 * T_PLANET], axis=1), 12) + 0.0,
         channels={"t": T_PLANET, "tau": 4 * T_PLANET - 1},
     )
     planets.describe("t", interp="linear")

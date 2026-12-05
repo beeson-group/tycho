@@ -3444,12 +3444,16 @@ def true_size():
     print(f"true-size: {len(rejections)} rejections")
 
 
+def unit_circle(t):
+    return np.round(np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1), 12) + 0.0
+
+
 def body_trajectory():
     P, M, R, GAMMA = 0.25, 1.0, 0.01, 0.15
     t_p = np.linspace(0.0, 1.0, 9)
     t_m = np.linspace(0.0, 1.0, 17)
     t_c = np.array([0.25, 0.5, 0.75])
-    planet = np.stack([np.cos(2 * np.pi * t_p / M), np.sin(2 * np.pi * t_p / M), 0 * t_p], axis=1)
+    planet = unit_circle(t_p / M)
     moon = np.tile([R, 0.0, 0.0], (len(t_m), 1))
     theta = -2 * np.pi * t_m / P
     craft = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 2.0, 0.0]])
@@ -3752,7 +3756,7 @@ def body_trajectory():
 
 def views():
     t = np.linspace(0.0, 1.0, 9)
-    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    planet = unit_circle(t)
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
     w.add_array("planets/positions", planet, dtype="float64")
@@ -3871,7 +3875,7 @@ def views():
 
 def light():
     t = np.linspace(0.0, 1.0, 9)
-    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    planet = unit_circle(t)
     turns = 10 * np.pi
     r_sun, r_planet, r_rock = 0.1, 0.05, 0.02
     rock = np.array([0.0, 2.0, 0.0])
@@ -4092,7 +4096,7 @@ def V3(x):
 
 def _inner_views_doc():
     t = np.linspace(0.0, 1.0, 9)
-    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    planet = unit_circle(t)
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
     w.add_array("planets/positions", planet, dtype="float64")

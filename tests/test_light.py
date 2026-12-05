@@ -7,13 +7,14 @@ import pytycho as ty
 from test_scene import assert_writes_the_corpus_scene
 
 T = np.linspace(0.0, 1.0, 9)
+CIRCLE = np.round(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), 12) + 0.0
 
 
 def light_scene(*, light: str | None = "sun", globe_after: str | None = None) -> ty.Scene:
     scene = ty.Scene(light=light)
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
-    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.add(CIRCLE, channels={"t": T})
     planets.describe("t", interp="linear")
     spin = scene.trajectory_set("spin", frame=ecl, dtype="float64")
     spin.add(np.zeros((2, 3)), channels={"t": np.array([0.0, 1.0]), "spin": np.array([0.0, 10 * np.pi])})
@@ -72,7 +73,7 @@ def lamp_scene(camera: dict, *, camera_switch: bool = True) -> ty.Scene:
     scene = ty.Scene(light="lamp")
     ecl = scene.frame("ecl")
     planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
-    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.add(CIRCLE, channels={"t": T})
     planets.describe("t", interp="linear")
     planet = scene.body("planet", trajectory=(planets, 0), radius=0.05)
     planet_c = scene.frame("planet_c", parent=ecl, origin=planet)

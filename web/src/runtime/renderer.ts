@@ -3858,6 +3858,7 @@ export class PanelAreaRenderer implements ContextHolder {
   }
 
   private dress(p: PanelRender, q: number, w: number, h: number, pixelRatio: number): void {
+    p.drawn.updateMatrixWorld();
     for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
     for (const d of p.draws.values())
       if (d instanceof MarkDraw && d.plane !== null) {

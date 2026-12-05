@@ -1,0 +1,135 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the test of the image of a body needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const W = 800;
+const H = 600;
+
+const page = (camera: string): string => `<!doctype html><html><head><meta charset="utf-8">
+<style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
+<script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
+const viewer = document.querySelector('tycho-viewer');
+const SAMPLES = 361;
+const orbit = (radius) => {
+  const positions = new Float64Array(3 * SAMPLES);
+  for (let i = 0; i < SAMPLES; i++) {
+    const th = (2 * Math.PI * i) / (SAMPLES - 1);
+    positions[3 * i] = radius * Math.cos(th);
+    positions[3 * i + 1] = radius * Math.sin(th);
+  }
+  return { data: positions, shape: [SAMPLES, 3] };
+};
+const time = Float64Array.from({ length: SAMPLES }, (_, i) => i);
+const set = (name) => ({ frame: 'a', trajectories: 1, offsets: 'offsets', positions: name + '/positions', channels: { time: { array: 'time' } } });
+const camera = ${camera};
+camera.keyframes = [camera.kind === '2d' ? { at: 0, width: 4, center: [30, 0] } : { at: 0, center: [30, 0, 0], width: 4, azimuth: -90, elevation: 20 }];
+const scene = {
+  format: 'tycho-scene', version: '0.6', title: 'The image of a body',
+  frames: { a: {} },
+  bodies: { b: { frame: 'a', position: [30, 0, 0], color: '#808080', label: 'Body', image: 'b/image' } },
+  trajectory_sets: { near: set('near'), far: set('far') },
+  inputs: { show: { kind: 'toggle', default: true, scope: 'shared' } },
+  clock: { mode: 'fraction', channels: ['time'], frame_count: 120 },
+  panels: {
+    main: {
+      frame: 'a', camera, reference: { sets: { set: 'near' }, member: { index: 0 } },
+      layers: [
+        { kind: 'trajectories', sets: { set: 'near' }, members: 'all', color: '#ffffff', width: 1 },
+        { kind: 'trajectories', sets: { set: 'far' }, members: 'all', color: '#ffffff', width: 1, visible: { input: 'show' } },
+        { kind: 'body', body: 'b', size: 24 },
+      ],
+    },
+  },
+  initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
+};
+async function red() {
+  const c = new OffscreenCanvas(32, 32);
+  const g = c.getContext('2d');
+  g.fillStyle = '#ff0000';
+  g.fillRect(0, 0, 32, 32);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+const body = () => [...viewer.renderer.panels.get('p1').draws.values()].find((d) => d.layer?.body === 'b');
+const ready = (async () => {
+  await viewer.loadArrays(scene, {
+    offsets: Uint32Array.of(0, SAMPLES),
+    'near/positions': orbit(1),
+    'far/positions': orbit(40),
+    time,
+    'b/image': await red(),
+  });
+  viewer.pause();
+  while (body() === undefined) await frame();
+  await body().ready;
+  for (let i = 0; i < 3; i++) await frame();
+})();
+async function reds(png) {
+  const shot = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const c = new OffscreenCanvas(shot.width, shot.height).getContext('2d');
+  c.drawImage(shot, 0, 0);
+  const { data } = c.getImageData(0, 0, shot.width, shot.height);
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] < 60 && data[i + 2] < 60) n++;
+  return n;
+}
+</script></body></html>`;
+
+describe.skipIf(chromePath === null)('the image of a body', () => {
+  let chrome: Chrome;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-body-image-'));
+    await build({
+      entryPoints: [join(root, 'web/src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: join(dir, 'tycho.js'),
+      logLevel: 'error',
+    });
+    writeFileSync(join(dir, '3d.html'), page(`{ kind: '3d', projection: 'orthographic' }`));
+    writeFileSync(join(dir, 'perspective.html'), page(`{ kind: '3d' }`));
+    writeFileSync(join(dir, '2d.html'), page(`{ kind: '2d' }`));
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  }, 90000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const reds = async (): Promise<number> => {
+    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
+    return chrome.evaluate<number>(`reds('${data}')`);
+  };
+
+  it.each(['3d', 'perspective', '2d'])(
+    'stays drawn in a %s panel with a keyed camera when a toggle changes the layers shown while the clock is paused',
+    async (name) => {
+      await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
+      await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
+      await chrome.evaluate(`ready`);
+      expect(await reds()).toBeGreaterThan(100);
+      for (const shown of [false, true]) {
+        const visible = await chrome.evaluate<boolean>(`(async () => {
+          viewer.setInput('show', ${shown});
+          for (let i = 0; i < 3; i++) await frame();
+          return body().point.visible;
+        })()`);
+        expect({ shown, visible, red: (await reds()) > 100 }).toEqual({ shown, visible: true, red: true });
+      }
+    },
+    60000,
+  );
+});

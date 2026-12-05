@@ -46,6 +46,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A body without a trajectory, such as a Sun fixed in the root frame, is drawn at its place at the clock value in a panel about a body with a trajectory, whatever the time grid of the reference trajectory (#249).
 - A scene with a `before` or an `after` on a body without a trajectory is refused by the runtime, as it is by pytycho (#249).
 - A name given to `image=` or `texture=` of `scene.body` that is neither a file nor a shipped map is refused with a `SceneError` that lists the names of the shipped maps (#248).
+- A body with an image stays drawn in a panel with a keyed `3d` camera when an input changes the layers shown while the clock is paused (#269). The dot of the body was hidden until the next frame was drawn.
 
 ## [0.5.0] - 2026-12-03
 

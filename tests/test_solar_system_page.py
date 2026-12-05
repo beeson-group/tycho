@@ -506,7 +506,7 @@ def test_every_flyby_has_one_hidden_body_and_one_member_in_a_set_of_passages_in_
         layers = doc["panels"][planet]["layers"]
         assert {"kind": "body", "body": flyby["passage"], "size": build.DOT_SIZE} in layers
         (path,) = [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": f"{planet}-passages"}]
-        assert (path["reveal"], path["before"], path["fit"]) == ("grow", "hidden", False)
+        assert (path["reveal"], path["before"], path.get("after"), path["fit"]) == ("grow", "hidden", "hidden", False)
         t = source.array(f"{flyby['passage']}/time")
         p, _ = tree.track_context(flyby["passage"], np.array([t[0], t[-1]]))
         np.testing.assert_allclose(p, source.array(f"{flyby['passage']}/positions")[[0, -1]])

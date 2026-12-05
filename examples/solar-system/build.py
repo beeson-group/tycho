@@ -584,7 +584,11 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods:
             scene.body(path, trajectory=(passages, member), before="hidden", after="hidden", label=label, color=color)
         closest = min(flyby["distance_km"] for flyby, _, _ in flybys)
         passages.thin(tolerance=min(PASSAGE_TOLERANCE_SHARE * closest, PASSAGE_TOLERANCE_PX * width / 1280.0) / extent(passages.positions))
-        layers.append(ty.trajectories(passages, "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False))
+        layers.append(
+            ty.trajectories(
+                passages, "all", reveal="grow", before="hidden", after="hidden", color="#808080", width=1.0, opacity=0.5, fit=False
+            )
+        )
         layers += [ty.body(flyby["passage"], size=DOT_SIZE) for flyby, _, _ in flybys]
     text = f"Orbit plane of {planet.label}"
     clear = clear_point(rings_in_view[-1], np.vstack(crowd), azimuth, elevation, width, text)

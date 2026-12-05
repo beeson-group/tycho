@@ -172,6 +172,7 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
   if (!Array.isArray(c.views) || c.views.length < 2)
     fail('views-control', `a views control has ${JSON.stringify(c.views)} as views, not a list of two or more`);
   const seen = new Set<string>();
+  const toggles = c.views[0].toggle !== undefined;
   const check = (v: View | InnerView): void => {
     const panel = typeof v?.panel === 'string' && Object.hasOwn(scene.panels, v.panel) ? scene.panels[v.panel]! : undefined;
     if (panel === undefined) fail('views-control', `a view shows panel ${JSON.stringify(v?.panel)}, which is not declared`);
@@ -182,6 +183,13 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
     const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
     if (body === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${JSON.stringify(v.body)}, which is not declared`);
     if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${v.body}, which does not have an image`);
+    if ((v.toggle !== undefined) !== toggles)
+      fail('views-control', `the view of panel ${v.panel} ${toggles ? 'does not name' : 'names'} a toggle, unlike the first view`);
+    if (v.toggle === undefined) return;
+    const input = inputDef(scene, v.toggle);
+    if (input?.kind !== 'toggle')
+      fail('views-control', `the view of panel ${v.panel} names ${JSON.stringify(v.toggle)} as its toggle, which is not a declared toggle`);
+    if (input.scope === 'per_panel') fail('views-control', `the view of panel ${v.panel} names toggle ${v.toggle}, whose scope is per_panel, not shared`);
   };
   for (const v of c.views) {
     check(v);

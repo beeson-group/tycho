@@ -3317,7 +3317,7 @@
               "const": "views"
             },
             "label": {
-              "description": "The name shown beside the buttons is plain text.",
+              "description": "The name of the group of buttons, which is not printed, is plain text.",
               "type": "string"
             },
             "views": {
@@ -3363,6 +3363,10 @@
           "description": "The button is drawn as the image of the body with this id.",
           "$ref": "#/$defs/id"
         },
+        "toggle": {
+          "description": "A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "$ref": "#/$defs/id"
+        },
         "views": {
           "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
           "type": "array",
@@ -3388,6 +3392,10 @@
         },
         "body": {
           "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        },
+        "toggle": {
+          "description": "A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
           "$ref": "#/$defs/id"
         }
       }

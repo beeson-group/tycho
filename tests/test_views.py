@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
@@ -147,3 +148,83 @@ def test_an_inner_view_does_not_have_inner_views_and_a_list_of_inner_views_is_no
         inner_views_scene(inner="moon")
     with pytest.raises(ty.SceneError, match="views-control: a view is"):
         views_scene(views=[("full", "sun"), ("planet", "planet", [], "x")])
+
+
+def view_toggles_scene(*, sun_toggle: Any = None, moon2_toggle: Any = "show", planet_toggle: bool = True, per_panel: bool = False):
+    scene = ty.Scene()
+    ecl = scene.frame("ecl")
+    planets = scene.trajectory_set("planets", frame=ecl, dtype="float64")
+    planets.add(np.stack([np.cos(2 * np.pi * T), np.sin(2 * np.pi * T), 0 * T], axis=1), channels={"t": T})
+    planets.describe("t", interp="linear")
+    sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0], image=SUN_IMAGE)
+    planet = scene.body("planet", trajectory=(planets, 0), image=PLANET_IMAGE)
+    planet_c = scene.frame("planet_c", parent=ecl, origin=planet)
+    moon = scene.body("moon", frame=planet_c, position=[0.1, 0.0, 0.0], image=MOON_IMAGE)
+    moon2 = scene.body("moon2", frame=planet_c, position=[0.0, 0.2, 0.0], image=MOON_IMAGE)
+    moon_c = scene.frame("moon_c", parent=planet_c, origin=moon)
+    moon2_c = scene.frame("moon2_c", parent=planet_c, origin=moon2)
+    show = {
+        b: scene.toggle(f"show_{b}", default=True, scope="per_panel" if per_panel and b == "sun" else "shared")
+        for b in ("sun", "planet", "moon", "moon2")
+    }
+    scene.clock("epoch", channels=["t"], frame_count=32, range=[0.0, 1.0])
+    ref = ty.reference(planets, 0)
+    bodies = {"sun": sun, "planet": planet, "moon": moon, "moon2": moon2}
+
+    def layers(*names):
+        return [ty.body(bodies[n], visible=show[n]) for n in names]
+
+    scene.panel("full", frame=ecl, reference=ref, layers=layers("sun", "planet"), camera={"kind": "3d"})
+    scene.panel("planet", frame=planet_c, reference=ref, layers=layers("planet", "moon", "moon2", "sun"), camera={"kind": "3d"}, speed=0.25)
+    scene.panel("moon", frame=moon_c, reference=ref, layers=layers("moon", "planet", "sun"), camera={"kind": "3d"}, speed=0.125)
+    scene.panel("moon2", frame=moon2_c, reference=ref, layers=layers("moon2", "planet", "sun"), camera={"kind": "3d"}, speed=0.125)
+    inner = [{"panel": "moon", "body": moon, "toggle": show["moon"]}, {"panel": "moon2", "body": moon2}]
+    if moon2_toggle is not None:
+        inner[1]["toggle"] = show["moon2"] if moon2_toggle == "show" else moon2_toggle
+    planet_view = {"panel": "planet", "body": planet, "views": inner}
+    if planet_toggle:
+        planet_view["toggle"] = show["planet"]
+    scene.views_control([{"panel": "full", "body": sun, "toggle": sun_toggle if sun_toggle is not None else show["sun"]}, planet_view])
+    scene.playback()
+    scene.show("p1", panel="full")
+    return scene
+
+
+def test_the_api_writes_the_corpus_scene_with_view_toggles():
+    doc = view_toggles_scene().to_document()
+    assert doc["requires"] == ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
+    assert doc["controls"][0]["views"][0] == {"panel": "full", "body": "sun", "toggle": "show_sun"}
+    assert doc["controls"][0]["views"][1]["views"][1] == {"panel": "moon2", "body": "moon2", "toggle": "show_moon2"}
+    assert_writes_the_corpus_scene(view_toggles_scene(), "view-toggles")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "rule"),
+    [
+        ({"sun_toggle": "gone"}, "views-control: the view of panel 'full' names 'gone' as its toggle, which is not a declared toggle"),
+        ({"moon2_toggle": None}, "views-control: the view of panel 'moon2' does not name a toggle, unlike the first view"),
+        ({"planet_toggle": False}, "views-control: the view of panel 'planet' does not name a toggle, unlike the first view"),
+        ({"per_panel": True}, "views-control: the view of panel 'full' names toggle 'show_sun', whose scope is per_panel, not shared"),
+    ],
+)
+def test_the_rules_of_the_view_toggles_rejections_are_checked_when_a_scene_is_written(kwargs, rule):
+    with pytest.raises(ty.SceneError, match=re.escape(rule)):
+        view_toggles_scene(**kwargs).to_document()
+
+
+def test_a_toggle_of_a_view_is_a_toggle_input_and_a_view_has_the_keys_of_a_view():
+    scene = view_toggles_scene()
+    scene.number("n", min=0.0, max=1.0, default=0.5)
+    scene.views_control([{"panel": "full", "body": "sun", "toggle": "n"}, {"panel": "planet", "body": "planet", "toggle": "show_planet"}])
+    with pytest.raises(
+        ty.SceneError, match=re.escape("views-control: the view of panel 'full' names 'n' as its toggle, which is not a declared toggle")
+    ):
+        scene.to_document()
+    with pytest.raises(
+        ty.SceneError, match=re.escape("views-control: a view has the keys ['panel', 'speed'], not panel, body, toggle, and views")
+    ):
+        views_scene(views=[("full", "sun"), {"panel": "planet", "speed": 2}])
+    with pytest.raises(ty.SceneError, match=re.escape("views-control: an inner view has the key views, which only a view has")):
+        views_scene(
+            views=[("full", "sun"), {"panel": "planet", "body": "planet", "views": [{"panel": "full", "body": "sun", "views": []}]}]
+        )

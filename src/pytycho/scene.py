@@ -3370,50 +3370,62 @@ class Scene:
         self._add_show_range(ctrl, show_range)
         self._controls.append(ctrl)
 
-    def views_control(self, views: Sequence[tuple[Any, ...]], *, label: str = "View") -> None:
+    def views_control(self, views: Sequence[Any], *, label: str = "View") -> None:
         """A views control, a row of round buttons, one per view ``(panel, body)``, each drawn as the ``image`` of its body.
 
         A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
         camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
-        planet, each a panel in a frame centered on the planet with a ``speed`` of its own.
+        planet, each a panel in a frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons
+        for a screen reader and is not printed.
 
         A view ``(panel, body, inner)`` has the inner views ``inner``, a list of at least one ``(panel, body)``, e.g. one per moon of
         the planet. The buttons of the inner views of the shown view, or of the view that the shown inner view belongs to, are shown
         in a second row. A declared panel is the panel of one view or inner view of the control only.
-        """
 
-        def pair(v: Any, what: str) -> dict[str, Any]:
-            return {
-                "panel": _check_id(v[0], f"views-control: the panel of {what}"),
-                "body": _check_id(_id(v[1]), f"views-control: the body of {what}"),
-            }
+        A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
+        ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
+        The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
+        In a control with toggles, a press of a button flips its toggle, e.g. one that is the ``visible`` of the body and its trail,
+        and a double press shows its view and leaves the toggle as it was. The toggle does not need a control of its own.
+        """
 
         def listed(v: Any) -> bool:
             return not isinstance(v, (str, bytes, Mapping)) and isinstance(v, Sequence)
 
+        def view(v: Any, inner: bool) -> dict[str, Any]:
+            what = "an inner view" if inner else "a view"
+            if isinstance(v, Mapping):
+                if inner and "views" in v:
+                    raise SceneError("views-control: an inner view has the key views, which only a view has")
+                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "views"}:
+                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, and views")
+                panel, body, toggle, nested = v["panel"], v["body"], v.get("toggle"), v.get("views")
+            elif listed(v) and len(v) == 3 and inner:
+                raise SceneError(f"views-control: the inner view {v!r} has inner views of its own")
+            elif listed(v) and len(v) in ((2,) if inner else (2, 3)):
+                panel, body, toggle, nested = v[0], v[1], None, v[2] if len(v) == 3 else None
+            else:
+                pairs = "a (panel, body) pair" if inner else "a (panel, body) pair or a (panel, body, inner views) triple"
+                raise SceneError(f"views-control: {what} is {v!r}, not {pairs}")
+            out: dict[str, Any] = {
+                "panel": _check_id(panel, f"views-control: the panel of {what}"),
+                "body": _check_id(_id(body), f"views-control: the body of {what}"),
+            }
+            if toggle is not None:
+                out["toggle"] = _input_ref(toggle, f"views-control: the toggle of {what}")["input"]
+            if nested is not None:
+                if not listed(nested):
+                    raise SceneError(
+                        f"views-control: the inner views of panel {out['panel']!r} are {nested!r}, not a list of (panel, body) pairs"
+                    )
+                if len(nested) == 0:
+                    raise SceneError(f"views-control: the view of panel {out['panel']!r} has 0 inner views, not one or more")
+                out["views"] = [view(w, True) for w in nested]
+            return out
+
         if not listed(views):
             raise SceneError(f"views-control: the views are {views!r}, not a list of (panel, body) pairs")
-        out = []
-        for v in views:
-            if not listed(v) or len(v) not in (2, 3):
-                raise SceneError(f"views-control: a view is {v!r}, not a (panel, body) pair or a (panel, body, inner views) triple")
-            view = pair(v, "a view")
-            if len(v) == 3:
-                if not listed(v[2]):
-                    raise SceneError(
-                        f"views-control: the inner views of panel {view['panel']!r} are {v[2]!r}, not a list of (panel, body) pairs"
-                    )
-                if len(v[2]) == 0:
-                    raise SceneError(f"views-control: the view of panel {view['panel']!r} has 0 inner views, not one or more")
-                inner = []
-                for w in v[2]:
-                    if listed(w) and len(w) == 3:
-                        raise SceneError(f"views-control: the inner view {w!r} has inner views of its own")
-                    if not listed(w) or len(w) != 2:
-                        raise SceneError(f"views-control: an inner view is {w!r}, not a (panel, body) pair")
-                    inner.append(pair(w, "an inner view"))
-                view["views"] = inner
-            out.append(view)
+        out = [view(v, False) for v in views]
         if len(out) < 2:
             raise SceneError(f"views-control: a views control has {len(out)} views, not two or more")
         self._controls.append({"kind": "views", "label": _text(label, "a views label"), "views": out})
@@ -3556,6 +3568,7 @@ class Scene:
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
+                ("controls.view_toggles", any("toggle" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
@@ -4275,6 +4288,7 @@ class Scene:
     def _check_views(self, control: Mapping[str, Any]) -> list[str]:
         out: list[str] = []
         seen: set[str] = set()
+        toggles = "toggle" in control["views"][0]
         for v in [w for view in control["views"] for w in (view, *view.get("views", ()))]:
             panel, body = self._panels.get(v["panel"]), self._bodies.get(v["body"])
             if panel is None:
@@ -4288,6 +4302,15 @@ class Scene:
                 out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which is not declared")
             elif "image" not in body:
                 out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which does not have an image")
+            if ("toggle" in v) != toggles:
+                unlike = "does not name" if toggles else "names"
+                out.append(f"views-control: the view of panel {v['panel']!r} {unlike} a toggle, unlike the first view")
+            elif "toggle" in v:
+                spec, of = self._inputs.get(v["toggle"]), f"views-control: the view of panel {v['panel']!r} names"
+                if spec is None or spec["kind"] != "toggle":
+                    out.append(f"{of} {v['toggle']!r} as its toggle, which is not a declared toggle")
+                elif spec.get("scope") == "per_panel":
+                    out.append(f"{of} toggle {v['toggle']!r}, whose scope is per_panel, not shared")
         return out
 
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:

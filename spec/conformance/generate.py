@@ -4090,7 +4090,7 @@ def V3(x):
     return [float(c) for c in x]
 
 
-def inner_views():
+def _inner_views_doc():
     t = np.linspace(0.0, 1.0, 9)
     planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
@@ -4153,6 +4153,12 @@ def inner_views():
             "layout": {"kind": "panel", "id": "p1"},
         },
     }
+    return doc, w, views_of
+
+
+def inner_views():
+    doc, w, views_of = _inner_views_doc()
+    moon_at, moon2_at = [0.1, 0.0, 0.0], [0.0, 0.2, 0.0]
 
     def V(x):
         return [float(c) for c in x]
@@ -4228,6 +4234,89 @@ def inner_views():
     print(f"inner-views: {len(rejections)} rejections")
 
 
+def view_toggles():
+    doc, w, _ = _inner_views_doc()
+    bodies = ("sun", "planet", "moon", "moon2")
+    doc["requires"] = ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
+    doc["inputs"] = {f"show_{b}": {"kind": "toggle", "default": True, "scope": "shared"} for b in bodies}
+    for panel in doc["panels"].values():
+        for layer in panel["layers"]:
+            layer["visible"] = {"input": f"show_{layer['body']}"}
+    views_of = [
+        {"panel": "full", "body": "sun", "toggle": "show_sun"},
+        {
+            "panel": "planet",
+            "body": "planet",
+            "toggle": "show_planet",
+            "views": [
+                {"panel": "moon", "body": "moon", "toggle": "show_moon"},
+                {"panel": "moon2", "body": "moon2", "toggle": "show_moon2"},
+            ],
+        },
+    ]
+    doc["controls"] = [{"kind": "views", "label": "View", "views": views_of}, {"kind": "playback"}]
+    cases = []
+    for panel, hidden, shown in (
+        ("full", "planet", [("sun", [0.0, 0.0, 0.0])]),
+        ("moon", "sun", [("moon", [0.0, 0.0, 0.0]), ("planet", [-0.1, 0.0, 0.0])]),
+    ):
+        cases.append(
+            {
+                "name": f"views-control, toggle of {hidden} false in panel {panel}: the layer with the toggle as its visible is not drawn",
+                "source": "analytic",
+                "state": {**doc["initial"], "inputs": {f"show_{hidden}": False}, "panels": {"p1": {"panel": panel}}},
+                "frame_index": 0,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "p1": {
+                            "frame": "ecl" if panel == "full" else "moon_c",
+                            "layers": [{"kind": "body", "body": b, "position": at} for b, at in shown],
+                        }
+                    }
+                },
+            }
+        )
+
+    def control(*views):
+        return {"controls": [{"kind": "views", "label": "View", "views": list(views)}]}
+
+    full, planet = views_of
+    rejections = [
+        {
+            "name": "views-control: a view names a toggle that is not declared",
+            "rule": "views-control",
+            "scene": control({**full, "toggle": "gone"}, planet),
+        },
+        {
+            "name": "views-control: a view names an input that is not a toggle",
+            "rule": "views-control",
+            "scene": {
+                "inputs": {"n": {"kind": "number", "min": 0.0, "max": 1.0, "default": 0.5}},
+                **control({**full, "toggle": "n"}, planet),
+            },
+        },
+        {
+            "name": "views-control: a view names a toggle with the scope per_panel",
+            "rule": "views-control",
+            "scene": {"inputs": {"show_sun": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "views-control: an inner view does not name a toggle while the views do",
+            "rule": "views-control",
+            "scene": control(full, {**planet, "views": [planet["views"][0], {"panel": "moon2", "body": "moon2"}]}),
+        },
+        {
+            "name": "views-control: a view does not name a toggle while its inner views do",
+            "rule": "views-control",
+            "scene": control(full, {k: v for k, v in planet.items() if k != "toggle"}),
+        },
+    ]
+    write("view-toggles", doc, w, cases)
+    (OUT / "view-toggles" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-toggles: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4249,6 +4338,7 @@ def main():
     body_trajectory()
     views()
     inner_views()
+    view_toggles()
     light()
     date()
 

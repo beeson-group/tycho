@@ -110,6 +110,7 @@ const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views'] as cons
 const VIEW_BUTTON = 32;
 const VIEW_GAP = 6;
 const INNER_GAP = 16;
+export const DOUBLE_PRESS_MS = 400;
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -167,6 +168,10 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .inner > .views { grid-area: 1 / 1; }
 .inner > .views.off { visibility: hidden; opacity: 0; pointer-events: none; }
 .inner.fade > .views { transition: opacity ${FLIGHT_MS}ms ease-in-out, visibility ${FLIGHT_MS}ms; }
+.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 2px var(--ring); }
+.toggles .views button[aria-pressed="false"] img { opacity: 0.4; }
+.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--fg); pointer-events: none; }
+.toggles .views button.holds::before { border-style: dashed; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); }
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
   overflow-wrap: anywhere; }
@@ -830,12 +835,13 @@ export class TychoViewerElement extends Base {
   private keepPicker = false;
   private keepReplay = false;
   private keepViews = false;
-  private viewRows: { label: HTMLElement; row: HTMLElement; groups: HTMLElement[]; most: number }[] = [];
+  private viewRows: { row: HTMLElement; groups: HTMLElement[]; most: number }[] = [];
   private viewImages: { img: HTMLImageElement; array: string; bytes: Uint8Array }[] = [];
   private viewsBar: HTMLElement | null = null;
   private anchorRate = 1;
   private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
+  private lastPress: { panel: string; at: number; was: boolean } | null = null;
   private drawn = false;
   private keepPanels = false;
   private slideMode = false;
@@ -2680,8 +2686,45 @@ export class TychoViewerElement extends Base {
     img.src = imageDataUrl(bytes);
     this.viewImages.push({ img, array, bytes });
     b.append(img);
-    b.addEventListener('click', () => this.showView(control, v.panel));
+    const toggle = v.toggle;
+    if (toggle === undefined) {
+      b.addEventListener('click', () => this.showView(control, v.panel));
+      return b;
+    }
+    b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
+    b.addEventListener('click', () => this.pressView(control, v.panel, toggle));
+    b.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      if (ev.key === 'Enter') this.showView(control, v.panel);
+      else if (!ev.repeat) this.flipToggle(toggle);
+    });
+    b.addEventListener('keyup', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') ev.preventDefault();
+    });
     return b;
+  }
+
+  private toggleValue(id: string): boolean {
+    const inputs = this.store!.state.inputs;
+    return (inputs !== undefined && Object.hasOwn(inputs, id) ? inputs[id] : inputDef(this.scene!, id)?.default) === true;
+  }
+
+  private flipToggle(id: string, to = !this.toggleValue(id)): void {
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, id, to)));
+  }
+
+  private pressView(control: ViewsControl, panel: string, toggle: string): void {
+    const now = performance.now();
+    const last = this.lastPress;
+    if (last !== null && last.panel === panel && now - last.at < DOUBLE_PRESS_MS) {
+      this.lastPress = null;
+      this.flipToggle(toggle, last.was);
+      this.showView(control, panel);
+      return;
+    }
+    this.lastPress = { panel, at: now, was: this.toggleValue(toggle) };
+    this.flipToggle(toggle);
   }
 
   private viewsWidget(control: ViewsControl): Widget {
@@ -2690,8 +2733,8 @@ export class TychoViewerElement extends Base {
     row.setAttribute('aria-label', control.label);
     const buttons = control.views.map((v) => this.viewButton(control, v));
     row.append(...buttons);
-    const label = el('span', 'k', control.label);
-    const f = el('span', 'field');
+    const toggles = control.views[0].toggle !== undefined;
+    const f = el('span', toggles ? 'field toggles' : 'field');
     f.addEventListener('pointerdown', stop);
     const groups = control.views.flatMap((v) => {
       if (v.views === undefined) return [];
@@ -2703,14 +2746,23 @@ export class TychoViewerElement extends Base {
       return [{ view: v, el: group, buttons: inner }];
     });
     const stack = el('div', 'inner');
-    if (groups.length === 0) f.append(label, row);
+    if (groups.length === 0) f.append(row);
     else {
       stack.append(...groups.map((g) => g.el));
       const rows = el('div', 'viewrows');
       rows.append(row, stack);
-      f.append(label, rows);
+      f.append(rows);
     }
-    this.viewRows.push({ label, row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
+    this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
+    const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
+    const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
+      b.setAttribute('aria-pressed', String(this.toggleValue(v.toggle!)));
+      if (v.panel === shown) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+      b.classList.toggle('holds', holds);
+      const show = 'Press twice, or press Enter, to show this view.';
+      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${show}` : show);
+    };
     return {
       el: f,
       sync: (scope) => {
@@ -2718,24 +2770,29 @@ export class TychoViewerElement extends Base {
         const owner = control.views.find((v) => v.panel === shown || v.views?.some((w) => w.panel === shown));
         buttons.forEach((b, i) => {
           const v = control.views[i]!;
-          b.setAttribute('aria-pressed', v.panel === shown ? 'true' : v === owner ? 'mixed' : 'false');
+          if (toggles) mark(b, v, shown, v === owner && v.panel !== shown);
+          else b.setAttribute('aria-pressed', v.panel === shown ? 'true' : v === owner ? 'mixed' : 'false');
         });
         if (groups.length === 0) return;
         const first = this.firstPanel();
         stack.classList.toggle('fade', first !== null && this.renderer?.flightOf(first) != null);
         for (const g of groups) {
           g.el.classList.toggle('off', g.view !== owner);
-          g.buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(g.view.views![j]!.panel === shown)));
+          g.buttons.forEach((b, j) => {
+            const w = g.view.views![j]!;
+            if (toggles) mark(b, w, shown, false);
+            else b.setAttribute('aria-pressed', String(w.panel === shown));
+          });
         }
       },
     };
   }
 
   private fitViews(): void {
-    for (const { label, row, groups, most } of this.viewRows) {
+    for (const { row, groups, most } of this.viewRows) {
       const host = this.viewsBar ?? this.header;
       const style = getComputedStyle(host);
-      const room = host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - label.offsetWidth - 6;
+      const room = host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 6;
       row.style.gridTemplateColumns = `repeat(${viewColumns(row.children.length, room)}, ${VIEW_BUTTON}px)`;
       if (most === 0) continue;
       const columns = viewColumns(most, room);

@@ -1273,7 +1273,7 @@ export type Control =
        */
       kind: 'views';
       /**
-       * The name shown beside the buttons is plain text.
+       * The name of the group of buttons, which is not printed, is plain text.
        */
       label: string;
       /**
@@ -2623,6 +2623,10 @@ export interface View {
    */
   body: Id;
   /**
+   * A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   */
+  toggle?: Id;
+  /**
    * The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)
    *
    * @minItems 1
@@ -2644,6 +2648,10 @@ export interface InnerView {
    * The button is drawn as the image of the body with this id.
    */
   body: Id;
+  /**
+   * A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   */
+  toggle?: Id;
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.

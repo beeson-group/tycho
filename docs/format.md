@@ -306,6 +306,7 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   With a `points_2d` control, the person at the page edits the poles in its `input` and the zeros in its `secondary_input`, and each of its `presets` has 1 to 6 poles and at most as many zeros, up to 5.
 - `action-control`. An `action` control has a `label`, a start `from`, and a stop `to`, each the id of a declared step or a time in `[0, L]`, where `L` is the length of a loop.
 - `views-control`. A `views` control has a `label` and at least two `views`, each `{"panel": id, "body": id}`, and one button is shown per view, drawn as the `image` of its body.
+  The `label` names the group of buttons and is not printed.
   Each `panel` is a declared panel with a `3d` camera, the panels of the views are distinct, and each `body` is a declared body with an `image`.
   The first view is the home view.
   When a button is pressed, the declared panel of the first shown panel in layout order is set to the `panel` of its view.
@@ -315,6 +316,9 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   A declared panel is the `panel` of at most one view or inner view of the control.
   The buttons of the inner views of the shown view are shown, and so are those of the view that the shown inner view belongs to.
   When the `panel` of an inner view is the declared panel of the first shown panel, its button is marked as pressed and the button of its view is marked as the view that it belongs to.
+  A view or an inner view may name a `toggle`, the id of a declared toggle input with the scope `shared`, and either every view and inner view of the control names a toggle or none does.
+  In a control with toggles, a press of a button flips its toggle, and two presses in quick succession show its view and leave its toggle as it was before the first press.
+  In a control with toggles, the button of a view is marked by the value of its toggle, and the button of the view whose `panel` is the declared panel of the first shown panel is marked as the shown view.
 
 ## The timeline
 
@@ -368,5 +372,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

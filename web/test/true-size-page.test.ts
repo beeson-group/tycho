@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MAP_FADE_MS } from '../src/runtime/sphere';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -21,10 +22,12 @@ interface Page {
   width: number;
   center?: [number, number];
   guides?: boolean;
+  frozen?: boolean;
 }
 
-const page = ({ camera, width, center = [0, 0], guides = false }: Page): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = ({ camera, width, center = [0, 0], guides = false, frozen = false }: Page): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
+<script>${frozen ? 'window.fake = 1000; const realNow = performance.now.bind(performance); performance.now = () => window.fake ?? realNow();' : ''}</script>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
 const SAMPLES = 361;
@@ -75,6 +78,7 @@ const ready = (async () => {
   });
   while (body() === undefined) await frame();
   await body().ready;
+  ${frozen ? '' : 'while (body().sphere.sphere.visible && body().sphere.uniforms.textured.value < 1) await frame();'}
   for (let i = 0; i < 3; i++) await frame();
 })();
 async function pixels(png) {
@@ -103,6 +107,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     });
     const pages: Record<string, Page> = {
       '2d': { camera: `{ kind: '2d' }`, width: 3 },
+      frozen: { camera: `{ kind: '2d' }`, width: 3, frozen: true },
       '3d': { camera: `{ kind: '3d', projection: 'orthographic' }`, width: 3, guides: true },
       far: { camera: `{ kind: '2d' }`, width: 300 },
       fading: { camera: `{ kind: '2d' }`, width: (2 * RADIUS * W) / (1.5 * DOT) },
@@ -172,6 +177,26 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     expect(behind.some(white), `behind ${JSON.stringify(behind)}`).toBe(false);
     expect(behind.every(red), `behind ${JSON.stringify(behind)}`).toBe(true);
     expect(front.some(lit), `in front ${JSON.stringify(front)}`).toBe(true);
+  }, 60000);
+
+  it('draws the sphere in the color of its body until its map is decoded, and then fades the map in over MAP_FADE_MS without a pop', async () => {
+    await open('frozen');
+    await chrome.evaluate(`(async () => { while (body().fadeFrom === null) await frame(); })()`);
+    const { cx, cy } = await panel();
+    const at: [number, number] = [cx + 10, Math.round(cy - 0.3 * RADIUS * (W / 3))];
+    const seen: Rgb[] = [];
+    for (let k = 0; k <= 12; k++) {
+      seen.push((await colors([at]))[0]!);
+      await chrome.evaluate(`(async () => { window.fake += ${MAP_FADE_MS / 10}; for (let i = 0; i < 2; i++) await frame(); })()`);
+    }
+    const gray = ([r, g, b]: Rgb) => Math.abs(r - g) < 4 && Math.abs(g - b) < 4 && r > 100;
+    expect(gray(seen[0]!), `first ${seen[0]}`).toBe(true);
+    expect(green(seen.at(-1)!), `last ${seen.at(-1)}`).toBe(true);
+    for (let k = 1; k < seen.length; k++) {
+      const [[r0, g0, b0], [r1, g1, b1]] = [seen[k - 1]!, seen[k]!];
+      expect(r1 <= r0 + 1 && g1 >= g0 - 1 && b1 <= b0 + 1, `step ${k}: ${JSON.stringify(seen)}`).toBe(true);
+    }
+    expect(new Set(seen.map((c) => c.join())).size).toBeGreaterThan(8);
   }, 60000);
 
   it('puts the label 3 px beyond the limb of the sphere', async () => {

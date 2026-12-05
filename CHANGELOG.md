@@ -28,6 +28,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A number part shows its value as a calendar date with `date=`, e.g. `ty.clock_value(date="2000-01-01T12:00")` for a clock in days from J2000, as `YYYY-MM-DD`, or as `YYYY-MM-DD HH:MM` with `"to": "minute"` (#251). The date is floored, so that a day or a minute is shown only once it has begun, and it keeps its width while the clock runs, in a readout, a label, and an overlay. The feature is `parts.date`.
 - The solar system example, in `examples/solar-system/`, shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft from 1972 to 2062 from the ephemerides of JPL, with a view of each planet and its moons lit by the Sun, and is shown in the gallery of the docs (#247).
 
+### Changed
+
+- The map of a sphere is decoded and uploaded to the GPU when the sphere is first drawn larger than its dot, and freed 10 s after no shown panel draws it so (#253). Until its map is decoded, a sphere is drawn in the color of its body, and the map then fades in over 250 ms. A map wider than the largest texture of the device is scaled down as it is decoded, and on a phone a map is at most 4096 pixels wide. An exported image waits for the maps it shows.
+
 ### Fixed
 
 - `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.

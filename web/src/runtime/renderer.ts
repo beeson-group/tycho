@@ -118,7 +118,7 @@ import {
 import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
-import { BodySphere, decodedMap, dotFade, mapTexture, portraitBasis } from './sphere.js';
+import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
@@ -462,6 +462,7 @@ export interface DrawContext {
   shared: Shared;
   theme: Theme;
   disc: THREE.Texture;
+  maps?: { limit: number; fade: boolean };
 }
 
 export interface TrajectoryPlan {
@@ -1923,6 +1924,10 @@ class LabelDraw implements Draw {
 const imageDecodes = new WeakMap<Uint8Array, Promise<THREE.Texture>>();
 const decodedTextures = new WeakMap<Uint8Array, THREE.Texture>();
 
+function undecodable(rule: string, body: string, what: string, name: string): TychoError {
+  return new TychoError(rule, `body ${body} has ${what} ${name}, which cannot be decoded as a PNG, JPEG, or WebP file`);
+}
+
 function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   let t = imageDecodes.get(bytes);
   if (t === undefined) {
@@ -1973,9 +1978,18 @@ export class BodyDraw implements Draw {
   private readonly layer: BodyLayer;
   readonly ready: Promise<void>;
   private imageError: TychoError | null = null;
+  private readonly maps: { name: string; what: string; bytes: Uint8Array; kind: 'surface' | 'rings' }[] = [];
+  private readonly mapOptions: { limit: number; fade: boolean };
+  private readonly onImage: () => void;
+  private holding = false;
+  private mapsShown: Promise<void> = Promise.resolve();
+  private fadeFrom: number | null = null;
+  fading = false;
 
   constructor(ctx: DrawContext, layer: BodyLayer, key: string, onImage: () => void = () => undefined) {
     this.key = key;
+    this.onImage = onImage;
+    this.mapOptions = ctx.maps ?? { limit: Infinity, fade: false };
     this.layer = layer;
     this.geometry = ctx.geometry;
     const bodies = ctx.scene.bodies ?? {};
@@ -1985,21 +1999,21 @@ export class BodyDraw implements Draw {
     this.extent = this.size / 2;
     const color = new THREE.Color(...hexRgb(body?.color !== undefined ? themed(body.color, ctx.theme) : ctx.theme.foreground));
     const decodes: Promise<void>[] = [];
-    const decode = (name: string, what: 'image' | 'texture' | 'rings texture', rule: string, use: (t: THREE.Texture) => void) => {
+    const decode = (name: string, use: (t: THREE.Texture) => void) => {
       const bytes = ctx.geometry.bytes(name);
-      const t = what === 'image' ? decodedTextures.get(bytes) : decodedMap(bytes);
-      if (t !== undefined && t !== null) {
+      const t = decodedTextures.get(bytes);
+      if (t !== undefined) {
         use(t);
         return;
       }
       decodes.push(
-        (what === 'image' ? imageTexture(bytes) : mapTexture(bytes, what === 'texture' ? 'surface' : 'rings')).then(
+        imageTexture(bytes).then(
           (t) => {
             use(t);
             onImage();
           },
           () => {
-            this.imageError = new TychoError(rule, `body ${layer.body} has ${what} ${name}, which cannot be decoded as a PNG, JPEG, or WebP file`);
+            this.imageError = undecodable('timeline', layer.body, 'image', name);
             onImage();
           },
         ),
@@ -2027,7 +2041,7 @@ export class BodyDraw implements Draw {
       m.color.setRGB(1, 1, 1);
       m.alphaTest = 0.01;
       m.map = null;
-      decode(image, 'image', 'timeline', (t) => {
+      decode(image, (t) => {
         m.map = t;
         m.needsUpdate = true;
       });
@@ -2050,8 +2064,9 @@ export class BodyDraw implements Draw {
       const sphere = new BodySphere(color, rings);
       this.sphere = sphere;
       this.portrait = portraitBasis(body.portrait?.longitude ?? 0, body.portrait?.latitude ?? 0).transpose();
-      if (body.texture !== undefined) decode(body.texture, 'texture', 'body-radius', (t) => sphere.setMap(t));
-      if (body.rings !== undefined) decode(body.rings.texture, 'rings texture', 'body-radius', (t) => sphere.setRingsMap(t));
+      if (body.texture !== undefined) this.maps.push({ name: body.texture, what: 'texture', bytes: ctx.geometry.bytes(body.texture), kind: 'surface' });
+      if (body.rings !== undefined)
+        this.maps.push({ name: body.rings.texture, what: 'rings texture', bytes: ctx.geometry.bytes(body.rings.texture), kind: 'rings' });
       this.group.add(...sphere.objects);
     }
     this.ready = Promise.all(decodes).then(() => undefined);
@@ -2059,6 +2074,62 @@ export class BodyDraw implements Draw {
 
   get trueSize(): boolean {
     return this.sphere !== null;
+  }
+
+  mapsReady(): Promise<void> {
+    return this.mapsShown;
+  }
+
+  get mapsWaiting(): boolean {
+    return this.holding && this.fadeFrom === null && this.imageError === null;
+  }
+
+  private holdMaps(on: boolean): void {
+    if (on === this.holding || this.sphere === null) return;
+    this.holding = on;
+    this.fading = false;
+    const sphere = this.sphere;
+    if (!on) {
+      for (const m of this.maps) releaseMap(m.bytes);
+      sphere.setMaps(null, null);
+      this.fadeFrom = null;
+      this.mapsShown = Promise.resolve();
+      return;
+    }
+    const held = this.maps.map((m) => holdMap(m.bytes, m.kind, this.mapOptions.limit));
+    const show = (textures: (THREE.Texture | null)[], from: number) => {
+      const surface = this.maps.findIndex((m) => m.kind === 'surface');
+      const rings = this.maps.findIndex((m) => m.kind === 'rings');
+      sphere.setMaps(textures[surface] ?? null, textures[rings] ?? null);
+      this.fadeFrom = from;
+    };
+    if (held.every((h) => h.texture !== null)) {
+      show(
+        held.map((h) => h.texture),
+        -Infinity,
+      );
+      return;
+    }
+    const shown: Promise<void> = Promise.all(
+      held.map((h, i) =>
+        h.decode.catch(() => {
+          const m = this.maps[i]!;
+          throw undecodable('body-radius', this.layer.body, m.what, m.name);
+        }),
+      ),
+    ).then(
+      (textures) => {
+        if (this.mapsShown !== shown) return;
+        show(textures, this.mapOptions.fade ? performance.now() : -Infinity);
+        this.onImage();
+      },
+      (e: TychoError) => {
+        if (this.mapsShown !== shown) return;
+        this.imageError = e;
+        this.onImage();
+      },
+    );
+    this.mapsShown = shown;
   }
 
   update(env: LayerEnv, layer: BodyLayer, reference: PanelPlan['reference']): void {
@@ -2194,6 +2265,7 @@ export class BodyDraw implements Draw {
     m.alphaTest = this.baseAlphaTest;
     if (this.at === null || this.axes === null || this.opacity <= 0) {
       sphere.hide();
+      this.holdMaps(false);
       return;
     }
     camera.updateMatrixWorld();
@@ -2214,8 +2286,13 @@ export class BodyDraw implements Draw {
     const fade = dotFade(this.size, rs);
     if (fade === null) {
       sphere.hide();
+      this.holdMaps(false);
       return;
     }
+    this.holdMaps(true);
+    const mix = this.fadeFrom === null ? 0 : Math.min(1, (performance.now() - this.fadeFrom) / MAP_FADE_MS);
+    sphere.setMix(mix);
+    this.fading = this.fadeFrom !== null && mix < 1;
     const dot = this.opacity * (1 - fade);
     m.opacity = dot;
     m.alphaTest = this.baseAlphaTest * Math.max(dot, 1e-3);
@@ -2249,6 +2326,7 @@ export class BodyDraw implements Draw {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.holdMaps(false);
     this.sphere?.dispose();
   }
 }
@@ -2965,7 +3043,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.veil = veilPass();
     const theme = options.theme ?? sceneTheme(scene);
     this.background = new THREE.Color(...hexRgb(theme.background));
-    this.ctx = { scene, geometry, shared: new Shared(), theme, disc: discTexture() };
+    this.ctx = { scene, geometry, shared: new Shared(), theme, disc: discTexture(), maps: { limit: Infinity, fade: this.transitions } };
   }
 
   get connected(): boolean {
@@ -3007,6 +3085,8 @@ export class PanelAreaRenderer implements ContextHolder {
     });
     this.gl = gl;
     this.size = { w: 0, h: 0, ratio: 0 };
+    const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this.ctx.maps!.limit = Math.min(gl.capabilities.maxTextureSize, phone ? PHONE_MAP_WIDTH : Infinity);
   }
 
   release(): void {
@@ -3364,8 +3444,8 @@ export class PanelAreaRenderer implements ContextHolder {
     a.trueSize = p.trueSize;
     for (const [i, d] of p.draws) a.draws.set(i, d);
     p.draws.clear();
-    a.scene.add(...p.scene.children);
-    a.staticScene.add(...p.staticScene.children);
+    for (const o of [...p.scene.children]) a.scene.add(o);
+    for (const o of [...p.staticScene.children]) a.staticScene.add(o);
     a.scene.scale.copy(p.scene.scale);
     a.staticScene.scale.copy(p.staticScene.scale);
     const camera = () => (p.camera instanceof THREE.OrthographicCamera ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera());
@@ -3766,7 +3846,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropRetired();
     for (const [pid] of tiles.panels) {
       const r = this.panels.get(pid);
-      if (r?.transition == null && r?.flight == null) continue;
+      if (r?.transition == null && r?.flight == null && ![...(r?.draws.values() ?? [])].some((d) => d instanceof BodyDraw && d.fading)) continue;
       this.onChange();
       break;
     }
@@ -4031,8 +4111,15 @@ export class PanelAreaRenderer implements ContextHolder {
 
   async ready(): Promise<void> {
     const waits: Promise<void>[] = [];
-    for (const p of this.panels.values()) for (const d of p.draws.values()) if (d instanceof BodyDraw) waits.push(d.ready);
+    for (const p of this.panels.values())
+      for (const d of [...p.draws.values(), ...(p.flight?.from.draws.values() ?? [])]) if (d instanceof BodyDraw) waits.push(d.ready, d.mapsReady());
     await Promise.all(waits);
+  }
+
+  get mapsPending(): boolean {
+    for (const p of this.panels.values())
+      for (const d of [...p.draws.values(), ...(p.flight?.from.draws.values() ?? [])]) if (d instanceof BodyDraw && d.mapsWaiting) return true;
+    return false;
   }
 
   paintInfo(pid: string): PanelPaint | null {

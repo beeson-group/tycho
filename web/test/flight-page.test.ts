@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Container } from '../src/container';
 import { FLIGHT_MS } from '../src/runtime/renderer';
+import { MAP_GRACE_MS } from '../src/runtime/sphere';
 import type { Layer, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { AUDIT } from './audit';
@@ -70,7 +71,16 @@ const frames = `for (let i = 0; i < 2; i++) await new Promise((r) => requestAnim
 const press = (i: number) => `[...v.shadowRoot.querySelectorAll('.views button')][${i}].click();`;
 const shown = `v.state.panels[Object.keys(v.state.panels)[0]].panel`;
 
+const LOGS = `window.logs = [];
+for (const k of ['error', 'warn']) {
+  const write = console[k];
+  console[k] = (...a) => (window.logs.push(k + ': ' + a.join(' ')), write.apply(console, a));
+}`;
+
 const HELPERS = `
+window.decodes = 0;
+const decode = window.createImageBitmap;
+window.createImageBitmap = (...a) => (window.decodes++, decode(...a));
 window.audit = ${AUDIT};
 window.fake = null;
 const realNow = performance.now.bind(performance);
@@ -141,7 +151,12 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: 'localStorage.clear(); Storage.prototype.setItem = () => undefined;' });
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: LOGS });
   }, 60000);
+
+  afterEach(async () => {
+    expect(await chrome.evaluate<string[]>('window.logs')).toEqual([]);
+  });
 
   afterAll(async () => {
     await chrome?.close();
@@ -275,6 +290,54 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     const span = Math.max(...legs.map((x) => dist(x.b!, legs[0]!.b!)));
     expect(maxStep(legs)).toBeLessThan((1.55 * span) / STEPS);
   }, 120000);
+
+  it('decodes the map of the planet once over two flights there and back, and frees its texture MAP_GRACE_MS after its sphere was last larger than its dot', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<Record<string, number>>(`(async () => {
+      const textures = () => v.renderer.gl.info.memory.textures;
+      const out = { home: textures(), homeDecodes: decodes };
+      await fly(1, ${STEPS + 2});
+      await v.renderer.ready();
+      ${frames}
+      out.there = textures();
+      out.thereDecodes = decodes;
+      await fly(0, ${STEPS + 2});
+      out.back = textures();
+      await fly(1, ${STEPS + 2});
+      await v.renderer.ready();
+      ${frames}
+      out.again = textures();
+      await fly(0, ${STEPS + 2});
+      out.decodes = decodes;
+      out.kept = textures();
+      await new Promise((r) => setTimeout(r, ${MAP_GRACE_MS + 300}));
+      ${frames}
+      out.left = textures();
+      return out;
+    })()`);
+    expect(got).toEqual({
+      home: got.home,
+      homeDecodes: 0,
+      there: got.there,
+      thereDecodes: 1,
+      back: got.home + 1,
+      again: got.there,
+      decodes: 1,
+      kept: got.home + 1,
+      left: got.home,
+    });
+  }, 120000);
+
+  it('flies there and back between a panel with an empty static scene and the home view without a message on the console', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ empty: boolean; logs: string[] }>(`(async () => {
+      await fly(1, ${STEPS + 2});
+      const empty = [...v.renderer.panels.values()][0].staticScene.children.length === 0;
+      await fly(0, ${STEPS + 2});
+      return { empty, logs: window.logs };
+    })()`);
+    expect(got).toEqual({ empty: true, logs: [] });
+  }, 60000);
 
   it('cuts in place of the flight under reduced motion', async () => {
     await open(SIZES[0], true);

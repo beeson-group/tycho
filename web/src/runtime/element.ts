@@ -2233,8 +2233,12 @@ export class TychoViewerElement extends Base {
       throw e;
     }
     return {
-      draw: (g, index, q) => {
+      draw: async (g, index, q) => {
         twin.drawAt(index, q, ratio);
+        if (twin.renderer?.mapsPending) {
+          await twin.renderer.ready();
+          twin.drawAt(index, q, ratio);
+        }
         rasterize(g, twin);
       },
       close: () => {

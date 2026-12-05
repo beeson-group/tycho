@@ -92,7 +92,7 @@ The trajectory set, the trajectory, and the sample in which an attribute or a ch
 
 One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points, and an open sketch starts at its first control point and ends at its last one. The person at the page drags a control point to bend the curve near it.
 
-Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable buttons with six dots, i.e. the panel handles and the frame handles.
+Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable button with six dots in a panel header, i.e. the frame handle.
 
 ## Convention
 
@@ -269,12 +269,6 @@ Avoid "view", "plot", and "subplot".
 The part of the page in which the panels are laid out.
 
 Avoid "stage".
-
-## Panel handle
-
-A button of the Add panel group in the top bar, with six dots and the label or the id of a declared panel. A click on the panel handle adds the declared panel where there is most room, and a drag of it onto a panel splits or replaces this panel.
-
-Avoid "chip".
 
 ## Parameter
 

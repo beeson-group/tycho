@@ -425,15 +425,10 @@ describe('the chrome under a DOM stand-in', () => {
     fillReadout(line, ['frame ', '3', ' of ', '64']);
     expect(line.line.textContent).toBe('frame 3 of 64');
 
-    expect([
-      dropText({ kind: 'declared' }, 'right'),
-      dropText({ kind: 'declared' }, 'centre'),
-      dropText({ kind: 'panel' }, 'centre'),
-      dropText({ kind: 'panel' }, 'bottom'),
-    ]).toEqual(['split right', 'replace', 'swap', 'move below']);
+    expect([dropText('centre'), dropText('bottom')]).toEqual(['swap', 'move below']);
   });
 
-  it('builds the shell of a scene: top bar, Add panel group, panel headers, stat tiles, capsules, and the export disclosure', async () => {
+  it('builds the shell of a scene: top bar, Add panel button, panel headers, stat tiles, capsules, and the export disclosure', async () => {
     const g = globalThis as Record<string, unknown>;
     g.VideoEncoder = class {};
     g.VideoFrame = class {};
@@ -475,11 +470,8 @@ describe('the chrome under a DOM stand-in', () => {
       expect(vars.getAttribute('aria-label')).toBe('Scene');
       expect(byClass(vars, 'field').map((f) => byClass(f, 'k')[0]!.textContent)).toEqual(['family', 'branch', 'eccentricity']);
       const add = one('add');
-      expect(add.getAttribute('aria-label')).toBe('Add panel');
-      expect(byClass(add, 'k')[0]!.textContent).toBe('Add panel');
-      const handles = byClass(add, 'handle');
-      expect(handles.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main']);
-      expect(handles.every((c) => byClass(c, 'body')[0]!.getAttribute('role') === 'button' && byClass(c, 'caret').length === 0)).toBe(true);
+      expect(add.childNodes.map((b) => [b.tagName, b.textContent, b.getAttribute('aria-haspopup')])).toEqual([['BUTTON', 'Add panel', 'menu']]);
+      expect(byClass(add, 'handle')).toHaveLength(0);
 
       const panels = byClass(root, 'panel');
       expect(panels.map((p) => p.dataset.id)).toEqual(['pulsating', 'inertial']);
@@ -573,17 +565,15 @@ describe('the chrome under a DOM stand-in', () => {
       key('Escape');
       expect([disclose.getAttribute('aria-expanded'), bar.hidden]).toEqual(['false', true]);
 
-      v.fitAddGroup();
-      const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
-      expect([one('handles', add).hidden, fallback.hidden]).toEqual([false, true]);
-      fallback.click();
-      expect(fallback.getAttribute('aria-expanded')).toBe('true');
+      const addButton = byTag(add, 'button')[0]!;
+      addButton.click();
+      expect(addButton.getAttribute('aria-expanded')).toBe('true');
       const items = byTag(one('menu'), 'button');
       expect(items.map((b) => [b.textContent, b.getAttribute('role')])).toEqual([['main', 'menuitem']]);
       items[0]!.click();
-      expect([byClass(root, 'menu').length, fallback.getAttribute('aria-expanded')]).toEqual([0, 'false']);
+      expect([byClass(root, 'menu').length, addButton.getAttribute('aria-expanded')]).toEqual([0, 'false']);
       expect(Object.keys((v.state as State).panels).sort()).toEqual(['inertial', 'p3', 'pulsating']);
-      fallback.click();
+      addButton.click();
       key('Escape');
       expect(byClass(root, 'menu')).toHaveLength(0);
 
@@ -752,25 +742,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     v.syncShown();
     return { v, host };
   }
-
-  it('stands one Add panel menu button in for the panel handles of the declared panels when they would wrap on a narrow bar', async () => {
-    const { scene } = dressedBroucke();
-    const { v } = await live({}, JSON.stringify({ ...scene, panels: { ...scene.panels, sketch: { ...scene.panels.main!, label: 'sketch' } } }));
-    const add = byClass(v.shadowRoot as FakeElement, 'add')[0]!;
-    const handles = byClass(add, 'handle');
-    expect(handles.map((c) => byClass(c, 'lbl')[0]!.textContent)).toEqual(['main', 'sketch']);
-    handles[1]!.offsetTop = 30;
-    handles[0]!.offsetHeight = 24;
-    v.fitAddGroup();
-    const fallback = byTag(add, 'button').find((b) => b.className === 'btn')!;
-    expect([byClass(add, 'handles')[0]!.hidden, fallback.hidden, fallback.textContent]).toEqual([true, false, 'Add panel']);
-    fallback.click();
-    const items = byTag(byClass(v.shadowRoot as FakeElement, 'menu')[0]!, 'button');
-    expect(items.map((b) => b.textContent)).toEqual(['main', 'sketch']);
-    v.renderer = { ...v.renderer, bind() {}, refit() {}, dispose() {} };
-    items[1]!.click();
-    expect(Object.values((v.state as State).panels).map((p) => p!.panel)).toEqual(['main', 'main', 'sketch']);
-  });
 
   it('hides the title of a panel header that repeats the label of the frame of the panel', async () => {
     const { scene } = dressedBroucke();
@@ -1014,7 +985,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(byClass(v.footer as unknown as FakeElement, 'speed')).toHaveLength(1);
       expect((await live()).v.root.className).toBe('root');
     });
-    it('keeps the Add panel group and the icons of the panel headers under minimal="panels", for a slide on which panels are added by hand', async () => {
+    it('keeps the Add panel button and the icons of the panel headers under minimal="panels", for a slide on which panels are added by hand', async () => {
       expect((await live({ minimal: 'panels' })).v.root.className).toBe('root minimal keep-panels');
       expect((await live({ minimal: 'slide' })).v.root.className).toBe('root minimal slide');
       expect((await live({ minimal: 'panels slide' })).v.root.className).toBe('root minimal keep-panels slide');

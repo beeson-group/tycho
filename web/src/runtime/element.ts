@@ -149,10 +149,8 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .vars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; max-width: 100%; }
 .vars:empty { display: none; }
 .vars:not(:empty) { min-height: 30px; }
-.add { display: flex; align-items: center; min-width: 0; }
-.handles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.add { display: flex; align-items: center; min-width: 0; margin-left: auto; }
 .k { color: var(--dim); font-size: 12px; }
-.handles > .k { margin-right: 2px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
 .field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
@@ -424,8 +422,10 @@ footer { position: relative; }
 }
 `;
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex], [contenteditable]';
+
 type Template = Extract<DropPayload, { kind: 'declared' }> & { label: string };
-type DragPayload = Template | Extract<DropPayload, { kind: 'panel' }>;
+type DragPayload = Extract<DropPayload, { kind: 'panel' }>;
 
 interface Widget {
   el: HTMLElement;
@@ -704,11 +704,9 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
   setText(r.line, ok ? pieces.join('') : pieces.error);
 }
 
-export function dropText(payload: { kind: string }, zone: DropZone): string {
-  const panel = payload.kind === 'panel';
-  if (zone === 'centre') return panel ? 'swap' : 'replace';
-  const side = { left: 'left', right: 'right', top: 'above', bottom: 'below' }[zone];
-  return `${panel ? 'move' : 'split'} ${side}`;
+export function dropText(zone: DropZone): string {
+  if (zone === 'centre') return 'swap';
+  return `move ${{ left: 'left', right: 'right', top: 'above', bottom: 'below' }[zone]}`;
 }
 
 type ViewsControl = Extract<Control, { kind: 'views' }>;
@@ -750,6 +748,10 @@ function flightBody(control: ViewsControl, from: string, to: string): string | u
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function panelLabels(scene: Scene): string {
+  return JSON.stringify(Object.entries(scene.panels).map(([id, p]) => p!.label ?? id));
 }
 
 function controlsKey(scene: Scene): string {
@@ -882,10 +884,6 @@ export class TychoViewerElement extends Base {
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
-  private addHandles: HTMLElement[] = [];
-  private addLabels: { template: Template; label: HTMLElement }[] = [];
-  private addButton: HTMLButtonElement | null = null;
-  private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
     play: HTMLButtonElement;
@@ -980,8 +978,6 @@ export class TychoViewerElement extends Base {
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
     this.addEl = el('div', 'add');
-    this.addEl.setAttribute('role', 'group');
-    this.addEl.setAttribute('aria-label', 'Add panel');
     this.header.append(this.titleEl, this.varsEl, this.addEl);
     this.panelArea = el('div', 'panel-area');
     this.panelsEl = el('div', 'panels');
@@ -1185,7 +1181,7 @@ export class TychoViewerElement extends Base {
       this.buildFooter();
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
-      this.relabelAddGroup();
+      if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
     }
     if (fresh) {
       this.start();
@@ -1251,7 +1247,6 @@ export class TychoViewerElement extends Base {
       this.root.style.setProperty('--root-height', `${this.root.clientHeight}px`);
       this.measurePanelArea();
       this.layoutDom();
-      this.fitAddGroup();
       this.fitViews();
       this.invalidate();
     });
@@ -2852,7 +2847,7 @@ export class TychoViewerElement extends Base {
         this.viewsBar.append(w.el);
       } else this.varsEl.appendChild(w.el);
     }
-    this.buildAddGroup();
+    this.buildAddButton();
     this.statsEl.replaceChildren();
     this.captions = (scene.readouts ?? []).filter((r) => r.place === 'caption').map((r) => buildReadout(r.parts, 'wide'));
     this.statsEl.append(...this.captions.map((r) => r.root));
@@ -2866,77 +2861,20 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
-  private buildAddGroup(): void {
-    this.addEl.replaceChildren();
-    const items = this.templates();
-    const group = el('div', 'handles');
-    group.appendChild(el('span', 'k', 'Add panel'));
-    this.addHandles = [];
-    this.addLabels = [];
-    for (const t of items) {
-      const c = buildHandle(t.label, false);
-      c.body.setAttribute('role', 'button');
-      c.body.tabIndex = 0;
-      c.body.setAttribute('aria-roledescription', 'draggable');
-      c.body.title = 'Drag onto a panel: an edge splits it, the center replaces it. Click to add a panel.';
-      c.body.addEventListener('pointerdown', (ev) => this.startDrag(ev, t, c.body, c.root));
-      c.body.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Enter' && ev.key !== ' ') return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.addPanel(t);
-      });
-      group.appendChild(c.root);
-      this.addHandles.push(c.root);
-      this.addLabels.push({ template: t, label: c.label });
-    }
-    const fallback = el('button', 'btn');
-    fallback.type = 'button';
-    fallback.setAttribute('aria-haspopup', 'menu');
-    fallback.setAttribute('aria-expanded', 'false');
-    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
-    fallback.hidden = true;
-    fallback.addEventListener('pointerdown', stop);
-    fallback.addEventListener('click', () =>
+  private buildAddButton(): void {
+    const button = el('button', 'btn');
+    button.type = 'button';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
+    button.addEventListener('pointerdown', stop);
+    button.addEventListener('click', () =>
       this.openMenu(
-        fallback,
-        items.map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
+        button,
+        this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
       ),
     );
-    this.addEl.append(group, fallback);
-    this.addGroup = group;
-    this.addButton = fallback;
-    this.fitAddGroup();
-  }
-
-  private relabelAddGroup(): void {
-    const templates = this.templates();
-    let changed = false;
-    for (const [i, { template, label }] of this.addLabels.entries()) {
-      const text = templates[i]!.label;
-      if (template.label === text) continue;
-      template.label = text;
-      label.textContent = text;
-      changed = true;
-    }
-    if (!changed) return;
-    this.closeMenu(false);
-    this.fitAddGroup();
-  }
-
-  private fitAddGroup(): void {
-    const group = this.addGroup;
-    const button = this.addButton;
-    if (group === null || button === null || this.addHandles.length < 2) return;
-    const focused = this.shadowRoot?.activeElement ?? null;
-    group.hidden = false;
-    button.hidden = true;
-    const first = this.addHandles[0]!;
-    const last = this.addHandles[this.addHandles.length - 1]!;
-    const wraps = last.offsetTop > first.offsetTop + first.offsetHeight / 2;
-    group.hidden = wraps;
-    button.hidden = !wraps;
-    if (wraps && focused !== null && group.contains(focused)) button.focus();
+    this.addEl.replaceChildren(button);
   }
 
   private addPanel(t: Template): void {
@@ -2990,7 +2928,10 @@ export class TychoViewerElement extends Base {
     anchor.setAttribute('aria-expanded', 'true');
     const outside = (ev: Event) => {
       const path = ev.composedPath();
-      if (!path.includes(menu) && !path.includes(anchor)) this.closeMenu(false);
+      if (path.includes(menu) || path.includes(anchor)) return;
+      this.closeMenu(true);
+      const takesFocus = path.some((t) => t !== this && t instanceof HTMLElement && t.matches(FOCUSABLE));
+      if (!takesFocus) ev.preventDefault();
     };
     window.addEventListener('pointerdown', outside, true);
     this.menu = {
@@ -3492,7 +3433,7 @@ export class TychoViewerElement extends Base {
       const host = under?.closest('.panel') as HTMLElement | null;
       if (!host) return;
       const id = host.dataset.id!;
-      if (payload.kind === 'panel' && payload.id === id) return;
+      if (payload.id === id) return;
       const dom = this.panelDom.get(id);
       if (!dom) return;
       const r = dom.host.getBoundingClientRect();
@@ -3501,7 +3442,7 @@ export class TychoViewerElement extends Base {
       dom.drop.hidden = false;
       dom.drop.style.inset =
         zone === 'left' ? '0 50% 0 0' : zone === 'right' ? '0 0 0 50%' : zone === 'top' ? '0 0 50% 0' : zone === 'bottom' ? '50% 0 0 0' : '0';
-      setText(dom.dropLabel, dropText(payload, zone));
+      setText(dom.dropLabel, dropText(zone));
     };
     this.endDrag = follow(capture, move, (released) => {
       this.endDrag = null;
@@ -3510,12 +3451,7 @@ export class TychoViewerElement extends Base {
       ghost?.remove();
       handle.classList.remove('source');
       this.root.classList.remove('dragging');
-      if (!released) return;
-      if (!dragged) {
-        if (payload.kind !== 'panel') this.addPanel(payload);
-        return;
-      }
-      if (target) this.dropOn(target.id, target.zone, payload);
+      if (released && dragged && target) this.dropOn(target.id, target.zone, payload);
     });
   }
 

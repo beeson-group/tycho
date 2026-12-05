@@ -75,7 +75,7 @@ function unknownKeys(value: unknown, known: readonly string[], where: string, wa
 }
 
 const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'];
-const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
+const BODY_KEYS = ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
 const RINGS_KEYS = ['inner', 'outer', 'texture'];
 const PORTRAIT_KEYS = ['longitude', 'latitude'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
@@ -689,8 +689,11 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       fail('frame', `frame ${id} has an axis title that is not a string or a list of strings and sub and sup parts`);
   }
   for (const [id, b] of Object.entries(scene.bodies ?? {})) {
-    if (!isFrame(b!.frame)) fail('body', `body ${id} is in frame ${b!.frame}, which is not declared`);
-    b!.position.forEach((s) => checkScalar(s, `the position of body ${id}`, true));
+    frames.bodyFrame(id);
+    b!.position?.forEach((s) => checkScalar(s, `the position of body ${id}`, true));
+    for (const side of ['before', 'after'] as const)
+      if (b![side] !== undefined && b![side] !== 'clamp' && b![side] !== 'hidden')
+        fail('body-trajectory', `body ${id} has ${side} ${JSON.stringify(b![side])}, not clamp or hidden`);
     checkBodyRadius(id, b!);
   }
   if (Object.keys(scene.trajectory_sets).length === 0) fail('trajectory-set', 'the scene does not have a trajectory set');
@@ -1127,6 +1130,8 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       } else if (layer.kind === 'inset_box' && reference !== null) {
         const target = insetBoxTarget(scope, layer.panel);
         if (target !== null) need(reference, target.frame, `the inset box of panel ${layer.panel}`);
+      } else if (layer.kind === 'body' && scene.bodies?.[layer.body]?.trajectory !== undefined) {
+        frames.bodyRequirements(layer.body, display);
       } else if (layer.kind === 'body' && reference !== null) {
         need(reference, scene.trajectory_sets[reference]!.frame, `body ${layer.body}`, frames.bodyRequirements(layer.body, display));
       }
@@ -1177,9 +1182,8 @@ function edgesUsed(frames: Frames, scene: Scene, from: string, to: string, stack
     if (stack.includes(fid)) continue;
     used.add(fid);
     const o = scene.frames[fid]!.origin;
-    if (o !== undefined && !Array.isArray(o)) {
-      const body = scene.bodies![o.body]!;
-      for (const e of edgesUsed(frames, scene, body.frame, scene.frames[fid]!.parent!, [...stack, fid])) used.add(e);
+    if (o !== undefined && !Array.isArray(o) && scene.bodies![o.body]!.trajectory === undefined) {
+      for (const e of edgesUsed(frames, scene, frames.bodyFrame(o.body), scene.frames[fid]!.parent!, [...stack, fid])) used.add(e);
     }
   }
   return used;

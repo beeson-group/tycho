@@ -3444,6 +3444,176 @@ def true_size():
     print(f"true-size: {len(rejections)} rejections")
 
 
+def body_trajectory():
+    P, M, R, GAMMA = 0.25, 1.0, 0.01, 0.15
+    t_p = np.linspace(0.0, 1.0, 9)
+    t_m = np.linspace(0.0, 1.0, 17)
+    t_c = np.array([0.25, 0.75])
+    planet = np.stack([np.cos(2 * np.pi * t_p / M), np.sin(2 * np.pi * t_p / M), 0 * t_p], axis=1)
+    moon = np.tile([R, 0.0, 0.0], (len(t_m), 1))
+    theta = -2 * np.pi * t_m / P
+    craft = np.array([[0.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    sets = {}
+    for name, pos, channels, frame in (
+        ("planets", planet, {"t": t_p}, "ecl"),
+        ("moons", moon, {"t": t_m, "theta": theta}, "moon_mean"),
+        ("craft", craft, {"t": t_c}, "ecl"),
+    ):
+        w.add_array(f"{name}/offsets", np.array([0, len(pos)]), dtype="uint32")
+        w.add_array(f"{name}/positions", pos, dtype="float64")
+        for c, v in channels.items():
+            w.add_array(f"{name}/{c}", v, dtype="float64")
+        sets[name] = {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {c: {"array": f"{name}/{c}", "interp": "linear"} for c in channels},
+            "periodic": False,
+        }
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "moon_mean": {"parent": "planet_c", "rotation": {"axis": "z", "angle": {"channel": "theta"}}},
+            "moon_l1": {"parent": "moon_mean", "scale": 1 / (1 - GAMMA)},
+            "moon_l4": {"parent": "moon_mean", "rotation": {"axis": "z", "angle": -np.pi / 3}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0]},
+            "planet": {"trajectory": {"set": "planets", "member": 0}},
+            "moon": {"trajectory": {"set": "moons", "member": 0}},
+            "l1": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l1"},
+            "l4": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l4"},
+            "probe": {"trajectory": {"set": "craft", "member": 0}, "before": "hidden", "after": "hidden"},
+        },
+        "trajectory_sets": sets,
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "planets"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "planet"},
+                    {"kind": "body", "body": "moon"},
+                    {"kind": "body", "body": "probe"},
+                ],
+            },
+            "planet": {
+                "frame": "planet_c",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "planets"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "moon", "trail": {"fraction": 0.125}},
+                    {"kind": "body", "body": "l1"},
+                    {"kind": "body", "body": "l4"},
+                    {"kind": "body", "body": "sun"},
+                ],
+            },
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"a": {"panel": "ecl"}, "b": {"panel": "planet"}},
+            "layout": {
+                "kind": "split",
+                "dir": "row",
+                "ratio": 0.5,
+                "a": {"kind": "panel", "id": "a"},
+                "b": {"kind": "panel", "id": "b"},
+            },
+        },
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    def lerp(ts, xs, t):
+        return np.array([np.interp(t, ts, xs[:, j]) for j in range(3)])
+
+    def moon_c(t):
+        return rz(2 * np.pi * t / P) @ np.array([R, 0.0, 0.0])
+
+    cases = []
+    for i in (1, 3, 16):
+        t = i / 32
+        k = min(int(t * 8), 7)
+        sun = -lerp(t_p, planet, t)
+        sun_ref = -((1 - (t * 8 - k)) * planet[k] + (t * 8 - k) * planet[k + 1])
+        assert np.allclose(sun, sun_ref)
+        u = t
+        tail = max(0.0, u - 0.125)
+        trail = [V(moon_c(tail + (u - tail) * j / 64)) for j in range(65)]
+        probe = None if not 0.25 <= t <= 0.75 else V(lerp(t_c, craft, t))
+        cases.append(
+            {
+                "name": f"body-trajectory and body-context, frame {i}: the moon stays at its distance between samples, "
+                "L1 and L4 are taken in their own frames, and the probe is hidden outside its trajectory",
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "a": {
+                            "frame": "ecl",
+                            "layers": [
+                                {"kind": "body", "body": "planet", "position": V(lerp(t_p, planet, t))},
+                                {"kind": "body", "body": "moon", "position": V(lerp(t_p, planet, t) + moon_c(t))},
+                                {"kind": "body", "body": "probe", "position": probe},
+                            ],
+                        },
+                        "b": {
+                            "frame": "planet_c",
+                            "layers": [
+                                {"kind": "body", "body": "moon", "position": V(moon_c(t)), "trail": trail},
+                                {"kind": "body", "body": "l1", "position": V((1 - GAMMA) * moon_c(t))},
+                                {"kind": "body", "body": "l4", "position": V(rz(np.pi / 3) @ moon_c(t))},
+                                {"kind": "body", "body": "sun", "position": V(sun)},
+                            ],
+                        },
+                    }
+                },
+            }
+        )
+    rejections = [
+        {
+            "name": "body-trajectory: a body with a trajectory on a fraction clock",
+            "rule": "body-trajectory",
+            "scene": {"clock": {"mode": "fraction", "range": None}},
+        },
+        {
+            "name": "body-trajectory: the set of a body lacks the clock channel",
+            "rule": "body-trajectory",
+            "scene": {"trajectory_sets": {"moons": {"channels": {"t": None}}}},
+        },
+        {
+            "name": "body-trajectory: a member past the trajectories of the set",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"moon": {"trajectory": {"member": 1}}}},
+        },
+        {
+            "name": "body-trajectory: a body in its own frame along a set that is not declared",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"l1": {"trajectory": {"set": "gone"}}}},
+        },
+        {
+            "name": "body-context: a body that can be hidden as an origin",
+            "rule": "body-context",
+            "scene": {"bodies": {"planet": {"after": "hidden"}}},
+        },
+    ]
+    write("body-trajectory", doc, w, cases)
+    (OUT / "body-trajectory" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"body-trajectory: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -3462,6 +3632,7 @@ def main():
     complex_domains()
     parameter_panel()
     true_size()
+    body_trajectory()
 
 
 if __name__ == "__main__":

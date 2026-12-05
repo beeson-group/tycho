@@ -14,6 +14,10 @@ import {
   point,
   pointsLayer,
   trail as trailVertices,
+  trackAxes,
+  trackFraction,
+  trackTrail,
+  TRACK_TRAIL_POINTS,
   whole,
   type Reference,
   type LayerEnv,
@@ -22,7 +26,7 @@ import {
 import { cameraAt } from '../evaluate/index.js';
 import { cameraView, numberAt, opacityAt, planeAxes, sizeAt, timeAt, keyframesValue, type CameraWindow, type Keyframe } from '../evaluate/timeline.js';
 import type { InsetBoxLayerResult, Vec3 } from '../evaluate/types.js';
-import type { Context, Frames } from '../evaluate/frames.js';
+import type { Context, Frames, Track } from '../evaluate/frames.js';
 import {
   cameraName,
   displayFrame,
@@ -2054,6 +2058,11 @@ class BodyDraw implements Draw {
     this.opacity = opacity;
     (this.point.material as THREE.PointsMaterial).opacity = opacity;
     (this.trail.material as THREE.LineBasicMaterial).opacity = 0.6 * opacity;
+    const track = env.frames.track(layer.body, env.channel);
+    if (track !== null) {
+      this.updateTrack(env, layer, track);
+      return;
+    }
     if (reference === null) {
       this.point.visible = false;
       this.trail.visible = false;
@@ -2098,6 +2107,43 @@ class BodyDraw implements Draw {
     a.needsUpdate = true;
     this.trail.geometry.setDrawRange(0, n);
     this.trail.visible = n > 1;
+  }
+
+  private updateTrack(env: LayerEnv, layer: BodyLayer, track: Track): void {
+    const u = trackFraction(env, layer.body, track);
+    if (u === null) {
+      this.point.visible = false;
+      this.trail.visible = false;
+      this.at = null;
+      this.axes = null;
+      return;
+    }
+    const p = env.frames.trackPosition(layer.body, env.display, track, u);
+    this.axes = this.radius === undefined ? null : trackAxes(env, layer.body, track, u, p, this.radius);
+    this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
+    this.at = new THREE.Vector3(p[0], p[1], p[2]);
+    const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
+    pa.setXYZ(0, p[0], p[1], p[2]);
+    pa.needsUpdate = true;
+    if (layer.trail === undefined) {
+      this.trail.visible = false;
+      return;
+    }
+    if (this.capacity < TRACK_TRAIL_POINTS) {
+      this.capacity = TRACK_TRAIL_POINTS;
+      this.trail.geometry.dispose();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * this.capacity), 3).setUsage(THREE.DynamicDrawUsage));
+      this.trail.geometry = g;
+    }
+    const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const out = a.array as Float32Array;
+    trackTrail(env, layer.body, track, u, layer.trail.fraction, (q, i) => out.set(q, 3 * i));
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
+    a.needsUpdate = true;
+    this.trail.geometry.setDrawRange(0, TRACK_TRAIL_POINTS);
+    this.trail.visible = true;
   }
 
   extend(box: THREE.Box3): void {

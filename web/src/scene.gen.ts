@@ -2185,13 +2185,34 @@ export interface Body {
    */
   label?: string;
   /**
-   * The position of the body is given in the frame with this id. (rule `body`)
+   * The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)
    */
-  frame: Id;
+  frame?: Id;
   /**
    * The position is given by three constant scalars in the frame of the body. (rule `body`)
    */
-  position: Point;
+  position?: Point;
+  /**
+   * The body moves along the trajectory of index member of the trajectory set with id set, in place of a position. (rule `body-trajectory`)
+   */
+  trajectory?: {
+    /**
+     * The trajectory set is the one with this id.
+     */
+    set: Id;
+    /**
+     * The trajectory is the one of this index in the set.
+     */
+    member: number;
+  };
+  /**
+   * "clamp", the default, holds a body with a trajectory at its first sample before its trajectory starts, and "hidden" hides it. (rule `body-trajectory`)
+   */
+  before?: 'clamp' | 'hidden';
+  /**
+   * "clamp", the default, holds a body with a trajectory at its last sample after its trajectory ends, and "hidden" hides it. (rule `body-trajectory`)
+   */
+  after?: 'clamp' | 'hidden';
   /**
    * The body is drawn in this color, and in the foreground of the theme by default.
    */

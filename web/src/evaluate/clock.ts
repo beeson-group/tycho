@@ -50,8 +50,11 @@ export class TrajectoryClock {
 
   reading(clock: Clock, q: number): number {
     if (clock.mode === 'fraction') return q;
-    const v = clockValue(clock, q);
-    return (v - this.c0) / (this.c1 - this.c0);
+    return this.fraction(clockValue(clock, q));
+  }
+
+  fraction(value: number): number {
+    return (value - this.c0) / (this.c1 - this.c0);
   }
 
   locate(u: number): { k: number; w: number } {

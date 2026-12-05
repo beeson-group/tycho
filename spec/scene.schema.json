@@ -370,22 +370,52 @@
       "description": "A body is a named point, e.g. a primary of the three-body problem. With a radius, it is also a sphere. (rules `body` and `body-radius`)",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "frame",
-        "position"
-      ],
       "properties": {
         "label": {
           "description": "The name shown for the body is plain text.",
           "type": "string"
         },
         "frame": {
-          "description": "The position of the body is given in the frame with this id. (rule `body`)",
+          "description": "The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)",
           "$ref": "#/$defs/id"
         },
         "position": {
           "description": "The position is given by three constant scalars in the frame of the body. (rule `body`)",
           "$ref": "#/$defs/point"
+        },
+        "trajectory": {
+          "description": "The body moves along the trajectory of index member of the trajectory set with id set, in place of a position. (rule `body-trajectory`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "set",
+            "member"
+          ],
+          "properties": {
+            "set": {
+              "description": "The trajectory set is the one with this id.",
+              "$ref": "#/$defs/id"
+            },
+            "member": {
+              "description": "The trajectory is the one of this index in the set.",
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "before": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its first sample before its trajectory starts, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
+        },
+        "after": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its last sample after its trajectory ends, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
         },
         "color": {
           "description": "The body is drawn in this color, and in the foreground of the theme by default.",
@@ -446,6 +476,40 @@
               "maximum": 1.5707963267948966
             }
           }
+        }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "trajectory"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "frame",
+          "position"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "before"
+              ]
+            },
+            {
+              "required": [
+                "after"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "position"
+          ]
         }
       }
     },

@@ -64,9 +64,17 @@ def _point(spec: Any, ctx: Context, *, channels: bool = False) -> np.ndarray:
 
 
 class FrameTree:
-    def __init__(self, frames: Mapping[str, Any], bodies: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        frames: Mapping[str, Any],
+        bodies: Mapping[str, Any] | None = None,
+        sets: Mapping[str, Any] | None = None,
+        time: str | None = None,
+    ) -> None:
         self.frames = frames
         self.bodies = bodies or {}
+        self.sets = sets or {}
+        self.time = time
         roots = [fid for fid, f in frames.items() if "parent" not in f]
         if len(roots) != 1:
             raise FrameError(f"frame: the frames have {len(roots)} roots, not one: {roots}")
@@ -122,17 +130,70 @@ class FrameTree:
             p = s * p
         return p
 
+    def _body(self, body: str) -> Mapping[str, Any]:
+        try:
+            return self.bodies[body]
+        except KeyError:
+            raise FrameError(f"body: body {body!r} is not declared") from None
+
+    def _track_set(self, body: str) -> Any:
+        spec = self._body(body)["trajectory"]
+        if self.time is None:
+            raise FrameError(f"body-trajectory: body {body!r} has a trajectory, and the clock is not in epoch mode")
+        if self.time == INDEX:
+            raise FrameError(f"body-trajectory: body {body!r} has a trajectory, and the first clock channel is {INDEX}")
+        ts = self.sets.get(spec["set"])
+        if ts is None:
+            raise FrameError(f"body-trajectory: body {body!r} moves along trajectory set {spec['set']!r}, which is not declared")
+        return ts
+
+    def body_frame(self, body: str) -> str:
+        spec = self._body(body)
+        frame = spec.get("frame")
+        if frame is None and "trajectory" in spec:
+            frame = self._track_set(body).frame
+        if not isinstance(frame, str) or frame not in self.frames:
+            raise FrameError(f"body: body {body!r} is in frame {frame!r}, which is not declared")
+        return frame
+
+    def track_context(self, body: str, values: np.ndarray) -> tuple[np.ndarray, Context]:
+        ts = self._track_set(body)
+        member = self._body(body)["trajectory"]["member"]
+        positions, channels = (stored[member] for stored in ts._stored())
+        c = np.asarray(channels[self.time], dtype=np.float64)
+        index = np.arange(len(c), dtype=np.float64)
+        x = np.interp(values, c, index) if c[-1] > c[0] else np.interp(values, c[::-1], index[::-1])
+        k = np.minimum(np.floor(x).astype(np.int64), len(c) - 2)
+        w = x - k
+
+        def blend(a: np.ndarray) -> np.ndarray:
+            a = np.asarray(a, dtype=np.float64)
+            ww = w if a.ndim == 1 else w[:, None]
+            return (1 - ww) * a[k] + ww * a[k + 1]
+
+        chans = {name: blend(v) for name, v in channels.items()}
+        chans[INDEX] = x
+        p = blend(positions)
+        if p.shape[1] == 2:
+            p = np.hstack([p, np.zeros((len(p), 1))])
+        return p, Context(ts.attrs, chans.get, len(x))
+
     def body_position(
         self, body: str, frame: str, ctx: Context, _stack: tuple[str, ...] = (), offset: np.ndarray | None = None
     ) -> np.ndarray:
-        try:
-            spec = self.bodies[body]
-        except KeyError:
-            raise FrameError(f"body: body {body!r} is not declared") from None
-        p = _point(spec.get("position"), ctx)
+        spec = self._body(body)
+        if "trajectory" in spec:
+            values = np.broadcast_to(np.asarray(ctx.channel(self._track_time(body)), dtype=np.float64), (ctx.n,))
+            p, ctx = self.track_context(body, values)
+        else:
+            p = _point(spec.get("position"), ctx)
         if offset is not None:
             p = p + offset
-        return self.transform(p, spec["frame"], frame, ctx, _stack)
+        return self.transform(p, self.body_frame(body), frame, ctx, _stack)
+
+    def _track_time(self, body: str) -> str:
+        self._track_set(body)
+        return str(self.time)
 
     def _edge(self, fid: str, ctx: Context, stack: tuple[str, ...]):
         frame = self._frame(fid)
@@ -168,6 +229,9 @@ class FrameTree:
             if isinstance(origin, Mapping):
                 if fid in _stack:
                     raise FrameError(f"body-origin-cycle: the origin of frame {fid!r} depends on itself")
+                hidden = self.bodies.get(origin["body"], {})
+                if "hidden" in (hidden.get("before"), hidden.get("after")):
+                    raise FrameError(f"body-context: frame {fid!r} has its origin at body {origin['body']!r}, which can be hidden")
                 c, a = self.body_requirements(origin["body"], frame["parent"], (*_stack, fid))
                 channels |= c
                 attrs |= a
@@ -177,12 +241,14 @@ class FrameTree:
         return channels, attrs
 
     def body_requirements(self, body: str, frame: str, _stack: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
-        spec = self.bodies.get(body)
-        if spec is None:
-            raise FrameError(f"body: body {body!r} is not declared")
-        if spec.get("frame") not in self.frames:
-            raise FrameError(f"body: body {body!r} is in frame {spec.get('frame')!r}, which is not declared")
-        channels, attrs = self.requirements(spec["frame"], frame, _stack)
+        spec = self._body(body)
+        channels, attrs = self.requirements(self.body_frame(body), frame, _stack)
+        if "trajectory" in spec:
+            ts = self._track_set(body)
+            missing = sorted(channels - set(ts.channels[0] if ts.channels else ()) - {INDEX}) + sorted(attrs - set(ts.attrs))
+            if missing:
+                raise FrameError(f"transform-channels: trajectory set {ts.id!r} lacks {missing} for body {body!r} in frame {frame!r}")
+            return {self._track_time(body)}, set()
         position = spec.get("position")
         if not isinstance(position, list) or len(position) != 3:
             raise FrameError(f"body: the position of body {body!r} is three scalars, not {position!r}")

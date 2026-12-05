@@ -16,7 +16,7 @@ import {
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
 import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
-import { scalarValue, type Context, type Frames } from './frames.js';
+import { scalarValue, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
 import { checkKeyframed, isOpacity, opacityAt, timeAt } from './timeline.js';
@@ -276,11 +276,43 @@ function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
   return f;
 }
 
+export const TRACK_TRAIL_POINTS = 65;
+
+export function trackFraction(env: LayerEnv, bodyId: string, track: Track): number | null {
+  const body = env.scope.scene.bodies![bodyId]!;
+  return bound(track.clock.reading(env.clock, env.q), body.before, body.after);
+}
+
+export function trackTrail(env: LayerEnv, bodyId: string, track: Track, u: number, fraction: number, put: (p: Vec3, i: number) => void): void {
+  const tail = Math.max(0, u - fraction);
+  for (let i = 0; i < TRACK_TRAIL_POINTS; i++) put(env.frames.trackPosition(bodyId, env.display, track, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1)), i);
+}
+
+export function trackAxes(env: LayerEnv, bodyId: string, track: Track, u: number, p: Vec3, radius: number): [Vec3, Vec3, Vec3] {
+  const axis = (j: number): Vec3 => {
+    const q = env.frames.trackPosition(bodyId, env.display, track, u, j, radius);
+    return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  };
+  return [axis(0), axis(1), axis(2)];
+}
+
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
   const radius = layer.true_size === true ? env.frames.bodyRadius(layer.body) : undefined;
   if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer draws body ${layer.body}, which does not have a radius`);
   if (radius !== undefined) result.axes = null;
+  const track = env.frames.track(layer.body, env.channel);
+  if (track !== null) {
+    const u = trackFraction(env, layer.body, track);
+    const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer);
+    if (fraction !== undefined) result.trail = [];
+    if (u === null) return result;
+    const p = env.frames.trackPosition(layer.body, env.display, track, u);
+    result.position = p;
+    if (radius !== undefined) result.axes = trackAxes(env, layer.body, track, u, p, radius);
+    if (fraction !== undefined) trackTrail(env, layer.body, track, u, fraction, (q) => result.trail!.push(q));
+    return result;
+  }
   if (reference === null) {
     if (layer.trail !== undefined) result.trail = [];
     return result;

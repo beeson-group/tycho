@@ -33,7 +33,7 @@ export type * from './types.js';
  */
 export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex: number): EvaluateResult {
   const sets = new SetCache(scene, data);
-  const frames = new Frames(scene);
+  const frames = new Frames(scene, sets);
   checkState(scene, state);
   const revolutions = clockRevolutions(scene.clock);
   const channel = state.clock.channel;

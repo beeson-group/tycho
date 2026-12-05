@@ -131,22 +131,38 @@ The frames are arranged in a tree, and every frame but the root is defined again
 - `frame-path`. A position is taken from frame A to frame B through the inverse transforms from A up to the lowest common ancestor of A and B, then through the transforms down to B, all in one context.
 - `transform-channels`. Every channel and every attribute in the transforms on the path from the frame of a set to the display frame is stored in the set.
   The channels and the attributes of the paths of the bodies of a panel, of its layers with `read_from: reference`, and of the target frame of an `inset_box` layer are stored in the set of the reference trajectory.
+  Every channel and every attribute on the path from the frame of a body with a trajectory to the frame in which it is drawn is stored in the set of its trajectory, except on the paths of the origins at other bodies with a trajectory (rule `body-context`).
+  The first channel of the clock is stored in the set of every context in which an origin at a body with a trajectory is taken.
   This rule is checked for every value of the inputs, since the display frame and the set may depend on an input.
 - `body-origin-cycle`. An origin at a body does not depend on itself, directly or through other origins at bodies.
 
 ## Bodies
 
 A body is a point with a `frame` and a `position` in this frame, three scalars that are each a number or an attribute.
+A body may have a `trajectory` in place of a `position`, and it then moves along this trajectory (rule `body-trajectory`).
 A body with a `radius` is also a sphere about its position, in the length unit of its frame, and the surface of the sphere is fixed in this frame.
 Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 degrees east on the +y axis.
 
-- `body`. A body is rejected when it is named but not declared, when its frame is not declared, or when its position is not three scalars.
+- `body`. A body is rejected when it is named but not declared, when its frame is not declared, when its position is not three scalars, or when it has both or neither of a position and a trajectory.
   The `image` of a body is the name of a `uint8` array.
 - `body-radius`. The `radius` of a body is a positive number.
   The `texture` is the name of a `uint8` array with an equirectangular map of the surface, stored as a PNG, JPEG, or WebP file, with longitude -180 degrees at its left edge and the north pole at its top edge.
   The `rings` are in the xy plane of the frame of the body, from `inner` to `outer`, with `0 < inner < outer`, and their `texture` is a radial strip from `inner` at its left edge to `outer` at its right edge, whose alpha is the opacity of the rings.
   The `portrait` is the `longitude` and the `latitude`, in radians, of the point at the center of the portrait (rule `true-size`).
   A `texture`, `rings`, or `portrait` on a body without a `radius` is rejected.
+- `body-trajectory`. A body with `"trajectory": {"set": id, "member": k}` is at the point of trajectory `k` of the set at the shared value `v` of the clock channel.
+  The point lies between samples `j` and `j + 1` at the weight `w` of rule `segment`.
+  The position and every channel of the context of the body are interpolated linearly between the two samples, as `(1 - w) * x_j + w * x_(j+1)`, before any transform.
+  The position is then transformed from the `frame` of the body, which is the frame of the set by default, in this context.
+  A moon that is stored in a frame turning at its mean rate thus stays on its orbit between two samples, where the chord of rule `segment` would cut inside it.
+  A body may be declared in another frame than the one of its set, e.g. a libration point is the position of a moon in a frame that is scaled or rotated about the planet.
+  The `before` and the `after` of the body, each `clamp` by default, apply as in rule `before-after`, and a hidden body is not drawn.
+  A body with a trajectory is allowed only on an `epoch` clock whose first channel is not `@index`, and every clock channel but `@index` is stored in its set.
+- `body-context`. A body with a trajectory is transformed in its own context, i.e. its set, its trajectory, and the weight `w` between two of its samples.
+  At an edge whose origin is a body with a trajectory, the position of this body is taken in its own context at the value of the first clock channel in the current context.
+  The other scalars of the edge, and the edges after it, are taken in the current context.
+  A sample of a trajectory about the Moon is thus placed about the Moon at the time of the sample.
+  A body whose `before` or `after` is `hidden` is not allowed as an origin.
 
 ## Inputs and references
 
@@ -216,6 +232,8 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   The switch is left out of a declared panel with `"camera_switch": false`, e.g. for data of two dimensions, and a `camera_switch` that is not a boolean is rejected.
 - `body-layer`. In a `body` layer, the body is drawn at the fraction along the reference trajectory, clamped to `[0, 1]`.
   Its `trail` is the path of the body over the vertices of a trail of the reference trajectory, each in the context of its vertex, and a body fixed in the rotating frame thus has a trail along its path in an inertial frame.
+  A body with a trajectory is drawn at the shared clock value instead (rule `body-trajectory`), also when the panel does not have a reference trajectory.
+  Its trail is drawn through its positions at 65 evenly spaced fractions along its own trajectory, from `u - fraction`, or 0 when this is lower, to `u`, where `u` is the fraction along of the body clamped to `[0, 1]`.
 - `true-size`. In a `body` layer with `"true_size": true`, the body is drawn at its `radius`, as a sphere under a `3d` camera, and as its portrait under a `2d` camera, i.e. seen from above the point of its `portrait`, with north up.
   A `true_size` that is not a boolean is rejected, and so is `true` for a body without a `radius`.
 - `visible`. The `visible` of a layer or of an item is the id of a toggle, and the layer or the item is not drawn while the toggle is false.
@@ -316,5 +334,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `panels.parameters`, and `bodies.radius`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `panels.parameters`, `bodies.radius`, and `bodies.trajectory`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

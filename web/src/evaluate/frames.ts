@@ -1,6 +1,7 @@
 import { fail } from '../errors.js';
-import { INDEX_CHANNEL, type ConstantScalar, type Frame, type Scalar, type Scene } from '../scene.js';
-import type { SetData } from './sets.js';
+import { INDEX_CHANNEL, type ConstantScalar, type Frame, type Scalar, type Scene, type TrajectorySet } from '../scene.js';
+import { bound, TrajectoryClock } from './clock.js';
+import type { SetCache, SetData } from './sets.js';
 import type { Vec3 } from './types.js';
 
 export interface Context {
@@ -9,6 +10,7 @@ export interface Context {
   sample: number;
   shifted: boolean;
   revolution?: number;
+  w?: number;
 }
 
 export function scalarValue(s: Scalar | ConstantScalar, ctx: Context): number {
@@ -19,7 +21,9 @@ export function scalarValue(s: Scalar | ConstantScalar, ctx: Context): number {
   if (s === null || typeof s !== 'object') fail('context-number', `${JSON.stringify(s)} is not a scalar`);
   if ('attr' in s) return (s.factor ?? 1) * ctx.set.attr(s.attr) + (s.offset ?? 0);
   if (s.channel === INDEX_CHANNEL) fail('context-number', `${INDEX_CHANNEL} is not allowed in a frame edge`);
-  return ctx.set.channelAt(s.channel, ctx.trajectory, ctx.sample, ctx.shifted, ctx.revolution ?? 0);
+  const a = ctx.set.channelAt(s.channel, ctx.trajectory, ctx.sample, ctx.shifted, ctx.revolution ?? 0);
+  const w = ctx.w ?? 0;
+  return w === 0 ? a : (1 - w) * a + w * ctx.set.channelAt(s.channel, ctx.trajectory, ctx.sample + 1, ctx.shifted, ctx.revolution ?? 0);
 }
 
 function point(p: unknown, what: string, channels = false): Scalar[] {
@@ -129,29 +133,105 @@ interface Edge {
   scale: Scalar | undefined;
 }
 
+type Body = NonNullable<NonNullable<Scene['bodies']>[string]>;
+
+export interface Track {
+  set: SetData;
+  trajectory: number;
+  clock: TrajectoryClock;
+}
+
 export class Frames {
   readonly tree: FrameTree;
   private readonly scene: Scene;
+  private readonly sets: SetCache | undefined;
   private readonly active = new Set<string>();
   private readonly edges = new Map<string, Edge>();
-  private readonly bodies = new Map<string, NonNullable<NonNullable<Scene['bodies']>[string]>>();
+  private readonly bodies = new Map<string, { body: Body; frame: string }>();
+  private readonly tracks = new Map<string, Track>();
+  private readonly timeChannel: { channel: string };
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, sets?: SetCache) {
     this.scene = scene;
+    this.sets = sets;
+    this.timeChannel = { channel: scene.clock.channels[0]! };
     this.tree = new FrameTree(scene.frames);
     for (const id of Object.keys(scene.frames)) this.requirements(id, this.tree.root);
   }
 
-  private body(bodyId: string): NonNullable<NonNullable<Scene['bodies']>[string]> {
+  private known(bodyId: string): { body: Body; frame: string } {
     const known = this.bodies.get(bodyId);
     if (known !== undefined) return known;
     const bodies = this.scene.bodies ?? {};
     if (!Object.hasOwn(bodies, bodyId)) fail('body', `body ${JSON.stringify(bodyId)} is not declared`);
     const body = bodies[bodyId]!;
-    if (!Object.hasOwn(this.scene.frames, body.frame)) fail('body', `body ${bodyId} is in frame ${JSON.stringify(body.frame)}, which is not declared`);
-    point(body.position, `the position of body ${bodyId}`);
-    this.bodies.set(bodyId, body);
-    return body;
+    const hasPosition = body.position !== undefined;
+    if (hasPosition === (body.trajectory !== undefined))
+      fail('body', `body ${bodyId} has ${hasPosition ? 'both a position and a trajectory' : 'neither a position nor a trajectory'}`);
+    let frame = body.frame;
+    if (body.trajectory === undefined) point(body.position, `the position of body ${bodyId}`);
+    else {
+      const set = this.trackSet(bodyId, body.trajectory);
+      frame ??= set.frame;
+    }
+    if (frame === undefined || !Object.hasOwn(this.scene.frames, frame))
+      fail('body', `body ${bodyId} is in frame ${JSON.stringify(frame)}, which is not declared`);
+    const found = { body, frame };
+    this.bodies.set(bodyId, found);
+    return found;
+  }
+
+  private trackSet(bodyId: string, trajectory: NonNullable<Body['trajectory']>): TrajectorySet {
+    const { clock } = this.scene;
+    if (clock.mode !== 'epoch') fail('body-trajectory', `body ${bodyId} has a trajectory, and the clock is not in epoch mode`);
+    if (clock.channels[0] === INDEX_CHANNEL) fail('body-trajectory', `body ${bodyId} has a trajectory, and the first clock channel is ${INDEX_CHANNEL}`);
+    const sets = this.scene.trajectory_sets;
+    if (!Object.hasOwn(sets, trajectory.set))
+      fail('body-trajectory', `body ${bodyId} moves along trajectory set ${JSON.stringify(trajectory.set)}, which is not declared`);
+    const set = sets[trajectory.set]!;
+    if (!Number.isInteger(trajectory.member) || trajectory.member < 0 || trajectory.member >= set.trajectories)
+      fail('body-trajectory', `body ${bodyId} moves along member ${String(trajectory.member)}, which is not a trajectory of trajectory set ${trajectory.set}`);
+    const missing = clock.channels.filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c));
+    if (missing.length > 0)
+      fail('body-trajectory', `body ${bodyId} moves along trajectory set ${trajectory.set}, which lacks clock channels ${missing.join(', ')}`);
+    return set;
+  }
+
+  private body(bodyId: string): Body {
+    return this.known(bodyId).body;
+  }
+
+  bodyFrame(bodyId: string): string {
+    return this.known(bodyId).frame;
+  }
+
+  hidable(bodyId: string): boolean {
+    const body = this.body(bodyId);
+    return body.before === 'hidden' || body.after === 'hidden';
+  }
+
+  track(bodyId: string, channel: string): Track | null {
+    const trajectory = this.body(bodyId).trajectory;
+    if (trajectory === undefined) return null;
+    const key = `${bodyId}\0${channel}`;
+    let t = this.tracks.get(key);
+    if (t === undefined) {
+      if (this.sets === undefined) fail('body-trajectory', `body ${bodyId} has a trajectory, and its data is not loaded`);
+      const set = this.sets.get(trajectory.set);
+      t = { set, trajectory: trajectory.member, clock: new TrajectoryClock(set, trajectory.member, channel) };
+      this.tracks.set(key, t);
+    }
+    return t;
+  }
+
+  trackPosition(bodyId: string, frame: string, track: Track, u: number, axis = -1, offset = 0): Vec3 {
+    const { set, trajectory } = track;
+    const { k, w } = track.clock.locate(u);
+    const a = set.position(trajectory, k);
+    const b = set.position(trajectory, k + 1);
+    const p: Vec3 = [(1 - w) * a[0] + w * b[0], (1 - w) * a[1] + w * b[1], (1 - w) * a[2] + w * b[2]];
+    if (axis >= 0) p[axis]! += offset;
+    return this.transform(p, this.bodyFrame(bodyId), frame, { set, trajectory, sample: k, shifted: false, w });
   }
 
   private edgeOf(child: string): Edge {
@@ -179,9 +259,11 @@ export class Frames {
 
   bodyPosition(bodyId: string, frame: string, ctx: Context, axis = -1, offset = 0): Vec3 {
     const body = this.body(bodyId);
-    const p = body.position.map((s) => scalarValue(s, ctx)) as Vec3;
+    const track = this.track(bodyId, this.timeChannel.channel);
+    if (track !== null) return this.trackPosition(bodyId, frame, track, bound(track.clock.fraction(scalarValue(this.timeChannel, ctx)))!, axis, offset);
+    const p = body.position!.map((s) => scalarValue(s, ctx)) as Vec3;
     if (axis >= 0) p[axis]! += offset;
-    return this.transform(p, body.frame, frame, ctx);
+    return this.transform(p, this.bodyFrame(bodyId), frame, ctx);
   }
 
   private edge(child: string, p: Vec3, ctx: Context, inverse: boolean): Vec3 {
@@ -219,7 +301,10 @@ export class Frames {
       try {
         const f = this.tree.frame(child);
         if (Array.isArray(f.origin)) point(f.origin, `the origin of frame ${child}`, true).forEach((s) => scalarNeeds(s, req));
-        else if (f.origin !== undefined) this.bodyRequirements(f.origin.body, f.parent!, req);
+        else if (f.origin !== undefined) {
+          if (this.hidable(f.origin.body)) fail('body-context', `frame ${child} has its origin at body ${f.origin.body}, which can be hidden`);
+          this.bodyRequirements(f.origin.body, f.parent!, req);
+        }
         scalarNeeds(f.rotation?.angle, req);
         scalarNeeds(f.scale, req);
       } finally {
@@ -231,7 +316,18 @@ export class Frames {
 
   bodyRequirements(bodyId: string, frame: string, req: Requirements = { channels: new Set(), attrs: new Set() }): Requirements {
     const body = this.body(bodyId);
-    body.position.forEach((s) => scalarNeeds(s, req));
-    return this.requirements(body.frame, frame, req);
+    if (body.trajectory === undefined) {
+      body.position!.forEach((s) => scalarNeeds(s, req));
+      return this.requirements(this.bodyFrame(bodyId), frame, req);
+    }
+    const own = this.requirements(this.bodyFrame(bodyId), frame);
+    const set = this.scene.trajectory_sets[body.trajectory.set]!;
+    const lacks = [
+      ...[...own.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c)).map((c) => `channel ${c}`),
+      ...[...own.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a)).map((a) => `attribute ${a}`),
+    ];
+    if (lacks.length > 0) fail('transform-channels', `trajectory set ${body.trajectory.set} lacks ${lacks.join(', ')} for body ${bodyId} in frame ${frame}`);
+    req.channels.add(this.timeChannel.channel);
+    return req;
   }
 }

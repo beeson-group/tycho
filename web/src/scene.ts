@@ -67,6 +67,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'controls.action',
   'panels.parameters',
   'bodies.radius',
+  'bodies.trajectory',
 ]);
 
 export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([

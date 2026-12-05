@@ -277,7 +277,7 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
                 if (reference) reference.trajectory = referenceMember(scope, view.reference.member, reference.set);
                 const env: LayerEnv = { scope, frames: geo.frames, clock: scene.clock, channel: state.clock.channel, q, display: res.frame };
                 defs.forEach((def, li) => {
-                  if (def.kind !== 'body' || reference === null) return;
+                  if (def.kind !== 'body' || reference === null || geo.frames.track(def.body, state.clock.channel) !== null) return;
                   const want = half === 0 ? (res.layers[li] as BodyLayerResult) : bodyLayer(env, def, reference);
                   const table = geo.bodyTrail(def.body, res.frame, reference.set.id, reference.trajectory);
                   const tc = geo.readings(reference.set.id, state.clock.channel).clocks[reference.trajectory]!;

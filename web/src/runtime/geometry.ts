@@ -173,7 +173,7 @@ export class GeometryCache {
     this.scene = scene;
     this.data = data;
     this.sets = new SetCache(scene, data);
-    this.frames = new Frames(scene);
+    this.frames = new Frames(scene, this.sets);
   }
 
   bytes(name: string): Uint8Array {

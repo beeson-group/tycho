@@ -1,0 +1,62 @@
+[
+ {
+  "name": "body-trajectory: a body with a trajectory on a fraction clock",
+  "rule": "body-trajectory",
+  "scene": {
+   "clock": {
+    "mode": "fraction",
+    "range": null
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: the set of a body lacks the clock channel",
+  "rule": "body-trajectory",
+  "scene": {
+   "trajectory_sets": {
+    "moons": {
+     "channels": {
+      "t": null
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a member past the trajectories of the set",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "moon": {
+     "trajectory": {
+      "member": 1
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body in its own frame along a set that is not declared",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "l1": {
+     "trajectory": {
+      "set": "gone"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-context: a body that can be hidden as an origin",
+  "rule": "body-context",
+  "scene": {
+   "bodies": {
+    "planet": {
+     "after": "hidden"
+    }
+   }
+  }
+ }
+]

@@ -2390,7 +2390,7 @@ class TrajectorySet:
                 f"trajectory-set: keep has {len(keep)} entries for the {len(self.positions)} trajectories of trajectory set {self.id!r}"
             )
         try:
-            tree = FrameTree(self.scene._frames, self.scene._bodies)
+            tree = self.scene._tree()
             in_frames = []
             for fid in frame_ids:
                 per_trajectory = []
@@ -2540,8 +2540,11 @@ class Scene:
         self,
         id: str,
         *,
-        frame: Any,
-        position: Sequence[Any],
+        frame: Any = None,
+        position: Sequence[Any] | None = None,
+        trajectory: tuple[TrajectorySet | str, int] | None = None,
+        before: str | None = None,
+        after: str | None = None,
         label: str | None = None,
         color: str | None = None,
         image: str | os.PathLike[str] | bytes | None = None,
@@ -2550,7 +2553,14 @@ class Scene:
         rings: str | Mapping[str, Any] | None = None,
         portrait: Sequence[float] | None = None,
     ) -> Body:
-        """Declares a body, a point at three numbers or attributes in ``frame``.
+        """Declares a body, a point at three numbers or attributes in ``frame``, or a point that moves along a trajectory.
+
+        With ``trajectory``, a trajectory set and the index of one of its trajectories, in place of ``position``, the body is at the
+        point of this trajectory at the clock value, on an epoch clock. Its position and every channel are interpolated linearly
+        between the two neighboring samples before the transforms, and the body is read in ``frame``, which is the frame of the set by
+        default. A libration point is thus the trajectory of a moon in a frame that is scaled or rotated about the planet.
+        ``before`` and ``after`` are "clamp", the default, which holds the body at the end of its trajectory, or "hidden", which
+        hides it. A body that can be hidden is not allowed as the origin of a frame.
 
         ``image`` is the path or the bytes of a PNG, JPEG, or WebP file, e.g. a photograph of the Earth, stored in the data container
         and drawn in place of the body's disc. It is also the name of a map that TyCHO ships, and the image is then the disk of its
@@ -2570,9 +2580,33 @@ class Scene:
         A shipped map sets it, e.g. Jupiter at its Great Red Spot, and it is (0, 0) otherwise.
         """
         self._new(self._bodies, id, "body")
-        if _id(frame) not in self._frames:
+        if (position is None) == (trajectory is None):
+            raise SceneError(
+                f"body: body {id!r} has {'neither a position nor' if position is None else 'both a position and'} a trajectory"
+            )
+        if frame is not None and _id(frame) not in self._frames:
             raise SceneError(f"body: the frame {_id(frame)!r} of body {id!r} is not declared")
-        out: dict[str, Any] = {"frame": _id(frame), "position": _point(position, f"the position of body {id!r}")}
+        out: dict[str, Any] = {}
+        if position is not None:
+            if frame is None:
+                raise SceneError(f"body: body {id!r} has a position but not a frame")
+            if before is not None or after is not None:
+                raise SceneError(f"body-trajectory: body {id!r} has a before or an after but not a trajectory")
+            out = {"frame": _id(frame), "position": _point(position, f"the position of body {id!r}")}
+        else:
+            if isinstance(trajectory, (str, bytes)) or not isinstance(trajectory, Sequence) or len(trajectory) != 2:
+                raise SceneError(f"body-trajectory: the trajectory of body {id!r} is a trajectory set and a member, not {trajectory!r}")
+            member = trajectory[1]
+            if isinstance(member, bool) or not isinstance(member, (int, np.integer)) or member < 0:
+                raise SceneError(f"body-trajectory: the member of the trajectory of body {id!r} is {member!r}, not an index")
+            out = {"trajectory": {"set": _check_id(_id(trajectory[0]), "a trajectory set id"), "member": int(member)}}
+            if frame is not None:
+                out["frame"] = _id(frame)
+            for key, value in (("before", before), ("after", after)):
+                if value not in (None, "clamp", "hidden"):
+                    raise SceneError(f"body-trajectory: the {key} of body {id!r} is {value!r}, not clamp or hidden")
+                if value is not None:
+                    out[key] = value
         if label is not None:
             out["label"] = _text(label, "a body label")
         if color is not None:
@@ -3305,6 +3339,7 @@ class Scene:
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
+                ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
             )
             if used
         ]
@@ -3376,9 +3411,10 @@ class Scene:
             elif ts.kept is not None:
                 failures += self._check_kept(ts)
         failures += self._check_clock_channels(doc["clock"])
+        failures += self._check_tracks(doc["clock"])
         tree: FrameTree | None
         try:
-            tree = FrameTree(self._frames, self._bodies)
+            tree = self._tree()
             for fid in self._frames:
                 tree.requirements(fid, tree.root)
         except ValueError as exc:
@@ -3420,6 +3456,30 @@ class Scene:
             if not 0.0 <= st["at"] <= length:
                 failures.append(f"steps: step {st['id']!r} is at {st['at']} s, outside the loop of [0, {length}] s")
         return sorted(set(failures))
+
+    def _tree(self) -> FrameTree:
+        clock = self._clock
+        time = clock["channels"][0] if clock is not None and clock.get("mode") == "epoch" else None
+        return FrameTree(self._frames, self._bodies, self._sets, time)
+
+    def _check_tracks(self, clock: Mapping[str, Any]) -> list[str]:
+        out = []
+        for bid, body in self._bodies.items():
+            if "trajectory" not in body:
+                continue
+            where = f"body-trajectory: body {bid!r} moves along trajectory set {body['trajectory']['set']!r}"
+            ts = self._sets.get(body["trajectory"]["set"])
+            if clock.get("mode") != "epoch":
+                out.append(f"body-trajectory: body {bid!r} has a trajectory, and the clock is not in epoch mode")
+            elif clock["channels"][0] == INDEX:
+                out.append(f"body-trajectory: body {bid!r} has a trajectory, and the first clock channel is {INDEX}")
+            elif ts is None:
+                out.append(f"{where}, which is not declared")
+            elif body["trajectory"]["member"] >= len(ts.positions):
+                out.append(f"{where}, which has {len(ts.positions)} trajectories, and not member {body['trajectory']['member']}")
+            elif missing := [c for c in clock["channels"] if c != INDEX and c not in ts.channels[0]]:
+                out.append(f"{where}, which lacks clock channels {missing}")
+        return out
 
     def _check_kept(self, ts: TrajectorySet) -> list[str]:
         kept = ts.kept or []
@@ -3842,10 +3902,16 @@ class Scene:
                 target = self._panels[layer["panel"]]["frame"]
                 target = values[target["input"]] if isinstance(target, Mapping) else target
                 through(references[0], target, f"the inset box of panel {layer['panel']!r}")
+            elif layer["kind"] == "body" and "trajectory" in self._bodies[layer["body"]]:
+                if tree is not None:
+                    try:
+                        tree.body_requirements(layer["body"], frame)
+                    except ValueError as exc:
+                        rule, _, message = str(exc).partition(": ")
+                        out.append(f"{rule}: {where}: {message}")
             elif layer["kind"] == "body" and len(references) == 1:
                 d = references[0]
-                body = self._bodies[layer["body"]]
-                through(d, body["frame"], f"body {layer['body']!r}", layer["body"])
+                through(d, self._bodies[layer["body"]]["frame"], f"body {layer['body']!r}", layer["body"])
             elif layer["kind"] == "points":
                 matched = self._match(layer["sets"], values)
                 if len(matched) > 1:
@@ -4139,7 +4205,6 @@ def _edges_used(tree: FrameTree, src: str, dst: str, _stack: tuple[str, ...] = (
             continue
         used.add(fid)
         origin = tree.frames[fid].get("origin")
-        if isinstance(origin, Mapping):
-            body = tree.bodies[origin["body"]]
-            used |= _edges_used(tree, body["frame"], tree.frames[fid]["parent"], (*_stack, fid))
+        if isinstance(origin, Mapping) and "trajectory" not in tree.bodies[origin["body"]]:
+            used |= _edges_used(tree, tree.body_frame(origin["body"]), tree.frames[fid]["parent"], (*_stack, fid))
     return used

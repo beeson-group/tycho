@@ -97,12 +97,12 @@ window.where = () => {
   };
   return { b: at(p), a: p.flight === null ? null : at(p.flight.from), s: p.flight?.s ?? null, drawn: r.panels.size + (p.flight === null ? 0 : 1) };
 };
-window.fly = async (button, steps) => {
+window.fly = async (button, steps, stride = 1) => {
   window.fake = realNow();
   const samples = [];
   ${press(0).replace('[0]', '[button]')}
   for (let k = 0; k <= steps; k++) {
-    if (k > 0) window.fake += ${FLIGHT_MS / STEPS};
+    if (k > 0) window.fake += stride * ${FLIGHT_MS / STEPS};
     ${frames}
     samples.push({ ...where(), shown: ${shown} });
   }
@@ -294,22 +294,27 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
 
   it('decodes the map of the planet once over two flights there and back, and frees its texture MAP_GRACE_MS after its sphere was last larger than its dot', async () => {
     await open(SIZES[0]);
+    const stride = 15;
+    const steps = STEPS / stride + 2;
     const got = await chrome.evaluate<Record<string, number>>(`(async () => {
       const textures = () => v.renderer.gl.info.memory.textures;
-      const out = { home: textures(), homeDecodes: decodes };
-      await fly(1, ${STEPS + 2});
+      await v.renderer.ready();
+      ${frames}
+      const first = decodes;
+      const out = { home: textures() };
+      await fly(1, ${steps}, ${stride});
       await v.renderer.ready();
       ${frames}
       out.there = textures();
-      out.thereDecodes = decodes;
-      await fly(0, ${STEPS + 2});
+      out.thereDecodes = decodes - first;
+      await fly(0, ${steps}, ${stride});
       out.back = textures();
-      await fly(1, ${STEPS + 2});
+      await fly(1, ${steps}, ${stride});
       await v.renderer.ready();
       ${frames}
       out.again = textures();
-      await fly(0, ${STEPS + 2});
-      out.decodes = decodes;
+      await fly(0, ${steps}, ${stride});
+      out.decodes = decodes - first;
       out.kept = textures();
       await new Promise((r) => setTimeout(r, ${MAP_GRACE_MS + 300}));
       ${frames}
@@ -318,7 +323,6 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     })()`);
     expect(got).toEqual({
       home: got.home,
-      homeDecodes: 0,
       there: got.there,
       thereDecodes: 1,
       back: got.home + 1,

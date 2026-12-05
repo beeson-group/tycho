@@ -583,10 +583,12 @@ def planet_panel(
 
 
 def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet) -> str:
-    normal = np.array(source.meta["bodies"][moon.name]["normal"])
-    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
+    r, v = state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
+    normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
+    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], np.array([0.0, 0.0, 1.0]))
     view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"{moon.label}, inertial")
     layers = [
+        ty.grid(opacity=GRID_OPACITY),
         ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True),
         ty.body("sun", size=SUN_SIZE, true_size=True),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),

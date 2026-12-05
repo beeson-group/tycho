@@ -244,9 +244,9 @@ def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_
     panel = doc["panels"][moon.name]
     assert panel["label"] == moon.label
     assert doc["bodies"][f"{moon.name}-globe"]["label"] == moon.label
-    bodies = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body"]
-    assert sorted(bodies) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun"])
-    assert all(layer.get("true_size") for layer in panel["layers"] if layer["kind"] == "body")
+    spheres = [layer for layer in panel["layers"] if layer["kind"] == "body" and doc["bodies"][layer["body"]].get("radius")]
+    assert sorted(layer["body"] for layer in spheres) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun"])
+    assert all(layer.get("true_size") for layer in spheres)
     day = 1000.0
     _, ctx = tree.track_context(moon.planet, np.array([day]))
     moon_at = tree.transform(np.zeros((1, 3)), f"{moon.name}-center", panel["frame"], ctx)[0]
@@ -261,6 +261,25 @@ def test_the_globe_of_a_moon_takes_a_third_of_the_height_of_a_panel_of_the_wides
     (keyframe,) = panel["camera"]["keyframes"]
     assert 2 * moon.radius_km / (keyframe["width"] / build.MOON_VIEW_ASPECT) == pytest.approx(1 / 3)
     assert _seconds(build.planet_day(moon), panel["speed"]) == pytest.approx(12.0)
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_the_z_axis_of_a_moon_view_is_the_normal_of_the_orbit_of_the_moon_about_its_planet_at_j2000(solar, moon):
+    _, tree, source = solar
+    r, v = build.state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
+    _, ctx = tree.track_context(moon.planet, np.array([0.0]))
+    origin, tip = (tree.transform(np.array([p]), f"{moon.name}-view", moon.planet, ctx)[0] for p in ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)))
+    assert _angle_deg(tip - origin, np.cross(r, v)) < 1e-5
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_every_moon_view_draws_one_grid_under_its_other_layers(solar, moon):
+    layers = solar[0].to_document()["panels"][moon.name]["layers"]
+    grid = {"kind": "grid", "opacity": build.GRID_OPACITY}
+    assert [layer for layer in layers if layer["kind"] == "grid"] == [grid]
+    assert layers[0] == grid
 
 
 @NEEDS_EPHEMERIS

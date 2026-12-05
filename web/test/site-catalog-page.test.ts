@@ -21,13 +21,9 @@ const SIZES = [
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
 
+const LATE = 3000;
+
 const HOOKS = `window.__errors = [];
-new MutationObserver((records, observer) => {
-  const member = document.querySelector('#member');
-  if (member === null) return;
-  window.__sendAtFirst = member.querySelector('.send') !== null;
-  observer.disconnect();
-}).observe(document, { childList: true, subtree: true });
 addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
 addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
 for (const kind of ['error', 'warn']) {
@@ -58,7 +54,7 @@ const READY = `(async () => {
   window.control = (name) => document.querySelector('[name=' + name + ']');
   window.places = () =>
     [...document.querySelectorAll('.site *, #first *')]
-      .filter((e) => !e.closest('dd, option, .count, #settings, #send-menu, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .send, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
         const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -78,8 +74,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
   let privatePages: string | null = null;
   let answering: Server;
   let hanging: Server;
+  let late: Server;
   const asked: string[] = [];
-  const origins = { answering: '', hanging: '', refused: '' };
+  const origins = { answering: '', late: '', hanging: '', refused: '' };
   const listen = async (made: Server): Promise<string> => {
     await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
     const address = made.address();
@@ -112,6 +109,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>');
     });
     origins.answering = await listen(answering);
+    late = createServer((req, res) => void setTimeout(() => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>'), LATE));
+    origins.late = await listen(late);
     hanging = createServer(() => {});
     origins.hanging = await listen(hanging);
     const closed = createServer();
@@ -125,7 +124,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
   afterAll(async () => {
     await chrome?.close();
     await new Promise((resolve) => server?.close(resolve));
-    for (const made of [answering, hanging]) {
+    for (const made of [answering, late, hanging]) {
       made?.closeAllConnections();
       await new Promise((resolve) => made?.close(resolve));
     }
@@ -247,10 +246,42 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
     };
-    const shown = () =>
-      run<{ row: boolean; parts: number }>(
-        `return { row: document.querySelector('#member .send') !== null, parts: document.querySelector('#member').children.length };`,
-      );
+    const appeared = (wait: number) =>
+      run<boolean>(`
+        const t0 = Date.now();
+        while (document.querySelector('#title .send') === null) {
+          if (Date.now() - t0 > ${wait}) return false;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await settle();
+        return true;`);
+    const usable = () =>
+      run<boolean>(`
+        const at = catalogPage.slot.position;
+        await set(control('member'), at === 0 ? 1 : 0);
+        return catalogPage.slot.position !== at && document.querySelector('tycho-viewer').state !== undefined;`);
+    const row = `
+      const box = (e) => e.getBoundingClientRect();
+      const title = box(document.querySelector('#title'));
+      const h1 = box(document.querySelector('#title h1'));
+      const send = box(document.querySelector('#title .send'));
+      const cog = box(document.querySelector('button[name=settings]'));
+      const inRow = (r) => r.top >= title.top && r.bottom <= title.bottom;
+      const lines = Math.round(h1.height / parseFloat(getComputedStyle(document.querySelector('#title h1')).lineHeight));
+      const fits = { order: h1.right <= send.left && send.right <= cog.left, inRow: inRow(h1) && inRow(send) && inRow(cog), lines };`;
+    const keys: Record<string, [string, number, string?]> = {
+      Enter: ['Enter', 13, '\r'],
+      Space: [' ', 32, ' '],
+      ArrowDown: ['ArrowDown', 40],
+      ArrowUp: ['ArrowUp', 38],
+      Escape: ['Escape', 27],
+      Tab: ['Tab', 9],
+    };
+    const press = async (code: string, modifiers = 0) => {
+      const [key, windowsVirtualKeyCode, text] = keys[code]!;
+      await chrome.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, text, modifiers });
+      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers });
+    };
 
     it('are not made, and nothing is requested, in a page without data-private-pages', async () => {
       const before = asked.length;
@@ -258,44 +289,96 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const elsewhere = await run<string[]>(
         `return performance.getEntriesByType('resource').map((e) => e.name).filter((name) => !name.startsWith(location.origin) && !name.startsWith('data:'));`,
       );
-      expect(await shown()).toEqual({ row: false, parts: 2 });
+      expect(await appeared(500)).toBe(false);
       expect(elsewhere).toEqual([]);
       expect(asked.length).toBe(before);
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    for (const outcome of ['refused', 'hanging'] as const) {
-      it(`are not made, and nothing is said, when the address of the private pages is ${outcome}`, async () => {
-        await open(`${origins[outcome]}/pages/`);
-        expect(await shown()).toEqual({ row: false, parts: 2 });
+    it('are not made, and nothing is said, when the address of the private pages refuses the request', async () => {
+      await open(`${origins.refused}/pages/`);
+      expect(await appeared(1000)).toBe(false);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    it('are not made, and the page is drawn and usable, while the address of the private pages never answers', async () => {
+      await open(`${origins.hanging}/pages/`);
+      expect(await usable()).toBe(true);
+      expect(await appeared(LATE + 1000)).toBe(false);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    for (const size of SIZES) {
+      it(`on ${size.name}, appear in the title row when the answer comes after the page is drawn, without moving another part`, async () => {
+        const start = Date.now();
+        await open(`${origins.late}/pages/`, size);
+        const early = await run<boolean>(`return document.querySelector('#title .send') === null;`);
+        expect(early).toBe(true);
+        expect(await usable()).toBe(true);
+        await run(`window.__before = places();`);
+        expect(await appeared(LATE + 10_000)).toBe(true);
+        expect(Date.now() - start).toBeGreaterThanOrEqual(LATE);
+        const seen = await run<{ moved: string[]; fits: unknown }>(`${row} return { moved: moved(__before), fits };`);
+        expect(seen).toEqual({ moved: [], fits: { order: true, inRow: true, lines: 1 } });
         expect(await errors()).toEqual([]);
       }, 60_000);
     }
+
+    it('fit the Send button with its text and its info icon into the title row of a phone 320 px wide', async () => {
+      await open(`${origins.answering}/pages/`, { name: 'a narrow phone', width: 320, height: 640, phone: true });
+      expect(await appeared(5000)).toBe(true);
+      const seen = await run<unknown>(`${row}
+        const button = document.querySelector('button[name=send]');
+        return { fits, text: button.textContent, wide: document.documentElement.scrollWidth - innerWidth };`);
+      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, text: 'Send', wide: 0 });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    it('disable a page whose link would be longer than LINK_LIMIT', async () => {
+      await open(`${origins.answering}/${'x'.repeat(1800)}/`);
+      expect(await appeared(5000)).toBe(true);
+      const seen = await run<unknown>(`
+        await set(control('family'), 'lyapunov');
+        return {
+          items: [...document.querySelectorAll('#send-menu a')].map((a) => [a.getAttribute('href'), a.getAttribute('aria-disabled')]),
+          button: document.querySelector('button[name=send]').disabled,
+        };`);
+      expect(seen).toEqual({
+        items: [
+          [null, 'true'],
+          [null, 'true'],
+        ],
+        button: true,
+      });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
 
     for (const size of SIZES) {
       describe(`on ${size.name}, when the address of the private pages answers`, () => {
         beforeAll(async () => {
           const before = asked.length;
           await open(`${origins.answering}/pages/`, size);
+          expect(await appeared(5000)).toBe(true);
           expect(asked.slice(before)).toEqual(['/pages/']);
         }, 60_000);
 
-        it('are one Send button with a closed menu in the member panel from its first layout, without an error or a sideways scroll', async () => {
-          const seen = await run<unknown>(`
-            const button = document.querySelector('#member .send button[name=send]');
-            const menu = document.querySelector('#member .send [role=menu]');
+        it('are one Send button with its info icon left of the cog, with a closed menu, a one-line title, and no sideways scroll', async () => {
+          const seen = await run<unknown>(`${row}
+            const button = document.querySelector('#title .send button[name=send]');
+            const menu = document.querySelector('#title .send [role=menu]');
             return {
-              first: window.__sendAtFirst,
+              fits,
               wide: document.documentElement.scrollWidth - innerWidth,
+              before: document.querySelector('#title .send').nextElementSibling.getAttribute('name'),
               button: [button.textContent, button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded'), button.querySelector('.i-send') !== null],
-              info: document.querySelector('#member .send .info') !== null,
+              info: document.querySelector('#title .send .info') !== null,
               menu: menu.hidden,
               items: [...menu.children].map((a) => [a.tagName, a.getAttribute('role'), a.textContent]),
             };`);
-          expect(await shown()).toEqual({ row: true, parts: 3 });
           expect(seen).toEqual({
-            first: true,
+            fits: { order: true, inRow: true, lines: 1 },
             wide: 0,
+            before: 'settings',
             button: ['Send', 'menu', 'false', true],
             info: true,
             menu: true,
@@ -346,7 +429,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(await errors()).toEqual([]);
         });
 
-        it('open the menu below the button with a click, without moving a part, and close it with a click outside or a chosen item', async () => {
+        it('open the menu below the button and inside the window with a click, without moving a part, and close it with a click outside or a chosen item', async () => {
           const seen = await run<unknown>(`
             await set(control('family'), 'lyapunov');
             const button = document.querySelector('button[name=send]');
@@ -362,7 +445,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
               focus: document.activeElement.textContent,
               below: m.top >= b.bottom,
               aligned: Math.abs(m.left - b.left) < 0.5 || Math.abs(m.right - b.right) < 0.5,
-              inside: m.left >= 0 && m.right <= document.documentElement.clientWidth,
+              across: m.left >= 0 && m.right <= document.documentElement.clientWidth,
+              down: m.top >= 0 && m.bottom <= document.documentElement.clientHeight,
               heights: [...menu.children].map((a) => a.getBoundingClientRect().height >= 36),
               moved: moved(before),
             };
@@ -379,7 +463,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
               focus: 'Astrodynamics slingshot',
               below: true,
               aligned: true,
-              inside: true,
+              across: true,
+              down: true,
               heights: [true, true],
               moved: [],
             },
@@ -391,30 +476,50 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         });
 
         it('open the menu with Enter or Space, move between items with the arrows, and close it with Escape or Tab', async () => {
-          const keys: Record<string, [string, number, string?]> = {
-            Enter: ['Enter', 13, '\r'],
-            Space: [' ', 32, ' '],
-            ArrowDown: ['ArrowDown', 40],
-            ArrowUp: ['ArrowUp', 38],
-            Escape: ['Escape', 27],
-            Tab: ['Tab', 9],
-          };
           const state = () =>
-            run<[string, string]>(`return [document.querySelector('button[name=send]').getAttribute('aria-expanded'), document.activeElement.textContent];`);
-          const press = async (code: string) => {
-            const [key, windowsVirtualKeyCode, text] = keys[code]!;
-            await chrome.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, text });
-            await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
-            return state();
-          };
+            run<[string, string]>(
+              `return [document.querySelector('button[name=send]').getAttribute('aria-expanded'), document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent];`,
+            );
           await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
-          expect(await press('Enter')).toEqual(['true', 'Astrodynamics slingshot']);
-          expect(await press('ArrowDown')).toEqual(['true', 'Periodic orbit sketch']);
-          expect(await press('ArrowDown')).toEqual(['true', 'Astrodynamics slingshot']);
-          expect(await press('ArrowUp')).toEqual(['true', 'Periodic orbit sketch']);
-          expect(await press('Escape')).toEqual(['false', 'Send']);
-          expect(await press('Space')).toEqual(['true', 'Astrodynamics slingshot']);
-          expect((await press('Tab'))[0]).toBe('false');
+          await press('Enter');
+          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          await press('ArrowDown');
+          expect(await state()).toEqual(['true', 'Periodic orbit sketch']);
+          await press('ArrowDown');
+          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          await press('ArrowUp');
+          expect(await state()).toEqual(['true', 'Periodic orbit sketch']);
+          await press('Escape');
+          expect(await state()).toEqual(['false', 'Send']);
+          await press('Space');
+          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          await press('Tab');
+          expect((await state())[0]).toBe('false');
+          expect(await errors()).toEqual([]);
+        });
+
+        it('keep one popup open at a time, and close only the open one with Escape, returning the focus to its button', async () => {
+          const state = () =>
+            run<[string, string, string]>(`return [
+              document.querySelector('button[name=settings]').getAttribute('aria-expanded'),
+              document.querySelector('button[name=send]').getAttribute('aria-expanded'),
+              document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
+            ];`);
+          await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=settings]').focus();`);
+          await press('Enter');
+          expect(await state()).toEqual(['true', 'false', 'Settings']);
+          await press('Tab', 8);
+          expect((await state())[2]).toBe('About sending');
+          await press('Tab', 8);
+          expect((await state())[2]).toBe('Send');
+          await press('Enter');
+          expect(await state()).toEqual(['false', 'true', 'Astrodynamics slingshot']);
+          await press('Escape');
+          expect(await state()).toEqual(['false', 'false', 'Send']);
+          await run(`document.querySelector('button[name=send]').click(); document.querySelector('button[name=settings]').click();`);
+          expect((await state()).slice(0, 2)).toEqual(['true', 'false']);
+          await press('Escape');
+          expect(await state()).toEqual(['false', 'false', 'Settings']);
           expect(await errors()).toEqual([]);
         });
 

@@ -153,7 +153,7 @@ function bifurcationTip(bifurcation) {
 async function privatePagesReachable(address) {
   if (!address) return false;
   try {
-    await fetch(address, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(1000) });
+    await fetch(address, { mode: 'no-cors', cache: 'no-store' });
     return true;
   } catch {
     return false;
@@ -194,7 +194,6 @@ const first = {
 };
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
-const sending = await reachable;
 
 const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
 
@@ -478,7 +477,10 @@ function rest() {
 
 async function idle() {
   await loading;
-  await sent;
+  for (let waited = null; waited !== sent; ) {
+    waited = sent;
+    await waited;
+  }
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();
@@ -696,10 +698,15 @@ function buildSettings() {
   return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
 }
 
+let openPopup = null;
+
 function popup(toggle, panel, onopen) {
   const opened = (open) => {
+    if (open && openPopup !== null && openPopup !== opened) openPopup(false);
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
+    if (open) openPopup = opened;
+    else if (openPopup === opened) openPopup = null;
     if (open) onopen?.();
   };
   toggle.addEventListener('click', () => opened(panel.hidden));
@@ -886,7 +893,6 @@ function buildMember() {
       el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
     ),
     el('dl', { class: 'values' }, pairs),
-    sending ? buildSend() : null,
   );
 }
 
@@ -895,7 +901,7 @@ function buildSend() {
   const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, ui.sendItems);
   ui.sendButton = el(
     'button',
-    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    { type: 'button', name: 'send','aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
     tycho.icon('send'),
     el('span', { text: 'Send' }),
   );
@@ -1810,6 +1816,11 @@ document.body.append(
   ui.tip,
 );
 placeView();
+reachable.then((reached) => {
+  if (!reached) return;
+  document.querySelector('#title button[name=settings]').before(buildSend());
+  syncSend();
+});
 syncChoice();
 syncTable(true);
 syncAbout();

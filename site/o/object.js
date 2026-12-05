@@ -67,6 +67,7 @@ const ui = {
   download: $("download"),
   copyLink: $("copy-link"),
   figure: $("figure"),
+  copyFigure: $("copy-figure"),
   contribute: $("contribute"),
   open: $("open"),
   address: $("address"),
@@ -456,6 +457,7 @@ function syncControls() {
   ui.download.disabled = !any;
   ui.copyLink.disabled = !any || !clipboard;
   ui.figure.disabled = !any || !page.drawn;
+  ui.copyFigure.disabled = !any || !page.drawn;
   ui.contribute.disabled = !any || !page.drawn || contributable() === null;
   ui.pick.disabled = page.shown.length < 2;
 }
@@ -665,25 +667,29 @@ function linkOf() {
     );
 }
 
-async function copied(button, text) {
+async function copied(button, write) {
   const label = button.textContent;
   try {
-    await navigator.clipboard.writeText(text);
+    await write();
     button.textContent = "Copied";
-  } catch {
+  } catch (error) {
     button.textContent = "Failed";
+    if (error?.rule === "clipboard")
+      say(`${error.message.replace(/^\[clipboard\] /, "")}.`);
   }
   setTimeout(() => (button.textContent = label), 1500);
 }
 
 ui.copyIdentifier.addEventListener("click", () =>
-  copied(ui.copyIdentifier, page.shown[page.selected].identifier),
+  copied(ui.copyIdentifier, () =>
+    navigator.clipboard.writeText(page.shown[page.selected].identifier),
+  ),
 );
 ui.copyLink.addEventListener("click", async () => {
   const link = await linkOf();
   if (link === null)
     say("The objects are too long for a link. Download the .tyo file instead.");
-  else await copied(ui.copyLink, link);
+  else await copied(ui.copyLink, () => navigator.clipboard.writeText(link));
 });
 ui.download.addEventListener("click", () =>
   save(
@@ -696,6 +702,9 @@ ui.figure.addEventListener("click", async () =>
     await ui.viewer.exportImage(),
     `${page.shown[page.selected].identifier}.png`,
   ),
+);
+ui.copyFigure.addEventListener("click", () =>
+  copied(ui.copyFigure, () => ui.viewer.copyImage({ trim: true })),
 );
 ui.contribute.addEventListener("click", async () => {
   const objects = contributable();

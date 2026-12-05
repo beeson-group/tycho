@@ -39,6 +39,8 @@ def _example(name: str):
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
         "periodic-orbit-catalog/fetch.py",
+        "solar-system/fetch.py",
+        "solar-system/build.py",
     ],
 )
 def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
@@ -65,6 +67,7 @@ def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
         "board/build.py",
         "periodic-orbit-catalog/build.py",
         "periodic-orbit-catalog/pack.py",
+        "solar-system/build.py",
     ],
 )
 def test_an_example_prints_its_help(script, capsys):

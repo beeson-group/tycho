@@ -470,6 +470,7 @@ def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the
 
 
 LABEL_VIEWS = tuple(p.name for p in build.PLANETS)
+MOON_LABEL_VIEWS = build.MOONS
 DISTANT_FLYBYS = ("new-horizons-at-jupiter",)
 PANEL_SIZES = ((1280, 720), (1440, 800), (390, 844))
 
@@ -527,6 +528,17 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
                 "view": doc["panels"][planet]["label"],
                 "labels": _panel_labels(doc, planet),
                 "seconds": [0.0, half / (stop - start) * seconds],
+            }
+        )
+    for moon in [] if flybys else MOON_LABEL_VIEWS:
+        planet = next(p for p in build.PLANETS if p.name == moon.planet)
+        jobs.append(
+            {
+                "name": moon.name,
+                "view": moon.label,
+                "labels": _panel_labels(doc, moon.name),
+                "seconds": [0.0, build.planet_day(moon) / 2 / (stop - start) * seconds],
+                "outside": [] if planet.rings else [planet.label],
             }
         )
     scene.write_html(tmp_path / "page.html")
@@ -649,34 +661,39 @@ def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_
 @NEEDS_EPHEMERIS
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_a_press_of_saturn_hides_it_in_the_full_view_in_place_a_second_shows_it_and_a_double_press_of_jupiter_flies_to_it(solar, tmp_path):
+def test_a_press_of_saturn_hides_it_in_place_a_second_shows_it_and_double_presses_fly_to_jupiter_and_europa_under_a_header_of_one_height(
+    solar, tmp_path
+):
     scene = solar[0]
     doc = scene.to_document()
     (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
     scene.write_html(tmp_path / "page.html")
     job = {
         "page": str(tmp_path / "page.html"),
-        "sizes": [[1280, 720], [390, 844]],
+        "sizes": [[1280, 720], [1440, 800], [390, 844], [320, 640]],
         "seconds": (6000.0 - start) / (stop - start) * seconds,
         "hide": "Saturn",
         "fly": "Jupiter",
+        "inner": "Europa",
     }
     full = doc["panels"]["full"]["layers"]
     saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
-    for size, (first, pressed, back, flown) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
+    for size, (first, pressed, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
         assert first["shown"] == pressed["shown"] == back["shown"] == "full", size
         assert all(first["toggles"].values()), size
         assert pressed["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert pressed["drawn"] == [k for k in first["drawn"] if k not in saturn], size
-        assert "Saturn" in first["labels"], size
+        assert "Saturn" in first["labels"] or size == "320x640", size
         assert pressed["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert pressed["moved"] == back["moved"] == [], size
         assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"]), size
         assert globe in flown["drawn"], size
-        assert not any(seen["scroll"] for seen in (first, pressed, back, flown)), size
+        assert (inner["shown"], inner["toggles"]) == ("europa", first["toggles"]), size
+        assert all(not seen["scroll"] and seen["overlaps"] == [] for seen in (first, pressed, back, flown, inner)), size
+        assert all(seen["header"] == first["header"] for seen in (pressed, back, flown, inner)), size
 
 
 @NEEDS_EPHEMERIS

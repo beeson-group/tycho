@@ -9,6 +9,7 @@ type View = {
   seconds: number[];
   distances?: Record<string, number>;
   unchecked?: string[];
+  outside?: string[];
 };
 type Job = {
   page: string;
@@ -125,10 +126,12 @@ try {
             (m.band.left + m.band.right) / 2,
             (m.band.top + m.band.bottom) / 2,
           ];
-          while (
-            !m.spans.some((b) => b.text === job.zoomOut && inside(b, m.band)) &&
-            notches < WHEEL_NOTCHES
-          ) {
+          const shown = () =>
+            m.spans.some((b) => b.text === job.zoomOut && inside(b, m.band)) &&
+            m.anchors
+              .filter((b) => b.text === job.zoomOut)
+              .every((b) => inside(b, m.band));
+          while (!shown() && notches < WHEEL_NOTCHES) {
             await chrome.send("Input.dispatchMouseEvent", {
               type: "mouseWheel",
               x,
@@ -192,7 +195,8 @@ try {
           )
             continue;
           const away =
-            job.zoomOut === undefined && (job.outside ?? []).includes(b.text);
+            job.zoomOut === undefined &&
+            [...(job.outside ?? []), ...(view.outside ?? [])].includes(b.text);
           if (away && inside(b, m.band))
             failures.push(
               `${where}: ${b.text} at ${placed(b)}, inside ${band}`,

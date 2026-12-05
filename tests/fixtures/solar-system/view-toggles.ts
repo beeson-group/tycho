@@ -9,6 +9,7 @@ type Job = {
   seconds: number;
   hide: string;
   fly: string;
+  inner: string;
 };
 type Seen = {
   shown: string;
@@ -17,6 +18,8 @@ type Seen = {
   labels: string[];
   moved: { element: string; dx: number; dy: number; dw: number; dh: number }[];
   scroll: boolean;
+  header: number[];
+  overlaps: string[];
 };
 
 const constant = (file: string, name: string) =>
@@ -50,6 +53,20 @@ window.seen = () => {
     drawn: [...p.draws.entries()].filter(([, d]) => d.group.visible).map(([k]) => k).sort((a, b) => a - b),
     labels: [...host.querySelectorAll('.labels > span')].filter((s) => !s.hidden && s.getClientRects().length > 0).map((s) => s.textContent).sort(),
     scroll: innerWidth < document.documentElement.scrollWidth,
+    header: (() => { const r = v.shadowRoot.querySelector('header').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })(),
+    overlaps: (() => {
+      const shown = (b) => b.getClientRects().length > 0 && getComputedStyle(b).visibility === 'visible';
+      const parts = [...v.shadowRoot.querySelectorAll('.views button')].filter(shown);
+      parts.push(...v.shadowRoot.querySelectorAll('.add button'));
+      const found = [];
+      for (let i = 0; i < parts.length; i++)
+        for (let j = i + 1; j < parts.length; j++) {
+          const [a, b] = [parts[i].getBoundingClientRect(), parts[j].getBoundingClientRect()];
+          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+            found.push((parts[i].getAttribute('aria-label') ?? 'Add panel') + ' / ' + (parts[j].getAttribute('aria-label') ?? 'Add panel'));
+        }
+      return found;
+    })(),
   };
 };
 `;
@@ -98,12 +115,17 @@ try {
       })()`);
     const name = JSON.stringify(job.hide);
     const fly = JSON.stringify(job.fly);
+    const inner = JSON.stringify(job.inner);
     out[`${w}x${h}`] = [
       await step("", 0),
       await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
       await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
       await step(
         `button(${fly}).click(); button(${fly}).click()`,
+        FLIGHT_MS + 300,
+      ),
+      await step(
+        `button(${inner}).click(); button(${inner}).click()`,
         FLIGHT_MS + 300,
       ),
     ];

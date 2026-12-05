@@ -155,7 +155,7 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     const note = `viewer.shadowRoot.querySelector('.copynote')`;
     const press = `(async () => {
       ${button}.click();
-      for (let t = 0; t < 100 && ${note}.hidden; t++) await new Promise((r) => setTimeout(r, 50));
+      for (let t = 0; t < 100 && ${note}.textContent === ''; t++) await new Promise((r) => setTimeout(r, 50));
       return { text: ${note}.textContent, role: ${note}.getAttribute('role'), live: written.length };
     })()`;
     expect(await chrome.evaluate<{ title: string; svg: boolean }>(`({ title: ${button}.title, svg: !!${button}.querySelector('svg.i-image') })`)).toEqual({
@@ -164,11 +164,43 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     });
     await chrome.evaluate(clipboard(`(items) => { written.push(items); return Promise.resolve(); }`, 'saved'));
     expect(await chrome.evaluate(press)).toMatchObject({ text: expect.stringMatching(/^copied the image, \d+×\d+$/), role: 'status', live: 1 });
-    await chrome.evaluate(`${note}.hidden = true`);
+    await chrome.evaluate(`${note}.textContent = ''`);
     await chrome.evaluate(clipboard(`() => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`, 'saved'));
     expect((await chrome.evaluate<{ text: string }>(press)).text).toBe(
       'copy failed: the browser refused to write the image to the clipboard: Write permission denied.',
     );
+  });
+
+  it('shows the whole reason of a failed copy in a viewer as narrow as a phone', async () => {
+    const note = `viewer.shadowRoot.querySelector('.copynote')`;
+    await chrome.evaluate(clipboard(`() => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`, 'saved'));
+    const got = await chrome.evaluate<{ text: string; cut: boolean; inside: boolean }>(`(async () => {
+      const width = viewer.style.width;
+      viewer.style.width = '360px';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      ${note}.textContent = '';
+      viewer.shadowRoot.querySelector('.cap.export [aria-label="Copy image"]').click();
+      for (let t = 0; t < 100 && ${note}.textContent === ''; t++) await new Promise((r) => setTimeout(r, 50));
+      const box = ${note}.getBoundingClientRect(), host = viewer.getBoundingClientRect();
+      const got = { text: ${note}.textContent, cut: ${note}.scrollWidth > ${note}.clientWidth, inside: box.left >= host.left && box.right <= host.right };
+      ${note}.textContent = '';
+      viewer.style.width = width;
+      return got;
+    })()`);
+    expect(got).toEqual({ text: 'copy failed: the browser refused to write the image to the clipboard: Write permission denied.', cut: false, inside: true });
+  });
+
+  it('rejects with the error of the export, and not with a refusal of the clipboard, when the image is not drawn', async () => {
+    await chrome.evaluate(
+      clipboard(`() => Promise.reject(new DOMException('Failed to read or decode ClipboardItemData for type image/png.', 'DataError'))`, 'saved'),
+    );
+    const reason = await chrome.evaluate<string>(`(async () => {
+      viewer.exportImage = () => Promise.reject(new Error('the browser did not encode the image as a PNG'));
+      const reason = await viewer.copyImage().then(() => 'copied', (e) => e.name + ': ' + e.message);
+      delete viewer.exportImage;
+      return reason;
+    })()`);
+    expect(reason).toBe('Error: the browser did not encode the image as a PNG');
   });
 
   it('gives the PNG of the viewer with the files of a contribution', async () => {

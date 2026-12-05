@@ -358,9 +358,9 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .speed { font-variant-numeric: tabular-nums; }
 .why { color: var(--dim); }
 footer { position: relative; }
-.copynote { position: absolute; right: 14px; bottom: 100%; z-index: 7; max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; padding: 2px 8px; font-size: 12px; color: var(--dim); background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
-  pointer-events: none; }
+.copynote { position: absolute; right: 14px; bottom: 100%; z-index: 7; box-sizing: border-box; max-width: calc(100% - 28px); padding: 2px 8px; font-size: 12px;
+  overflow-wrap: anywhere; color: var(--dim); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; pointer-events: none; }
+.copynote:empty { opacity: 0; }
 .disclose { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: 6px;
   background: none; color: var(--fg); cursor: pointer; overflow: hidden; }
 .disclose:hover { background: var(--raised); }
@@ -2129,9 +2129,10 @@ export class TychoViewerElement extends Base {
     png.catch(() => undefined);
     return write([new ClipboardItem({ 'image/png': png })]).then(
       () => png,
-      (e: unknown) => {
-        throw new TychoError('clipboard', `the browser refused to write the image to the clipboard: ${(e as Error).message}`);
-      },
+      (e: unknown) =>
+        png.then(() => {
+          throw new TychoError('clipboard', `the browser refused to write the image to the clipboard: ${(e as Error).message}`);
+        }),
     );
   }
 
@@ -2212,13 +2213,11 @@ export class TychoViewerElement extends Base {
     const copy = iconButton('image', 'Copy image', 'Copy image');
     const note = el('span', 'copynote');
     note.setAttribute('role', 'status');
-    note.hidden = true;
     let fade = 0;
     const tell = (text: string) => {
       note.textContent = text;
-      note.hidden = false;
       window.clearTimeout(fade);
-      fade = window.setTimeout(() => (note.hidden = true), COPY_NOTE_MS);
+      fade = window.setTimeout(() => (note.textContent = ''), COPY_NOTE_MS);
     };
     copy.addEventListener('click', () => {
       this.copyImage({ trim: true })

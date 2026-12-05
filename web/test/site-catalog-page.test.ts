@@ -22,6 +22,12 @@ const SIZES = [
 ];
 
 const HOOKS = `window.__errors = [];
+new MutationObserver((records, observer) => {
+  const member = document.querySelector('#member');
+  if (member === null) return;
+  window.__sendAtFirst = member.querySelector('.send') !== null;
+  observer.disconnect();
+}).observe(document, { childList: true, subtree: true });
 addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
 addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
 for (const kind of ['error', 'warn']) {
@@ -68,6 +74,16 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
   let origin: string;
   let site: string;
   let scratch: string | null = null;
+  let privatePages: string | null = null;
+  let answering: Server;
+  let hanging: Server;
+  const asked: string[] = [];
+  const origins = { answering: '', hanging: '', refused: '' };
+  const listen = async (made: Server): Promise<string> => {
+    await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
+    const address = made.address();
+    return `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+  };
 
   beforeAll(async () => {
     site = built;
@@ -82,11 +98,24 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       let file = join(site, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      let body = readFileSync(file);
+      if (extname(file) === '.html') {
+        const pages = privatePages === null ? '' : ` data-private-pages="${privatePages}"`;
+        body = Buffer.from(body.toString('utf8').replace(/ data-private-pages="[^"]*"/, pages));
+      }
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    origin = await listen(server);
+    answering = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>');
+    });
+    origins.answering = await listen(answering);
+    hanging = createServer(() => {});
+    origins.hanging = await listen(hanging);
+    const closed = createServer();
+    origins.refused = await listen(closed);
+    await new Promise((resolve) => closed.close(resolve));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
@@ -95,6 +124,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
   afterAll(async () => {
     await chrome?.close();
     await new Promise((resolve) => server?.close(resolve));
+    for (const made of [answering, hanging]) {
+      made?.closeAllConnections();
+      await new Promise((resolve) => made?.close(resolve));
+    }
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   });
 
@@ -204,4 +237,119 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       });
     });
   }
+
+  describe('the links that send the current member to the private pages of the group', () => {
+    const open = async (pages: string | null, { width, height, phone } = SIZES[0]!) => {
+      privatePages = pages;
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+    };
+    const shown = () =>
+      run<{ row: boolean; parts: number }>(
+        `return { row: document.querySelector('#member .send') !== null, parts: document.querySelector('#member').children.length };`,
+      );
+
+    it('are not made, and nothing is requested, in a page without data-private-pages', async () => {
+      const before = asked.length;
+      await open(null);
+      const elsewhere = await run<string[]>(
+        `return performance.getEntriesByType('resource').map((e) => e.name).filter((name) => !name.startsWith(location.origin) && !name.startsWith('data:'));`,
+      );
+      expect(await shown()).toEqual({ row: false, parts: 2 });
+      expect(elsewhere).toEqual([]);
+      expect(asked.length).toBe(before);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    for (const outcome of ['refused', 'hanging'] as const) {
+      it(`are not made, and nothing is said, when the address of the private pages is ${outcome}`, async () => {
+        await open(`${origins[outcome]}/pages/`);
+        expect(await shown()).toEqual({ row: false, parts: 2 });
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    for (const size of SIZES) {
+      describe(`on ${size.name}, when the address of the private pages answers`, () => {
+        beforeAll(async () => {
+          const before = asked.length;
+          await open(`${origins.answering}/pages/`, size);
+          expect(asked.slice(before)).toEqual(['/pages/']);
+        }, 60_000);
+
+        it('are in the member panel from its first layout, without an error or a sideways scroll', async () => {
+          const seen = await run<{ first: boolean; wide: number; texts: string[] }>(`return {
+            first: window.__sendAtFirst,
+            wide: document.documentElement.scrollWidth - innerWidth,
+            texts: [...document.querySelectorAll('#member .send a')].map((a) => a.textContent),
+          };`);
+          expect(await shown()).toEqual({ row: true, parts: 3 });
+          expect(seen).toEqual({ first: true, wide: 0, texts: ['Send to slingshot', 'Send to sketch'] });
+          expect(await errors()).toEqual([]);
+        });
+
+        it('link a planar member to both pages with the object that the object tool shows, and are disabled for a spatial member', async () => {
+          const seen = await run<{ planar: { href: string }[]; spatial: unknown[]; same: boolean[]; ids: string[][] }>(`
+            const links = () => [...document.querySelectorAll('#member .send a')].map((a) => ({
+              href: a.getAttribute('href'),
+              target: a.getAttribute('target'),
+              rel: a.getAttribute('rel'),
+              disabled: a.getAttribute('aria-disabled'),
+            }));
+            await set(control('family'), 'lyapunov');
+            const { catalog, slot } = catalogPage;
+            const address = catalog.address(slot.record.key, slot.member);
+            const found = await tycho.lookup(address, { catalog: new URL('../catalog/', location.href).href });
+            const planar = links();
+            const decoded = await Promise.all(planar.map((link) => tycho.decodeLink(link.href)));
+            await set(control('family'), 'halo');
+            return {
+              planar,
+              spatial: links(),
+              same: decoded.map((objects) => objects.length === 1 && JSON.stringify(objects[0]) === JSON.stringify(found.object)),
+              ids: decoded.map((objects) => [tycho.identifier(objects[0]), address.slice(0, 32)]),
+            };`);
+          const pages = `${origins.answering}/pages/`;
+          expect(seen.planar.map((link) => ({ ...link, href: link.href.slice(0, link.href.indexOf('#tyo=') + 5) }))).toEqual([
+            { href: `${pages}astrodynamics-slingshot.html#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+            { href: `${pages}periodic-orbit-sketch.html#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+          ]);
+          expect(seen.same).toEqual([true, true]);
+          for (const [decoded, address] of seen.ids) expect(decoded).toBe(address);
+          expect(seen.spatial).toEqual([
+            { href: null, target: '_blank', rel: 'noopener', disabled: 'true' },
+            { href: null, target: '_blank', rel: 'noopener', disabled: 'true' },
+          ]);
+          expect(await errors()).toEqual([]);
+        });
+
+        it('keep every part in its place when a member is picked and when a planar member follows a spatial one', async () => {
+          const moves = await run<string[]>(`
+            await set(control('family'), 'halo');
+            await set(control('libr'), '1');
+            await set(control('branch'), 'N');
+            const before = places();
+            const out = [];
+            const check = (what) => out.push(...moved(before).map((place) => what + ': ' + place));
+            for (const at of [0, Number(control('member').max)]) {
+              await set(control('member'), at);
+              check('spatial member ' + at);
+            }
+            await set(control('family'), 'lyapunov');
+            check('a planar family');
+            for (const at of [0, Number(control('member').max)]) {
+              await set(control('member'), at);
+              check('planar member ' + at);
+            }
+            await set(control('family'), 'halo');
+            check('a spatial family');
+            return out;`);
+          expect(moves).toEqual([]);
+          expect(await errors()).toEqual([]);
+        });
+      });
+    }
+  });
 });

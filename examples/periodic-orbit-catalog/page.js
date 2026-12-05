@@ -40,7 +40,13 @@ const TIP = {
   releasedAdded: "The members computed with pydylan past the ends of JPL's family.",
   object: 'The page of the orbit, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
+  send: 'The member is opened in a new tab, in Astrodynamics slingshot or Periodic orbit sketch of the Beeson group. Only members of planar families, which stay in the plane z = 0, can be sent.',
 };
+const SENDS = [
+  ['astrodynamics-slingshot.html', 'Send to slingshot'],
+  ['periodic-orbit-sketch.html', 'Send to sketch'],
+];
+const LINK_LIMIT = 1800;
 const CHART =
   'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
   'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
@@ -144,6 +150,18 @@ function bifurcationTip(bifurcation) {
   return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
+async function privatePagesReachable(address) {
+  if (!address) return false;
+  try {
+    await fetch(address, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const privatePages = document.documentElement.dataset.privatePages;
+const reachable = privatePagesReachable(privatePages);
 const embedded = document.getElementById('catalog-data');
 const catalog = embedded
   ? new Catalog(await tycho.Container.parse(tycho.decodeEmbedded(embedded.textContent)))
@@ -176,6 +194,7 @@ const first = {
 };
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
+const sending = await reachable;
 
 const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
 
@@ -459,6 +478,7 @@ function rest() {
 
 async function idle() {
   await loading;
+  await sent;
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();
@@ -860,7 +880,35 @@ function buildMember() {
       el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
     ),
     el('dl', { class: 'values' }, pairs),
+    sending ? buildSend() : null,
   );
+}
+
+function buildSend() {
+  ui.send = SENDS.map(([file, text]) =>
+    el('a', { role: 'link', target: '_blank', rel: 'noopener', 'data-file': file }, tycho.icon('send'), el('span', { text })),
+  );
+  return el('div', { class: 'send' }, ui.send, info(TIP.send, 'sending'));
+}
+
+let sent = Promise.resolve();
+let sends = 0;
+
+function syncSend() {
+  if (ui.send === undefined) return;
+  const ticket = ++sends;
+  const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
+  for (const link of ui.send) link.removeAttribute('href');
+  sent = (planar ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null)).then((fragment) => {
+    if (ticket !== sends) return;
+    for (const link of ui.send) {
+      const href = fragment === null ? '' : new URL(link.dataset.file, privatePages).href + fragment;
+      if (href !== '' && href.length <= LINK_LIMIT) {
+        link.href = href;
+        link.removeAttribute('aria-disabled');
+      } else link.setAttribute('aria-disabled', 'true');
+    }
+  });
 }
 
 let moving = 0;
@@ -1032,6 +1080,7 @@ function syncMember() {
     const address = catalog.address(slot.record.key, slot.member);
     ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
   }
+  syncSend();
 }
 
 function buildChart() {

@@ -15,6 +15,7 @@ import {
   pointsLayer,
   trail as trailVertices,
   trackAxes,
+  towardLight,
   trackFraction,
   trackTrail,
   TRACK_TRAIL_POINTS,
@@ -109,6 +110,7 @@ import {
   trajectoryRevolutionPairs,
   trailCapacity,
   vertexReading,
+  type BodyTrailTable,
   type RevealSpec,
   type TrajectoryGeometry,
   type TrajectoryReadings,
@@ -1963,6 +1965,10 @@ export class BodyDraw implements Draw {
   private readonly geometry: GeometryCache;
   private readonly scratch = new Float64Array(3);
   private readonly trackPoint: Vec3 = [0, 0, 0];
+  private readonly lightBody: string | null;
+  private readonly lightAt: Vec3 = [0, 0, 0];
+  private lit = false;
+  private lightFrom: { display: string; set: string; trajectory: number; table: BodyTrailTable | null } = { display: '', set: '', trajectory: -1, table: null };
   private capacity = 0;
   private readonly layer: BodyLayer;
   readonly ready: Promise<void>;
@@ -2034,6 +2040,8 @@ export class BodyDraw implements Draw {
     this.trail.frustumCulled = false;
     this.group.add(this.trail, this.point);
     this.radius = layer.true_size === true ? body?.radius : undefined;
+    const light = ctx.scene.light;
+    this.lightBody = this.radius === undefined || light === undefined || light === layer.body ? null : light;
     this.sphere = null;
     this.portrait = null;
     if (this.radius !== undefined && body !== undefined) {
@@ -2079,6 +2087,24 @@ export class BodyDraw implements Draw {
     const s = this.scratch;
     table.vertex(v, s);
     this.axes = this.radius === undefined ? null : table.axes(v, this.radius);
+    if (this.lightBody !== null) {
+      const l = this.lightAt;
+      const p = this.trackPoint;
+      p[0] = s[0]!;
+      p[1] = s[1]!;
+      p[2] = s[2]!;
+      const from = this.lightFrom;
+      if (from.display !== env.display || from.set !== set.id || from.trajectory !== trajectory)
+        this.lightFrom = { display: env.display, set: set.id, trajectory, table: this.geometry.bodyTrail(this.lightBody, env.display, set.id, trajectory) };
+      this.lightFrom.table!.vertex(v, s);
+      l[0] = s[0]!;
+      l[1] = s[1]!;
+      l[2] = s[2]!;
+      s[0] = p[0];
+      s[1] = p[1];
+      s[2] = p[2];
+      this.lit = towardLight(p, l) !== null;
+    }
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
     this.at = new THREE.Vector3(s[0], s[1], s[2]);
     const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2119,6 +2145,7 @@ export class BodyDraw implements Draw {
     }
     const p = env.frames.trackPosition(track, env.display, u, this.trackPoint);
     this.axes = this.radius === undefined ? null : trackAxes(env, track, u, p, this.radius);
+    if (this.lightBody !== null) this.lit = towardLight(p, env.frames.bodyOnTrack(this.lightBody, env.display, track, u, this.lightAt)) !== null;
     this.point.visible = !this.hasImage || (this.point.material as THREE.PointsMaterial).map !== null;
     this.at = new THREE.Vector3(p[0], p[1], p[2]);
     const pa = this.point.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2200,7 +2227,7 @@ export class BodyDraw implements Draw {
             .multiply(this.portrait!)
         : new THREE.Matrix4().makeBasis(new THREE.Vector3(...this.axes[0]), new THREE.Vector3(...this.axes[1]), new THREE.Vector3(...this.axes[2]));
     const toViewer = camera instanceof THREE.OrthographicCamera ? back : camera.position.clone().sub(center).normalize();
-    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity);
+    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null);
     this.extent = Math.max(this.size / 2, rs);
     const cx = ((c.x + 1) / 2) * rect.w;
     const cy = ((1 - c.y) / 2) * rect.h;

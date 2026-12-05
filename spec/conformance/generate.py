@@ -3859,6 +3859,222 @@ def views():
     print(f"views: {len(rejections)} rejections")
 
 
+def light():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1)
+    turns = 10 * np.pi
+    r_sun, r_planet, r_rock = 0.1, 0.05, 0.02
+    rock = np.array([0.0, 2.0, 0.0])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("spin/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("spin/positions", np.zeros((2, 3)), dtype="float64")
+    w.add_array("spin/t", np.array([0.0, 1.0]), dtype="float64")
+    w.add_array("spin/spin", np.array([0.0, turns]), dtype="float64")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    layers = [
+        {"kind": "body", "body": "sun", "true_size": True},
+        {"kind": "body", "body": "planet", "true_size": True},
+        {"kind": "body", "body": "globe", "true_size": True},
+        {"kind": "body", "body": "rock", "true_size": True},
+    ]
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.radius", "bodies.trajectory", "bodies.light"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "planet_fixed": {"parent": "planet_c", "rotation": {"axis": "z", "angle": {"channel": "spin"}}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "radius": r_sun},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "radius": r_planet},
+            "globe": {"trajectory": {"set": "spin", "member": 0}, "frame": "planet_fixed", "radius": r_planet},
+            "rock": {"frame": "ecl", "position": V3(rock), "radius": r_rock},
+        },
+        "light": "sun",
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            },
+            "spin": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "spin/offsets",
+                "positions": "spin/positions",
+                "channels": {"t": {"array": "spin/t", "interp": "linear"}, "spin": {"array": "spin/spin", "interp": "linear"}},
+                "periodic": False,
+            },
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": {"frame": "ecl", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "planet": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "flat": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "2d", "plane": "xy"}},
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    cases = []
+    for panel in ("full", "planet", "flat"):
+        for i in (0, 4, 12):
+            v = i / 32
+            p = np.array([np.cos(2 * np.pi * v), np.sin(2 * np.pi * v), 0.0])
+            o = np.zeros(3) if panel == "full" else p
+            spin = turns * v
+            lit = panel != "flat"
+
+            def layer(body, at, r, light, m, o=o, lit=lit):
+                return {
+                    "kind": "body",
+                    "body": body,
+                    "position": V3(at - o),
+                    "axes": [V3(r * m[:, j]) for j in range(3)],
+                    "light": V3(light) if lit and light is not None else None,
+                }
+
+            cases.append(
+                {
+                    "name": f"light, panel {panel}, frame {i}: the spheres are lit from the sun"
+                    + ("" if lit else ", except under a 2d camera")
+                    + ", and the globe turning under it is lit from the same direction",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": panel}}},
+                    "frame_index": i,
+                    "tolerance": 1e-9,
+                    "expected": {
+                        "panels": {
+                            "p1": {
+                                "frame": "ecl" if panel == "full" else "planet_c",
+                                "layers": [
+                                    layer("sun", np.zeros(3), r_sun, None, np.eye(3)),
+                                    layer("planet", p, r_planet, -p, np.eye(3)),
+                                    layer("globe", p, r_planet, -p, rz(-spin)),
+                                    layer("rock", rock, r_rock, -rock / np.linalg.norm(rock), np.eye(3)),
+                                ],
+                            }
+                        }
+                    },
+                }
+            )
+    rejections = [
+        {"name": "light: the light names a body that is not declared", "rule": "light", "scene": {"light": "gone"}},
+        {"name": "light: the light is not an id", "rule": "light", "scene": {"light": 3}},
+        {
+            "name": "light: the light is a body that can be hidden",
+            "rule": "light",
+            "scene": {"light": "globe", "bodies": {"globe": {"after": "hidden"}}},
+        },
+    ]
+    write("light", doc, w, cases)
+    (OUT / "light" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"light: {len(rejections)} rejections")
+
+
+def date():
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("days/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("days/positions", np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]), dtype="float64")
+    w.add_array("days/t", np.array([0.0, 400.0]), dtype="float64")
+    minute = {"epoch": "2000-01-01T00:00", "to": "minute"}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.label", "parts.date"],
+        "generator": w.generator,
+        "frames": {"ecl": {}},
+        "trajectory_sets": {
+            "days": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "days/offsets",
+                "positions": "days/positions",
+                "channels": {"t": {"array": "days/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 400 * 1440, "range": [0.0, 400.0]},
+        "panels": {
+            "main": {
+                "frame": "ecl",
+                "reference": {"sets": {"set": "days"}, "member": {"index": 0}},
+                "layers": [{"kind": "label", "text": [{"clock": "value", "date": minute}], "at": {"point": [0.5, 0.0, 0.0]}}],
+                "camera": {"kind": "2d", "plane": "xy"},
+            }
+        },
+        "readouts": [
+            {"place": "caption", "parts": ["Date ", {"clock": "value", "date": minute}]},
+            {"place": "panel", "parts": ["Day ", {"channel": "t", "date": {"epoch": "2000-01-01"}}]},
+        ],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "main"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+    cases = [
+        {
+            "name": "date: a label whose text is a date is placed at its anchor",
+            "source": "analytic",
+            "state": doc["initial"],
+            "frame_index": 31 * 1440,
+            "tolerance": 1e-12,
+            "expected": {"panels": {"p1": {"frame": "ecl", "layers": [{"kind": "label", "position": [0.5, 0.0, 0.0]}]}}},
+        }
+    ]
+
+    def part(**date):
+        return {"readouts": [{"place": "caption", "parts": [{"clock": "value", **date}]}]}
+
+    rejections = [
+        {"name": f"date: the epoch {e!r} is {why}", "rule": "date", "scene": part(date={"epoch": e})}
+        for e, why in (
+            ("2001-02-29", "a day that 2001 does not have"),
+            ("0000-12-31", "before the year 0001"),
+            ("2000-01-01T24:00", "an hour that a day does not have"),
+            ("2000-01-01T00:00Z", "written with a time zone"),
+            ("2000-01-01T00:00:00.5", "written with a fraction of a second"),
+            ("1 January 2000", "not written as YYYY-MM-DD"),
+        )
+    ] + [
+        {"name": "date: a date is to the second", "rule": "date", "scene": part(date={"epoch": "2000-01-01", "to": "second"})},
+        {"name": "date: a date is a string", "rule": "date", "scene": part(date="2000-01-01")},
+        {"name": "date: a date has an unknown key", "rule": "date", "scene": part(date={"epoch": "2000-01-01", "zone": "UTC"})},
+        {"name": "date: a part has a date and decimals", "rule": "date", "scene": part(date={"epoch": "2000-01-01"}, decimals=1)},
+        {"name": "date: a part has a date and a width", "rule": "date", "scene": part(date={"epoch": "2000-01-01"}, width=12)},
+        {
+            "name": "date: a date is given to a toggle",
+            "rule": "date",
+            "scene": {
+                "inputs": {"on": {"kind": "toggle", "default": True, "scope": "shared"}},
+                "readouts": [{"place": "caption", "parts": [{"input": "on", "date": {"epoch": "2000-01-01"}}]}],
+            },
+        },
+    ]
+    write("date", doc, w, cases)
+    (OUT / "date" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"date: {len(rejections)} rejections")
+
+
+def V3(x):
+    return [float(c) for c in x]
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -3879,6 +4095,8 @@ def main():
     true_size()
     body_trajectory()
     views()
+    light()
+    date()
 
 
 if __name__ == "__main__":

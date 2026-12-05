@@ -60,6 +60,8 @@ export interface BodyLayerResult {
   trail?: Vec3[];
   /** Present only when the layer has `true_size`: the images of the points at the radius along the three axes of the frame of the body, minus `position`. Null as `position` is. */
   axes?: [Vec3, Vec3, Vec3] | null;
+  /** Present only when the layer has `true_size` and the scene has a `light`: the unit vector from `position` toward the `light` of the scene, or null (rule `light`). */
+  light?: Vec3 | null;
 }
 
 /** The result of a layer of axes or of a grid, for which the evaluator does not compute anything. */

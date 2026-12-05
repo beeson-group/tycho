@@ -288,6 +288,19 @@ export class Frames {
     return out;
   }
 
+  bodyOnTrack(bodyId: string, frame: string, track: Track, u: number, out: Vec3): Vec3 {
+    const busy = track.busy;
+    const ctx = busy ? { ...track.context } : track.context;
+    ctx.sample = track.clock.segment(u, ctx.sample);
+    ctx.w = track.clock.weight(u, ctx.sample);
+    track.busy = true;
+    try {
+      return this.bodyPositionInto(bodyId, frame, ctx, out);
+    } finally {
+      track.busy = busy;
+    }
+  }
+
   private edgeOf(child: string): Edge {
     let e = this.edges.get(child);
     if (e === undefined) {
@@ -334,7 +347,7 @@ export class Frames {
     return this.bodyPositionInto(bodyId, frame, ctx, [0, 0, 0], axis, offset);
   }
 
-  private bodyPositionInto(bodyId: string, frame: string, ctx: Context, out: Vec3, axis = -1, offset = 0): Vec3 {
+  bodyPositionInto(bodyId: string, frame: string, ctx: Context, out: Vec3, axis = -1, offset = 0): Vec3 {
     const known = this.known(bodyId);
     return this.place(known, this.route(known.frame, frame), ctx, out, axis, offset);
   }

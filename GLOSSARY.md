@@ -108,6 +108,10 @@ The binary file `data.tyd`, in which the named, typed arrays of a scene are stor
 
 Avoid "data file" and "view" for an array of the container.
 
+## Date
+
+A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whose value is a number of days after the epoch of the date. The epoch of a date is a date and a time, as in astrodynamics, and it is not related to the clock mode "epoch".
+
 ## Display frame
 
 The frame in which a panel draws.
@@ -205,6 +209,12 @@ What an object is, such as a system, a periodic orbit, or a family. The fields o
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
+
+## Light
+
+The body of a scene from whose position the spheres are lit under a 3d camera, e.g. the Sun, so that a planet has a day side and a night side. It is drawn unlit.
+
+Avoid "sun" and "lamp" for the light of a scene.
 
 ## Locator
 

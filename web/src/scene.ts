@@ -69,6 +69,8 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'panels.parameters',
   'bodies.radius',
   'bodies.trajectory',
+  'bodies.light',
+  'parts.date',
 ]);
 
 export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
@@ -80,6 +82,7 @@ export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   'theme',
   'frames',
   'bodies',
+  'light',
   'trajectory_sets',
   'inputs',
   'clock',

@@ -785,6 +785,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -815,6 +819,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -845,6 +853,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -875,6 +887,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -905,6 +921,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -935,6 +955,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -2047,6 +2071,10 @@ export interface Scene {
     [k: string]: Body | undefined;
   };
   /**
+   * The spheres under a 3d camera are lit from the position of the body with this id. (rule `light`)
+   */
+  light?: Id;
+  /**
    * The trajectory sets of the scene are declared here by id. (rule `trajectory-set`)
    */
   trajectory_sets: {
@@ -3033,4 +3061,20 @@ export interface Box {
    * The opacity of the box is in [0, 1], and it is 1 by default.
    */
   opacity?: number;
+}
+/**
+ * The number is shown as the calendar date that many days after an epoch, in place of digits, decimals, grouping, and width. (rule `date`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "calendarDate".
+ */
+export interface CalendarDate {
+  /**
+   * The epoch is a date and a time of the proleptic Gregorian calendar in the years 0001 to 9999, written as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS.
+   */
+  epoch: string;
+  /**
+   * The date is shown to the "day", as YYYY-MM-DD, or to the "minute", as YYYY-MM-DD HH:MM, and to the day by default.
+   */
+  to?: 'day' | 'minute';
 }

@@ -1,4 +1,5 @@
 import type { DataStore } from './container.js';
+import { epochMilliseconds } from './calendar.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
 import { ZETA_MAX_TERMS } from './evaluate/complex.js';
@@ -268,7 +269,23 @@ function checkParts(scene: Scene, parts: unknown, what: string): void {
     const width = (p as { width?: unknown }).width;
     if (width !== undefined && !(Number.isInteger(width) && (width as number) >= 0 && (width as number) <= 40))
       fail('timeline-parts', `${what} has width ${String(width)}, not in 0 to 40`);
+    if ('date' in p && p.date !== undefined) checkDate(scene, p, what);
   }
+}
+
+function checkDate(scene: Scene, p: Exclude<TextPart, string>, what: string): void {
+  const date = (p as { date: unknown }).date as { epoch?: unknown; to?: unknown } | null;
+  if (date === null || typeof date !== 'object' || Array.isArray(date)) fail('date', `${what} has a date ${JSON.stringify(date)}, not an object`);
+  const extra = Object.keys(date).filter((k) => k !== 'epoch' && k !== 'to');
+  if (extra.length > 0) fail('date', `${what} has a date with unknown keys ${extra.join(', ')}`);
+  if (typeof date.epoch !== 'string' || epochMilliseconds(date.epoch) === null)
+    fail('date', `${what} has the epoch ${JSON.stringify(date.epoch)}, not a date and time of the years 0001 to 9999`);
+  if (date.to !== undefined && date.to !== 'day' && date.to !== 'minute') fail('date', `${what} has a date to ${JSON.stringify(date.to)}, not day or minute`);
+  const clash = ['digits', 'decimals', 'grouping', 'width'].filter((k) => k in p);
+  if (clash.length > 0) fail('date', `${what} has a part with a date and ${clash.join(', ')}, which the date replaces`);
+  const input = 'input' in p ? p.input : null;
+  const kind = input === null ? undefined : inputDef(scene, input)?.kind;
+  if (kind !== undefined && kind !== 'number' && kind !== 'parameter') fail('date', `${what} has a date on input ${input}, whose value is not a number`);
 }
 
 function isStaticText(t: unknown): boolean {
@@ -713,6 +730,11 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       if (b![side] !== undefined && b![side] !== 'clamp' && b![side] !== 'hidden')
         fail('body-trajectory', `body ${id} has ${side} ${JSON.stringify(b![side])}, not clamp or hidden`);
     checkBodyRadius(id, b!);
+  }
+  if (scene.light !== undefined) {
+    if (typeof scene.light !== 'string' || !Object.hasOwn(scene.bodies ?? {}, scene.light))
+      fail('light', `the light is ${JSON.stringify(scene.light)}, which is not a declared body`);
+    if (frames.hidable(scene.light)) fail('light', `the light is body ${scene.light}, which can be hidden`);
   }
   if (Object.keys(scene.trajectory_sets).length === 0) fail('trajectory-set', 'the scene does not have a trajectory set');
   for (const [id, s] of Object.entries(scene.trajectory_sets)) {

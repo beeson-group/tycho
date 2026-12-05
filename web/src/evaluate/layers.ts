@@ -9,6 +9,7 @@ import {
   type InsetBoxLayer,
   type MorphCoord,
   type MorphLayer,
+  type Panel,
   type Points2dValue,
   type PointsLayer,
   type SurfaceLayer,
@@ -18,7 +19,7 @@ import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } fr
 import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
 import { scalarValue, type ClockAt, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
-import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
+import { inputDef, inputValue, members, insetBoxTarget, shownCamera } from './resolve.js';
 import { checkKeyframed, clockValue, isOpacity, opacityAt, timeAt } from './timeline.js';
 import type { SetData } from './sets.js';
 import type {
@@ -308,6 +309,25 @@ export function trackAxes(env: LayerEnv, track: Track, u: number, p: Vec3, radiu
   return [axis(0), axis(1), axis(2)];
 }
 
+export function sphereLight(env: LayerEnv, body: string): string | null {
+  const { scene, panel } = env.scope;
+  const light = scene.light;
+  if (light === undefined || light === body) return null;
+  return shownCamera(scene.panels[panel.panel] as Panel, panel) === '3d' ? light : null;
+}
+
+export function towardLight(p: Vec3, out: Vec3): Vec3 | null {
+  out[0] -= p[0];
+  out[1] -= p[1];
+  out[2] -= p[2];
+  const n = Math.hypot(out[0], out[1], out[2]);
+  if (!(n > 0)) return null;
+  out[0] /= n;
+  out[1] /= n;
+  out[2] /= n;
+  return out;
+}
+
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
   const radius = layer.true_size === true ? env.frames.bodyRadius(layer.body) : undefined;
@@ -321,7 +341,12 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
     if (u === null) return result;
     const p = env.frames.trackPosition(track, env.display, u);
     result.position = p;
-    if (radius !== undefined) result.axes = trackAxes(env, track, u, p, radius);
+    if (radius !== undefined) {
+      result.axes = trackAxes(env, track, u, p, radius);
+      const light = sphereLight(env, layer.body);
+      if (env.scope.scene.light !== undefined)
+        result.light = light === null ? null : towardLight(p, env.frames.bodyOnTrack(light, env.display, track, u, [0, 0, 0]));
+    }
     if (fraction !== undefined) trackTrail(env, track, u, fraction, [0, 0, 0], (q) => result.trail!.push([q[0], q[1], q[2]]));
     return result;
   }
@@ -341,6 +366,15 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
       return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
     };
     result.axes = [axis(0), axis(1), axis(2)];
+    const light = sphereLight(env, layer.body);
+    if (env.scope.scene.light !== undefined)
+      result.light =
+        light === null
+          ? null
+          : towardLight(
+              p,
+              vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx)),
+            );
   }
   if (layer.trail !== undefined) {
     result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) =>

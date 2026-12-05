@@ -169,6 +169,11 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   At a vertex of a trail of a body without a trajectory between samples `j` and `j + 1` of the reference trajectory, at the weight `w` of rule `segment`, the origin is the position of the body at `(1 - w) * c_j + w * c_(j+1)`, where `c` is the clock channel.
   A Sun fixed in the root frame is thus drawn about a planet at its place at the clock value, whatever the time grid of the reference trajectory.
   A body whose `before` or `after` is `hidden` is not allowed as an origin.
+- `light`. The `light` of a scene is the id of a declared body, and a body whose `before` or `after` is `hidden` is not allowed as the light.
+  A sphere under a `3d` camera is lit from the position of the light at the clock value, taken in the context of the sphere as in rule `body-context`.
+  The direction of the light is the unit vector in the display frame from the center of the sphere toward the light.
+  It does not depend on the rotation of the frame of the sphere, hence a globe that turns in a body-fixed frame turns under the light.
+  The sphere of the light itself, a sphere at the position of the light, a sphere under a `2d` camera, and every sphere of a scene without a `light` are lit from the viewer.
 
 ## Inputs and references
 
@@ -335,6 +340,13 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   The parts `{"sub": text}` and `{"sup": text}` are a subscript and a superscript.
   A part of a number may have `factor` and `offset`, and `factor * x + offset` is then shown.
   A channel whose `interp` is `hold` is shown at one sample, without the blend, so that a count steps from one value to the next.
+- `date`. A part of a number with a `date` shows its value `x`, after `factor` and `offset`, as the calendar date `x` days after the `epoch` of the date, in the proleptic Gregorian calendar with days of 86,400 seconds.
+  The epoch is a date of the years 0001 to 9999 written as `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, or `YYYY-MM-DDTHH:MM:SS`, without a time zone.
+  The date is shown to the day as `YYYY-MM-DD`, or with `"to": "minute"` to the minute as `YYYY-MM-DD HH:MM`, hence the smallest date is `{"epoch": "2000-01-01"}`.
+  The time is rounded to the millisecond and then floored to the day or the minute, so that an exact minute computed in floating point is not shown as the minute before, and a date is not shown more than half a millisecond before it begins.
+  A time before 0001-01-01 00:00 is shown as that date, a time after 9999-12-31 23:59 is shown as that date, and NaN is shown as dashes in place of the digits.
+  The text thus has 10 or 16 characters at every value.
+  A part with a `date` has no `digits`, `decimals`, `grouping`, or `width`, and a date is not given to an input whose value is not a number.
 - `points`. In a `points` layer, the stored samples of the members are drawn, all of them with `reveal` `none`, and those up to the fraction along with `reveal` `grow`.
 - `panel-speed`. The clock advances at the speed chosen in the playback control times the `speed` of the declared panel of the first shown panel in layout order, which is a number above 0 and 1 by default.
   A planet that takes years and a moon that takes hours can thus be watched on one clock, each in a panel of its own.
@@ -348,5 +360,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `panels.parameters`, `bodies.radius`, and `bodies.trajectory`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

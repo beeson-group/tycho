@@ -12,12 +12,15 @@ const SPHERE_FRAGMENT = `uniform sampler2D map;
 uniform float textured;
 uniform vec3 color;
 uniform vec3 eye;
+uniform vec3 sun;
+uniform float lit;
 uniform float alpha;
 varying vec3 vLocal;
 varying vec2 vUv;
 void main() {
   vec3 c = textured > 0.5 ? texture2D(map, vUv).rgb : color;
-  float light = 0.35 + 0.65 * max(dot(normalize(vLocal), eye), 0.0);
+  vec3 n = normalize(vLocal);
+  float light = lit > 0.5 ? 0.15 + 0.85 * max(dot(n, sun), 0.0) : 0.35 + 0.65 * max(dot(n, eye), 0.0);
   gl_FragColor = vec4(c * light, alpha);
 }`;
 
@@ -98,7 +101,7 @@ export interface RingsShape {
 export class BodySphere {
   readonly sphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
-  private readonly uniforms: Record<'map' | 'textured' | 'color' | 'eye' | 'alpha', THREE.IUniform>;
+  private readonly uniforms: Record<'map' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'alpha', THREE.IUniform>;
   private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha', THREE.IUniform> | null;
   private readonly matrix = new THREE.Matrix4();
   private readonly inverse = new THREE.Matrix3();
@@ -109,6 +112,8 @@ export class BodySphere {
       textured: { value: 0 },
       color: { value: color },
       eye: { value: new THREE.Vector3(0, 0, 1) },
+      sun: { value: new THREE.Vector3(0, 0, 1) },
+      lit: { value: 0 },
       alpha: { value: 1 },
     };
     this.sphere = new THREE.Mesh(
@@ -159,12 +164,23 @@ export class BodySphere {
     for (const o of this.objects) o.visible = false;
   }
 
-  show(linear: THREE.Matrix4, at: THREE.Vector3, stretch: THREE.Vector3, toViewer: THREE.Vector3, screenRadius: number, alpha: number): void {
+  show(
+    linear: THREE.Matrix4,
+    at: THREE.Vector3,
+    stretch: THREE.Vector3,
+    toViewer: THREE.Vector3,
+    screenRadius: number,
+    alpha: number,
+    sun: Readonly<[number, number, number]> | null = null,
+  ): void {
     this.matrix
       .copy(linear)
       .premultiply(new THREE.Matrix4().makeScale(1 / stretch.x, 1 / stretch.y, 1 / stretch.z))
       .setPosition(at);
-    this.uniforms.eye.value.copy(toViewer).applyMatrix3(this.inverse.setFromMatrix4(linear).invert()).normalize();
+    this.inverse.setFromMatrix4(linear).invert();
+    this.uniforms.eye.value.copy(toViewer).applyMatrix3(this.inverse).normalize();
+    this.uniforms.lit.value = sun === null ? 0 : 1;
+    if (sun !== null) this.uniforms.sun.value.set(sun[0], sun[1], sun[2]).applyMatrix3(this.inverse).normalize();
     this.uniforms.alpha.value = alpha;
     const fading = alpha < 1;
     const s = this.sphere;

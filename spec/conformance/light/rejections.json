@@ -1,0 +1,28 @@
+[
+ {
+  "name": "light: the light names a body that is not declared",
+  "rule": "light",
+  "scene": {
+   "light": "gone"
+  }
+ },
+ {
+  "name": "light: the light is not an id",
+  "rule": "light",
+  "scene": {
+   "light": 3
+  }
+ },
+ {
+  "name": "light: the light is a body that can be hidden",
+  "rule": "light",
+  "scene": {
+   "light": "globe",
+   "bodies": {
+    "globe": {
+     "after": "hidden"
+    }
+   }
+  }
+ }
+]

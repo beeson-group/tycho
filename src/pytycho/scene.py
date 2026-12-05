@@ -13,6 +13,7 @@ which reports every failure at once.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import itertools
 import json
 import math
@@ -676,10 +677,49 @@ def _text_style(value: Mapping[str, Any], what: str, out: dict[str, Any]) -> Non
         out["opacity"] = _opacity(value["opacity"], f"the opacity of {what}")
 
 
-FORMAT_KEYS = ("width", "digits", "decimals", "grouping", "factor", "offset")
+FORMAT_KEYS = ("width", "digits", "decimals", "grouping", "factor", "offset", "date")
+EPOCH = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?")
+
+
+def _civil(match: re.Match[str]) -> dt.datetime:
+    y, m, d, hh, mm, ss = (int(g or 0) for g in match.groups())
+    return dt.datetime(y, m, d, hh, mm, ss)
+
+
+def _date(value: Any) -> dict[str, Any]:
+    spec = {"epoch": value} if isinstance(value, str) else value
+    if not isinstance(spec, Mapping) or "epoch" not in spec:
+        raise SceneError(f"date: a date is an epoch string or a dict of epoch and to, not {value!r}")
+    if extra := set(spec) - {"epoch", "to"}:
+        raise SceneError(f"date: a date has unknown keys {sorted(extra)}")
+    epoch = spec["epoch"]
+    match = EPOCH.fullmatch(epoch) if isinstance(epoch, str) else None
+    try:
+        valid = match is not None and match.group(1) != "0000" and bool(_civil(match))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise SceneError(
+            f"date: the epoch {epoch!r} is not a date and time of the years 0001 to 9999 "
+            "as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS"
+        )
+    out: dict[str, Any] = {"epoch": epoch}
+    if "to" in spec:
+        out["to"] = _enum(spec["to"], ("day", "minute"), "date: the to of a date")
+    return out
+
+
+def _has_date(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return isinstance(value.get("date"), Mapping) or any(_has_date(v) for v in value.values())
+    return isinstance(value, list) and any(_has_date(v) for v in value)
 
 
 def _format(p: Mapping[str, Any], out: dict[str, Any]) -> None:
+    if "date" in p:
+        if clash := [k for k in ("digits", "decimals", "grouping", "width") if k in p]:
+            raise SceneError(f"date: a part gives a date and {', '.join(clash)}, which the date replaces")
+        out["date"] = _date(p["date"])
     if "digits" in p and "decimals" in p:
         raise SceneError("timeline-parts: a part gives both digits and decimals, not one")
     if "digits" in p:
@@ -804,7 +844,12 @@ def _fmt(kw: Mapping[str, Any]) -> dict[str, Any]:
 
 def clock_value(**fmt: Any) -> dict[str, Any]:
     """The part ``{"clock": "value"}``, the shared value of the clock channel (rule `timeline-parts`). ``fmt`` takes digits or decimals,
-    grouping, factor, and offset, e.g. ``clock_value(factor=4.3426, decimals=1)`` for a time in days."""
+    grouping, factor, and offset, e.g. ``clock_value(factor=4.3426, decimals=1)`` for a time in days.
+
+    With ``date``, the value after ``factor`` and ``offset`` is a number of days after an epoch, and it is shown as a calendar date in place
+    of digits, decimals, grouping, and width (rule `date`). ``date`` is the epoch as an ISO 8601 string, e.g.
+    ``clock_value(date="2000-01-01T12:00")`` for days from J2000, or a dict ``{"epoch": ..., "to": "minute"}`` for the time of day too.
+    The same ``date`` is taken by ``clock_time``, ``keyframed_number``, and every dict of a number part."""
     return _text_part({"clock": "value", **_fmt(fmt)})
 
 
@@ -2419,15 +2464,22 @@ class TrajectorySet:
 
 
 class Scene:
-    """A TyCHO scene under construction."""
+    """A TyCHO scene under construction.
 
-    def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None) -> None:
+    With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
+    camera, e.g. from the Sun, so that a planet has a day side and a night side. The body is drawn unlit, and so are the spheres under
+    a 2d camera and all spheres without ``light``. The body is declared with :meth:`body` before the scene is written, and it cannot
+    be hidden by ``before`` or ``after``.
+    """
+
+    def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None, light: str | Body | None = None) -> None:
         self.title = _text(title, "a title") if title is not None else None
         self.theme: dict[str, str] | None = None
         if theme is not None:
             if extra := set(theme) - {"background", "foreground", "grid", "font", "gutter"}:
                 raise SceneError(f"scene: a theme has unknown keys {sorted(extra)}")
             self.theme = {k: (_text(v, "the theme font") if k == "font" else _color(v, f"theme {k}")) for k, v in theme.items()}
+        self.light = None if light is None else _check_id(_id(light), "the light")
         self._frames: dict[str, dict[str, Any]] = {}
         self._bodies: dict[str, dict[str, Any]] = {}
         self._sets: dict[str, TrajectorySet] = {}
@@ -3438,6 +3490,11 @@ class Scene:
             raise SceneError("clock: the scene does not have a clock")
         if not self._panels:
             raise SceneError("panel: the scene does not have a panel")
+        if self.light is not None:
+            if self.light not in self._bodies:
+                raise SceneError(f"light: the light is body {self.light!r}, which is not declared")
+            if "hidden" in (self._bodies[self.light].get("before"), self._bodies[self.light].get("after")):
+                raise SceneError(f"light: the light is body {self.light!r}, which can be hidden")
         doc: dict[str, Any] = {"format": "tycho-scene", "version": "0.6"}
         layers = [layer for panel in self._panels.values() if "kind" not in panel for layer in panel["layers"]]
         requires = [
@@ -3476,6 +3533,8 @@ class Scene:
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
+                ("bodies.light", self.light is not None),
+                ("parts.date", _has_date([self._readouts, list(self._panels.values()), self._overlays])),
             )
             if used
         ]
@@ -3489,6 +3548,8 @@ class Scene:
         doc["frames"] = self._frames
         if self._bodies:
             doc["bodies"] = self._bodies
+        if self.light is not None:
+            doc["light"] = self.light
         doc["trajectory_sets"] = {}
         for ts in self._sets.values():
             spec: dict[str, Any] = {}
@@ -4254,6 +4315,9 @@ class Scene:
         for part in parts:
             if "input" in part:
                 out += self._check_input(part["input"], None, "control: a readout")
+                kind = self._inputs.get(part["input"], {}).get("kind")
+                if "date" in part and kind not in (None, "number", "parameter"):
+                    out.append(f"date: a readout gives a date to the {kind} input {part['input']!r}, whose value is not a number")
             if "roc_status" in part:
                 rs = part["roc_status"]
                 out += self._check_input(rs["poles"]["input"], "points_2d", "control: a roc_status part")

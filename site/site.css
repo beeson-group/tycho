@@ -8,7 +8,12 @@
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
   --gutter: clamp(16px, 4vw, 56px);
   --measure: 34rem;
-  --hero-aspect: 1.2;
+  --hero-aspect-wide: 2;
+  --hero-aspect-tall: 1.7;
+  --hero-aspect-narrow: 0.68;
+  --hero-aspect: var(--hero-aspect-wide);
+  --hero-scene: wide;
+  --hero-below: 250px;
   color-scheme: dark;
 }
 
@@ -81,7 +86,7 @@ a:focus-visible {
 
 .stage {
   display: block;
-  width: min(100%, calc(max(100svh - 250px, 280px) * var(--hero-aspect)));
+  width: min(100%, calc(max(100svh - var(--hero-below), 280px) * var(--hero-aspect)));
   aspect-ratio: var(--hero-aspect);
   margin: 0 auto;
   background: var(--ground);
@@ -228,6 +233,11 @@ pre.shell code::before {
 }
 
 @media (max-width: 760px) {
+  :root {
+    --hero-aspect: var(--hero-aspect-narrow);
+    --hero-scene: narrow;
+  }
+
   .hero-text {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -253,5 +263,33 @@ pre.shell code::before {
   .tools li {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 4px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (min-aspect-ratio: 7/5) and (min-width: 1280px) and (min-height: 720px) {
+  :root {
+    --hero-aspect: var(--hero-aspect-tall);
+    --hero-scene: tall;
+    --hero-below: 64px;
+  }
+
+  .hero {
+    position: relative;
+    padding-bottom: 0;
+  }
+
+  .hero-text {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    bottom: clamp(24px, 5vh, 56px);
+    width: min(45%, 46rem);
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 1.75rem;
+    pointer-events: none;
+  }
+
+  h1 {
+    font-size: clamp(2rem, min(4.2vw, 6.2vh), 3.5rem);
   }
 }

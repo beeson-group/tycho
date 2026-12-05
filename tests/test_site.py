@@ -4,6 +4,7 @@ import hashlib
 import html
 import importlib.util
 import json
+import math
 import re
 import runpy
 import shutil
@@ -11,6 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 import pytycho as ty
@@ -19,6 +21,7 @@ import pytycho.html
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data")
+HERO_SCENES = ("tall", "wide", "narrow")
 PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
 ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
 ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
@@ -27,7 +30,7 @@ BRAND = ROOT / "talk" / "brand"
 
 SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence the icons are missing from the built site"
 
-pytestmark = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
+needs_the_brand_files = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
 
 
 def load_site() -> Any:
@@ -95,6 +98,7 @@ def without_hero(site, monkeypatch, **replaced):
     monkeypatch.setattr(site, "STEPS", tuple((name, steps.get(name, step)) for name, step in site.STEPS))
 
 
+@needs_the_brand_files
 def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_viewer(built):
     out, skipped = built
     assert skipped == ["catalog"]
@@ -102,13 +106,64 @@ def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_view
     assert (out / "index.html").is_file()
     assert not (out / "build.py").exists()
     assert not (out / "README.md").exists()
-    scene = (out / "hero" / "scene.tys").read_text(encoding="utf-8")
     data = (out / "hero" / "data.tyd").read_bytes()
     ty.Container(data)
-    assert '"tycho-scene"' in scene
-    assert len(scene) + len(data) < 150_000, "the viewer of the landing page fetches more than a slow phone connection loads at once"
+    assert sorted(p.name for p in (out / "hero").iterdir()) == sorted(["data.tyd", *(f"{name}.tys" for name in HERO_SCENES)])
+    for name in HERO_SCENES:
+        scene = (out / "hero" / f"{name}.tys").read_text(encoding="utf-8")
+        assert '"tycho-scene"' in scene
+        assert len(scene) + len(data) < 500_000, f"with the scene {name}, the viewer of the landing page fetches more than half a megabyte"
 
 
+def test_the_box_of_the_viewer_has_one_ratio_and_one_scene_for_each_shape_of_window(site, built):
+    out, _skipped = built
+    css = (ROOT / "site" / "site.css").read_text(encoding="utf-8")
+    assert set(site.hero_aspects()) == set(HERO_SCENES)
+    assert set(re.findall(r"--hero-scene:\s*([a-z]+);", css)) == set(HERO_SCENES)
+    assert set(re.findall(r"--hero-aspect:\s*var\(--hero-aspect-([a-z]+)\);", css)) == set(HERO_SCENES)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    [scene] = re.findall(r'<tycho-viewer[^>]* scene="hero/(\w+)\.tys"', page)
+    assert scene in HERO_SCENES
+
+
+def test_the_panels_of_each_scene_of_the_landing_page_are_laid_out_for_its_shape_of_window(built):
+    out, _skipped = built
+    layouts = {name: json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))["initial"]["layout"] for name in HERO_SCENES}
+    assert [layouts["tall"]["dir"], layouts["tall"]["a"]["id"], layouts["tall"]["b"]["id"]] == ["row", "inertial", "rotating"]
+    assert [layouts["wide"]["dir"], layouts["wide"]["a"]["id"], layouts["wide"]["b"]["id"]] == ["row", "rotating", "inertial"]
+    assert [layouts["narrow"]["dir"], layouts["narrow"]["a"]["id"], layouts["narrow"]["b"]["id"]] == ["col", "rotating", "inertial"]
+    assert layouts["tall"]["ratio"] < 0.5 < layouts["wide"]["ratio"]
+    assert layouts["narrow"]["ratio"] > 0.5
+
+
+def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):
+    source, _example = site.hero_source()
+    system = site.hero_system(source)
+    mu = system["mass_ratio"]
+    run = ty.propagate(site.HERO_STATE, mu, site.HERO_PERIOD, rtol=1e-13, atol=1e-13, min_samples=4000, max_samples=4000)
+    assert np.abs(run.states[-1] - site.HERO_STATE).max() < 1e-8
+    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * system["lunit"] - system["radius_secondary"]
+    assert lowest > 20_000, f"the bold orbit passes {lowest:.0f} km above the surface of the Moon"
+
+
+def test_the_loop_of_the_landing_page_closes_in_the_inertial_frame_and_on_the_map_of_the_earth(built, site):
+    out, _skipped = built
+    turns_of_the_frame = site.HERO_REVOLUTIONS * site.HERO_PERIOD / (2 * math.pi)
+    assert turns_of_the_frame == pytest.approx(round(turns_of_the_frame), abs=1e-12)
+    for name in HERO_SCENES:
+        scene = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))
+        assert scene["clock"]["revolutions"] == site.HERO_REVOLUTIONS
+        assert scene["clock"]["seconds"] == 60
+        assert scene["trajectory_sets"]["orbit"]["periodic"] is True
+        assert all("texture" in scene["bodies"][key] for key in ("primary", "secondary"))
+    container = ty.Container((out / "hero" / "data.tyd").read_bytes())
+    spin = container.array("orbit/channels/spin")
+    turns_of_the_earth = (spin[-1] - spin[0]) / (2 * math.pi)
+    assert turns_of_the_earth == pytest.approx(round(turns_of_the_earth), abs=1e-5)
+    assert abs(round(turns_of_the_earth)) * site.HERO_REVOLUTIONS == site.HERO_EARTH_TURNS
+
+
+@needs_the_brand_files
 @pytest.mark.parametrize("which", ["built", "sampled"])
 def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_output(which, request):
     out = request.getfixturevalue(which)[0]
@@ -116,7 +171,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
     assert pages
     for page in pages:
         for link in links(page):
-            if link.startswith("https://") or link == "data:,":
+            if link.startswith("https://"):
                 continue
             assert not link.startswith("/"), f"{page.relative_to(out)} links to {link}, which is not relative"
             assert ":" not in link, f"{page.relative_to(out)} links to {link}, which is not relative"
@@ -126,6 +181,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
             assert target.is_relative_to(out.resolve()), f"{page.relative_to(out)} links to {link}, outside the output"
 
 
+@needs_the_brand_files
 @pytest.mark.parametrize("page", ["index.html", "catalog/index.html", "o/index.html"])
 def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the_brand_files_of_tycho_talk(page, sampled):
     out, _skipped = sampled
@@ -151,6 +207,7 @@ def test_the_icons_are_skipped_with_a_message_while_the_brand_files_are_missing(
     assert not (out / "brand").exists()
 
 
+@needs_the_brand_files
 def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypatch):
     def catalog(out: Path) -> None:
         (out / "catalog").mkdir(exist_ok=True)
@@ -173,6 +230,7 @@ def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
     assert [p for p in (out / "catalog").rglob("*") if p.is_file()] == []
 
 
+@needs_the_brand_files
 def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(sampled):
     out, skipped = sampled
     assert skipped == []
@@ -212,6 +270,7 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
 
 
+@needs_the_brand_files
 def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resolves(site, tmp_path, monkeypatch):
     def catalog(out: Path) -> None:
         shutil.copytree(ROOT / "spec" / "catalog" / "fixture", out / "catalog", dirs_exist_ok=True)

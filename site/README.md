@@ -42,6 +42,14 @@ The workflow of the site never passes `--sample`.
 The catalog tool is the page of the example `examples/periodic-orbit-catalog/` over a release in place of its embedded catalog.
 The step copies `page.js`, `catalog.js`, and `page.css` of the example into `catalog/`, together with `catalog/index.html` and `catalog/tool.css` of the site.
 On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, from which `page.js` reads the manifest, and `data-theme="dark"` keeps the tool dark, as the landing page is.
+On the same element, `data-private-pages` is the address of the folder of Astrodynamics slingshot and Periodic orbit sketch, two pages of the Beeson group that are served only inside the private network of the group.
+This address is requested once when the page is opened, and the page is drawn without waiting for the answer.
+A Send button is added to the title row of the panel, left of the cog, only when the request is answered, however late.
+In the menu of the button, one link is shown per entry of `SENDS` in `page.js`.
+Each entry is made of the file name and the title of a page, and of whether the page takes only planar orbits.
+With a click on a link, its page is opened in a new tab with the current member as a `periodic-orbit` object in the fragment `#tyo=`.
+A link of a page that takes only planar orbits is disabled for a member of a family that is not planar, and the button is disabled when every link is.
+The single-file page and the pages written with pytycho do not have the attribute, and nothing is requested from them.
 The members of a branch are fetched with `members` of the runtime only when the branch is first shown.
 The data that a release lacks, i.e. the bifurcations, the pieces, the ends of a family, and the maps of the bodies, are not shown, and the switch of the period-triplings is disabled.
 The step also writes `catalog/periodic-orbit-catalog.html`, the single-file page that `build.py` of the example writes from the same input, and writes its size into the link to it in the header of the tool.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import sys
 import time
 from datetime import datetime, timedelta
@@ -46,12 +47,24 @@ LABEL_SEPARATION_PX = 40.0
 PHONE_WIDTH_PX = 390.0
 THEME = {"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}
 ORBIT_COLOR = "#5a5a5a"
+ORBIT_PLANE_OPACITY = 0.35
+ORBIT_PLANE_POINTS = 128
+ORBIT_PLANE_DASH = (4.0, 4.0)
+MOONLESS_RING_RADII = 3.0
+ORBIT_PLANE_LABEL_GAP_PX = 14.0
+LABEL_CHAR_PX = 6.5
+LABEL_HEIGHT_PX = 12.0
+BODY_LABEL_PX = 60.0
+BODY_LABEL_HALF_HEIGHT_PX = 9.5
+LABEL_CHECK_WIDTHS_PX = (390.0, 1280.0, 1440.0)
 L_POINT_COLOR = "#8c8c8c"
 SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
 DOT_SIZE = 5.0
 MOON_SIZE = 7.0
 L_POINT_SIZE = 4.0
+PASSAGE_TOLERANCE_SHARE = 0.0025
+PASSAGE_TOLERANCE_PX = 0.5
 
 
 class Planet(NamedTuple):
@@ -141,7 +154,7 @@ SPACECRAFT = (
 SUN_RADIUS_KM = 695700.0
 SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
-OBLIQUITY = np.radians(84381.406 / 3600.0)
+OBLIQUITY = inspect.signature(ty.Scene.body_fixed_frame).parameters["obliquity"].default
 L_POINTS = ("L1", "L2", "L3", "L4", "L5")
 
 
@@ -305,6 +318,37 @@ def fitted_width(points: np.ndarray, azimuth: float, elevation: float) -> float:
     return float(VIEW_MARGIN * max(across, upward * WIDEST_PANEL_ASPECT))
 
 
+def orbit_plane_rings(position: np.ndarray, velocity: np.ndarray, radii: list[float]) -> list[np.ndarray]:
+    toward = position / np.linalg.norm(position)
+    normal = np.cross(position, velocity)
+    side = np.cross(normal / np.linalg.norm(normal), toward)
+    angle = np.linspace(0.0, 2 * np.pi, ORBIT_PLANE_POINTS)[:, None]
+    return [radius * (np.cos(angle) * toward + np.sin(angle) * side) for radius in radii]
+
+
+def clear_point(
+    ring: np.ndarray, crowd: np.ndarray, azimuth: float, elevation: float, width: float, text: str
+) -> tuple[np.ndarray, bool] | None:
+    right, up = screen_axes(azimuth, elevation)
+    x, y, qx, qy = ring @ right, ring @ up, crowd @ right, crowd @ up
+    dx, dy = qx[None, :] - x[:, None], qy[None, :] - y[:, None]
+    clear = np.ones((2, len(ring)), dtype=bool)
+    gap, tall = ORBIT_PLANE_LABEL_GAP_PX, LABEL_HEIGHT_PX
+    bands = ((-gap - tall, -gap), (gap, gap + tall))
+    for panel_px in LABEL_CHECK_WIDTHS_PX:
+        km = width / panel_px
+        half = LABEL_CHAR_PX * len(text) / 2 * km
+        across = (dx > -half - BODY_LABEL_PX * km) & (dx < half)
+        clear &= np.abs(x) + half < width / 2
+        for side, (lo, hi) in enumerate(bands):
+            hit = across & (dy - BODY_LABEL_HALF_HEIGHT_PX * km < hi * km) & (dy + BODY_LABEL_HALF_HEIGHT_PX * km > lo * km)
+            clear[side] &= ~hit.any(axis=1)
+    for side, outward in ((0, y), (1, -y)):
+        if clear[side].any():
+            return ring[np.flatnonzero(clear[side])[np.argmin(outward[clear[side]])]], side == 0
+    return None
+
+
 def plane_frame(scene: ty.Scene, id: str, parent: Any, normal: np.ndarray, label: str | None = None) -> str:
     node, tilt = plane_angles(normal)
     scene.frame(f"{id}-node", parent=parent, rotation=ty.rotation("z", float(node)))
@@ -401,7 +445,7 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     layers.append(ty.body("halley", size=DOT_SIZE, trail=trail_fraction(0.05, periods["halley"], span)))
     for name, _, _ in SPACECRAFT:
         layers.append(ty.body(name, size=DOT_SIZE))
-    layers.append(ty.body("sun", size=SUN_SIZE))
+    layers.append(ty.body("sun", size=SUN_SIZE, true_size=True))
     camera = {
         "kind": "3d",
         "projection": "orthographic",
@@ -479,23 +523,38 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
         texture=planet.name,
         rings="saturn" if planet.rings else None,
     )
-    layers = [ty.body(globe, size=PLANET_SIZE, true_size=True)]
+    layers = [ty.body(globe, size=PLANET_SIZE, true_size=True), ty.body("sun", size=SUN_SIZE, true_size=True)]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     normal = np.array(source.meta["bodies"][moons[-1][0].name]["normal"]) if moons else pole(planet.pole_deg)
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
     seen = [found["reach"] @ view_rotation(normal).T for _, found in moons] or [
         MOONLESS_VIEW_RADII * planet.radius_km * np.vstack([np.eye(3), -np.eye(3)])
     ]
-    width = fitted_width(np.vstack(seen), azimuth, elevation)
+    r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
+    rings = orbit_plane_rings(r, v, [found["distance"] for _, found in moons] or [MOONLESS_RING_RADII * planet.radius_km])
+    plane = scene.trajectory_set(f"{planet.name}-orbit-plane", frame=centered)
+    for ring in rings:
+        plane.add(ring)
+    layers.insert(
+        0, ty.trajectories(plane, "all", fit=False, color=ORBIT_COLOR, opacity=ORBIT_PLANE_OPACITY, width=1.0, dash=ORBIT_PLANE_DASH)
+    )
+    rings_in_view = [ring @ view_rotation(normal).T for ring in rings]
+    width = fitted_width(np.vstack(seen + rings_in_view), azimuth, elevation)
+    crowd = [np.zeros((1, 3))]
     if planet.rings:
         tip = screen_axes(azimuth, elevation)[0] * SATURN_RING_OUTER_RADII * planet.radius_km
+        crowd.append(tip[None, :])
         layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
     for moon, found in moons:
         layers.append(ty.body(moon.name, size=1.0, trail=trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)))
         layers.append(ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True))
     for moon, found in moons:
-        labeled = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
+        collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
+        far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
+        paths = np.split(found["reach"] @ view_rotation(normal).T, 4)
+        crowd += [paths[0], *(paths[1:3] if collinear else []), *(paths[3:] if far else [])]
         for name in L_POINTS:
+            labeled = collinear if name in ("L1", "L2") else far
             point = scene.body(
                 f"{moon.name}-{name.lower()}",
                 trajectory=(moon.name, 0),
@@ -504,6 +563,27 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
                 color=L_POINT_COLOR,
             )
             layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8))
+    flybys = [
+        (f, label, color) for name, label, color in SPACECRAFT for f in source.meta["bodies"][name]["flybys"] if f["planet"] == planet.name
+    ]
+    if flybys:
+        passages = scene.trajectory_set(f"{planet.name}-passages", frame=centered, label=f"passages of {planet.label}")
+        for flyby, label, color in flybys:
+            path = flyby["passage"]
+            member = passages.add(source.array(f"{path}/positions"), channels={"t": source.array(f"{path}/time")})
+            scene.body(path, trajectory=(passages, member), before="hidden", after="hidden", label=label, color=color)
+        closest = min(flyby["distance_km"] for flyby, _, _ in flybys)
+        passages.thin(tolerance=min(PASSAGE_TOLERANCE_SHARE * closest, PASSAGE_TOLERANCE_PX * width / 1280.0) / extent(passages.positions))
+        layers.append(ty.trajectories(passages, "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False))
+        layers += [ty.body(flyby["passage"], size=DOT_SIZE) for flyby, _, _ in flybys]
+    text = f"Orbit plane of {planet.label}"
+    clear = clear_point(rings_in_view[-1], np.vstack(crowd), azimuth, elevation, width, text)
+    if clear is not None:
+        at, below = clear
+        gap, baseline = (ORBIT_PLANE_LABEL_GAP_PX, "top") if below else (-ORBIT_PLANE_LABEL_GAP_PX, "bottom")
+        layers.append(
+            ty.label(text, ty.at_point(*at), offset=(0.0, gap), align="center", baseline=baseline, size=11.0, color=L_POINT_COLOR)
+        )
     view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"{planet.label}, inertial")
     camera = {
         "kind": "3d",
@@ -543,7 +623,8 @@ def steps(scene: ty.Scene, source: ty.Container) -> None:
     labels = {name: label for name, label, _ in SPACECRAFT} | {p.name: p.label for p in PLANETS}
     for name, label, _ in SPACECRAFT:
         meta = source.meta["bodies"][name]
-        found.append((float(meta["first"]), f"{name}-launch", f"{label} launched, {date(float(meta['first']))}"))
+        stored = max(float(meta["first"]), float(np.float32(meta["first"])))
+        found.append((stored, f"{name}-launch", f"{label} launched, {date(float(meta['first']))}"))
         for flyby in meta["flybys"]:
             day = float(flyby["time"])
             found.append((day, f"{name}-{flyby['planet']}", f"{label} at {labels[flyby['planet']]}, {date(day)}"))

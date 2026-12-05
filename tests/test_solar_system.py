@@ -87,9 +87,67 @@ def test_the_mean_orbit_of_an_inclined_circle_sampled_four_times_a_turn_gives_it
     np.testing.assert_allclose(normal, [0.0, -np.sin(tilt), np.cos(tilt)], atol=1e-12)
 
 
-@pytest.mark.skipif(
+def test_the_sphere_of_influence_of_saturn_is_about_54_million_km():
+    assert fetch.sphere_of_influence_km("saturn") == pytest.approx(54.5e6, rel=0.01)
+
+
+@pytest.mark.parametrize(
+    ("gm", "periapsis", "eccentricity"), [(6836527.1, 29252.0, 2.4), (126712764.1, 112540.0, 1.2), (37940584.8, 184021.0, 4.1)]
+)
+def test_the_step_of_a_passage_keeps_the_linear_blend_at_the_periapsis_within_its_share_of_the_periapsis(gm, periapsis, eccentricity):
+    mu = gm * 86400.0**2
+    speed = np.sqrt(mu * (1 + eccentricity) / periapsis)
+    step = fetch.passage_step_minutes(gm, periapsis) / fetch.DAY_MINUTES
+    assert step <= fetch.FLYBY_STEP_MINUTES / fetch.DAY_MINUTES
+    ends = fetch.kepler(np.array([periapsis, 0.0, 0.0]), np.array([0.0, speed, 0.0]), np.array([-step / 2, step / 2]), mu)
+    assert periapsis - ends.mean(axis=0)[0] <= fetch.PASSAGE_ERROR_SHARE * periapsis
+
+
+def _segment_distance(positions: np.ndarray) -> float:
+    a, b = positions[:-1], positions[1:]
+    along = np.clip(np.einsum("ij,ij->i", -a, b - a) / np.einsum("ij,ij->i", b - a, b - a), 0.0, 1.0)
+    return float(np.linalg.norm(a + along[:, None] * (b - a), axis=1).min())
+
+
+NEEDS_EPHEMERIS = pytest.mark.skipif(
     not EPHEMERIS.is_file(), reason="needs examples/solar-system/ephemeris.tyd, written by fetch.py and attached to each GitHub Release"
 )
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize(
+    ("spacecraft", "planet", "distance_km"),
+    [
+        ("voyager-1", "saturn", 184_000),
+        ("voyager-2", "neptune", 29_000),
+        ("new-horizons", "pluto", 13_700),
+        ("pioneer-11", "saturn", 80_000),
+    ],
+)
+def test_the_drawn_path_of_a_passage_comes_as_close_to_the_center_of_the_planet_as_the_spacecraft_did(spacecraft, planet, distance_km):
+    container = Container.read(EPHEMERIS)
+    (flyby,) = [f for f in container.meta["bodies"][spacecraft]["flybys"] if f["planet"] == planet]
+    assert _segment_distance(container.array(f"{flyby['passage']}/positions")) == pytest.approx(distance_km, rel=0.02)
+
+
+@NEEDS_EPHEMERIS
+def test_every_passage_starts_and_ends_at_the_sphere_of_influence_of_its_planet_to_within_one_step():
+    container = Container.read(EPHEMERIS)
+    flybys = [f for name, _, _ in fetch.SPACECRAFT for f in container.meta["bodies"][name]["flybys"]]
+    assert len(flybys) == 11
+    for flyby in flybys:
+        r = np.linalg.norm(container.array(f"{flyby['passage']}/positions"), axis=1)
+        sphere = fetch.sphere_of_influence_km(flyby["planet"])
+        assert flyby["sphere_of_influence_km"] == sphere
+        assert r.max() <= sphere
+        assert r[0] + abs(r[1] - r[0]) >= sphere, flyby["passage"]
+        assert r[-1] + abs(r[-1] - r[-2]) >= sphere, flyby["passage"]
+        t = container.array(f"{flyby['passage']}/time")
+        np.testing.assert_allclose(np.diff(t), flyby["passage_step_minutes"] / fetch.DAY_MINUTES, rtol=1e-6)
+        assert t[0] < flyby["time"] < t[-1]
+
+
+@NEEDS_EPHEMERIS
 def test_the_written_ephemeris_holds_every_body_in_km_and_days_from_j2000():
     container = Container.read(EPHEMERIS)
     bodies = container.meta["bodies"]

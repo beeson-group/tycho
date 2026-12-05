@@ -36,6 +36,16 @@ GM_SUN_KM3_PER_DAY2 = 1.32712440041279419e11 * 86400.0**2
 FLYBY_DISTANCE_KM = 1.5e7
 FLYBY_HALF_WINDOW = timedelta(days=5)
 FLYBY_STEP_MINUTES = 60
+PASSAGE_ERROR_SHARE = 0.005
+AU_KM = 1.495978707e8
+GM_SUN_KM3_PER_S2 = 1.32712440041279419e11
+FLYBY_PLANETS = {
+    "jupiter": (5.20288700, 126712764.1),
+    "saturn": (9.53667594, 37940584.8418),
+    "uranus": (19.18916464, 5794556.4),
+    "neptune": (30.06992276, 6836527.10058),
+    "pluto": (39.48211675, 975.5),
+}
 
 PLANETS = (
     ("mercury", "199", DAY_MINUTES),
@@ -281,6 +291,33 @@ def flybys(rows: np.ndarray, planets: dict[str, np.ndarray]) -> list[tuple[str, 
     return sorted(found, key=lambda flyby: flyby[1])
 
 
+def sphere_of_influence_km(planet: str) -> float:
+    a_au, gm = FLYBY_PLANETS[planet]
+    return a_au * AU_KM * (gm / GM_SUN_KM3_PER_S2) ** 0.4
+
+
+def passage_step_minutes(gm: float, periapsis_km: float) -> int:
+    seconds = np.sqrt(8 * PASSAGE_ERROR_SHARE * periapsis_km**3 / gm)
+    return int(min(FLYBY_STEP_MINUTES, seconds // 60))
+
+
+def passage_window(rows: np.ndarray, planet: np.ndarray, at: float, sphere: float) -> tuple[datetime, datetime]:
+    t = days(rows)
+    outside = np.linalg.norm(rows[:, 1:4] - hermite(t, planet), axis=1) > sphere
+    k = int(np.searchsorted(t, at))
+    entry = float(t[np.flatnonzero(outside[:k])[-1]])
+    exit = float(t[k + np.flatnonzero(outside[k:])[0]])
+    return moment_of(entry).replace(minute=0, second=0, microsecond=0), whole_hour(moment_of(exit) + timedelta(minutes=30))
+
+
+def inside_run(rows: np.ndarray, at: float, sphere: float) -> np.ndarray:
+    inside = np.linalg.norm(rows[:, 1:4], axis=1) <= sphere
+    k = int(np.searchsorted(days(rows), at))
+    first = np.flatnonzero(~inside[:k])[-1] + 1
+    last = k + np.flatnonzero(~inside[k:])[0]
+    return rows[first:last]
+
+
 def whole_hour(moment: datetime) -> datetime:
     return (moment + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
 
@@ -296,10 +333,11 @@ def mean_orbit(t: np.ndarray, positions: np.ndarray) -> tuple[float, np.ndarray]
     return float(np.polyfit(t, angle, 1)[0]), normal
 
 
-def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
+def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict], dict[str, np.ndarray]]:
     series: dict[str, np.ndarray] = {}
     bodies: dict[str, dict] = {}
     planets: dict[str, np.ndarray] = {}
+    passages: dict[str, np.ndarray] = {}
 
     def record(name: str, command: str, center: str, step_minutes: int, answer: dict) -> None:
         rows = answer["rows"]
@@ -321,6 +359,7 @@ def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
         rows = answer["rows"]
         record(name, command, SUN, DAY_MINUTES, answer)
         encounters = []
+        daily = rows
         for planet, at in flybys(rows, planets):
             middle = whole_hour(moment_of(at))
             window = (middle - FLYBY_HALF_WINDOW, middle + FLYBY_HALF_WINDOW)
@@ -329,8 +368,30 @@ def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
             rows = np.concatenate([rows[t < days(dense)[0]], dense, rows[t > days(dense)[-1]]])
             relative = horizons.series(f"{name}-{planet}-relative", command, f"500@{COMMANDS[planet]}", *window, FLYBY_STEP_MINUTES)["rows"]
             when, distance = closest(relative, None, days(relative)[0], days(relative)[-1])
-            encounters.append({"planet": planet, "time": when, "date": f"{moment_of(when):%Y-%m-%d %H:%M}", "distance_km": distance})
-            print(f"  {planet}: closest {distance:,.0f} km on {moment_of(when):%Y-%m-%d %H:%M} TDB", flush=True)
+            sphere = sphere_of_influence_km(planet)
+            step = passage_step_minutes(FLYBY_PLANETS[planet][1], distance)
+            window = passage_window(daily, planets[planet], when, sphere)
+            center = f"500@{COMMANDS[planet]}"
+            passage = f"{name}-at-{planet}"
+            passages[passage] = inside_run(
+                horizons.series(f"{name}-{planet}-passage", command, center, *window, step)["rows"], when, sphere
+            )
+            encounters.append(
+                {
+                    "planet": planet,
+                    "time": when,
+                    "date": f"{moment_of(when):%Y-%m-%d %H:%M}",
+                    "distance_km": distance,
+                    "passage": passage,
+                    "sphere_of_influence_km": sphere,
+                    "passage_step_minutes": step,
+                }
+            )
+            print(
+                f"  {planet}: closest {distance:,.0f} km on {moment_of(when):%Y-%m-%d %H:%M} TDB,"
+                f" {len(passages[passage])} samples {step} min apart inside {sphere:,.0f} km",
+                flush=True,
+            )
         if answer["ends"] is not None:
             last = days(rows)[-1]
             ahead = np.arange(1.0, -(-(days_of(STOP) - last) // 1.0) + 1.0)
@@ -351,10 +412,10 @@ def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
         record(name, command, center, step, horizons.series(name, command, center, START, STOP, step))
         motion, normal = mean_orbit(days(series[name]), series[name][:, 1:4])
         bodies[name].update(samples_per_revolution=per_revolution, mean_motion=motion, normal=[float(x) for x in normal])
-    return series, bodies
+    return series, bodies, passages
 
 
-def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict]) -> None:
+def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict], passages: dict[str, np.ndarray]) -> None:
     writer = ContainerWriter(
         "solar-system/fetch.py",
         {
@@ -362,6 +423,7 @@ def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict]) ->
             "frame": "ecliptic and mean equinox of J2000 (REF_PLANE=ECLIPTIC, REF_SYSTEM=ICRF), geometric states",
             "time": "days from J2000 (2000-01-01 12:00 TDB, JD 2451545.0), in TDB",
             "positions": "km",
+            "passages": "positions of a spacecraft about the center of a planet, inside its sphere of influence",
             "mean_motion": "rad/day",
             "span": [f"{START:%Y-%m-%d}", f"{STOP:%Y-%m-%d}"],
             "bodies": bodies,
@@ -369,6 +431,9 @@ def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict]) ->
     )
     for name, rows in series.items():
         bodies[name].update(samples=len(rows), first=float(days(rows)[0]), last=float(days(rows)[-1]))
+        writer.add_array(f"{name}/time", days(rows), "float64")
+        writer.add_array(f"{name}/positions", np.ascontiguousarray(rows[:, 1:4]), "float64")
+    for name, rows in passages.items():
         writer.add_array(f"{name}/time", days(rows), "float64")
         writer.add_array(f"{name}/positions", np.ascontiguousarray(rows[:, 1:4]), "float64")
     pending = path.with_suffix(".tmp")
@@ -385,11 +450,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     horizons = Horizons(args.cache)
     try:
-        series, bodies = fetch(horizons)
+        series, bodies, passages = fetch(horizons)
     except HorizonsError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    write(args.out, series, bodies)
+    write(args.out, series, bodies, passages)
     total = sum(len(rows) for rows in series.values())
     print(f"{total} samples of {len(series)} bodies in {args.out} ({args.out.stat().st_size / 1e6:.1f} MB), {horizons.downloads} downloads")
     return 0

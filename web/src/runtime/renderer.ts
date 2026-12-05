@@ -120,7 +120,7 @@ import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
-import { GridPlane } from './grid.js';
+import { GridPlane, niceStep } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -377,14 +377,6 @@ function discTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.needsUpdate = true;
   return t;
-}
-
-export function niceStep(range: number, target = 6): number {
-  if (!(range > 0) || !Number.isFinite(range)) return 1;
-  const raw = range / target;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const r = raw / mag;
-  return (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag;
 }
 
 function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; normal: THREE.Vector3 } {
@@ -2575,7 +2567,6 @@ class MarkDraw implements Draw {
     if (this.follows || this.box !== null) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
-    const ext = Math.max(size.x, size.y, size.z, 1e-9);
     const pos: number[] = [];
     const col: number[] = [];
     const add = (a: THREE.Vector3, b: THREE.Vector3, rgb: Rgb, alpha: number) => {
@@ -2599,7 +2590,7 @@ class MarkDraw implements Draw {
       const axis = new THREE.Vector3();
       axis[k] = 1;
       const spansZero = box.min[k] <= 0 && box.max[k] >= 0;
-      this.plane.place(right, up, axis, spansZero ? 0 : center[k], niceStep(ext, 8), stretch);
+      this.plane.place(right, up, axis, spansZero ? 0 : center[k], stretch);
       return;
     }
     this.set(pos, col);
@@ -3868,7 +3859,11 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private dress(p: PanelRender, q: number, w: number, h: number, pixelRatio: number): void {
     for (const d of p.draws.values()) if (d instanceof BodyDraw) d.place(p.drawn, p.cameraSpec, p.rect, p.scene.scale);
-    for (const d of p.draws.values()) if (d instanceof MarkDraw) d.plane?.target.copy(p.controls?.target ?? p.target);
+    for (const d of p.draws.values())
+      if (d instanceof MarkDraw && d.plane !== null) {
+        d.plane.target.copy(p.controls?.target ?? p.target);
+        d.plane.across = p.rect.w;
+      }
     const shown = p.flightCamera ?? p.camera;
     const ortho = shown instanceof THREE.OrthographicCamera ? shown : null;
     const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);

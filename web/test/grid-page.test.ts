@@ -161,7 +161,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
       for (let y = 0; y < ${H}; y++)
         for (let x = 0; x < ${W}; x++) {
           if (!gray(d, 4 * (y * ${W} + x))) continue;
-          const r = Math.hypot(x + 0.5 - ${W / 2}, (y + 0.5 - ${H / 2}) / sine) / ${W};
+          const r = Math.hypot(x + 0.5 - ${W / 2}, (y + 0.5 - ${H / 2}) / sine) / ${Math.min(W, H)};
           grid++;
           if (r < ${ORTHOGRAPHIC_DISC.full}) inside++;
           if (r > ${ORTHOGRAPHIC_DISC.gone} + 0.01) outside++;
@@ -171,7 +171,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     })()`);
   }
 
-  it('fades out an orthographic camera around the center of the view, over a disc tied to the shown width', async () => {
+  it('fades out an orthographic camera around the center of the view, over a disc tied to the shorter side of the shown view', async () => {
     const r = await reach(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 24, azimuth: -60, elevation: 20 }, 'orthographic')`);
     expect(r.inside, JSON.stringify(r)).toBeGreaterThan(500);
     expect(r.outside, JSON.stringify(r)).toBe(0);

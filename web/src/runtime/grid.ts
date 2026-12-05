@@ -193,7 +193,8 @@ export class GridPlane {
       center.copy(q).negate();
       this.u.uGraze!.value = 1;
     } else {
-      disc.set(ORTHOGRAPHIC_DISC.full * reach, ORTHOGRAPHIC_DISC.gone * reach);
+      const shorter = Math.min(reach, (ortho.top - ortho.bottom) / ortho.zoom);
+      disc.set(ORTHOGRAPHIC_DISC.full * shorter, ORTHOGRAPHIC_DISC.gone * shorter);
       this.look.copy(this.target).sub(cam);
       center.copy(forward).multiplyScalar(this.look.dot(forward));
       center.addScaledVector(this.normal, -height - center.dot(this.normal)).sub(q);

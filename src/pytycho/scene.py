@@ -62,12 +62,50 @@ def _check_id(value: Any, what: str) -> str:
 
 
 _MAPS = Path(__file__).parent / "_maps"
-_SHIPPED_MAPS = ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", "titan")
+_SHIPPED_MAPS = (
+    "sun",
+    "mercury",
+    "venus",
+    "earth",
+    "moon",
+    "mars",
+    "phobos",
+    "deimos",
+    "ceres",
+    "jupiter",
+    "io",
+    "europa",
+    "ganymede",
+    "callisto",
+    "saturn",
+    "enceladus",
+    "titan",
+    "uranus",
+    "titania",
+    "oberon",
+    "neptune",
+    "triton",
+    "pluto",
+    "charon",
+)
 _PORTRAITS = {
+    "mercury": {"longitude": math.radians(170.0), "latitude": 0.0},
+    "venus": {"longitude": math.pi, "latitude": 0.0},
     "earth": {"longitude": -math.pi / 2, "latitude": 0.0},
     "mars": {"longitude": math.radians(-70.0), "latitude": 0.0},
+    "ceres": {"longitude": math.radians(-121.0), "latitude": math.radians(10.0)},
     "jupiter": {"longitude": math.radians(-48.7), "latitude": 0.0},
+    "io": {"longitude": math.radians(75.0), "latitude": 0.0},
+    "ganymede": {"longitude": math.radians(-145.0), "latitude": math.radians(10.0)},
+    "callisto": {"longitude": math.radians(-56.0), "latitude": math.radians(10.0)},
     "saturn": {"longitude": 0.0, "latitude": math.radians(27.0)},
+    "uranus": {"longitude": 0.0, "latitude": math.radians(35.0)},
+    "titania": {"longitude": math.radians(30.0), "latitude": math.radians(-40.0)},
+    "oberon": {"longitude": math.radians(35.0), "latitude": math.radians(-40.0)},
+    "neptune": {"longitude": 0.0, "latitude": math.radians(-20.0)},
+    "triton": {"longitude": math.radians(15.0), "latitude": math.radians(-30.0)},
+    "pluto": {"longitude": math.pi, "latitude": math.radians(20.0)},
+    "charon": {"longitude": 0.0, "latitude": math.radians(25.0)},
 }
 _SATURN_RADIUS_KM = 60268.0
 _SATURN_RINGS_KM = (74658.0, 136775.0)
@@ -2515,13 +2553,16 @@ class Scene:
         """Declares a body, a point at three numbers or attributes in ``frame``.
 
         ``image`` is the path or the bytes of a PNG, JPEG, or WebP file, e.g. a photograph of the Earth, stored in the data container
-        and drawn in place of the body's disc.
+        and drawn in place of the body's disc. It is also the name of a map that TyCHO ships, and the image is then the disk of its
+        portrait, 128 by 128 pixels, i.e. the sphere seen from its portrait longitude and latitude with north up.
 
         With a ``radius``, in the length unit of ``frame``, the body is also a sphere, which a body layer with ``true_size`` draws.
         Its surface is fixed in ``frame``, with the north pole on +z and longitude 0 on +x.
         ``texture`` is the equirectangular map of the surface, with longitude 0 at its center and north at its top. It is the name
-        of a map that TyCHO ships ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", or
-        "titan"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is shaded in ``color``.
+        of a map that TyCHO ships ("sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "ceres", "jupiter",
+        "io", "europa", "ganymede", "callisto", "saturn", "enceladus", "titan", "uranus", "titania", "oberon", "neptune",
+        "triton", "pluto", or "charon"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is
+        shaded in ``color``.
         ``rings`` are "saturn", the shipped rings of Saturn scaled to ``radius``, or a dict with ``inner`` and ``outer`` radii and a
         ``texture``, the path or the bytes of a PNG or WebP strip from the inner edge on the left to the outer edge on the right, whose
         alpha is the opacity of the rings. The rings lie in the xy plane of ``frame``.
@@ -2536,7 +2577,9 @@ class Scene:
             out["label"] = _text(label, "a body label")
         if color is not None:
             out["color"] = _color(color, f"the color of body {id!r}")
-        if image is not None:
+        if isinstance(image, str) and image in _SHIPPED_MAPS:
+            out["image"] = self._shipped(image, "disks")
+        elif image is not None:
             name = f"bodies/{id}/image"
             self._images[name] = _image_bytes(image, f"the image of body {id!r}", "timeline")
             out["image"] = name
@@ -2548,10 +2591,10 @@ class Scene:
         self._bodies[id] = out
         return Body(id)
 
-    def _shipped(self, name: str) -> str:
-        key = f"maps/{name}"
+    def _shipped(self, name: str, kind: str = "maps") -> str:
+        key = f"{kind}/{name}"
         if key not in self._images:
-            self._images[key] = (_MAPS / f"{name}.webp").read_bytes()
+            self._images[key] = (_MAPS / ("" if kind == "maps" else kind) / f"{name}.webp").read_bytes()
         return key
 
     def _sphere(self, id: str, radius: float, texture: Any, rings: Any, portrait: Sequence[float] | None) -> dict[str, Any]:

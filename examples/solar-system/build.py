@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 import time
 from datetime import datetime, timedelta
@@ -12,6 +13,7 @@ import numpy as np
 import pytycho as ty
 
 HERE = Path(__file__).resolve().parent
+INPUT_SHA256: str | None = None
 TITLE = "The solar system from 1972 to 2062"
 AU_KM = 1.495978707e8
 GM_SUN_AU3_PER_DAY2 = 2.959122082855911e-4
@@ -28,13 +30,18 @@ J2000 = datetime(2000, 1, 1, 12)
 SUN_TOLERANCE_AU = 1e-4
 ANGLE_STEP = 2.0**-14
 ORBIT_POINTS = 721
+REVOLUTION_POINTS = 181
 TRAIL_REVOLUTIONS = 0.3
 MOON_TRAIL_REVOLUTIONS = 0.9
-HOME_WIDTH_AU = 66.0
 HOME_ELEVATION = 25.0
 HOME_AZIMUTH = -100.0
-PLANET_VIEW_MARGIN = 2.3
+VIEW_MARGIN = 1.2
+WIDEST_PANEL_ASPECT = 2.4
+MOONLESS_VIEW_RADII = 3.5
+SATURN_RING_OUTER_RADII = 136775.0 / 60268.0
 PLANET_VIEW_ELEVATION = 30.0
+PHASE_ANGLE_DEG = 35.0
+DATE = {"epoch": "2000-01-01T12:00", "to": "minute"}
 LABEL_SEPARATION_PX = 40.0
 PHONE_WIDTH_PX = 390.0
 THEME = {"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}
@@ -143,7 +150,10 @@ def read_input(path: Path) -> ty.Container:
         raise SystemExit(
             f"{path} does not exist. Download ephemeris.tyd from the GitHub Release or write it with fetch.py, as README.md says"
         )
-    return ty.Container.read(path)
+    data = path.read_bytes()
+    if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
+        raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
+    return ty.Container(data)
 
 
 def collinear_points(mu: float) -> tuple[float, float, float]:
@@ -252,9 +262,51 @@ def pole(pole_deg: tuple[float, float]) -> np.ndarray:
     return rotation_matrix("x", np.array(-OBLIQUITY)) @ equatorial
 
 
+def plane_angles(normal: np.ndarray) -> tuple[float, float]:
+    return float(-np.pi / 2 - np.arctan2(normal[1], normal[0])), float(-np.arccos(np.clip(normal[2], -1.0, 1.0)))
+
+
+def view_rotation(normal: np.ndarray) -> np.ndarray:
+    node, tilt = plane_angles(normal)
+    return rotation_matrix("x", np.array(tilt)) @ rotation_matrix("z", np.array(node))
+
+
+def sun_in_view(source: ty.Container, planet: Planet, normal: np.ndarray, day: np.ndarray) -> np.ndarray:
+    t = source.array(f"{planet.name}/time")
+    positions = source.array(f"{planet.name}/positions")
+    sun = -np.column_stack([np.interp(day, t, positions[:, k]) for k in range(3)])
+    return sun @ view_rotation(normal).T / np.linalg.norm(sun, axis=1, keepdims=True)
+
+
+def day_side_camera(sun: np.ndarray) -> tuple[float, float]:
+    sun_azimuth, sun_elevation = np.arctan2(sun[1], sun[0]), np.arcsin(np.clip(sun[2], -1.0, 1.0))
+    above = PLANET_VIEW_ELEVATION - np.degrees(sun_elevation) <= PHASE_ANGLE_DEG
+    elevation_deg = PLANET_VIEW_ELEVATION if above else -PLANET_VIEW_ELEVATION
+    elevation = np.radians(elevation_deg)
+    turn = (np.cos(np.radians(PHASE_ANGLE_DEG)) - np.sin(elevation) * np.sin(sun_elevation)) / (np.cos(elevation) * np.cos(sun_elevation))
+    return float(np.degrees(sun_azimuth + np.arccos(np.clip(turn, -1.0, 1.0)))), elevation_deg
+
+
+def camera_direction(azimuth: float, elevation: float) -> np.ndarray:
+    a, e = np.radians(azimuth), np.radians(elevation)
+    return np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+
+
+def screen_axes(azimuth: float, elevation: float) -> tuple[np.ndarray, np.ndarray]:
+    normal = camera_direction(azimuth, elevation)
+    right = np.cross([0.0, 0.0, 1.0], normal)
+    right /= np.linalg.norm(right)
+    return right, np.cross(normal, right)
+
+
+def fitted_width(points: np.ndarray, azimuth: float, elevation: float) -> float:
+    right, up = screen_axes(azimuth, elevation)
+    across, upward = 2 * np.abs(points @ right).max(), 2 * np.abs(points @ up).max()
+    return float(VIEW_MARGIN * max(across, upward * WIDEST_PANEL_ASPECT))
+
+
 def plane_frame(scene: ty.Scene, id: str, parent: Any, normal: np.ndarray, label: str | None = None) -> str:
-    node = -np.pi / 2 - np.arctan2(normal[1], normal[0])
-    tilt = -np.arccos(np.clip(normal[2], -1.0, 1.0))
+    node, tilt = plane_angles(normal)
     scene.frame(f"{id}-node", parent=parent, rotation=ty.rotation("z", float(node)))
     scene.frame(id, label=label, parent=f"{id}-node", rotation=ty.rotation("x", float(tilt)), unit="km")
     return id
@@ -303,7 +355,7 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
     return float(min(1.0, revolutions * period / span))
 
 
-def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> dict[str, float]:
+def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
     ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
     scene.body("sun", trajectory=spin, frame="sun-fixed", label="Sun", radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun")
@@ -311,12 +363,16 @@ def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> dict[str, float
     craft = scene.trajectory_set("spacecraft", frame=ecliptic, label="spacecraft")
     orbits = scene.trajectory_set("orbits", frame=ecliptic, label="orbits")
     periods: dict[str, float] = {}
+    planet_orbits = []
     for name, label, radius, color in [(p.name, p.label, p.radius_km, p.color) for p in PLANETS] + list(SMALL_BODIES):
         t = source.array(f"{name}/time")
         positions = source.array(f"{name}/positions") / AU_KM
         member = bodies.add(positions, channels={"t": t})
         position, velocity = state_at_j2000(t, positions)
-        orbits.add(osculating_orbit(position, velocity, GM_SUN_AU3_PER_DAY2))
+        orbit = osculating_orbit(position, velocity, GM_SUN_AU3_PER_DAY2)
+        orbits.add(orbit)
+        if name in {p.name for p in PLANETS}:
+            planet_orbits.append(orbit)
         sphere = {} if radius is None else {"radius": radius / AU_KM, "texture": name, "image": name}
         scene.body(name, trajectory=(bodies, member), label=label, color=color, **sphere)
         periods[name] = period_days(position, velocity)
@@ -325,7 +381,7 @@ def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> dict[str, float
         member = craft.add(source.array(f"{name}/positions") / AU_KM, channels={"t": source.array(f"{name}/time")})
         scene.body(name, trajectory=(craft, member), before="hidden", label=label, color=color)
     craft.thin(tolerance=SUN_TOLERANCE_AU / extent(craft.positions))
-    return periods
+    return periods, np.vstack(planet_orbits)
 
 
 def extent(positions: list[np.ndarray]) -> float:
@@ -333,7 +389,7 @@ def extent(positions: list[np.ndarray]) -> float:
     return float(np.linalg.norm(stacked.max(axis=0) - stacked.min(axis=0)))
 
 
-def full_panel(scene: ty.Scene, periods: dict[str, float]) -> str:
+def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.ndarray) -> str:
     span = STOP_DAY - START_DAY
     layers = [
         ty.trajectories("orbits", "all", color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False),
@@ -350,7 +406,13 @@ def full_panel(scene: ty.Scene, periods: dict[str, float]) -> str:
         "kind": "3d",
         "projection": "orthographic",
         "keyframes": [
-            ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=HOME_WIDTH_AU, azimuth=HOME_AZIMUTH, elevation=HOME_ELEVATION)
+            ty.camera_keyframe_3d(
+                0.0,
+                center=(0.0, 0.0, 0.0),
+                width=fitted_width(planet_orbits, HOME_AZIMUTH, HOME_ELEVATION),
+                azimuth=HOME_AZIMUTH,
+                elevation=HOME_ELEVATION,
+            )
         ],
     }
     reference = ty.reference({"set": "bodies"}, {"index": [p.name for p in PLANETS].index("earth")})
@@ -368,7 +430,7 @@ def moon_frames(scene: ty.Scene, moon: str, parent: Any, mu: float) -> str:
     return f"{moon}-mean"
 
 
-def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, parent: Any) -> dict[str, float]:
+def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, parent: Any) -> dict[str, Any]:
     t = source.array(f"{moon.name}/time")
     meta = source.meta["bodies"][moon.name]
     frame = mean_frame(t, source.array(f"{moon.name}/positions"), int(meta["samples_per_revolution"]))
@@ -389,11 +451,14 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
         texture=moon.name,
         image=moon.name,
     )
-    r1, r2, _ = collinear_points(mu)
+    r1, r2, r3 = collinear_points(mu)
+    period = 2 * np.pi / abs(float(meta["mean_motion"]))
+    orbit = from_mean_frame(frame, t, np.linspace(START_DAY, START_DAY + period, REVOLUTION_POINTS))
     return {
-        "period": 2 * np.pi / abs(float(meta["mean_motion"])),
+        "period": period,
         "distance": float(np.median(np.linalg.norm(frame["positions"], axis=1))),
         "gap": r2 - r1,
+        "reach": np.vstack([orbit * r for r in (1.0, r1, r2, r3)]),
     }
 
 
@@ -407,7 +472,7 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
         f"{planet.name}-globe",
         trajectory=spin,
         frame=f"{planet.name}-fixed",
-        label=planet.label,
+        label=None if planet.rings else planet.label,
         color=planet.color,
         image=planet.name,
         radius=planet.radius_km,
@@ -416,8 +481,15 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
     )
     layers = [ty.body(globe, size=PLANET_SIZE, true_size=True)]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
-    reach = max([8 * planet.radius_km] + [found["distance"] for _, found in moons])
-    width = PLANET_VIEW_MARGIN * reach
+    normal = np.array(source.meta["bodies"][moons[-1][0].name]["normal"]) if moons else pole(planet.pole_deg)
+    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
+    seen = [found["reach"] @ view_rotation(normal).T for _, found in moons] or [
+        MOONLESS_VIEW_RADII * planet.radius_km * np.vstack([np.eye(3), -np.eye(3)])
+    ]
+    width = fitted_width(np.vstack(seen), azimuth, elevation)
+    if planet.rings:
+        tip = screen_axes(azimuth, elevation)[0] * SATURN_RING_OUTER_RADII * planet.radius_km
+        layers.append(ty.label(planet.label, ty.at_point(*tip), offset=(3.0, 0.0), size=12.0, color=THEME["foreground"]))
     for moon, found in moons:
         layers.append(ty.body(moon.name, size=1.0, trail=trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)))
         layers.append(ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True))
@@ -432,14 +504,11 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet) -> str:
                 color=L_POINT_COLOR,
             )
             layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8))
-    normal = np.array(source.meta["bodies"][moons[-1][0].name]["normal"]) if moons else pole(planet.pole_deg)
     view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"{planet.label}, inertial")
     camera = {
         "kind": "3d",
         "projection": "orthographic",
-        "keyframes": [
-            ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=HOME_AZIMUTH, elevation=PLANET_VIEW_ELEVATION)
-        ],
+        "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
     reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
     speed = view_speed(planet, moons[0][1]["period"] if moons else None)
@@ -486,8 +555,8 @@ def steps(scene: ty.Scene, source: ty.Container) -> None:
 
 def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
     span = STOP_DAY - START_DAY
-    scene = ty.Scene(title=TITLE, theme=THEME)
-    periods = declare_sun_bodies(scene, source)
+    scene = ty.Scene(title=TITLE, theme=THEME, light="sun")
+    periods, planet_orbits = declare_sun_bodies(scene, source)
     scene.clock(
         "epoch",
         channels=["t"],
@@ -496,12 +565,13 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    panels = [full_panel(scene, periods)] + [planet_panel(scene, source, planet) for planet in PLANETS]
+    panels = [full_panel(scene, periods, planet_orbits)] + [planet_panel(scene, source, planet) for planet in PLANETS]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
     scene.views_control([("full", "sun")] + [(planet.name, planet.name) for planet in PLANETS])
     scene.playback()
+    scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)
     return scene
 

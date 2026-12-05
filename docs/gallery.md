@@ -136,4 +136,32 @@ The page is attached to each [GitHub Release](https://github.com/beeson-group/ty
 ```
 :::
 
+
+:::{grid-item-card} The solar system from 1972 to 2062, from the ephemerides of JPL
+
+The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft over 90 years, from the Horizons system of JPL.
+The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the rotation model of the IAU and lit by the Sun.
+
+- The View buttons fly the camera from the whole system to a planet and its moons, seen from the day side, with a clock slowed for each planet.
+- The steps jump to the launches and flybys of the five spacecraft and to the perihelia of Halley's comet.
+- The date is shown in TDB.
+
+Each moon is stored with 3 to 16 samples per revolution in a frame that turns with its mean orbit, and its position is off by at most 0.17 degrees as seen from its planet.
+
+```{only} solar_system_page and solar_system_poster
+<a href="examples/solar-system.html"><img class="tycho-poster" src="examples/solar-system.png" alt="A still of the solar system page"></a>
+```
+
+```{only} solar_system_page
+[Open the solar system page](site:examples/solar-system.html), of {{ solar_system_size }} or {{ solar_system_transfer }} compressed.
+```
+
+```{only} not solar_system_page
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.5.0, and its [README](https://github.com/beeson-group/tycho/tree/main/examples/solar-system) describes how to build it.
+```
+```{card-footer}
+[`examples/solar-system/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system/build.py)
+```
+:::
+
 ::::

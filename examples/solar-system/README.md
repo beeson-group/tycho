@@ -4,13 +4,13 @@ The planets, Ceres, comet Halley, thirteen moons, and five spacecraft from 1972 
 
 ## Input
 
-`ephemeris.tyd` is not in the repository. It is attached to the GitHub Release of each version and is downloaded next to `fetch.py`:
+`ephemeris.tyd` is not in the repository. It is attached to the GitHub Release of each version after 0.5.0, together with `solar-system.html` and its poster `solar-system.png`, and is downloaded next to `fetch.py`:
 
 ```sh
-gh release download v0.3.1 --repo beeson-group/tycho --pattern ephemeris.tyd --dir examples/solar-system
+gh release download vX.Y.Z --repo beeson-group/tycho --pattern ephemeris.tyd --dir examples/solar-system
 ```
 
-or from `https://github.com/beeson-group/tycho/releases/download/v0.3.1/ephemeris.tyd`, with the version of the checkout in place of 0.3.1.
+or from `https://github.com/beeson-group/tycho/releases/download/vX.Y.Z/ephemeris.tyd`, with the version of the checkout in place of X.Y.Z. For a release, `INPUT_SHA256` in `build.py` is set to the hash of the attached file, so that the page is built only from it.
 
 The same file is written from the Horizons API of JPL by [`fetch.py`](fetch.py), with one request at a time and a pause of one second between requests:
 
@@ -30,8 +30,12 @@ The file is a TyCHO data container. For each body, it holds the float64 arrays `
 uv run python examples/solar-system/build.py
 ```
 
-With `--show jupiter`, the page is opened on the view of Jupiter, and likewise for each planet and Pluto. Only NumPy, pytycho, and the standard library are imported by `build.py`. Each moon is stored in a frame that follows its orbit plane and turns at its mean rate, and its position is interpolated linearly between samples in this frame. These positions were compared with Horizons at 240 steps per revolution, in windows at the start, the middle, and the end of the span. The largest error, as seen from the planet, is 0.17 degrees, for the Moon.
+With `--show jupiter`, the page is opened on the view of Jupiter, and likewise for each planet and Pluto. Only NumPy, pytycho, and the standard library are imported by `build.py`.
 
-The page is opened on the whole system, seen from the ecliptic of J2000. The row of round buttons labeled View holds one button for the Sun and one for each planet and Pluto. A press of the button of a planet shows the planet in a frame that is centered on it and that does not rotate, with its moons and the five libration points of each moon. In this view, the clock is slowed so that the innermost moon goes around once in four seconds or the planet turns once in a second, whichever is slower, at the speed 1×. Mercury and Venus have no moons, and their clock is slowed so that each planet turns once in about twelve seconds. The playback control plays, pauses, and moves the clock. The step control jumps to the launches of the five spacecraft, to their flybys, and to the two perihelia of Halley's comet.
+The page is opened on the whole system, seen from the ecliptic of J2000. The row of round buttons labeled View holds one button for the Sun and one for each planet and Pluto. A press of the button of a planet flies the camera in 2.5 seconds to the planet, in a frame that is centered on it and that does not rotate, with its moons and the five libration points of each moon. The camera of each planet view is placed so that, on 1972-01-01, the Sun is behind it and 35 degrees to one side, and the planet is seen on its day side. In this view, the clock is slowed so that the innermost moon goes around once in four seconds or the planet turns once in a second, whichever is slower, at the speed 1×. Mercury and Venus have no moons, and their clock is slowed so that each planet turns once in about twelve seconds.
+
+The spheres are lit by the Sun, and their night sides are dim. The date is shown in TDB, to the minute. The playback control plays, pauses, and moves the clock. The step control jumps to the launches of the five spacecraft, to their flybys, and to the two perihelia of Halley's comet.
+
+Each moon is stored with 3 to 16 samples per revolution in a frame that follows its orbit plane and turns at its mean rate, and its position is interpolated linearly between samples in this frame. These positions were compared with Horizons at 240 steps per revolution, in windows at the start, the middle, and the end of the span. The largest error, as seen from the planet, is 0.17 degrees, for the Moon.
 
 The poles and the prime meridians of the Sun, the planets, Pluto, and the moons are the constant terms of the rotation model of the IAU Working Group on Cartographic Coordinates and Rotational Elements, in its report of 2015 (Archinal et al., Celestial Mechanics and Dynamical Astronomy 130, 22, 2018). The periodic terms of the model are not used, except for Triton. The pole of Triton is held at its value with the periodic terms on 2017-01-01, the middle of the span, and its prime meridian turns at the rate that matches the periodic terms at the two ends of the span. This held pole is at most 9.3 degrees from the pole of the IAU model. The poles of the Moon and of Deimos have periodic terms of a few degrees with periods of 19 and 55 years, shorter than the span. Hence their constant terms are kept, which are at most 1.6 and 1.8 degrees from the poles of the IAU model.

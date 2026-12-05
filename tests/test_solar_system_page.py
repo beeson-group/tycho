@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
+import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -221,3 +224,75 @@ def test_the_steps_are_the_launches_the_flybys_and_the_perihelia_of_halley_in_or
     assert "Voyager 2 at Neptune, 1989-08-25" in labels
     assert "Halley at perihelion, 1986-02-09" in labels
     assert "Halley at perihelion, 2061-07-28" in labels
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("planet", [p.name for p in build.PLANETS])
+def test_the_camera_of_a_planet_view_has_the_sun_behind_it_at_the_phase_angle_on_the_first_date(solar, planet):
+    scene, tree, _ = solar
+    keyframe = scene.to_document()["panels"][planet]["camera"]["keyframes"][0]
+    camera = build.camera_direction(keyframe["azimuth"], keyframe["elevation"])
+    sun = _direction(tree, "ecliptic", f"{planet}-view", planet, build.START_DAY)
+    assert np.degrees(np.arccos(camera @ sun)) == pytest.approx(build.PHASE_ANGLE_DEG, abs=2.0)
+    assert abs(keyframe["elevation"]) == build.PLANET_VIEW_ELEVATION
+
+
+def _date(doc, value: float) -> str:
+    (readout,) = doc["readouts"]
+    (part,) = [p for p in readout["parts"] if isinstance(p, dict) and "date" in p]
+    epoch = datetime.fromisoformat(part["date"]["epoch"])
+    return (epoch + timedelta(days=value)).strftime("%Y-%m-%d %H:%M")
+
+
+@NEEDS_EPHEMERIS
+def test_the_sun_lights_the_scene_and_the_date_reads_1972_at_the_first_image_and_the_perihelion_of_halley_at_its_step(solar):
+    doc = solar[0].to_document()
+    assert doc["light"] == "sun"
+    assert doc["readouts"][0]["place"] == "panel"
+    clock = doc["clock"]
+    (start, stop), seconds = clock["range"], clock["seconds"]
+    assert _date(doc, start) == "1972-01-01 00:00"
+    (step,) = [s for s in doc["steps"] if s["id"] == "halley-1986"]
+    assert _date(doc, start + step["at"] / seconds * (stop - start)).startswith("1986-02-09")
+
+
+LABEL_VIEWS = ("earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto")
+PANEL_SIZES = ((1280, 720), (1440, 800), (390, 844))
+
+
+def _panel_labels(doc, panel: str) -> list[str]:
+    labels = []
+    for layer in doc["panels"][panel]["layers"]:
+        if layer["kind"] == "label":
+            labels.append(layer["text"])
+        elif layer["kind"] == "body" and doc["bodies"][layer["body"]].get("label"):
+            labels.append(doc["bodies"][layer["body"]]["label"])
+    return labels
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_every_label_of_a_planet_view_lies_in_its_panel_at_every_size_at_the_first_date_and_half_a_revolution_later(solar, tmp_path):
+    scene, _, source = solar
+    doc = scene.to_document()
+    (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
+    buttons = [v["panel"] for v in views["views"]]
+    (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
+    jobs = []
+    for planet in LABEL_VIEWS:
+        outermost = [m for m in build.MOONS if m.planet == planet][-1]
+        half = np.pi / abs(source.meta["bodies"][outermost.name]["mean_motion"])
+        jobs.append(
+            {"button": buttons.index(planet), "labels": _panel_labels(doc, planet), "seconds": [0.0, half / (stop - start) * seconds]}
+        )
+    scene.write_html(tmp_path / "page.html")
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"page": str(tmp_path / "page.html"), "sizes": PANEL_SIZES, "views": jobs}))
+    script = ROOT / "tests" / "fixtures" / "solar-system" / "labels-in-panel.ts"
+    run = subprocess.run(["node", str(script), str(job)], capture_output=True, text=True, timeout=600, check=False)
+    assert run.returncode == 0, run.stderr
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    if "skip" in result:
+        pytest.skip(result["skip"])
+    assert result["failures"] == []

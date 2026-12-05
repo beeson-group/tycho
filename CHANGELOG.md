@@ -26,6 +26,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A step is placed by a value of the clock channel with `value=` of `scene.step`, e.g. the day of a flyby, on an epoch clock with a range (#247).
 - With `light=` of `ty.Scene`, the spheres of a scene are lit under a 3d camera from the position of one of its bodies, e.g. the Sun, so that a planet has a day side and a night side, and a globe in a body-fixed frame turns under the light (#250). The night side is drawn at 15 percent of the full light, so that its map can still be read. The body of the light, the spheres under a 2d camera, and the spheres of a scene without a light are lit from the viewer as before. The feature is `bodies.light`.
 - A number part shows its value as a calendar date with `date=`, e.g. `ty.clock_value(date="2000-01-01T12:00")` for a clock in days from J2000, as `YYYY-MM-DD`, or as `YYYY-MM-DD HH:MM` with `"to": "minute"` (#251). The date is floored, so that a day or a minute is shown only once it has begun, and it keeps its width while the clock runs, in a readout, a label, and an overlay. The feature is `parts.date`.
+- The solar system example, in `examples/solar-system/`, shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft from 1972 to 2062 from the ephemerides of JPL, with a view of each planet and its moons lit by the Sun, and is shown in the gallery of the docs (#247).
 
 ### Fixed
 

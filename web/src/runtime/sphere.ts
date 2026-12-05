@@ -8,7 +8,14 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
+const NIGHT = '0.15';
+const RING_BACK_FACE = 0.4;
+
 const SPHERE_FRAGMENT = `uniform sampler2D map;
+uniform sampler2D ringsMap;
+uniform float ringsShadow;
+uniform float inner;
+uniform float outer;
 uniform float textured;
 uniform vec3 color;
 uniform vec3 eye;
@@ -20,7 +27,12 @@ varying vec2 vUv;
 void main() {
   vec3 c = mix(color, texture2D(map, vUv).rgb, textured);
   vec3 n = normalize(vLocal);
-  float light = lit > 0.5 ? 0.15 + 0.85 * max(dot(n, sun), 0.0) : 0.35 + 0.65 * max(dot(n, eye), 0.0);
+  float day = max(dot(n, sun), 0.0);
+  float t = -vLocal.z * sun.z / max(sun.z * sun.z, 1e-12);
+  float r = length(vLocal.xy + t * sun.xy);
+  float a = texture2D(ringsMap, vec2(clamp((r - inner) / (outer - inner), 0.0, 1.0), 0.5)).a;
+  day *= 1.0 - ringsShadow * step(0.0, t) * step(inner, r) * step(r, outer) * a;
+  float light = lit > 0.5 ? ${NIGHT} + (1.0 - ${NIGHT}) * day : 0.35 + 0.65 * max(dot(n, eye), 0.0);
   gl_FragColor = vec4(c * light, alpha);
 }`;
 
@@ -29,11 +41,18 @@ uniform float inner;
 uniform float outer;
 uniform float alpha;
 uniform float opaquePart;
+uniform vec3 sun;
+uniform float lit;
 varying vec3 vLocal;
 void main() {
   vec4 t = texture2D(map, vec2(clamp((length(vLocal.xy) - inner) / (outer - inner), 0.0, 1.0), 0.5));
   if (opaquePart > 0.5 ? t.a < 0.5 : t.a >= 0.5 || t.a < 0.004) discard;
-  gl_FragColor = vec4(t.rgb, t.a * alpha);
+  float axis = length(vLocal - dot(vLocal, sun) * sun);
+  float edge = max(0.5 * fwidth(axis), 1e-6);
+  float shadow = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, axis)) * step(dot(vLocal, sun), 0.0);
+  float face = (sun.z > 0.0) == gl_FrontFacing ? 1.0 : ${RING_BACK_FACE};
+  float light = lit > 0.5 ? mix(1.0, ${NIGHT}, shadow) * face : 1.0;
+  gl_FragColor = vec4(t.rgb * light, t.a * alpha);
 }`;
 
 const geometries = new Map<number, THREE.BufferGeometry>();
@@ -185,8 +204,11 @@ export interface RingsShape {
 export class BodySphere {
   readonly sphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
-  private readonly uniforms: Record<'map' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'alpha', THREE.IUniform>;
-  private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha', THREE.IUniform> | null;
+  private readonly uniforms: Record<
+    'map' | 'ringsMap' | 'ringsShadow' | 'inner' | 'outer' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'alpha',
+    THREE.IUniform
+  >;
+  private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha' | 'sun' | 'lit', THREE.IUniform> | null;
   private readonly matrix = new THREE.Matrix4();
   private readonly inverse = new THREE.Matrix3();
   private ringsMix = 1;
@@ -194,6 +216,10 @@ export class BodySphere {
   constructor(color: THREE.Color, rings: RingsShape | null) {
     this.uniforms = {
       map: { value: null },
+      ringsMap: { value: null },
+      ringsShadow: { value: 0 },
+      inner: { value: rings?.inner ?? 0 },
+      outer: { value: rings?.outer ?? 0 },
       textured: { value: 0 },
       color: { value: color },
       eye: { value: new THREE.Vector3(0, 0, 1) },
@@ -210,7 +236,14 @@ export class BodySphere {
     this.rings = [];
     this.ringUniforms = null;
     if (rings === null) return;
-    this.ringUniforms = { map: { value: null }, inner: { value: rings.inner }, outer: { value: rings.outer }, alpha: { value: 1 } };
+    this.ringUniforms = {
+      map: this.uniforms.ringsMap,
+      inner: this.uniforms.inner,
+      outer: this.uniforms.outer,
+      alpha: { value: 1 },
+      sun: this.uniforms.sun,
+      lit: this.uniforms.lit,
+    };
     const geometry = new THREE.RingGeometry(rings.inner, rings.outer, 128, 1);
     for (const opaquePart of [1, 0]) {
       const m = new THREE.ShaderMaterial({
@@ -281,6 +314,7 @@ export class BodySphere {
     if (this.ringUniforms === null) return;
     this.ringUniforms.alpha.value = alpha * this.ringsMix;
     const shown = this.ringUniforms.map.value !== null && this.ringsMix > 0;
+    this.uniforms.ringsShadow.value = shown && sun !== null ? this.ringsMix : 0;
     const [opaque, faint] = this.rings as [THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>];
     const ringsFading = fading || this.ringsMix < 1;
     opaque.material.transparent = ringsFading;

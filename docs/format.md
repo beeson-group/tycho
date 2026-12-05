@@ -175,6 +175,10 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   It does not depend on the rotation of the frame of the sphere, hence a globe that turns in a body-fixed frame turns under the light.
   A panel can be shown under a `3d` camera when its camera is `3d` or its `camera_switch` is not `false`.
   In such a panel, every channel and every attribute needed for the position of the light in the display frame is stored in the context of each lit sphere drawn at true size.
+  A point of the rings of a lit sphere is in the shadow of the sphere when it lies behind the center of the sphere as seen from the light, at a distance less than the radius from the line through the center along the direction of the light.
+  The rings are drawn in this shadow at the brightness of the night side of the sphere.
+  The rings are drawn dimmer when the viewer and the light are on opposite sides of their plane.
+  A point of the day side of a lit sphere is in the shadow of the rings when the ray from the point toward the light crosses the rings, and its light is then reduced by the opacity of the rings at the crossing.
   The sphere of the light itself, a sphere at the position of the light, a sphere under a `2d` camera, and every sphere of a scene without a `light` are lit from the viewer.
 
 ## Inputs and references

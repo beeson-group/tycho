@@ -39,6 +39,8 @@ HOME_AZIMUTH = -100.0
 VIEW_MARGIN = 1.2
 WIDEST_PANEL_ASPECT = 2.4
 MOONLESS_VIEW_RADII = 3.5
+MOON_VIEW_GLOBES = 3.0
+MOON_VIEW_ASPECT = 2.0
 SATURN_RING_OUTER_RADII = 136775.0 / 60268.0
 PLANET_VIEW_ELEVATION = 30.0
 PHASE_ANGLE_DEG = 35.0
@@ -512,7 +514,7 @@ def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, A
     return ty.trajectories("bodies", index, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
 
 
-def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float]) -> str:
+def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float]) -> tuple[str, list[str]]:
     span = STOP_DAY - START_DAY
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
@@ -606,17 +608,38 @@ def planet_panel(scene: ty.Scene, source: ty.Container, planet: Planet, periods:
     }
     reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
     speed = view_speed(planet, moons[0][1]["period"] if moons else None)
-    return scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
+    scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
+    return planet.name, [moon_panel(scene, source, moon, planet) for moon, _ in moons]
 
 
-def view_speed(planet: Planet, innermost_period: float | None) -> float:
+def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet) -> str:
+    normal = np.array(source.meta["bodies"][moon.name]["normal"])
+    azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0])
+    view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"{moon.label}, inertial")
+    layers = [
+        ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True),
+        ty.body("sun", size=SUN_SIZE, true_size=True),
+        ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
+    ]
+    width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT
+    camera = {
+        "kind": "3d",
+        "projection": "orthographic",
+        "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
+    }
+    reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
+    speed = view_speed(moon, None)
+    return scene.panel(moon.name, frame=view, label=moon.label, reference=reference, layers=layers, camera=camera, speed=speed)
+
+
+def view_speed(planet: Planet | Moon, innermost_period: float | None) -> float:
     days_per_second = DAYS_PER_YEAR / SECONDS_PER_YEAR
     if innermost_period is None:
         return planet_day(planet) / SECONDS_PER_TURN_WITHOUT_MOONS / days_per_second
     return min(innermost_period / SECONDS_PER_MOON_REVOLUTION, planet_day(planet) / SECONDS_PER_PLANET_TURN) / days_per_second
 
 
-def planet_day(planet: Planet) -> float:
+def planet_day(planet: Planet | Moon) -> float:
     return 360.0 / abs(planet.meridian_deg[1])
 
 
@@ -660,11 +683,16 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    panels = [full_panel(scene, periods, planet_orbits)] + [planet_panel(scene, source, planet, periods) for planet in PLANETS]
+    home = full_panel(scene, periods, planet_orbits)
+    views = [planet_panel(scene, source, planet, periods) for planet in PLANETS]
+    panels = [home] + [id for planet, moons in views for id in (planet, *moons)]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
-    scene.views_control([("full", "sun")] + [(planet.name, planet.name) for planet in PLANETS])
+    scene.views_control(
+        [(home, "sun")]
+        + [(planet, planet, [(moon, f"{moon}-globe") for moon in moons]) if moons else (planet, planet) for planet, moons in views]
+    )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)
@@ -684,7 +712,9 @@ def main(argv: list[str] | None = None) -> None:
         "--input", type=Path, default=HERE / "ephemeris.tyd", help="the ephemeris container from the GitHub Release or fetch.py"
     )
     parser.add_argument("--out", type=Path, default=HERE / "solar-system.html", help="the page to write")
-    parser.add_argument("--show", default="full", help="the panel that the page opens on: full or a planet, e.g. jupiter")
+    parser.add_argument(
+        "--show", default="full", help="the panel that the page opens on: full, a planet, or a moon, e.g. jupiter or europa"
+    )
     args = parser.parse_args(argv)
     build(args.input, args.out, args.show)
 

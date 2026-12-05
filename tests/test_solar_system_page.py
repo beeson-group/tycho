@@ -120,12 +120,12 @@ def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_an
 
 
 @NEEDS_EPHEMERIS
-def test_the_page_declares_the_full_view_and_one_view_per_planet_and_fits_in_its_budget(tmp_path):
+def test_the_page_declares_the_full_view_one_view_per_planet_and_one_per_moon_and_fits_in_its_budget(tmp_path):
     jsonschema = pytest.importorskip("jsonschema")
     scene = build.solar_system(build.read_input(EPHEMERIS), "jupiter")
     doc = scene.to_document()
     jsonschema.Draft202012Validator(SCHEMA).validate(doc)
-    assert list(doc["panels"]) == ["full"] + [p.name for p in build.PLANETS]
+    assert sorted(doc["panels"]) == sorted(["full"] + [p.name for p in build.PLANETS] + [m.name for m in build.MOONS])
     assert doc["initial"]["panels"]["view"]["panel"] == "jupiter"
     assert all(doc["bodies"][name]["before"] == "hidden" for name, _, _ in build.SPACECRAFT)
     assert {f"{m.name}-l{k}" for m in build.MOONS for k in range(1, 6)} <= set(doc["bodies"])
@@ -188,18 +188,48 @@ def test_each_moon_shows_its_prime_meridian_to_its_planet_and_pluto_shows_its_ow
 
 
 @NEEDS_EPHEMERIS
-def test_the_views_control_starts_at_the_sun_and_shows_the_planets_in_order(solar):
+def test_the_views_control_starts_at_the_sun_and_shows_the_planets_in_order_each_with_its_moons_as_inner_views(solar):
     doc = solar[0].to_document()
     (views,) = [c for c in doc["controls"] if c["kind"] == "views"]
     assert [(v["panel"], v["body"]) for v in views["views"]] == [("full", "sun")] + [(p.name, p.name) for p in build.PLANETS]
+    for view in views["views"]:
+        moons = [m.name for m in build.MOONS if m.planet == view["panel"]]
+        assert [(w["panel"], w["body"]) for w in view.get("views", [])] == [(m, f"{m}-globe") for m in moons]
     assert doc["initial"]["panels"]["view"]["panel"] == "full"
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_a_moon_view_is_centered_on_the_moon_and_draws_its_globe_its_planet_and_the_sun_at_true_size(solar, moon):
+    scene, tree, _ = solar
+    doc = scene.to_document()
+    panel = doc["panels"][moon.name]
+    assert panel["label"] == moon.label
+    assert doc["bodies"][f"{moon.name}-globe"]["label"] == moon.label
+    bodies = [layer["body"] for layer in panel["layers"] if layer["kind"] == "body"]
+    assert sorted(bodies) == sorted([f"{moon.name}-globe", f"{moon.planet}-globe", "sun"])
+    assert all(layer.get("true_size") for layer in panel["layers"] if layer["kind"] == "body")
+    day = 1000.0
+    _, ctx = tree.track_context(moon.planet, np.array([day]))
+    moon_at = tree.transform(np.zeros((1, 3)), f"{moon.name}-center", panel["frame"], ctx)[0]
+    planet_at = tree.transform(np.zeros((1, 3)), moon.planet, panel["frame"], ctx)[0]
+    assert np.linalg.norm(moon_at) < 1e-6 * np.linalg.norm(planet_at)
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_the_globe_of_a_moon_takes_a_third_of_the_height_of_a_panel_of_the_widest_aspect_and_turns_once_in_twelve_seconds(solar, moon):
+    panel = solar[0].to_document()["panels"][moon.name]
+    (keyframe,) = panel["camera"]["keyframes"]
+    assert 2 * moon.radius_km / (keyframe["width"] / build.MOON_VIEW_ASPECT) == pytest.approx(1 / 3)
+    assert _seconds(build.planet_day(moon), panel["speed"]) == pytest.approx(12.0)
 
 
 @NEEDS_EPHEMERIS
 def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar):
     doc = solar[0].to_document()
     suns = {pid: [layer for layer in p["layers"] if layer["kind"] == "body" and layer["body"] == "sun"] for pid, p in doc["panels"].items()}
-    assert set(suns) == {"full", *(p.name for p in build.PLANETS)}
+    assert set(suns) == {"full", *(p.name for p in build.PLANETS), *(m.name for m in build.MOONS)}
     assert all(layers == [{"kind": "body", "body": "sun", "size": build.SUN_SIZE, "true_size": True}] for layers in suns.values())
 
 
@@ -260,12 +290,14 @@ def test_each_spacecraft_is_shown_at_its_launch_step(solar, tmp_path):
 
 
 @NEEDS_EPHEMERIS
-@pytest.mark.parametrize("planet", [p.name for p in build.PLANETS])
+@pytest.mark.parametrize("planet", [p.name for p in build.PLANETS] + [m.name for m in build.MOONS])
 def test_the_camera_of_a_planet_view_has_the_sun_behind_it_at_the_phase_angle_on_the_first_date(solar, planet):
     scene, tree, _ = solar
     keyframe = scene.to_document()["panels"][planet]["camera"]["keyframes"][0]
     camera = build.camera_direction(keyframe["azimuth"], keyframe["elevation"])
-    sun = _direction(tree, "ecliptic", f"{planet}-view", planet, build.START_DAY)
+    view = next((m for m in build.MOONS if m.name == planet), None)
+    body = planet if view is None else view.planet
+    sun = _direction(tree, "ecliptic", f"{planet}-view", body, build.START_DAY)
     assert np.degrees(np.arccos(camera @ sun)) == pytest.approx(build.PHASE_ANGLE_DEG, abs=2.0)
     assert abs(keyframe["elevation"]) == build.PLANET_VIEW_ELEVATION
 

@@ -626,16 +626,20 @@ async function openFragment() {
 }
 
 async function openFile(file) {
+  const load = ++page.loads;
   say("");
   try {
     const objects = await tycho.read(file);
     const link = await tycho.encodeLink(objects);
+    if (load !== page.loads) return;
     history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
     await show(
       objects.map((object) => ({ object })),
       `the file ${file.name}`,
+      load,
     );
   } catch (error) {
+    if (load !== page.loads) return;
     page.loads++;
     clear();
     say(

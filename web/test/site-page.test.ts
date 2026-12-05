@@ -22,6 +22,11 @@ const SIZES = [
   { name: 'a tablet held sideways', width: 1280, height: 800, phone: true, scene: 'wide' },
 ];
 
+const pointer = (touch: boolean) => [
+  { name: 'hover', value: touch ? 'none' : 'hover' },
+  { name: 'pointer', value: touch ? 'coarse' : 'fine' },
+];
+
 const DRAWN = `(async () => {
   const t0 = Date.now();
   while (window.__drawn === 0) {
@@ -49,6 +54,12 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
   let chrome: Chrome;
   let server: Server;
   let origin: string;
+
+  const emulate = async (width: number, height: number, touch: boolean) => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
+    await chrome.send('Emulation.setEmulatedMedia', { features: pointer(touch) });
+  };
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -82,8 +93,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
 
   for (const { name, width, height, phone, scene } of SIZES) {
     it(`draws the viewer on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
-      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await emulate(width, height, phone);
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
       const at = await chrome.evaluate<{
         scenes: string[];
@@ -111,11 +121,10 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
 
   it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
     const [desktop, phone] = SIZES;
-    await chrome.send('Emulation.setDeviceMetricsOverride', { width: desktop!.width, height: desktop!.height, deviceScaleFactor: 1, mobile: false });
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await emulate(desktop!.width, desktop!.height, false);
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
     await chrome.evaluate(DRAWN);
-    await chrome.send('Emulation.setDeviceMetricsOverride', { width: phone!.width, height: phone!.height, deviceScaleFactor: 1, mobile: false });
+    await emulate(phone!.width, phone!.height, false);
     const after = await chrome.evaluate<{ viewers: number; drawn: string[]; errors: string[] }>(`(async () => {
       const t0 = Date.now();
       while (!window.__drawnScenes.includes('hero/${phone!.scene}.tys')) {
@@ -131,17 +140,11 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
 
   it('shows the scene of a touch screen after a touch screen takes the place of the mouse, without a resize', async () => {
     const [desktop] = SIZES;
-    await chrome.send('Emulation.setDeviceMetricsOverride', { width: desktop!.width, height: desktop!.height, deviceScaleFactor: 1, mobile: false });
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await emulate(desktop!.width, desktop!.height, false);
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
     await chrome.evaluate(DRAWN);
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await chrome.send('Emulation.setEmulatedMedia', {
-      features: [
-        { name: 'hover', value: 'none' },
-        { name: 'pointer', value: 'coarse' },
-      ],
-    });
+    await chrome.send('Emulation.setEmulatedMedia', { features: pointer(true) });
     const scenes = await chrome.evaluate<string[]>(`(async () => {
       const t0 = Date.now();
       while (!window.__drawnScenes.includes('hero/wide.tys')) {
@@ -150,8 +153,6 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
       }
       return window.__drawnScenes;
     })()`);
-    await chrome.send('Emulation.setEmulatedMedia', { features: [] });
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     expect(scenes).toEqual(['hero/tall.tys', 'hero/wide.tys']);
   }, 60_000);
 });

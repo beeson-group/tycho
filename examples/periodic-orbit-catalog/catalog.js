@@ -1,175 +1,9 @@
 
-export const TOLERANCE = 1e-12;
-
 export const PARAMETERS = ['jacobi', 'period', 'stability'];
 
 export const STATE = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
 
 export const FLIPPED = { z: ['z', 'vz'], y: ['y', 'vx', 'vz'] };
-
-export function derivative(y, mu, out, at = 0) {
-  const x = y[at];
-  const py = y[at + 1];
-  const z = y[at + 2];
-  const vx = y[at + 3];
-  const vy = y[at + 4];
-  const x1 = x + mu;
-  const x2 = x - 1 + mu;
-  const s = py * py + z * z;
-  const rho1 = Math.sqrt(x1 * x1 + s);
-  const rho2 = Math.sqrt(x2 * x2 + s);
-  const g1 = (1 - mu) / (rho1 * rho1 * rho1);
-  const g2 = mu / (rho2 * rho2 * rho2);
-  out[0] = vx;
-  out[1] = vy;
-  out[2] = y[at + 5];
-  out[3] = 2 * vy + x - g1 * x1 - g2 * x2;
-  out[4] = -2 * vx + py - (g1 + g2) * py;
-  out[5] = -(g1 + g2) * z;
-}
-
-export function jacobi(y, mu, at = 0) {
-  const x = y[at];
-  const py = y[at + 1];
-  const z = y[at + 2];
-  const s = py * py + z * z;
-  const rho1 = Math.sqrt((x + mu) * (x + mu) + s);
-  const rho2 = Math.sqrt((x - 1 + mu) * (x - 1 + mu) + s);
-  const v2 = y[at + 3] * y[at + 3] + y[at + 4] * y[at + 4] + y[at + 5] * y[at + 5];
-  return x * x + py * py + (2 * (1 - mu)) / rho1 + (2 * mu) / rho2 - v2;
-}
-
-const A = [
-  [1 / 5],
-  [3 / 40, 9 / 40],
-  [44 / 45, -56 / 15, 32 / 9],
-  [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729],
-  [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656],
-  [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84],
-];
-const E = [71 / 57600, 0, -71 / 16695, 71 / 1920, -17253 / 339200, 22 / 525, -1 / 40];
-const D = [
-  -12715105075 / 11282082432,
-  0,
-  87487479700 / 32700410799,
-  -10690763975 / 1880347072,
-  701980252875 / 199316789632,
-  -1453857185 / 822651844,
-  69997945 / 29380423,
-];
-
-export function propagate(state, mu, duration, options = {}) {
-  const rtol = options.rtol ?? TOLERANCE;
-  const atol = options.atol ?? TOLERANCE;
-  const y = Float64Array.from({ length: 6 }, (_, i) => state[i]);
-  const k = Array.from({ length: 7 }, () => new Float64Array(6));
-  const stage = new Float64Array(6);
-  const next = new Float64Array(6);
-  let dense = new Float64Array(32 * 256);
-  let steps = 0;
-  let rejected = 0;
-
-  derivative(y, mu, k[0]);
-  let h = firstStep(y, k[0], mu, duration, rtol, atol, stage, k[1]);
-  let t = 0;
-  let previousError = 1e-4;
-  let afterReject = false;
-  while (t < duration) {
-    const last = t + 1.01 * h >= duration;
-    if (last) h = duration - t;
-    for (let s = 1; s < 7; s++) {
-      const a = A[s - 1];
-      for (let i = 0; i < 6; i++) {
-        let sum = 0;
-        for (let j = 0; j < s; j++) sum += a[j] * k[j][i];
-        stage[i] = y[i] + h * sum;
-      }
-      if (s === 6) next.set(stage);
-      derivative(stage, mu, k[s]);
-    }
-    let sum = 0;
-    for (let i = 0; i < 6; i++) {
-      let e = 0;
-      for (let j = 0; j < 7; j++) e += E[j] * k[j][i];
-      const scale = atol + rtol * Math.max(Math.abs(y[i]), Math.abs(next[i]));
-      sum += ((h * e) / scale) ** 2;
-    }
-    const error = Math.sqrt(sum / 6);
-    if (!(error <= 1)) {
-      h /= Number.isFinite(error) ? Math.min(5, error ** 0.17 / 0.9) : 5;
-      rejected++;
-      afterReject = true;
-      if (!(h > 1e-14 * Math.max(1, t))) throw new Error(`the step of the integrator fell to ${h} at time ${t}`);
-      continue;
-    }
-    if (32 * (steps + 1) > dense.length) {
-      const grown = new Float64Array(2 * dense.length);
-      grown.set(dense);
-      dense = grown;
-    }
-    const at = 32 * steps;
-    dense[at] = t;
-    dense[at + 1] = h;
-    for (let i = 0; i < 6; i++) {
-      const difference = next[i] - y[i];
-      const bspl = h * k[0][i] - difference;
-      let d = 0;
-      for (let j = 0; j < 7; j++) d += D[j] * k[j][i];
-      dense[at + 2 + i] = y[i];
-      dense[at + 8 + i] = difference;
-      dense[at + 14 + i] = bspl;
-      dense[at + 20 + i] = difference - h * k[6][i] - bspl;
-      dense[at + 26 + i] = h * d;
-    }
-    steps++;
-    t = last ? duration : t + h;
-    y.set(next);
-    k[0].set(k[6]);
-    const grow = 1 / Math.max(0.1, Math.min(5, error ** 0.17 / previousError ** 0.04 / 0.9));
-    h *= afterReject ? Math.min(1, grow) : grow;
-    previousError = Math.max(error, 1e-4);
-    afterReject = false;
-  }
-
-  const { maxSamples = Infinity, minSamples = 0 } = options;
-  const n = Math.max(2, Math.min(Math.max(steps + 1, Math.floor(minSamples)), Math.floor(maxSamples)));
-  const time = new Float64Array(n);
-  const states = new Float64Array(6 * n);
-  for (let j = 0; j < n - 1; j++) {
-    const position = (j * steps) / (n - 1);
-    const at = 32 * Math.floor(position);
-    const theta = position - Math.floor(position);
-    const theta1 = 1 - theta;
-    time[j] = dense[at] + theta * dense[at + 1];
-    for (let i = 0; i < 6; i++) {
-      const c = at + 2 + i;
-      states[6 * j + i] = dense[c] + theta * (dense[c + 6] + theta1 * (dense[c + 12] + theta * (dense[c + 18] + theta1 * dense[c + 24])));
-    }
-  }
-  time[n - 1] = duration;
-  states.set(y, 6 * (n - 1));
-  return { time, states, steps, rejected };
-}
-
-function firstStep(y, f0, mu, duration, rtol, atol, y1, f1) {
-  let d0 = 0;
-  let d1 = 0;
-  for (let i = 0; i < 6; i++) {
-    const scale = atol + rtol * Math.abs(y[i]);
-    d0 += (y[i] / scale) ** 2;
-    d1 += (f0[i] / scale) ** 2;
-  }
-  let h = d0 < 1e-10 || d1 < 1e-10 ? 1e-6 : 0.01 * Math.sqrt(d0 / d1);
-  h = Math.min(h, duration);
-  for (let i = 0; i < 6; i++) y1[i] = y[i] + h * f0[i];
-  derivative(y1, mu, f1);
-  let d2 = 0;
-  for (let i = 0; i < 6; i++) d2 += ((f1[i] - f0[i]) / (atol + rtol * Math.abs(y[i]))) ** 2;
-  d2 = Math.sqrt(d2) / h;
-  const largest = Math.max(Math.sqrt(d1), d2);
-  const h1 = largest <= 1e-15 ? Math.max(1e-6, h * 1e-3) : (0.01 / largest) ** 0.2;
-  return Math.min(100 * h, h1, duration);
-}
 
 export function spread(n, count) {
   if (n <= 0 || count <= 0) return new Int32Array(0);
@@ -248,13 +82,10 @@ export function tile(orbit, span, most = 8192) {
   return { time, states, revolutions, rests };
 }
 
-export function orbitCurve(orbit) {
+export function orbitCurve(orbit, dimension = 2) {
   const n = orbit.time.length - 1;
-  const curve = new Float64Array(2 * n);
-  for (let r = 0; r < n; r++) {
-    curve[2 * r] = orbit.states[6 * r];
-    curve[2 * r + 1] = orbit.states[6 * r + 1];
-  }
+  const curve = new Float64Array(dimension * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < dimension; c++) curve[dimension * r + c] = orbit.states[6 * r + c];
   return curve;
 }
 
@@ -302,10 +133,80 @@ function fromPoints(a, b) {
   return [sum / (a.length >> 1), largest];
 }
 
-export function curveDistance(a, b) {
-  const [meanA, largestA] = fromPoints(a, b);
-  const [meanB, largestB] = fromPoints(b, a);
+function fromPoints3(a, b) {
+  let sum = 0;
+  let largest = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    let nearest = Infinity;
+    let x0 = b[b.length - 3];
+    let y0 = b[b.length - 2];
+    let z0 = b[b.length - 1];
+    for (let j = 0; j < b.length; j += 3) {
+      const dx = b[j] - x0;
+      const dy = b[j + 1] - y0;
+      const dz = b[j + 2] - z0;
+      const length2 = dx * dx + dy * dy + dz * dz;
+      const t = length2 > 0 ? Math.min(Math.max(((a[i] - x0) * dx + (a[i + 1] - y0) * dy + (a[i + 2] - z0) * dz) / length2, 0), 1) : 0;
+      const ex = a[i] - x0 - t * dx;
+      const ey = a[i + 1] - y0 - t * dy;
+      const ez = a[i + 2] - z0 - t * dz;
+      nearest = Math.min(nearest, ex * ex + ey * ey + ez * ez);
+      x0 = b[j];
+      y0 = b[j + 1];
+      z0 = b[j + 2];
+    }
+    sum += Math.sqrt(nearest);
+    largest = Math.max(largest, Math.sqrt(nearest));
+  }
+  return [sum / (a.length / 3), largest];
+}
+
+export function curveDistance(a, b, dimension = 2) {
+  const from = dimension === 3 ? fromPoints3 : fromPoints;
+  const [meanA, largestA] = from(a, b);
+  const [meanB, largestB] = from(b, a);
   return { mean: (meanA + meanB) / 2, largest: Math.max(largestA, largestB) };
+}
+
+export const FAMILIES = [
+  ['lyapunov', 'Lyapunov', true],
+  ['halo', 'Halo', false],
+  ['vertical', 'Vertical', false],
+  ['axial', 'Axial', false],
+  ['longp', 'Long period', true],
+  ['short', 'Short period', true],
+  ['butterfly', 'Butterfly', false],
+  ['dragonfly', 'Dragonfly', false],
+  ['dro', 'Distant retrograde', true],
+  ['dpo', 'Distant prograde', true],
+  ['lpo', 'Low prograde', true],
+  ['resonant', 'Resonant', true],
+].map(([id, name, planar]) => ({ id, name, planar }));
+
+const RADII = {
+  'sun-earth': [695700, 6378],
+  'sun-mars': [695700, 3389.5],
+  'earth-moon': [6378.1366, 1737.1],
+  'mars-phobos': [3396.19, 11.267],
+  'jupiter-europa': [71492, 1560.8],
+  'saturn-enceladus': [60268, 252.1],
+  'saturn-titan': [60268, 2574.7],
+};
+
+export function librationPoints(mu) {
+  const collinear = (x) => {
+    for (let k = 0; k < 50; k++) {
+      const r1 = Math.abs(x + mu);
+      const r2 = Math.abs(x - 1 + mu);
+      const f = x - ((1 - mu) * (x + mu)) / r1 ** 3 - (mu * (x - 1 + mu)) / r2 ** 3;
+      const step = f / (1 + (2 * (1 - mu)) / r1 ** 3 + (2 * mu) / r2 ** 3);
+      x -= step;
+      if (Math.abs(step) < 1e-15) break;
+    }
+    return [x, 0, 0];
+  };
+  const hill = Math.cbrt(mu / 3);
+  return [collinear(1 - mu - hill), collinear(1 - mu + hill), collinear(-1 - (5 * mu) / 12), [0.5 - mu, Math.sqrt(3) / 2, 0], [0.5 - mu, -Math.sqrt(3) / 2, 0]];
 }
 
 const BRANCH_NAMES = { N: 'Northern', S: 'Southern', E: 'Eastern', W: 'Western' };
@@ -316,7 +217,7 @@ export function branchName(id) {
 }
 
 export class Branch {
-  constructor(record, system, state, period, stability, source) {
+  constructor(record, system, state, period, stability, source, jacobi) {
     this.record = record;
     this.key = record.key;
     this.system = system;
@@ -326,7 +227,7 @@ export class Branch {
     this.period = period;
     this.stability = stability;
     this.source = source;
-    this.jacobi = Float64Array.from({ length: this.count }, (_, i) => jacobi(state, this.mu, 6 * i));
+    this.jacobi = jacobi ?? Float64Array.from({ length: this.count }, (_, i) => tycho.jacobi(state, this.mu, 6 * i));
   }
 
   member(i) {
@@ -374,7 +275,7 @@ export class Branch {
   }
 
   orbit(i, options) {
-    return propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
+    return tycho.propagate(this.state.subarray(6 * i, 6 * i + 6), this.mu, this.period[i], options);
   }
 
   distance(i, curve, options = FINE) {
@@ -452,9 +353,10 @@ export function statesCsv(orbit, unit) {
 }
 
 export class Catalog {
-  constructor(container) {
+  constructor(container, release) {
     const meta = container.header.meta.catalog;
     this.container = container;
+    this.release = release;
     this.meta = meta;
     this.systems = meta.systems;
     this.families = meta.families;
@@ -476,6 +378,81 @@ export class Catalog {
     this.loaded = new Map();
   }
 
+  static async open(catalog, release) {
+    const manifest = await tycho.manifest({ catalog, release });
+    const systems = manifest.systems.map(({ name, identifier, mass_ratio, system }) => {
+      const [radius_primary, radius_secondary] = RADII[name] ?? [0, 0];
+      const { primary, secondary, length_km: lunit, time_s: tunit } = system;
+      const L = librationPoints(mass_ratio);
+      return {
+        id: name,
+        name: `${primary}-${secondary}`,
+        primary,
+        secondary,
+        mass_ratio,
+        lunit,
+        tunit,
+        radius_primary,
+        radius_secondary,
+        L,
+        identifier,
+        system,
+      };
+    });
+    const present = new Set(manifest.branches.map((b) => b.path.split('/')[1]));
+    const known = new Set(FAMILIES.map((f) => f.id));
+    const families = [
+      ...FAMILIES.filter((f) => present.has(f.id)),
+      ...[...present].filter((id) => !known.has(id)).map((id) => ({ id, name: id, planar: false })),
+    ];
+    const branches = manifest.branches.map((b) => ({
+      key: b.path,
+      identifier: b.identifier,
+      count: b.count,
+      limits: { period: b.period, jacobi: b.jacobi, stability: b.stability },
+      mirror_of: b.mirror?.of ?? null,
+    }));
+    const { title, address, retrieved, credit } = manifest.source;
+    const meta = { title, address, retrieved, credit, systems, families, branches };
+    return new Catalog({ header: { meta: { catalog: meta } } }, { name: manifest.release, catalog, sources: manifest.sources });
+  }
+
+  async load(key) {
+    if (this.release === undefined || this.loaded.has(key)) return;
+    const record = this.records.get(key);
+    if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
+    const m = await tycho.members(key, { catalog: this.release.catalog, release: this.release.name });
+    let added = 0;
+    for (const code of m.source) if (m.sources[code] !== 'JPL') added++;
+    record.jpl = m.count - added;
+    record.added = added;
+    this.loaded.set(key, new Branch(record, this.system(record.system), m.state, m.period, m.stability, m.source, m.jacobi));
+  }
+
+  find(want) {
+    let candidates = [...this.records.values()];
+    for (const key of ['system', 'family', 'libr', 'branch']) {
+      const matching = candidates.filter((r) => r[key] === want[key]);
+      if (matching.length > 0) candidates = matching;
+      else if (key === 'system') throw new Error(`the catalog does not have a system ${want.system}`);
+    }
+    return candidates[0];
+  }
+
+  address(key, i) {
+    if (this.release === undefined) return null;
+    const branch = this.branch(key);
+    const system = this.system(branch.record.system);
+    const object = {
+      kind: 'periodic-orbit',
+      recipe: { model: 'cr3bp/1', mass_ratio: system.mass_ratio, state: Array.from(branch.state.subarray(6 * i, 6 * i + 6)), period: branch.period[i] },
+      parameters: { jacobi: branch.jacobi[i], stability: branch.stability[i] },
+      source: { name: this.release.sources[branch.source[i]] },
+      system: { ...system.system },
+    };
+    return `${tycho.identifier(object)}@${this.release.name}/${key}`;
+  }
+
   system(id) {
     const system = this.systems.find((s) => s.id === id);
     if (system === undefined) throw new Error(`the catalog does not have a system ${id}`);
@@ -491,6 +468,7 @@ export class Catalog {
     if (branch !== undefined) return branch;
     const record = this.records.get(key);
     if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
+    if (this.release !== undefined) throw new Error(`the branch ${key} is not loaded yet`);
     const system = this.system(record.system);
     if (record.mirror_of === null) {
       const get = (name) => this.container.array(`${key}/${name}`).data;
@@ -534,14 +512,7 @@ export class Slot {
   }
 
   choose(wish) {
-    const want = { ...(this.record ?? {}), ...wish };
-    let candidates = [...this.catalog.records.values()];
-    for (const key of ['system', 'family', 'libr', 'branch']) {
-      const matching = candidates.filter((r) => r[key] === want[key]);
-      if (matching.length > 0) candidates = matching;
-      else if (key === 'system') throw new Error(`the catalog does not have a system ${want.system}`);
-    }
-    const record = candidates[0];
+    const record = this.catalog.find({ ...(this.record ?? {}), ...wish });
     if (record === this.record) return;
     this.record = record;
     this.ranges = {};

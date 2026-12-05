@@ -238,21 +238,17 @@ def literal(name: str, file: str = "page.js"):
 
 
 def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple[np.ndarray, np.ndarray]:
-    if options.get("atol", options["rtol"]) != options["rtol"]:
-        raise SystemExit(f"the integrator of bifurcations.py takes one tolerance, but rtol is {options['rtol']} and atol {options['atol']}")
-    steps = load("bifurcations").integrate(state[None], np.array([period]), mu, options["rtol"], record=True)[1]
-    n = max(2, min(max(len(steps), options["minSamples"]), options["maxSamples"]))
-    at = np.linspace(0, len(steps) - 1, n)
-    k = np.minimum(at.astype(int), len(steps) - 2)
-    f = (at - k)[:, None]
-    h = (steps[k + 1, 0] - steps[k, 0])[:, None] * period
-    positions = (
-        (2 * f**3 - 3 * f**2 + 1) * steps[k, 1:4]
-        + (f**3 - 2 * f**2 + f) * h * steps[k, 4:7]
-        + (3 * f**2 - 2 * f**3) * steps[k + 1, 1:4]
-        + (f**3 - f**2) * h * steps[k + 1, 4:7]
+    tolerance = options.get("rtol", ty.INTEGRATOR_TOLERANCE)
+    run = ty.propagate(
+        state,
+        mu,
+        period,
+        rtol=tolerance,
+        atol=options.get("atol", tolerance),
+        min_samples=options["minSamples"],
+        max_samples=options["maxSamples"],
     )
-    return positions, (steps[k, 0] + f[:, 0] * (steps[k + 1, 0] - steps[k, 0])) * period
+    return run.states[:, :3], run.time
 
 
 def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float) -> dict:
@@ -284,7 +280,7 @@ def slide_scene(source: ty.Container, members: int = MEMBERS, rule: str = "arc")
     current = keep[len(keep) >> 1]
 
     colormap, body_color, palette = literal("COLORMAP"), literal("BODY_COLOR"), literal("PALETTE")["dark"]
-    faint, bold = literal("FAINT"), {"rtol": literal("TOLERANCE", "catalog.js"), **literal("BOLD")}
+    faint, bold = literal("FAINT"), literal("BOLD")
     scene = ty.Scene(theme={"background": "#050505", "foreground": palette["ink"], "grid": "#232320"})
     rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
     turned = ty.rotation("z", np.pi)

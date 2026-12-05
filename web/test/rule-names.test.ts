@@ -37,14 +37,14 @@ function corpusRules(): Map<string, string> {
   return found;
 }
 
-function formatRules(): Set<string> {
-  const text = readFileSync(join(root, 'docs/format.md'), 'utf8');
+function definedRules(): Set<string> {
+  const text = ['docs/format.md', 'docs/objects.md', 'docs/catalog.md'].map((page) => readFileSync(join(root, page), 'utf8')).join('\n');
   return new Set([...text.matchAll(/^- `([^`]+)`\./gm)].map((m) => m[1]!));
 }
 
 describe('rule names', () => {
-  const defined = formatRules();
-  it('defines in docs/format.md every rule that the runtime raises', () => {
+  const defined = definedRules();
+  it('defines in docs/format.md, docs/objects.md, or docs/catalog.md every rule that the runtime raises', () => {
     expect(runtimeRules().size).toBeGreaterThan(30);
     expect([...runtimeRules()].filter(([name]) => !defined.has(name)).map(([name, file]) => `${name} (${file})`)).toEqual([]);
   });

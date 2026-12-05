@@ -35,6 +35,10 @@ const TIP = {
   kept: 'The members of the branch in this page, after the thinning.',
   jpl: "The members of the branch in JPL's catalog, before the thinning.",
   added: "The members computed with pydylan past the ends of JPL's family, before the thinning.",
+  released: 'The members of the branch in this release of the catalog.',
+  releasedJpl: "The members of the branch from JPL's catalog.",
+  releasedAdded: "The members computed with pydylan past the ends of JPL's family.",
+  object: 'The page of the orbit, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
 };
 const CHART =
@@ -140,12 +144,17 @@ function bifurcationTip(bifurcation) {
   return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
-const container = await tycho.Container.parse(tycho.decodeEmbedded(document.getElementById('catalog-data').textContent));
-const catalog = new Catalog(container);
+const embedded = document.getElementById('catalog-data');
+const catalog = embedded
+  ? new Catalog(await tycho.Container.parse(tycho.decodeEmbedded(embedded.textContent)))
+  : await Catalog.open(new URL(document.documentElement.dataset.catalog, location.href).href);
+const container = catalog.container;
+const released = catalog.release !== undefined;
 const phone = matchMedia(PHONE);
 const preview = document.documentElement.hasAttribute('data-preview');
+const pinnedTheme = document.documentElement.dataset.theme;
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
-const themeNow = () => (preview || darkScheme.matches ? 'dark' : 'light');
+const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 'light');
 
 const view = {
   dimensional: false,
@@ -159,12 +168,14 @@ const view = {
   theme: themeNow(),
 };
 
-const slot = new Slot(catalog, {
+const first = {
   system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
   family: 'halo',
   libr: 1,
   branch: 'N',
-});
+};
+await catalog.load(catalog.find(first).key);
+const slot = new Slot(catalog, first);
 
 const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
 
@@ -257,13 +268,13 @@ function orbitArrays(length) {
 }
 
 function sphere(name, radius) {
-  const { rings, ...rest } = catalog.meta.bodies[name];
+  const { rings, ...rest } = catalog.meta.bodies?.[name] ?? {};
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
 }
 
 function mapArrays() {
   const { primary, secondary } = system();
-  const names = [primary, secondary].flatMap((name) => [catalog.meta.bodies[name].texture, catalog.meta.bodies[name].rings?.texture]);
+  const names = [primary, secondary].flatMap((name) => [catalog.meta.bodies?.[name].texture, catalog.meta.bodies?.[name].rings?.texture]);
   return Object.fromEntries(names.filter(Boolean).map((name) => [name, container.array(name).data]));
 }
 
@@ -446,7 +457,8 @@ function rest() {
   for (const done of stale.waiting.splice(0)) done();
 }
 
-function idle() {
+async function idle() {
+  await loading;
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();
@@ -603,6 +615,7 @@ function buildSettings() {
     type: 'checkbox',
     name: 'tripling',
     checked: view.tripling,
+    disabled: ![...catalog.records.values()].some((r) => r.bifurcations?.length > 0),
     onchange: () => {
       view.tripling = tripling.checked;
       drawChart();
@@ -826,8 +839,10 @@ function buildMember() {
   const pairs = [
     ['jacobi', PARAMETER.jacobi.name, TIP.jacobi],
     ['period', PARAMETER.period.name],
+    ['stability', PARAMETER.stability.long],
     ['source', 'source', TIP.source],
     ['mu', 'μ'],
+    ...(released ? [['object', 'object', TIP.object]] : []),
   ].map(([id, term, tip]) => {
     const made = pair(term, tip);
     made.node.dataset.value = id;
@@ -848,7 +863,25 @@ function buildMember() {
   );
 }
 
-function moved(wish) {
+let moving = 0;
+let loading = Promise.resolve();
+
+async function moved(wish) {
+  const ticket = ++moving;
+  const key = catalog.find({ ...slot.record, ...wish }).key;
+  if (released && !catalog.loaded.has(key)) {
+    say('Loading the branch…');
+    const load = catalog.load(key);
+    loading = load.catch(() => {});
+    try {
+      await load;
+    } catch (error) {
+      if (ticket === moving) say(error.message);
+      return syncChoice();
+    }
+    if (ticket !== moving) return;
+    say('');
+  }
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
@@ -993,7 +1026,12 @@ function syncMember() {
   ui.values.source.textContent = m.source;
   ui.values.jacobi.textContent = fixed(m.jacobi, 8);
   ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
+  ui.values.stability.textContent = fixed(m.stability, 6);
   ui.values.mu.textContent = fixed(system().mass_ratio, 8);
+  if (released) {
+    const address = catalog.address(slot.record.key, slot.member);
+    ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
+  }
 }
 
 function buildChart() {
@@ -1550,14 +1588,18 @@ function readouts(rows) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
-  const thinning = meta.thinning ? `Each branch of a family is thinned to at most ${meta.thinning.members} members.` : 'The families are thinned.';
+  const thinning = released
+    ? `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.`
+    : meta.thinning
+      ? `Each branch of a family is thinned to at most ${meta.thinning.members} members.`
+      : 'The families are thinned.';
   ui.systemName = el('h2');
   ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
   ui.familyName = el('h2');
   ui.aboutFamily = readouts([
-    ['members', TIP.kept],
-    ['JPL', TIP.jpl],
-    ['DyLAN', TIP.added],
+    ['members', released ? TIP.released : TIP.kept],
+    ['JPL', released ? TIP.releasedJpl : TIP.jpl],
+    ['DyLAN', released ? TIP.releasedAdded : TIP.added],
     ['mirror of'],
     ['pieces', TIP.pieces],
     ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].long]),
@@ -1582,13 +1624,15 @@ function buildAbout() {
           ? [' Some families were continued beyond the limits of the JPL database using ', el('a', { href: PYDYLAN, rel: 'noopener', text: 'pydylan' }), '.']
           : [],
       ),
-      el(
-        'p',
-        {},
-        'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
-        el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
-        '.',
-      ),
+      meta.bodies
+        ? el(
+            'p',
+            {},
+            'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
+            el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
+            '.',
+          )
+        : null,
       el('p', { text: 'NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
@@ -1629,7 +1673,7 @@ function syncAbout() {
     r.jpl === undefined ? '–' : String(r.jpl),
     String(r.added ?? 0),
     mirrored ? nameOf(mirrored) : '–',
-    String((r.pieces?.length ?? 0) + 1),
+    r.pieces === undefined ? '–' : String(r.pieces.length + 1),
     range('period'),
     range('jacobi'),
     range('stability'),

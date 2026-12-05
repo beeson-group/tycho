@@ -1847,7 +1847,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ]);
       });
 
-      it('writes C, T, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
+      it('writes C, T, the stability index, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
         const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
           const { slot } = catalogPage;
           await set(control('family'), 'halo');
@@ -1862,7 +1862,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: document.querySelector('#table thead').textContent,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms).toEqual(['C', 'T', 'source', 'μ']);
+        expect(seen.terms).toEqual(['C', 'T', 'Stability index', 'source', 'μ']);
         expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
         expect(seen.about).not.toContain('mass ratio');
         expect(seen.about).toContain('L1 (x, y)');

@@ -1,0 +1,28 @@
+name: Contribution
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  contribute:
+    name: Open a pull request from a contributed object
+    if: ${{ github.repository == 'beeson-group/tycho' && startsWith(github.event.issue.title, 'Object ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+      - run: uv run --no-dev python .github/contribute.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

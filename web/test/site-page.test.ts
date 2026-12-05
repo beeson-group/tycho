@@ -22,11 +22,6 @@ const SIZES = [
   { name: 'a tablet held sideways', width: 1280, height: 800, phone: true, scene: 'wide' },
 ];
 
-const pointer = (touch: boolean) => [
-  { name: 'hover', value: touch ? 'none' : 'hover' },
-  { name: 'pointer', value: touch ? 'coarse' : 'fine' },
-];
-
 const DRAWN = `(async () => {
   const t0 = Date.now();
   while (window.__drawn === 0) {
@@ -58,7 +53,6 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
   const emulate = async (width: number, height: number, touch: boolean) => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
-    await chrome.send('Emulation.setEmulatedMedia', { features: pointer(touch) });
   };
 
   beforeAll(async () => {
@@ -144,7 +138,6 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
     await chrome.evaluate(DRAWN);
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await chrome.send('Emulation.setEmulatedMedia', { features: pointer(true) });
     const scenes = await chrome.evaluate<string[]>(`(async () => {
       const t0 = Date.now();
       while (!window.__drawnScenes.includes('hero/wide.tys')) {

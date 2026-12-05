@@ -266,7 +266,7 @@ pre.shell code::before {
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (min-aspect-ratio: 7/5) and (min-width: 1280px) and (min-height: 720px) {
+@media (not (pointer: coarse)) and (min-aspect-ratio: 7/5) and (min-width: 1280px) and (min-height: 720px) {
   :root {
     --hero-aspect: var(--hero-aspect-tall);
     --hero-scene: tall;

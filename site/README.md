@@ -70,7 +70,7 @@ The step `hero` writes one scene for each shape of window.
 
 | Scene | Window | Panels |
 |---|---|---|
-| `tall` | With a mouse or a trackpad, and at least 1280 px wide, 720 px high, and 1.4 times as wide as high | Side by side, with the inertial frame on the left and the text of the page in front of its lower part |
+| `tall` | Unless the main pointer is a touch screen, at least 1280 px wide, 720 px high, and 1.4 times as wide as high | Side by side, with the inertial frame on the left and the text of the page in front of its lower part |
 | `narrow` | At most 760 px wide | Stacked, with the rotating frame on top |
 | `wide` | Every other window | Side by side, with the rotating frame on the left and the text below the box |
 

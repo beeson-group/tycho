@@ -80,16 +80,6 @@ export function commandKeys(c: Command, on: Platform = platform): string {
   return k ? display(k, on) : '';
 }
 
-export function itemsOfGroups(groups: Group[]): MenuItem[] {
-  const out: MenuItem[] = [];
-  for (const g of groups) {
-    if (!g.commands.length) continue;
-    if (out.length) out.push({ rule: true });
-    for (const c of g.commands) out.push({ command: c.id });
-  }
-  return out;
-}
-
 function canRun(app: App, commands: Command[]): boolean {
   const plain = (c: Command) => !c.checked || c.checked(app) === null;
   const groups = new Set(commands.filter(plain).map((c) => c.menu?.group));

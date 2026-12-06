@@ -9,15 +9,10 @@ export const pageOf = (): string => location.href.split(/[?#]/)[0];
 
 let list: Recent[] = [];
 let changes = 0;
-const watchers: (() => void)[] = [];
 
 export const recents = (): readonly Recent[] => list;
 
 export const recentsOfPage = (): Recent[] => list.filter((r) => r.page === pageOf());
-
-export function watchRecents(fn: () => void): void {
-  watchers.push(fn);
-}
 
 function base(): Promise<IDBDatabase> {
   return new Promise((done, fail) => {
@@ -52,7 +47,6 @@ const valid = (r: unknown): r is Recent => {
 function changed(next: Recent[]): void {
   changes++;
   list = next;
-  for (const fn of watchers) fn();
 }
 
 async function store(next: Recent[]): Promise<void> {

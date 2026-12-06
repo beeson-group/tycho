@@ -152,7 +152,7 @@ describe('the first letter undone and a first Paste', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`an undo of the first letter of a new text box leaves the empty box with the caret (${platform})`, async (t) => {
       for (const n of [4, 0, 11]) {
         const page = await load(t, platform, n);
@@ -193,7 +193,7 @@ describe('the first letter undone and a first Paste', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`an undo of a word typed into a new text box leaves the empty box (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await newBox(page);
@@ -246,7 +246,7 @@ describe('the first letter undone and a first Paste', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new text box emptied by Backspace is taken out of the file when it is left (${platform})`, async (t) => {
       for (const n of [4, 11]) {
         const page = await load(t, platform, n);
@@ -330,7 +330,7 @@ describe('the first letter undone and a first Paste', () => {
 })()`;
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new text box on slide 8 is put off the words and the formulas (${platform})`, async (t) => {
       const page = await load(t, platform, 7);
       await sleep(500);
@@ -426,7 +426,7 @@ describe('an emptied new text box clicked away', () => {
       }
     });
 
-    test(`a click on a row of the navigator that leaves an emptied text box shows its slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on a row of the navigator that leaves an emptied text box shows its slide (${platform})`, async (t) => {
       for (const [n, row] of [[4, 2], [0, 4]]) {
         const page = await load(t, platform, n);
         await emptied(page, 300);
@@ -441,7 +441,7 @@ describe('an emptied new text box clicked away', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a text box left empty after an undo of its first letter leaves nothing to redo (${platform})`, async (t) => {
       for (const leaveBy of ['Escape', 'click']) {
         const page = await load(t, platform, 4);

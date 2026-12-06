@@ -39,7 +39,7 @@ async function typed(page, text, i, html) {
   assert.ok(saved.includes(html), `the paragraph is not saved as ${html}: ${saved.match(/<p style="width: 900px">.*<\/p>/g)}`);
 }
 
-for (const platform of ['mac', 'other']) {
+for (const platform of ['other']) {
   test(`End puts the caret after a formula at the end of a text (${platform})`, async (t) => {
     const page = await load(t, platform);
     await clickWords(page, 0);

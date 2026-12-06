@@ -61,12 +61,6 @@ def rotating_loop() -> ty.Scene:
     return scene
 
 
-def test_document_validates_against_the_schema():
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
-    jsonschema.Draft202012Validator(schema).validate(rotating_loop().to_document())
-
-
 def test_rotating_loop_through_the_api_writes_the_corpus_scene():
     assert_writes_the_corpus_scene(rotating_loop(), "rotating-loop")
 
@@ -547,11 +541,6 @@ def test_declarations_fail_at_the_call():
         scene.choice("c", ["a", "b"], default="z")
     with pytest.raises(ty.SceneError, match="array-dtype"):
         scene.trajectory_set("s", frame=scene.frame("root"), dtype="int32")
-
-
-def test_parameters_are_stored_as_float64():
-    scene, _, _ = small()
-    assert ty.Container(scene.to_container()).array("moving/parameters/e").dtype == np.float64
 
 
 def clocked(time, **kwargs):

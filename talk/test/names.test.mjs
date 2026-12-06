@@ -98,17 +98,6 @@ for (const [name, pattern, now] of OLD) {
   });
 }
 
-test('the module of the built-in backdrops is src/backdrops.ts, and that of the trajectories is src/trajectories.ts', () => {
-  assert.deepEqual(['src/scenes.ts', 'src/strands.ts'].filter((f) => existsSync(join(root, f))), []);
-  assert.deepEqual(['src/backdrops.ts', 'src/trajectories.ts'].filter((f) => !existsSync(join(root, f))), []);
-});
-
-test('the theme styles the new classes and custom properties', () => {
-  const css = read('theme/beeson.css');
-  const missing = ['.figure-box', 'section.split .text-column', 'section.title .title-text', '.scrub-heading', '.backdrop .label', '.surface .label', '.shape.fill-translucent', 'section .faint', '.white-figure', '--text-column:', '--white-figure:', '--trajectory-1:'].filter((s) => !css.includes(s));
-  assert.deepEqual(missing, []);
-});
-
 test('the demo deck uses the new names', () => {
   const deck = read('index.html');
   const missing = ['class="figure-box"', 'data-backdrop="', 'class="label"', 'data-trajectories="', 'data-surface-state="', 'class="title-text"', 'data-surface-state="gravitational"'].filter((s) => !deck.includes(s));

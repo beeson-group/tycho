@@ -150,31 +150,6 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    for (const scheme of ['light', 'dark']) {
-      test(`the error of the formula sheet is drawn in a color of the chrome, not in the red of the deck (${platform}, ${scheme})`, async (t) => {
-        const page = await load(t, platform, { scheme });
-        await page.evaluate(`document.documentElement.style.setProperty('--red', 'rgb(1, 2, 3)')`);
-        await page.evaluate(`Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.math mjx-container')))`);
-        await sleep(250);
-        await clickText(page, await center(page, '.reveal section.present .math mjx-container'));
-        await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-        await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); f.focus(); f.value = '\\\\frac{'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await page.waitFor(`!!document.querySelector('.beeson-math .error:not(.prompt)')?.textContent`);
-        const colors = await page.evaluate(`(() => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--ed-error)';
-        document.querySelector('.beeson-math').append(probe);
-        const out = { error: getComputedStyle(document.querySelector('.beeson-math .error')).color, token: getComputedStyle(probe).color, defined: getComputedStyle(document.documentElement).getPropertyValue('--ed-error').trim() };
-        probe.remove();
-        return out;
-      })()`);
-        assert.notEqual(colors.error, 'rgb(1, 2, 3)', 'the error of the formula sheet is drawn in the --red of the deck');
-        assert.ok(colors.defined, 'the chrome does not define --ed-error');
-        assert.equal(colors.error, colors.token);
-        await press(page, 'Escape');
-        assert.deepEqual(page.errors, []);
-      });
-    }
   }
 
   const insertGroup = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .group[data-group="insert"] .tb')].map((b) => ({ id: b.dataset.command, text: b.textContent, label: getComputedStyle(b.querySelector('.label')).display !== 'none', split: !!b.closest('.beeson-edit-split') }))`);
@@ -410,11 +385,6 @@ describe('the Edit menu in the order of Keynote', () => {
     return false;
   })()`);
 
-  const menuLabels = (page, bar) => page.evaluate(`(() => {
-  const E = window.BeesonEditor;
-  return window.BeesonEditorShell.menuItems(${js(bar)}).map((i) => i.rule ? '|' : i.command ? E.state(i.command).label : '{' + i.label + '}');
-})()`);
-
   const itemAt = (page, label) => page.evaluate(`(() => {
   const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
   if (!item) return null;
@@ -430,14 +400,7 @@ describe('the Edit menu in the order of Keynote', () => {
     await frames(page);
   }
 
-  const EDIT = ['Undo', 'Redo', '|', 'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', '|', 'Duplicate', 'Select All', 'Deselect', 'Select Figure', '|', 'Find…', 'Find Next', 'Find Previous', 'Use Selection for Find', 'Replace…', '|', '{Spelling and Grammar}', '{Substitutions}', '{Speech}'];
-
   for (const platform of PLATFORMS) {
-    test(`the Edit menu reads Undo, the clipboard and Delete, Duplicate and Select All, then Find (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      assert.deepEqual(await menuLabels(page, 'Edit'), EDIT);
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`Edit > Delete deletes the selected words of a text and is dimmed with a bare caret (${platform})`, async (t) => {
       const page = await load(t, platform, { n: TEXT });

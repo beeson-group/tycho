@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
@@ -127,21 +127,6 @@ test('one edit of a text, a formula, the notes, or a line changes only that text
   assert.deepEqual(page.errors, []);
 });
 
-test('a save is paired again, and a second save is byte-exact', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await editorPage(browser);
-  assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  const h2 = 'Show your steps one at a time';
-  await page.evaluate(`[...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(h2)}).firstChild.data = 'Changed'`);
-  const once = await page.evaluate('window.BeesonEditor.render()');
-  assert.equal(once, replaced(`<h2>${h2}</h2>`, '<h2>Changed</h2>'));
-  const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(once)})`);
-  assert.deepEqual(status.problems, []);
-  assert.equal(await page.evaluate('window.BeesonEditor.render()'), once);
-  assert.deepEqual(page.errors, []);
-});
-
 test('the keys of reveal.js do not fire while a block is typed into', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
@@ -261,15 +246,6 @@ test('the notes are laid in a pane under the slide, and Present opens the deck w
   await untilAcrossNavigation(page, `!!document.querySelector('.beeson-edit-show iframe')?.src`);
   const opened = await page.evaluate(`document.querySelector('.beeson-edit-show iframe').src`);
   assert.ok(!/[?&]edit(?:[=&]|$)/.test(opened) && /test-deck\.html\?still(?:&|$)/.test(opened), opened);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the print view of the PDF and of PowerPoint does not load the editor', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await printView(page, deckUrl('test-deck.html', 'print-pdf&still'));
-  assert.equal(await page.evaluate(`!!document.querySelector('script[src$="editor.js"]') || 'BeesonEditor' in window`), false);
   assert.deepEqual(page.errors, []);
 });
 

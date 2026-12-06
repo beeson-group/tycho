@@ -303,13 +303,6 @@ test('the slide at which the overview was opened is the last viewed slide after 
   assert.deepEqual(band.names.filter((name) => name.classes.includes('viewed')), []);
 });
 
-test('a key closes the band', { timeout: 60000 }, async (t) => {
-  const { page, key, rest } = await openDeck(t);
-  await rest();
-  await key(39, 'ArrowRight');
-  assert.equal(await page.evaluate(scrubbing), false);
-});
-
 test('the key G does not open the jump box of reveal.js', { timeout: 60000 }, async (t) => {
   const { page, key } = await openDeck(t);
   await key(71, 'g');

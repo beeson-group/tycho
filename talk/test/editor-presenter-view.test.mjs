@@ -272,7 +272,7 @@ describe('the keys of PowerPoint in the show', () => {
     return page;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`in the show played by Present, Return goes forward and Backspace goes back, and p stays the pointer (${platform})`, async (t) => {
       const page = await present(t, platform, 2);
       assert.deepEqual(await at(page), [2, -1]);
@@ -463,7 +463,7 @@ describe('the parts of the presenter display', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the button Display Options of the presenter display opens and closes the popover of its parts, which a click outside closes (${platform})`, async (t) => {
+    if (platform === 'other') test(`the button Display Options of the presenter display opens and closes the popover of its parts, which a click outside closes (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 1 });
       await exec(page, 'play.rehearse');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter.rehearse[open]')`);

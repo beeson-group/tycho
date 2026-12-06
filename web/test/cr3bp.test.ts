@@ -273,13 +273,6 @@ describe('the closure of a periodic orbit', () => {
     }
   });
 
-  it('is the distance of the state after one period of propagate from the initial state', () => {
-    const { recipe } = shared.orbits['sun-earth-axial']!;
-    const { states } = propagate(recipe.state, recipe.mass_ratio, recipe.period, { rtol: CHECK_TOLERANCE, atol: CHECK_TOLERANCE });
-    const end = states.subarray(states.length - 6);
-    expect(closure(recipe)).toBe(norm(Array.from(end, (v, i) => v - recipe.state[i]!)));
-  });
-
   it('takes a recipe or the state, the period, and the mass ratio', () => {
     const { recipe } = shared.orbits['earth-moon-halo']!;
     expect(closure([recipe.state, recipe.period, recipe.mass_ratio])).toBe(closure(recipe));

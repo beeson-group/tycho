@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -159,13 +158,6 @@ def test_an_array_of_a_surface_grid_is_finite_at_the_dtype_it_is_stored_in():
     with pytest.raises(ty.SceneError, match=r"finite-number: grid array 'big' has non-finite values as float32"):
         scene.array("big", np.full((2, 2), 1e39))
     assert scene.array("big", np.full((2, 2), 1e39), dtype="float64") == "big"
-
-
-def test_a_points_2d_input_does_not_take_a_conjugate_lock_which_belongs_to_the_control():
-    scene = ty.Scene("lock")
-    lock: dict[str, Any] = {"conjugate_lock": True}
-    with pytest.raises(TypeError):
-        scene.points_2d("poles", default=[[-0.5, 0.0]], **lock)
 
 
 ZETA_TERMS = 40

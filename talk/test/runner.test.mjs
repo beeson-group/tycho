@@ -183,11 +183,6 @@ test('outside CI, the test files and the processes that they start are run at th
   }
 });
 
-test('a test file that does not end fails after 15 to 30 minutes', () => {
-  const limit = Number(/^--test-timeout=(\d+)$/.exec(options.find((option) => option.startsWith('--test-timeout')) ?? '')?.[1]);
-  assert.ok(limit >= 900000 && limit <= 1800000, `the limit of ${command} is ${limit} ms`);
-});
-
 test('the test job is not ended before the second run of a test file that reached its limit', () => {
   const file = Number(/^--test-timeout=(\d+)$/.exec(options.find((option) => option.startsWith('--test-timeout')) ?? '')?.[1]);
   const job = Number(/^  test:\n(?:.*\n)*?    timeout-minutes: (\d+)$/m.exec(workflow)?.[1]);

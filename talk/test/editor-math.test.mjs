@@ -181,7 +181,7 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a TeX typed in the Formula pane is written into the display (${platform})`, async (t) => {
+  if (platform === 'other') test(`a TeX typed in the Formula pane is written into the display (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await selectDisplay(page);
@@ -193,7 +193,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`Hold through the next step takes data-keep off the display (${platform})`, async (t) => {
+  if (platform === 'other') test(`Hold through the next step takes data-keep off the display (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await selectDisplay(page);

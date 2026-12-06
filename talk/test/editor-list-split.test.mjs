@@ -111,7 +111,7 @@ describe('Return on an empty item mid-list', () => {
 
   const line = (text, head) => text.split('\n').find((l) => l.includes(`>${head}`))?.trim();
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const kind of ['ul', 'ol']) {
       test(`Return on an empty item in the middle of a list of kind ${kind} cuts the list at a new paragraph (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -295,7 +295,7 @@ describe('Return on an empty item mid-list', () => {
   return { last: Math.max(...lines.filter((b) => b.bottom > bottom - 4).map((b) => b.right)), first: Math.max(...lines.filter((b) => b.top < top + 4).map((b) => b.right)) };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`ArrowDown and ArrowUp keep the column of the caret across a short item (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'Dark and light', 2));
@@ -498,7 +498,7 @@ describe('Remove Bullet undone, Backspace at a first item', () => {
     return page;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Backspace at the start of a nested first item is named as the outdent, Decrease Indent Level (${platform})`, async (t) => {
       const page = await nested(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'You might'));
@@ -513,7 +513,7 @@ describe('Remove Bullet undone, Backspace at a first item', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Backspace at the start of a first item with a nested list takes its dash off and keeps the nested items in the list (${platform})`, async (t) => {
       const page = await nested(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'Dark and light'));

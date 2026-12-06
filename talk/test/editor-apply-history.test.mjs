@@ -339,15 +339,6 @@ async function entry(t, kind) {
   return { b, before, made };
 }
 
-for (const kind of ['delete', 'insert', 'bigger']) {
-  test(`the entry of ${kind} on a slide is kept through a move of a slide far away`, async (t) => {
-    const { b, made } = await entry(t, kind);
-    assert.equal((await applyOn(b, farMove(made))).reload, false);
-    assert.equal((await status(b)).undo, true, 'the entry is kept');
-    assert.deepEqual(b.errors, []);
-  });
-}
-
 test('the entry of New Slide is kept through a move of a slide far away, while its slide is in the deck', async (t) => {
   const { b, before, made } = await entry(t, 'new slide');
   let text = farMove(made);

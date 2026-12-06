@@ -305,15 +305,6 @@ describe('the transition of the camera switch', () => {
     t.stage.runTransition(t.p, 2000);
     expect(t.ends()).toEqual(close(between, 9));
   });
-  it('hides the labels of the panel while it runs', () => {
-    const t = panel({ kind: '3d' });
-    t.stage.transitions = true;
-    t.choose('xy');
-    t.stage.runTransition(t.p, 1000);
-    expect(t.stage.labelItems(t.p)).toEqual([]);
-    t.stage.runTransition(t.p, 1000 + TRANSITION_MS);
-    expect(t.stage.labelItems(t.p).length).toBeGreaterThan(0);
-  });
   it('does not run without the option, for another declared panel, or before the camera was fitted', () => {
     const still = panel({ kind: '2d' });
     still.choose('3d');

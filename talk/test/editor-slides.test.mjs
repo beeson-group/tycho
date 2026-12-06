@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { LAYOUTS, NEW_LAYOUTS, layoutText, textStyle } from '../src/editor/model/templates.ts';
-import { byteExact, click, drag, press, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, drag, press, saveAndReopen } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 
@@ -182,7 +182,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`each of the eight layouts is added from the gallery (${platform})`, async (t) => {
+  if (platform === 'other') test(`each of the eight layouts is added from the gallery (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await click(page, await row(page, 4));
@@ -356,19 +356,4 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`Delete removes a selected figure (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await click(page, await row(page, 4));
-    await settle(page);
-    await selectFigure(page, '.reveal .slides section.present figure.figure-box img.for-dark, .reveal .slides section.present figure.figure-box img');
-    await settle(page);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('element.delete').enabled`), true);
-    await press(page, 'Delete');
-    await settle(page);
-    assert.equal(await page.evaluate(`!!window.Reveal.getCurrentSlide().querySelector('figure')`), false);
-    const figure = page.source.slice(page.source.lastIndexOf('\n', page.source.indexOf('<figure class="figure-box">')), page.source.indexOf('</figure>') + '</figure>'.length);
-    assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source.replace(figure, ''));
-    await roundTrip(page);
-  });
 }

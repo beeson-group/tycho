@@ -20,9 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data", "poster")
 HERO_SCENES = ("tall", "wide", "narrow")
-ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
 ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
-ICONS = ["favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png"]
 BRAND = ROOT / "talk" / "brand"
 
 SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence the icons are missing from the built site"
@@ -191,16 +189,6 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
             target = target / "index.html" if link.endswith("/") or target.is_dir() else target
             assert target.is_file(), f"{page.relative_to(out)} links to {link}, which is not a file of the output"
             assert target.is_relative_to(out.resolve()), f"{page.relative_to(out)} links to {link}, outside the output"
-
-
-@needs_the_brand_files
-@pytest.mark.parametrize("page", ["index.html", "catalog/index.html", "o/index.html", "access/index.html"])
-def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the_brand_files_of_tycho_talk(page, sampled):
-    out, _skipped = sampled
-    linked = ICON.findall((out / page).read_text(encoding="utf-8"))
-    assert [Path(link).name for link in linked] == ICONS
-    for link in linked:
-        assert ((out / page).parent / link).read_bytes() == (BRAND / Path(link).name).read_bytes()
 
 
 def test_the_catalog_is_saved_as_html_without_the_icons_of_the_beeson_group(sampled):

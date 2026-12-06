@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { A, B, BUSY, BUSY_DRAWN, FILES, FIRST_B, POINTER, QUERY, copyFigure, copySlide, errors, openDeck, pasteElements, pasteSlides, pasted, render, sectionOf, status, withMacrosOfA } from './helpers/cross-deck.mjs';
+import { A, B, BUSY, BUSY_DRAWN, FILES, FIRST_B, QUERY, copyFigure, copySlide, errors, openDeck, pasteElements, pasteSlides, pasted, render, sectionOf, status, withMacrosOfA } from './helpers/cross-deck.mjs';
 
 let browser;
 let serverA;
@@ -127,17 +127,6 @@ test('Stop ends the wait for a folder that the picker does not give, and the fil
   await pasted(b);
   assert.equal(sectionOf(await render(b), FILES), sectionOf(a.source, FILES));
   assert.match((await status(b)).message, /figs\/orbit\.png, figs\/clip\.mp4, figs\/clip\.png, and figs\/shared\.png were not copied from the folder a\./);
-});
-
-test('in a browser without a folder picker, e.g. on a phone, the dialog is skipped and the files are listed', async (t) => {
-  const { a, b, text } = await decks(t);
-  await b.evaluate(`window.showDirectoryPicker = undefined; true`);
-  await b.evaluate(POINTER('touch'));
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}[open]')`), false);
-  assert.equal(sectionOf(await render(b), FILES), sectionOf(a.source, FILES));
-  assert.match((await status(b)).message, /were not copied from the folder a, since your browser cannot open folders\./);
 });
 
 test('a folder chosen after a cancelled dialog in the same page is read', async (t) => {

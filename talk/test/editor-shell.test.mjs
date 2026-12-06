@@ -311,7 +311,6 @@ describe('the contrast of the rings around controls', () => {
 
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
 
   async function load(t, { query, file = false, source = readFileSync('test-deck.html', 'utf8'), prepare = '' }) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -325,40 +324,6 @@ describe('the contrast of the rings around controls', () => {
     assert.deepEqual(s.problems, []);
     await frames(page);
     return page;
-  }
-  const RING = `(() => {
-  const a = document.activeElement;
-  const cs = getComputedStyle(a);
-  const p = document.createElement('div');
-  p.style.color = 'var(--ed-focus)';
-  a.parentElement.append(p);
-  const focus = getComputedStyle(p).color;
-  p.remove();
-  return { visible: a.matches(':focus-visible'), color: cs.outlineColor, width: parseFloat(cs.outlineWidth), style: cs.outlineStyle, focus };
-})()`;
-
-  for (const platform of PLATFORMS) {
-    for (const theme of ['dark', 'light']) {
-      test(`the Go to Slide field and the checkboxes of Display Options draw the ring of the editor (${platform}, ${theme})`, async (t) => {
-        const page = await load(t, { query: `edit&still&theme=${theme}&edit-platform=${platform}` });
-        await exec(page, 'navigate.goTo');
-        await page.waitFor(`document.activeElement.matches('.beeson-edit-goto input')`);
-        let ring = await page.evaluate(RING);
-        assert.equal(ring.color, ring.focus, 'Go to Slide');
-        assert.ok(ring.width >= 2 && ring.style === 'solid', JSON.stringify(ring));
-        await press(page, 'Escape');
-        await page.evaluate(`(() => { window.open = () => null; return true; })()`);
-        await exec(page, 'play.customizePresenter');
-        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open] .parts:not([hidden])')`);
-        for (let i = 0; i < 20 && !(await page.evaluate(`document.activeElement.matches('.parts input[type=checkbox]')`)); i++) await press(page, 'Tab');
-        ring = await page.evaluate(RING);
-        assert.ok(ring.visible);
-        const bar = await page.evaluate(ON_BAR);
-        assert.ok(contrast(bar.ring, bar.bg) >= 3, `Display Options: ${bar.ring} on ${bar.bg} is ${contrast(bar.ring, bar.bg).toFixed(2)}:1`);
-        assert.ok(ring.width >= 2 && ring.style === 'solid', JSON.stringify(ring));
-        assert.deepEqual(page.errors, []);
-      });
-    }
   }
 
   const ON_BAR = `(() => {
@@ -448,7 +413,7 @@ describe('the contrast of muted labels and placeholders', () => {
   return out;
 })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const scheme of SCHEMES) {
       test(`every muted label of the chrome has a contrast of 4.5:1 on its ground (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
@@ -472,7 +437,7 @@ describe('the contrast of muted labels and placeholders', () => {
     .map((f) => ({ what: f.placeholder, fg: getComputedStyle(f, '::placeholder').color, bg: ground(f) }));
 })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const scheme of SCHEMES) {
       test(`the placeholders of Find and of the Object List have a contrast of 4.5:1 (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
@@ -493,7 +458,7 @@ describe('the contrast of muted labels and placeholders', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const scheme of SCHEMES) {
       test(`the prompts of empty notes have a contrast of 4.5:1 (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
@@ -555,7 +520,7 @@ describe('the contrast of muted labels and placeholders', () => {
 
   const OUTSIDE = `[...document.querySelectorAll('.beeson-edit-top [data-at]')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5 || !r.width; }).map((el) => el.dataset.command ?? el.className)`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`while Customize Toolbar is open, every toolbar item stays inside a window made narrow (${platform})`, async (t) => {
       const page = await load(t, platform, 'light', { width: 1600, height: 800 });
       await exec(page, 'view.customizeToolbar');

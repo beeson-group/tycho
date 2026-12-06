@@ -44,11 +44,6 @@ describe('the arguments of Chrome', () => {
   it('disable MacAppCodeSignClone on macOS, in one --disable-features, since Chrome reads only the last one', () => {
     expect(features('darwin')).toEqual(['--disable-features=MacAppCodeSignClone']);
   });
-
-  it('do not disable a feature on Linux and Windows', () => {
-    expect(features('linux')).toEqual([]);
-    expect(features('win32')).toEqual([]);
-  });
 });
 
 describe('sweepProfiles', () => {

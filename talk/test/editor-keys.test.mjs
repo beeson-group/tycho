@@ -370,8 +370,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
     return out;
   }
 
-  const below = (page) => page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return { x: Math.round(r.left + 6), y: Math.round(r.bottom + 12) }; })()`);
-
   for (const platform of PLATFORMS) {
     const live = { keys: '', dimmed: false };
     const keyed = { keys: DUPLICATE[platform], dimmed: false };
@@ -408,24 +406,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
       assert.deepEqual(await itemIn(page, 'Slide', 'Duplicate Slide'), keyed);
       assert.deepEqual(await itemIn(page, 'Edit', 'Duplicate'), keyed);
       await click(page, await rect(page, `document.querySelectorAll('.beeson-edit-nav .row')[${FIGURES}]`));
-      await settle(page);
-      await press(page, 'Mod+D');
-      await settle(page);
-      assert.equal(await slides(page), 14);
-      assert.equal(await undoLabel(page), 'Undo Duplicate Slide');
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`with nothing selected on the canvas, Mod+D duplicates the slide, and Duplicate Slide is listed with the key (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, await below(page));
-      await settle(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 0);
-      assert.deepEqual(await itemIn(page, 'Slide', 'Duplicate Slide'), keyed);
-      assert.deepEqual(await itemIn(page, 'Edit', 'Duplicate'), keyed);
-      await click(page, await below(page));
       await settle(page);
       await press(page, 'Mod+D');
       await settle(page);

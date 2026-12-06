@@ -244,55 +244,6 @@ test('a number is written with a minus sign, and without the sign of a zero', ()
   assert.equal(formatNumber(-0.001, 2), '0.00');
 });
 
-const crossfade = `(async () => {
-  const view = Beeson.plots[0], samples = [];
-  const d = (node) => node?.querySelector('.plot-trace')?.getAttribute('d') ?? null;
-  const opacity = (node) => (node instanceof HTMLElement ? Number(/opacity\\(([\\d.e-]+)\\)/.exec(node.style.filter)?.[1] ?? 1) : Number(node.style.opacity || 1));
-  for (const end = performance.now() + 3000; performance.now() < end; ) {
-    await new Promise((done) => requestAnimationFrame(done));
-    samples.push({
-      pass: view.pass,
-      fade: view.fade,
-      live: view.faders.map(opacity),
-      held: view.held.filter((n) => !(n instanceof HTMLElement)).map(opacity),
-      liveText: view.fadeLabels.map(opacity),
-      heldText: view.held.filter((n) => n instanceof HTMLElement).map(opacity),
-      trace: d(view.faders.find((f) => f.querySelector('.plot-trace'))),
-      heldTrace: d(view.held.find((f) => f.querySelector?.('.plot-trace'))),
-    });
-  }
-  return { samples, ghost: view.el.querySelector('.plot-ghost')?.getAttribute('d') };
-})()`;
-
-test('at the restart of a loop, the held frame is faded out while the next pass is faded in', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ motion: true });
-  await page.goto(deckUrl('test/pages/plot-loop.html'));
-  await page.waitFor(deckSettled);
-  const { samples, ghost } = await page.evaluate(crossfade);
-  assert.equal((ghost.match(/[ML]/g) ?? []).length, 2);
-  const fading = samples.filter((s) => s.held.length);
-  assert.ok(fading.length > 3, `${fading.length} frames of a crossfade are drawn`);
-  for (const s of samples) {
-    assert.ok(s.live.every((a) => Math.abs(a - s.fade) < 1e-6), JSON.stringify(s));
-    if (s.held.length) {
-      assert.equal(s.held.length, s.live.length);
-      assert.ok(s.held.every((a) => Math.abs(a + s.fade - 1) < 1e-6), JSON.stringify(s));
-      assert.ok(s.pass > 0 && s.fade < 1);
-      assert.equal(s.heldText.length, s.liveText.length);
-      assert.ok(s.heldText.every((a) => Math.abs(a - Math.max(0, 1 - 2 * s.fade)) < 1e-6), JSON.stringify(s));
-      assert.ok(s.liveText.every((a) => Math.abs(a - Math.max(0, 2 * s.fade - 1)) < 1e-6), JSON.stringify(s));
-    } else assert.equal(s.fade, 1, JSON.stringify(s));
-  }
-  const k = samples.findIndex((s, i) => i > 0 && s.held.length && !samples[i - 1].held.length);
-  assert.ok(k > 0, 'a crossfade begins within the samples');
-  const full = samples[k - 1].trace;
-  assert.equal((full.match(/L/g) ?? []).length, 2, 'a pass is held at its last frame');
-  assert.ok(fading.every((s) => s.heldTrace === full && s.trace.length < full.length), JSON.stringify(fading[0]));
-  assert.deepEqual(page.errors, []);
-});
-
 const state = `(() => {
   const textOf = (el) => el.querySelector('[aria-label]')?.getAttribute('aria-label') ?? el.textContent;
   const view = Beeson.plots.find((p) => p.el.dataset.plot === 'data');

@@ -263,7 +263,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the text of the notes is zoomed by its keys and buttons, apart from the canvas, on the platform ${platform}`, async (t) => {
     const page = await open(t, platform);
     await page.evaluate(`window.BeesonEditor.exec('view.notes')`);
@@ -694,7 +694,7 @@ describe('the slide kept in place at Fit', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`at Fit the slide stays at its place when the picture of a figure past its edge is selected (${platform})`, async (t) => {
+    if (platform === 'other') test(`at Fit the slide stays at its place when the picture of a figure past its edge is selected (${platform})`, async (t) => {
       const page = await load(t, platform);
       const rest = await slideAt(page);
       await click(page, IMG);

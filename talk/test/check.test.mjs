@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-function check(t, page) {
+function check(t, page, { reduced = false } = {}) {
   const out = mkdtempSync(join(tmpdir(), 'beeson-check-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
+    const preload = reduced ? ['--import', './test/helpers/reduced-motion.mjs'] : [];
+    const child = spawn(process.execPath, [...preload, 'scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -66,8 +67,8 @@ test('the check fails on an element moved at a step without a move in its markup
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at step 1, "A line pushed down on purpose\." is placed \d+ px lower/);
 });
 
-test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps', { timeout: 300000 }, async (t) => {
-  const run = await check(t, 'check-moves.html');
+test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps, also in a browser that prefers reduced motion', { timeout: 300000 }, async (t) => {
+  const run = await check(t, 'check-moves.html', { reduced: true });
   const cells = (name) => {
     const png = readFileSync(join(run.out, name));
     return Math.round((png.readUInt32BE(16) - 8) / 968) * Math.round((png.readUInt32BE(20) - 8) / 548);

@@ -1,4 +1,5 @@
 import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
+import { ParameterPanel, tooltip, scaleOf, BIFURCATION } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -40,34 +41,9 @@ const TIP = {
   send: 'The member is opened in a new tab, in the tool that is chosen in the menu. The tools take planar orbits only, and Send is disabled for the members of families that leave the plane z = 0.',
 };
 const LINK_LIMIT = 1800;
-const CHART =
-  'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
-  'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
-  'moves the view. A double click or the key 0 resets it.';
-const MARGIN = 0.04;
-const DEEPEST = 1 / 2000;
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
-const ZOOM_DRAG = Math.LN2 / 100;
-
-const BIFURCATION = {
-  tangent: { name: 'Tangent bifurcation' },
-  fold: { name: 'Simple fold bifurcation' },
-  doubling: { name: 'Period-doubling bifurcation', detail: 'a family with twice this period starts here' },
-  tripling: { name: 'Period-tripling bifurcation', detail: 'a family with three times this period starts here', hollow: true },
-  quadrupling: { name: 'Period-quadrupling bifurcation', detail: 'a family with four times this period starts here', hollow: true },
-  krein: {
-    name: 'Krein collision',
-    detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
-    collision: true,
-  },
-  hyperbolic: {
-    name: 'Collision of two hyperbolic pairs',
-    detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
-    collision: true,
-  },
-};
 
 const PALETTE = {
   dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
@@ -117,14 +93,6 @@ function fixed(value, digits) {
   return value.toPrecision(digits);
 }
 
-function scaleOf(parameter, lo, hi) {
-  const log = PARAMETER[parameter].log && lo > 0 && hi / lo >= 30;
-  const [f, inverse] = log ? [Math.log10, (v) => 10 ** v] : [(v) => v, (v) => v];
-  const [a, b] = [f(lo), f(hi)];
-  const width = b > a ? b - a : Math.abs(a) || 1;
-  return { log, lo, hi, to: (v) => (b > a ? (f(v) - a) / width : 0.5), from: (t) => inverse(a + (b > a ? t : t - 0.5) * width) };
-}
-
 function titled(parameter, u, of = 'name') {
   const name = PARAMETER[parameter].unit(u);
   return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
@@ -134,13 +102,6 @@ function nameOf(record, joint = ', ') {
   return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
     .filter(Boolean)
     .join(joint);
-}
-
-function bifurcationTip(bifurcation) {
-  const { name, detail } = BIFURCATION[bifurcation.type];
-  const names = bifurcation.into.map((key) => nameOf(catalog.records.get(key), ' '));
-  const list = names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
-  return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
@@ -171,7 +132,7 @@ const first = {
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 
-const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, positions: new Int32Array(0) };
+const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -188,28 +149,18 @@ function extentOf(parameter) {
   return drawn.extents[parameter];
 }
 
-function shade(i) {
-  const [lo, hi] = extentOf(view.colorBy);
-  return scaleOf(view.colorBy, lo, hi).to(slot.branch.value(view.colorBy, i));
-}
-
 function coloring() {
   const u = unit();
   const parameter = view.colorBy;
   const factor = PARAMETER[parameter].factor?.(u) ?? 1;
   const [lo, hi] = extentOf(parameter);
-  const log = scaleOf(parameter, lo, hi).log;
+  const log = scaleOf(PARAMETER[parameter].log, lo, hi).log;
   const f = log ? Math.log10 : (v) => v * factor;
   return {
     value: (i) => f(slot.branch.value(parameter, i)),
     range: [f(lo), hi > lo ? f(hi) : f(lo) + 1],
     label: log ? PARAMETER[parameter].logarithm : titled(parameter, u, 'bar' in PARAMETER[parameter] ? 'bar' : 'name'),
   };
-}
-
-function shadeCss(i) {
-  const [from, to] = PALETTE[view.theme].truncate;
-  return tycho.colormapCss(COLORMAP, from + (Math.round(shade(i) * 128) / 128) * (to - from));
 }
 
 function faintOrbit(i) {
@@ -462,25 +413,9 @@ async function idle() {
 }
 
 const ui = {};
-ui.tip = el('div', { id: 'tip', role: 'tooltip', hidden: true });
-let explained = null;
-
-function showTip(anchor) {
-  if (!anchor.dataset.tip) return hideTip();
-  explained = anchor;
-  ui.tip.textContent = anchor.dataset.tip;
-  ui.tip.hidden = false;
-  const box = anchor.getBoundingClientRect();
-  const { width, height } = ui.tip.getBoundingClientRect();
-  const below = box.bottom + 6 + height <= innerHeight;
-  ui.tip.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
-  ui.tip.style.top = `${below ? box.bottom + 6 : Math.max(8, box.top - height - 6)}px`;
-}
-
-function hideTip() {
-  explained = null;
-  ui.tip.hidden = true;
-}
+const tooltips = tooltip();
+ui.tip = tooltips.node;
+ui.tip.id = 'tip';
 
 function info(text, name) {
   const node = el(
@@ -491,26 +426,12 @@ function info(text, name) {
       'data-tip': text,
       'aria-label': `About ${name}`,
       'aria-describedby': 'tip',
-      onclick: (event) => (explained === node && event.pointerType !== 'mouse' ? hideTip() : showTip(node)),
+      onclick: (event) => tooltips.toggle(node, event.pointerType !== 'mouse'),
     },
     tycho.icon('info'),
   );
   return node;
 }
-
-document.addEventListener('pointerover', (event) => {
-  if (event.pointerType !== 'mouse') return;
-  const anchor = event.target.closest?.('.info, .mark') ?? null;
-  if (anchor === explained) return;
-  if (anchor === null) hideTip();
-  else showTip(anchor);
-});
-document.addEventListener('pointerdown', (event) => event.target.closest?.('.info, .mark') || hideTip(), true);
-document.addEventListener('focusin', (event) => event.target.matches?.('.info:focus-visible, .mark:focus-visible') && showTip(event.target));
-document.addEventListener('focusout', hideTip);
-document.addEventListener('keydown', (event) => event.key === 'Escape' && hideTip());
-document.addEventListener('scroll', hideTip, { capture: true, passive: true });
-document.documentElement.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && hideTip());
 
 function say(text) {
   ui.status.textContent = text;
@@ -673,12 +594,12 @@ function buildSettings() {
 }
 
 function buildSend() {
-  ui.sends = [...document.querySelectorAll('header.site [data-licensed]')].map((entry) => ({
+  ui.sends = [...document.querySelectorAll('header.site [data-send]')].map((entry) => ({
     href: entry.querySelector('a').href,
     item: el(
       'a',
       { role: 'menuitem', target: '_blank', rel: 'noopener' },
-      el('span', { text: entry.dataset.licensed }),
+      el('span', { text: entry.dataset.send }),
       entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
     ),
   }));
@@ -959,7 +880,7 @@ async function moved(wish) {
     drawn.faint.clear();
     drawn.bold = null;
     drawn.extents = {};
-    view.window = { x: [0, 1], y: [0, 1] };
+    Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
   syncChoice();
   syncTable(true);
@@ -969,7 +890,7 @@ async function moved(wish) {
 
 function filterScale(parameter) {
   const [lo, hi] = extentOf(parameter);
-  return { ...scaleOf(parameter, lo, hi), factor: PARAMETER[parameter].factor?.(unit()) ?? 1 };
+  return { ...scaleOf(PARAMETER[parameter].log, lo, hi), factor: PARAMETER[parameter].factor?.(unit()) ?? 1 };
 }
 
 function setBound(parameter, side, value) {
@@ -1104,374 +1025,49 @@ function syncMember() {
 }
 
 function buildChart() {
-  const axis = (key, label) => {
-    const made = select(`chart-${key}`, label, (parameter) => {
-      view.chart[key] = parameter;
-      view.window[key] = [0, 1];
-      drawChart();
-    });
-    fill(
-      made.control,
-      Object.keys(PARAMETER).map((p) => [p, PARAMETER[p].name]),
-      view.chart[key],
-    );
-    return made.field;
-  };
-  ui.chart = el('canvas', { tabindex: '0', role: 'img', 'aria-label': `Parameter panel. ${CHART}` });
-  ui.marks = el('div', { class: 'marks' });
-  ui.chartBox = el('div', { class: 'chart-box' }, ui.chart, ui.marks);
-  ui.home = el(
-    'button',
-    {
-      type: 'button',
-      name: 'home',
-      title: 'Reset view',
-      'aria-label': 'Reset view',
-      disabled: true,
-      onclick: () => {
-        view.window = { x: [0, 1], y: [0, 1] };
-        drawChart();
-      },
-    },
-    tycho.icon('house'),
-  );
-  const place = (event) => {
-    const box = ui.chart.getBoundingClientRect();
-    return [event.clientX - box.left, event.clientY - box.top];
-  };
-  const fractions = ([x, y]) => [(x - ui.plot.left) / (ui.plot.right - ui.plot.left), (ui.plot.bottom - y) / (ui.plot.bottom - ui.plot.top)];
-  const pick = (event) => {
-    const [x, y] = place(event);
-    const { members, px, py } = ui.hits ?? { members: [] };
-    let best = null;
-    for (let k = 0; k < members.length; k++) {
-      if (px[k] < ui.plot.left || px[k] > ui.plot.right || py[k] < ui.plot.top || py[k] > ui.plot.bottom) continue;
-      const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
-      if (best === null || d < best.d) best = { d, i: members[k] };
-    }
-    if (best === null || best.d >= 48 ** 2) return false;
-    picked(best.i);
-    return true;
-  };
-  const held = new Map();
-  let selecting = false;
-  let zooming = null;
-  const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
-  const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
-  ui.chart.addEventListener('pointerdown', (event) => {
-    if (event.button > 2) return;
-    ui.chart.setPointerCapture(event.pointerId);
-    held.set(event.pointerId, place(event));
-    zooming = event.button === 2 ? fractions(place(event)) : null;
-    selecting = held.size === 1 && event.button === 0 && pick(event);
-  });
-  ui.chart.addEventListener('contextmenu', (event) => event.preventDefault());
-  ui.chart.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
-  ui.chart.addEventListener('pointermove', (event) => {
-    if (!held.has(event.pointerId)) return;
-    if (selecting) return void pick(event);
-    const before = [...held.values()];
-    held.set(event.pointerId, place(event));
-    const after = [...held.values()];
-    if (zooming) return void zoomChart(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
-    const [from, to] = [fractions(middle(before)), fractions(middle(after))];
-    zoomChart(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
-  });
-  const lifted = (event) => {
-    held.delete(event.pointerId);
-    selecting = false;
-    zooming = null;
-  };
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.chart.addEventListener(type, lifted);
-  ui.chart.addEventListener('dblclick', () => ui.home.click());
-  ui.chartBox.addEventListener(
-    'wheel',
-    (event) => {
-      const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
-      if (factor >= 1 && ui.home.disabled) return;
-      event.preventDefault();
-      const at = place(event);
-      const [x, y] = fractions(at);
-      zoomChart(factor, [at[0] < ui.plot.left ? null : x, at[1] > ui.plot.bottom ? null : y]);
-    },
-    { passive: false },
-  );
-  ui.chart.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-    const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
-    if (by !== undefined) picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
-    else if (factor !== undefined) zoomChart(factor, [0.5, 0.5]);
-    else if (event.key === '0') ui.home.click();
-    else return;
-    event.preventDefault();
-  });
-  new ResizeObserver(drawChart).observe(ui.chartBox);
-  return el('section', { id: 'chart', 'aria-label': 'Parameters' }, el('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), ui.home), ui.chartBox);
+  const section = el('section', { id: 'chart', 'aria-label': 'Parameters' });
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: picked, onaxes: drawChart });
+  Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
+  view.chart = panel.axes;
+  view.window = panel.window;
+  drawChart();
+  return section;
 }
 
-function zoomChart(factor, at, by = [0, 0]) {
-  ['x', 'y'].forEach((key, k) => {
-    if (at[k] === null) return;
-    const [a, b] = view.window[key];
-    const span = Math.min(Math.max((b - a) * factor, DEEPEST), 1);
-    const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, 0), 1 - span);
-    view.window[key] = [from, from + span];
-  });
-  ui.chartFrame ||= requestAnimationFrame(() => {
-    ui.chartFrame = 0;
-    drawChart();
-  });
-}
-
-function ticksOf(log, lo, hi, count) {
-  if (log) {
-    const out = [];
-    for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) out.push(10 ** e);
-    if (out.length > 1) return { values: out, text: (v) => v.toLocaleString('en-US') };
+function columnsOf(branch) {
+  let columns = drawn.columns.get(branch);
+  if (columns === undefined) {
+    columns = Object.fromEntries(Object.keys(PARAMETER).map((p) => [p, Float64Array.from({ length: branch.count }, (_, i) => branch.value(p, i))]));
+    drawn.columns.set(branch, columns);
   }
-  const raw = (hi - lo) / Math.max(count, 2);
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = power * (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
-  const values = [];
-  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++) values.push(k * step || 0);
-  const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
-  return { values, text: (v) => v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
+  return columns;
 }
 
 function drawChart() {
-  const canvas = ui.chart;
-  const box = ui.chartBox.getBoundingClientRect();
-  if (box.width < 40 || box.height < 40) return;
-  const ratio = devicePixelRatio || 1;
-  canvas.width = Math.round(box.width * ratio);
-  canvas.height = Math.round(box.height * ratio);
-  const g = canvas.getContext('2d');
-  g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const style = getComputedStyle(document.body);
-  const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
   const u = unit();
   const branch = slot.branch;
-  g.font = `12px ${style.fontFamily}`;
-
-  const axis = (key) => {
-    const parameter = view.chart[key];
-    const factor = PARAMETER[parameter].factor?.(u) ?? 1;
-    const [lo, hi] = extentOf(parameter);
-    const scale = scaleOf(parameter, lo * factor, hi * factor);
-    const [from, to] = view.window[key];
-    return {
-      parameter,
-      factor,
-      log: scale.log,
-      place: (v) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
-      ends: [from, to].map((w) => scale.from((w - MARGIN) / (1 - 2 * MARGIN))),
-      title: PARAMETER[parameter].axis ?? titled(parameter, u, 'long'),
-    };
-  };
-  const [ax, ay] = [axis('x'), axis('y')];
-  ui.home.disabled = [...view.window.x, ...view.window.y].join() === '0,1,0,1';
-  const plot = { left: 64, top: 12, right: box.width - 16, bottom: box.height - 40 };
-  ui.plot = plot;
-  const px = (v) => plot.left + ax.place(v) * (plot.right - plot.left);
-  const py = (v) => plot.bottom - ay.place(v) * (plot.bottom - plot.top);
-  const yTicks = ticksOf(ay.log, ...ay.ends, Math.floor(box.height / 56));
-  let xTicks;
-  let wide;
-  for (let count = Math.floor((plot.right - plot.left) / 64); ; count--) {
-    xTicks = ticksOf(ax.log, ...ax.ends, count);
-    wide = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
-    const gaps = xTicks.values.slice(1).map((v, k) => px(v) - px(xTicks.values[k]) - (wide[k] + wide[k + 1]) / 2);
-    if (count <= 2 || Math.min(...gaps) >= 12) break;
-  }
-
-  g.clearRect(0, 0, box.width, box.height);
-  g.strokeStyle = line;
-  g.fillStyle = dim;
-  g.lineWidth = 1;
-  g.textBaseline = 'middle';
-  g.textAlign = 'right';
-  for (const v of yTicks.values) {
-    const y = Math.round(py(v)) + 0.5;
-    g.beginPath();
-    g.moveTo(plot.left, y);
-    g.lineTo(plot.right, y);
-    g.stroke();
-    g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 12);
-  }
-  g.textBaseline = 'top';
-  g.textAlign = 'center';
-  xTicks.values.forEach((v, k) => {
-    const x = Math.round(px(v)) + 0.5;
-    g.beginPath();
-    g.moveTo(x, plot.top);
-    g.lineTo(x, plot.bottom);
-    g.stroke();
-    if (x - wide[k] / 2 >= 0 && x + wide[k] / 2 <= box.width) g.fillText(xTicks.text(v), x, plot.bottom + 6);
-  });
-  g.fillStyle = ink;
-  g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
-  g.textAlign = 'left';
-  g.fillText(ay.title, plot.left + 6, plot.top + 2);
-
-  g.save();
-  g.beginPath();
-  g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
-  g.clip();
-  const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
   const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
   const into = new Set(bifurcations.flatMap((b) => b.into));
-  const same = ({ mirror_of, negated }) => into.has(mirror_of) && ![ax, ay].some((a) => negated.includes(a.parameter));
+  const same = ({ mirror_of, negated }) => into.has(mirror_of) && !negated.includes(view.chart.x) && !negated.includes(view.chart.y);
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
-  if (ui.ghosts.length > 0) {
-    g.strokeStyle = dim;
-    g.lineWidth = 1;
-    g.setLineDash([4, 3]);
-    for (const key of ui.ghosts) {
-      const other = catalog.branch(key);
-      const breaks = new Set(other.pieces);
-      g.beginPath();
-      for (let i = 0; i < other.count; i++) {
-        const [x, y] = [px(other.value(ax.parameter, i) * ax.factor), py(other.value(ay.parameter, i) * ay.factor)];
-        if (i === 0 || breaks.has(i)) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.stroke();
-    }
-    g.setLineDash([]);
-  }
-  const breaks = new Set(branch.pieces);
-  g.lineWidth = 1.5;
-  g.lineJoin = 'round';
-  if (slot.members.length < branch.count) {
-    g.strokeStyle = g.fillStyle = dim;
-    g.globalAlpha = 0.35;
-    g.beginPath();
-    for (let i = 0; i < branch.count; i++) {
-      const [x, y] = at(i);
-      if (i === 0 || breaks.has(i)) g.moveTo(x, y);
-      else g.lineTo(x, y);
-      g.fillRect(x - 1, y - 1, 2, 2);
-    }
-    g.stroke();
-    g.globalAlpha = 1;
-  }
-  const members = slot.members;
-  const n = members.length;
-  const colors = Array.from(members, shadeCss);
-  const [hx, hy] = [new Float32Array(n), new Float32Array(n)];
-  members.forEach((i, k) => ([hx[k], hy[k]] = at(i)));
-  ui.hits = { members, px: hx, py: hy };
-  let color = '';
-  let end = -1;
-  g.beginPath();
-  for (let k = 1; k < n; k++) {
-    if (members[k] !== members[k - 1] + 1 || breaks.has(members[k])) continue;
-    if (colors[k - 1] !== color) {
-      g.stroke();
-      g.beginPath();
-      g.strokeStyle = color = colors[k - 1];
-      end = -1;
-    }
-    if (end !== k - 1) g.moveTo(hx[k - 1], hy[k - 1]);
-    g.lineTo(hx[k], hy[k]);
-    end = k;
-  }
-  g.stroke();
-  colors.forEach((c, k) => {
-    g.fillStyle = c;
-    g.fillRect(hx[k] - 1.5, hy[k] - 1.5, 3, 3);
+  ui.panel.draw({
+    parameters: Object.keys(PARAMETER).map((id) => ({
+      id,
+      name: PARAMETER[id].name,
+      title: PARAMETER[id].axis ?? titled(id, u, 'long'),
+      log: PARAMETER[id].log,
+      factor: PARAMETER[id].factor?.(u) ?? 1,
+    })),
+    members: columnsOf(branch),
+    extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
+    shown: slot.members,
+    pieces: branch.pieces,
+    selected: drawn.selected,
+    ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
+    color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
+    current: slot.member,
   });
-  g.strokeStyle = ink;
-  g.lineWidth = 1.5;
-  g.lineJoin = 'miter';
-  for (const i of drawn.selected) {
-    const [x, y] = at(i);
-    g.strokeRect(x - 4.5, y - 4.5, 9, 9);
-  }
-  const [x, y] = at(slot.member);
-  g.globalAlpha = 0.45;
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(Math.round(x) + 0.5, plot.top);
-  g.lineTo(Math.round(x) + 0.5, plot.bottom);
-  g.moveTo(plot.left, Math.round(y) + 0.5);
-  g.lineTo(plot.right, Math.round(y) + 0.5);
-  g.stroke();
-  g.globalAlpha = 1;
-  g.lineWidth = 2;
-  g.fillStyle = ink;
-  g.beginPath();
-  g.arc(x, y, 3, 0, 2 * Math.PI);
-  g.fill();
-  g.beginPath();
-  g.arc(x, y, 8, 0, 2 * Math.PI);
-  g.stroke();
-  g.restore();
-  placeMarks(
-    bifurcations.map((b) => {
-      const i = Math.floor(b.at);
-      const f = b.at - i;
-      const [x0, y0] = at(i);
-      const [x1, y1] = at(Math.min(i + 1, branch.count - 1));
-      const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-      const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-      const { hollow = false, collision = false } = BIFURCATION[b.type];
-      return { x, y, tip: bifurcationTip(b), hollow, collision, shown };
-    }),
-  );
-}
-
-function tipLines(tips) {
-  const counts = new Map();
-  for (const tip of tips) counts.set(tip, (counts.get(tip) ?? 0) + 1);
-  return [...counts].map(([tip, n]) => (n > 1 ? `${n} × ${tip}` : tip)).join('\n');
-}
-
-function placeMarks(marks) {
-  marks = marks.filter((mark) => mark.shown);
-  const half = parseFloat(getComputedStyle(ui.marks).getPropertyValue('--mark')) / 2;
-  const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half;
-  const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
-  const ranked = [...marks].sort((a, b) => rank(a) - rank(b));
-  const buttons = [];
-  for (const mark of ranked) if (!buttons.some((button) => under(button, mark))) buttons.push(mark);
-  const nodes = [...ui.marks.children];
-  while (nodes.length < marks.length) {
-    const node = el('button', {
-      type: 'button',
-      class: 'mark',
-      onpointerdown: (event) => (node.touched = event.pointerType !== 'mouse'),
-      onclick: () => (explained === node && node.touched ? hideTip() : showTip(node)),
-    });
-    ui.marks.append(node);
-    nodes.push(node);
-  }
-  for (const node of nodes.slice(marks.length)) node.remove();
-  const explaining = explained?.dataset.tip;
-  marks.forEach((mark, k) => {
-    const node = nodes[k];
-    const own = buttons.includes(mark);
-    node.classList.toggle('hollow', mark.hollow);
-    node.classList.toggle('collision', mark.collision);
-    node.classList.toggle('covered', !own);
-    node.style.left = `${mark.x}px`;
-    node.style.top = `${mark.y}px`;
-    node.tabIndex = own ? 0 : -1;
-    if (own) {
-      node.dataset.tip = tipLines(ranked.filter((other) => under(mark, other)).map((other) => other.tip));
-      node.setAttribute('aria-label', node.dataset.tip);
-      node.removeAttribute('aria-hidden');
-    } else {
-      delete node.dataset.tip;
-      node.removeAttribute('aria-label');
-      node.setAttribute('aria-hidden', 'true');
-    }
-  });
-  if (explained?.classList.contains('mark')) {
-    if (explained.isConnected && explained.dataset.tip === explaining) showTip(explained);
-    else hideTip();
-  }
 }
 
 const COLUMNS = [

@@ -399,6 +399,13 @@ export function keyAction(key: string, shift: boolean, frameCount: number, code 
   return /^[0-9]$/.test(key) ? { kind: 'seek', frame: Math.round((frameCount * Number(key)) / 10) % frameCount } : null;
 }
 
+export function historyKey(key: string, ctrl: boolean, meta: boolean, shift: boolean, alt: boolean): 'undo' | 'redo' | null {
+  if (alt || ctrl === meta) return null;
+  const letter = key.toLowerCase();
+  if (letter === 'z') return shift ? 'redo' : 'undo';
+  return letter === 'y' && ctrl && !shift ? 'redo' : null;
+}
+
 export function controlUsesKey(tag: string, type: string, key: string): boolean {
   const moves = key.startsWith('Arrow') || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown';
   if (tag === 'BUTTON' || (tag === 'INPUT' && type === 'checkbox')) return key === ' ' || key === 'Enter';

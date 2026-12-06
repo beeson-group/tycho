@@ -257,6 +257,32 @@ const CHANGES: Change[] = [
     act: `${q('.pheader .pencil')}.click();`,
   },
   {
+    name: 'press Select of a panel',
+    when: visible('.pheader .select'),
+    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
+    act: `${q('.pheader .select')}.click(); if (${q('.pheader .select')}.getAttribute('aria-pressed') !== 'true') throw new Error('Select was not pressed');`,
+  },
+  {
+    name: 'release Select of a panel',
+    when: visible('.pheader .select'),
+    setup: `${frame(5)} ${q('.pheader .pencil')}.click(); ${q('.pheader .select')}.click();`,
+    act: `${q('.pheader .select')}.click();`,
+  },
+  {
+    name: 'release the pencil of a panel while Select is pressed',
+    when: visible('.pheader .select'),
+    setup: `${frame(5)} ${q('.pheader .pencil')}.click(); ${q('.pheader .select')}.click();`,
+    act: `${q('.pheader .pencil')}.click(); if (!${q('.pheader .select')}.disabled) throw new Error('Select was not disabled');`,
+  },
+  { name: 'press the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: frame(5), act: key('e') },
+  { name: 'release the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: `${frame(5)} ${key('e')}`, act: key('e') },
+  {
+    name: 'show the sketches of a panel from the page',
+    when: visible('.pheader .pencil'),
+    setup: frame(5),
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show');`,
+  },
+  {
     name: 'press the pencil of a panel from the page',
     when: visible('.pheader .pencil'),
     setup: frame(5),
@@ -399,7 +425,39 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     return { found, skipped };
   }
 
+  const HEADERS = `[...v.shadowRoot.querySelectorAll('.pheader')].map((header) => {
+    const box = header.getBoundingClientRect();
+    const parts = [...header.querySelectorAll(':scope > :not(.sp, .tools), .tools > *')]
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e) => ({ name: e.getAttribute('aria-label') ?? e.className, r: e.getBoundingClientRect() }));
+    const faults = [];
+    parts.forEach((a, i) => {
+      if (a.r.left < box.left || a.r.right > box.right || a.r.top < box.top || a.r.bottom > box.bottom) faults.push(a.name + ' leaves its header');
+      for (const b of parts.slice(i + 1)) {
+        if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) faults.push(a.name + ' overlaps ' + b.name);
+      }
+    });
+    return { tools: [...header.querySelectorAll('.tools > button')].filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('aria-label')), faults };
+  })`;
+
   for (const s of SIZES) {
+    it(`holds the pencil and Select in the header of each of two panels without an overlap and without a taller header, at the size of a ${s.size}`, async () => {
+      await open(pages[0]!.path, s);
+      const headers = (): Promise<{ tools: string[]; faults: string[] }[]> => chrome.evaluate(`(async () => { ${frames} return ${HEADERS}; })()`);
+      const sound = [0, 1].map(() => ({ tools: expect.arrayContaining(['Sketch', 'Select', 'Reset view', 'Close panel']), faults: [] }));
+      expect(await headers()).toEqual(sound);
+      await chrome.evaluate(`${q('.pheader .pencil')}.click()`);
+      expect(await headers()).toEqual(sound);
+      await chrome.evaluate(`${q('.pheader .select')}.click()`);
+      expect(await headers()).toEqual(sound);
+      const heights = await chrome.evaluate<[number, number][]>(`[...v.shadowRoot.querySelectorAll('.pheader')].map((header) => {
+        const withSelect = header.getBoundingClientRect().height;
+        header.querySelector('.select').style.display = 'none';
+        return [withSelect, header.getBoundingClientRect().height];
+      })`);
+      expect(heights.map(([withSelect, without]) => withSelect - without)).toEqual([0, 0]);
+    }, 60000);
+
     it(`does not move any part of the page when another part changes, at the size of a ${s.size}`, async () => {
       const report: Record<string, string[]> = {};
       for (const p of pages) {

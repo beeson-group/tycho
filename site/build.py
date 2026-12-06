@@ -36,7 +36,7 @@ ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.p
 CATALOG = SITE / "catalog"
 CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
-CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "page.css")
+CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css")
 SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
@@ -93,6 +93,7 @@ class Tool(NamedTuple):
     line: str
     tip: str
     licensed: bool
+    takes_object: bool = False
 
 
 TOOLS = (
@@ -124,6 +125,7 @@ TOOLS = (
         "Pull a launch velocity from a point, and release it. "
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
+        True,
     ),
     Tool(
         "corrector",
@@ -132,6 +134,16 @@ TOOLS = (
         "4 models, 1 periodic orbit",
         "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
+        True,
+        True,
+    ),
+    Tool(
+        "optimizer",
+        "Optimizer",
+        "Transfer optimizer",
+        "2 models, 1 impulsive transfer",
+        "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
+        "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
     ),
     Tool(
@@ -712,10 +724,10 @@ def shown(present: set[str]) -> list[Tool]:
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
     link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
-    licensed = f' data-licensed="{tool.name}"' if tool.licensed else ""
+    send = f' data-send="{tool.name}"' if tool.takes_object else ""
     if tool.folder not in present:
-        return f'<li class="site-locked"{licensed}>{link}{lock()}</li>'
-    return f"<li{licensed}>{link}</li>"
+        return f'<li class="site-locked"{send}>{link}{lock()}</li>'
+    return f"<li{send}>{link}</li>"
 
 
 def site_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:

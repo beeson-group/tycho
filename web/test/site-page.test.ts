@@ -302,7 +302,7 @@ const TOOLS = `<!doctype html>
 <script src="../tycho.js" defer></script>
 </head>
 <body>
-<header class="site"></header>
+<header class="site"><a class="single" href="saved.html" download>Save as HTML<span data-bytes>, 27.0 MB</span></a></header>
 </body>
 </html>
 `;
@@ -457,7 +457,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
 
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'tycho-site-header-'));
-    for (const folder of ['propagator', 'corrector']) {
+    for (const folder of ['propagator', 'corrector', 'optimizer']) {
       mkdirSync(join(scratch, 'tools', folder), { recursive: true });
       writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS);
     }
@@ -588,7 +588,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
           await img.decode();
           const [r, slot] = [img.getBoundingClientRect(), img.parentElement.getBoundingClientRect()];
           return { places: places(${JSON.stringify(parts)}), locks: document.querySelectorAll('[data-tip="${LOCKED}"]').length, logo: [r.width, r.height, r.left - slot.left, r.top - slot.top, img.naturalWidth] };`);
-        expect(locked.locks).toBe(path === '' ? 4 : 2);
+        expect(locked.locks).toBe(path === '' ? 6 : 3);
         expect(locked.logo).toBe(0);
         expect(unlocked.locks).toBe(0);
         expect(unlocked.logo.slice(0, 4)).toEqual([28, 28, 0, 0]);
@@ -880,9 +880,56 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Object', ...saved, 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', 'Object', ...saved, 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
+    }, 60_000);
+  }
+
+  for (const width of [320, 390, 768, 820, 1024, 1280, 1600]) {
+    it(`keeps the labels of the header of a DyLAN-licensed tool apart and inside the window at ${width} px, beside its Save as HTML link, with the Tools menu closed and open`, async () => {
+      await emulate(width, 900, width < 500);
+      await open('licensed/propagator/');
+      const seen = await run<{ over: string[]; outside: string[]; wide: boolean; moved: string[]; open: string[] }>(`
+        const read = () => {
+          const labels = [...document.querySelectorAll('.site-mark, .site-links a, .site-menu')]
+            .filter((label) => label.getClientRects().length > 0)
+            .map((label) => ({ text: label.textContent, boxes: texts(label), lines: lines(label) }));
+          const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+          const over = labels.flatMap((a, k) =>
+            labels.slice(k + 1).filter((b) => a.boxes.some((p) => b.boxes.some((q) => hit(p, q)))).map((b) => a.text + ' over ' + b.text));
+          const outside = labels.filter((l) => l.lines !== 1 || l.boxes.some((b) => b.left < 0 || b.right > innerWidth)).map((l) => l.text);
+          return { names: labels.map((l) => l.text), over, outside };
+        };
+        const parts = '.site-mark, .site-logo, .site-menu';
+        const before = places(parts);
+        const closed = read();
+        const menu = document.querySelector('.site-menu');
+        if (menu.getClientRects().length > 0) menu.click();
+        const open = read();
+        return {
+          over: [...closed.over, ...open.over],
+          outside: [...closed.outside, ...open.outside],
+          wide: document.documentElement.scrollWidth > innerWidth,
+          moved: places(parts).filter((place, k) => place !== before[k]),
+          open: open.names.filter((name) => name !== 'Tools'),
+        };`);
+      expect(seen.over).toEqual([]);
+      expect(seen.outside).toEqual([]);
+      expect(seen.wide).toBe(false);
+      expect(seen.moved).toEqual([]);
+      expect(seen.open).toEqual([
+        'TyCHO',
+        'Solar system',
+        'Catalog',
+        'Propagator',
+        'Corrector',
+        'Optimizer',
+        'Object',
+        'Save as HTML, 27.0 MB',
+        'Docs',
+        'GitHub',
+      ]);
     }, 60_000);
   }
 
@@ -1034,7 +1081,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }
     expect(new Set(seen.public!.gaps).size).toBe(1);
     expect(seen.licensed!.gaps).toEqual(seen.public!.gaps);
-    expect(seen.public!.inside).toEqual([true, true]);
+    expect(seen.public!.inside).toEqual([true, true, true]);
     expect(seen.licensed!.inside).toEqual([]);
   }, 60_000);
 
@@ -1112,6 +1159,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         while (Date.now() - t0 < 3000 && !(video.currentTime > 0 && !video.paused)) await new Promise((r) => setTimeout(r, 50));
         return video.currentTime > 0 && !video.paused;`);
       expect(waiting).toEqual([
+        [0, true, true, true, 'none'],
         [0, true, true, true, 'none'],
         [0, true, true, true, 'none'],
       ]);

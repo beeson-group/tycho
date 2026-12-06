@@ -130,7 +130,7 @@ The page of tycho.observer at `access/` on which a holder of a DyLAN license is 
 
 ## DyLAN-licensed
 
-Said of a tool of the site, such as Propagator and Corrector, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
+Said of a tool of the site, i.e. Propagator, Corrector, and Optimizer, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
 
 Avoid "gated".
 
@@ -310,7 +310,7 @@ Where a readout is shown, either in a panel or in the caption.
 
 ## Pencil
 
-The button in the header of a panel with which the person at the page enters and leaves the mode `sketch` of the board of this panel. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
+The button in the header of a panel with which the person at the page switches the board of this panel between the mode `sketch`, in which sketches are drawn and edited, and the mode `show`, in which they are shown without their control points. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
 
 Avoid "pen", which is a kind of pointer, and "draw button".
 
@@ -390,9 +390,21 @@ What is shown on a page, as described by the scene document `scene.tys` and the 
 
 The JSON file `scene.tys`, in which what is drawn from the arrays of the data container, and how, is described.
 
+## Select
+
+The button beside the pencil with which the person at the page selects control points on a touch screen. While it is pressed, a press on the board acts as a press with Shift held. It is disabled while the pencil is released.
+
+Avoid "lasso" and "selection mode".
+
 ## Selected member
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+
+## Selection box
+
+The box drawn 12 px out from two or more selected control points of a sketch, with which the person at the page moves, rotates, and scales them together. A drag inside the box moves the points, a drag of a corner scales them about the opposite corner, and a drag in the rotation zone, i.e. outside the box and near a corner, rotates them about the center of the box. A box whose shorter side is under 66 px only moves.
+
+Avoid "frame", which is a reference frame, and "bounding box".
 
 ## Send
 
@@ -409,6 +421,12 @@ Avoid "page of an object".
 A curve that the person at the page draws on a board, kept as a cubic B-spline that the viewer fits to the stroke, i.e. to the path of the pointer from its press to its release.
 
 Avoid "drawing", "path", and "curve" for the fitted spline with its control points.
+
+## Sketch history
+
+The states of the sketches of a board to which the person at the page goes back and from which they return, each kept after a stroke, after a drag of a control point, or by a call of the page. Each state has a number as its name, under which a page files its own data for it.
+
+Avoid "undo stack" and "step" for a state.
 
 ## Slider
 

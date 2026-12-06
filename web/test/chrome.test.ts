@@ -9,6 +9,7 @@ import {
   colorbarLink,
   controlUsesKey,
   formatNumber,
+  historyKey,
   fpsText,
   fpsTitle,
   FrameMeter,
@@ -1611,6 +1612,14 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(controlUsesKey('SELECT', 'select-one', 'n')).toBe(true);
       expect(controlUsesKey('SELECT', 'select-one', 'Tab')).toBe(false);
       expect(controlUsesKey('TEXTAREA', 'textarea', 'n')).toBe(true);
+    });
+    it('read Ctrl+Z and Cmd+Z as undo, Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y as redo, and no other chord of these keys', () => {
+      const read = (key: string, ...held: ('ctrl' | 'meta' | 'shift' | 'alt')[]) =>
+        historyKey(key, held.includes('ctrl'), held.includes('meta'), held.includes('shift'), held.includes('alt'));
+      expect([read('z', 'ctrl'), read('z', 'meta'), read('Z', 'ctrl')]).toEqual(['undo', 'undo', 'undo']);
+      expect([read('z', 'ctrl', 'shift'), read('Z', 'meta', 'shift'), read('y', 'ctrl'), read('Y', 'ctrl')]).toEqual(['redo', 'redo', 'redo', 'redo']);
+      expect([read('z'), read('z', 'shift'), read('y'), read('z', 'ctrl', 'alt'), read('z', 'ctrl', 'meta')]).toEqual([null, null, null, null, null]);
+      expect([read('y', 'meta'), read('y', 'ctrl', 'shift'), read('x', 'ctrl'), read('Escape', 'ctrl')]).toEqual([null, null, null, null]);
     });
     it('reach a focusable element that does not take focus on load, and that keeps a tabindex of the page', async () => {
       const { v } = await live();

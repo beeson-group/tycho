@@ -219,7 +219,7 @@ def test_the_icons_are_skipped_with_a_message_while_the_brand_files_are_missing(
 
 
 def made_up_tools(root: Path) -> Path:
-    for folder in ("propagator", "corrector"):
+    for folder in ("propagator", "corrector", "optimizer"):
         (root / folder).mkdir(parents=True)
         page = f'<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>{folder}</title>\n</head>\n'
         (root / folder / "index.html").write_text(f'{page}<body>\n<header class="site"></header>\n</body>\n</html>\n', encoding="utf-8")
@@ -256,14 +256,15 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             (f"{root}catalog/", "Catalog", False),
             (f"{root}access/?for=propagator", "Propagator", True),
             (f"{root}access/?for=corrector", "Corrector", True),
+            (f"{root}access/?for=optimizer", "Optimizer", True),
             (f"{root}o/", "Object", False),
         ]
-        assert header.count('data-tip="For holders of a DyLAN license."') == 2
+        assert header.count('data-tip="For holders of a DyLAN license."') == 3
         assert re.findall(r'<nav class="site-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
             ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
         ]
         assert '<span class="site-logo"></span>' in header
-        assert re.findall(r'<li[^>]* data-licensed="([^"]+)"', header) == ["Astrodynamics propagator", "Differential corrector"]
+        assert re.findall(r'<li[^>]* data-send="([^"]+)"', header) == ["Astrodynamics propagator", "Differential corrector"]
         assert re.search(r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-elsewhere"', header, re.DOTALL)
         text = (out / page).read_text(encoding="utf-8")
         assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
@@ -307,17 +308,17 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
     for page, root in pages.items():
         header = header_of(out / page)
         assert [href for href, _name, locked in entries(header) if not locked] == [
-            f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "o")
+            f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer", "o")
         ]
         assert "For holders of a DyLAN license." not in header
         assert "site-lock" not in header
-        assert re.findall(r'<li data-licensed="([^"]+)"><a', header) == ["Astrodynamics propagator", "Differential corrector"]
+        assert re.findall(r'<li data-send="([^"]+)"><a', header) == ["Astrodynamics propagator", "Differential corrector"]
         assert f'<span class="site-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
     assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert 'class="tile locked"' not in landing
-    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "o/"]
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "optimizer/", "o/"]
 
 
 @needs_the_brand_files
@@ -332,6 +333,7 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
         ("../catalog/", "Catalog", False),
         ("../access/?for=propagator", "Propagator", True),
         ("../access/?for=corrector", "Corrector", True),
+        ("../access/?for=optimizer", "Optimizer", True),
         ("../o/", "Object", False),
     ]
     assert "<img" not in header
@@ -382,7 +384,7 @@ def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_o
     assert "function branchName(" in saved
     assert "from '../catalog/catalog.js'" not in saved
     assert [(href, locked) for href, _name, locked in entries(header_of(out / "corrector" / "differential-corrector.html"))] == [
-        (f"../{f}/", False) for f in ("solar-system", "catalog", "propagator", "corrector", "o")
+        (f"../{f}/", False) for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer", "o")
     ]
     assert not (out / "corrector" / "saved.json").exists()
     assert re.search(r"Save as HTML<span data-bytes>, \d+\.\d MB</span>", (out / "corrector" / "index.html").read_text(encoding="utf-8"))
@@ -394,9 +396,14 @@ def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool
     out = tmp_path / "out"
     assert site.build(out) == ["catalog", "solar-system"]
     landing = (out / "index.html").read_text(encoding="utf-8")
-    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["access/?for=propagator", "access/?for=corrector", "o/"]
-    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Object"]
-    assert landing.count('class="tile locked"') == 2
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == [
+        "access/?for=propagator",
+        "access/?for=corrector",
+        "access/?for=optimizer",
+        "o/",
+    ]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer", "Object"]
+    assert landing.count('class="tile locked"') == 3
 
 
 @needs_the_brand_files
@@ -424,17 +431,19 @@ def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_lice
 
 
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
-    assert [(t.folder, t.short, t.name, t.licensed) for t in site.TOOLS] == [
-        ("solar-system", "Solar system", "Solar system ephemeris", False),
-        ("catalog", "Catalog", "Periodic orbit catalog", False),
-        ("propagator", "Propagator", "Astrodynamics propagator", True),
-        ("corrector", "Corrector", "Differential corrector", True),
-        ("o", "Object", "Single object", False),
+    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object) for t in site.TOOLS] == [
+        ("solar-system", "Solar system", "Solar system ephemeris", False, False),
+        ("catalog", "Catalog", "Periodic orbit catalog", False, False),
+        ("propagator", "Propagator", "Astrodynamics propagator", True, True),
+        ("corrector", "Corrector", "Differential corrector", True, True),
+        ("optimizer", "Optimizer", "Transfer optimizer", True, False),
+        ("o", "Object", "Single object", False, False),
     ]
     assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [
         "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
+        "2 models, 1 impulsive transfer",
         "1 object, from a link or a .tyo file",
     ]
 
@@ -477,7 +486,7 @@ def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(
     folder = out / "catalog"
     fixture = ROOT / "spec" / "catalog" / "fixture"
     assert (folder / "releases.json").read_bytes() == (fixture / "releases.json").read_bytes()
-    for name in ("tool.css", "page.js", "catalog.js", "page.css"):
+    for name in ("tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css"):
         assert (folder / name).read_bytes() == (ROOT / "site" / "catalog" / name).read_bytes()
     single = (folder / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
     manifest = json.loads((fixture / "2026.12" / "manifest.json").read_text(encoding="utf-8"))

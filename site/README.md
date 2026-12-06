@@ -51,7 +51,7 @@ The workflow of the site never passes `--sample`.
 ## The catalog tool
 
 The catalog tool is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`, over the latest release of [the catalog](../docs/catalog.md).
-It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
+It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/parameter-panel.js`](catalog/parameter-panel.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
 On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, from which `page.js` reads the manifest, and `data-theme="dark"` keeps the tool dark, as the landing page is.
 The drawn members of a branch are fetched with `members` of the runtime only when the branch is first shown.
 The maps of the bodies of a system are fetched with the drawn members of its first branch that is shown.
@@ -75,7 +75,7 @@ In `catalog.js` are the members of every family branch and their orbits in the c
 The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too.
 The DOM is not used in it, and nothing is imported.
 It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it.
-The rest of the tool is `page.js` and `page.css`.
+The rest of the tool is `page.js`, `page.css`, and [the module of the parameter panel](#the-module-of-the-parameter-panel).
 Another page imports the module after the runtime.
 
 ```html
@@ -106,6 +106,43 @@ Every export is documented in a comment above its definition.
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
 | `FAMILIES`, `librationPoints(mu)` | The names of the families, and the five libration points of a mass ratio, for a release, whose manifest lacks them. |
+
+### The module of the parameter panel
+
+In `parameter-panel.js` is the parameter panel of the catalog tool, for any tool in which one parameter of the members of a family is plotted against another.
+Nothing is imported in it, and its styles are in it too, hence a tool loads this one file after the runtime.
+In it, `tycho.icon` and `tycho.colormapCss` of the runtime are called.
+The colors `--fg`, `--bg`, `--dim`, and `--line` and the height of a control, `--control`, are read from the custom properties of the page.
+The panel is as large as its container, whose size is set by the page.
+
+```html
+<script src="https://tycho.observer/tycho.js"></script>
+<section id="chart" style="height: 400px"></section>
+<script type="module">
+  import { ParameterPanel, bifurcations } from 'https://tycho.observer/catalog/parameter-panel.js';
+
+  const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => console.log(i) });
+  panel.draw({
+    parameters: [
+      { id: 'jacobi', name: 'C', title: 'Jacobi constant, C' },
+      { id: 'period', name: 'T', title: 'Period, T [TU]' },
+    ],
+    members: { jacobi, period },
+    color: { parameter: 'jacobi', colormap: ['#30123b', '#7a0403'], truncate: [0.1, 0.92] },
+    marks: bifurcations({ inPlane, outOfPlane, jacobi }),
+    current: 0,
+  });
+</script>
+```
+
+| Export | Use |
+| --- | --- |
+| `ParameterPanel` | The panel, made with `new ParameterPanel(container, { x, y, onpick, onaxes })`, where `x` and `y` are the parameters of the two axes at first. The two menus of the axes, the button of the home view, and the canvas are added to the container, and the menus are named `<id of the container>-x` and `-y`. The nearest member of a click, a drag, or an arrow key is given to `onpick(i)`. After a change of an axis menu, `onaxes()` is called when the page gives it, and the panel is redrawn otherwise. Its `axes`, `window`, `plot`, `hits`, `menus`, `canvas`, `box`, `marks`, and `home` can be read. |
+| `draw(data)` of a panel | Everything is drawn again from `data`, and with `draw()` the last data are drawn again. `parameters` lists the menus as `{ id, name, title, log, factor }`, where a value is multiplied by `factor` before it is drawn. In `members` are the arrays of the parameters, with one value per member. `current` is the index of the current member. `color` is `{ parameter, colormap, truncate }`, with the colormap as a list of `#rrggbb` and the part of it that is used. `marks` is a list of `{ type, at, into }`, where `type` is a key of `BIFURCATION`, `at` is a fractional index among the members, and `into` lists the names of the families born there. Also taken are `extents` of the parameters as `[lo, hi]`, the indices `shown` of the members that are drawn in color, the first members of the `pieces`, the `selected` members, and the `ghosts` as `{ members, pieces }`. |
+| `bifurcations` | The [crossings](#crossings) of a planar family, found by the rule of `bifurcations.py` from `{ inPlane, outOfPlane, jacobi, pieces, stability }` with one value per member. It returns a list of `{ at, type, outOfPlane }`, which is given to a panel as `marks`. |
+| `BIFURCATION` | The name, the explanation, and the look of each type of mark. |
+| `scaleOf(log, lo, hi)` | The scale of an axis or of the colors over an extent, which is logarithmic only when `log` is set and the extent spans a factor of 30 or more. |
+| `tooltip()` | The one tooltip of the page, as `{ node, show(anchor), hide(), toggle(anchor, touched) }`. In it, the `data-tip` of an element of class `info` or `mark` is shown on a hover, on the focus of the keyboard, and on a tap. |
 
 ### Integrator
 
@@ -476,12 +513,12 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ## The header
 
-The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, and whether the tool is DyLAN-licensed.
+The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, and whether it takes an Object from a link.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
-Each entry of a DyLAN-licensed tool carries its full name in `data-licensed`, from which the Send menu of the catalog tool is built.
+Each entry of a tool that takes an Object carries its full name in `data-send`, from which the Send menu of the catalog tool is built.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
@@ -519,10 +556,10 @@ The three texts of the status line and the button have reserved places, hence th
 
 ## Send
 
-The Send button of the catalog tool opens a menu with one item for each DyLAN-licensed tool of the header, and each item opens the current member in that tool in a new tab.
+The Send button of the catalog tool opens a menu with one item for each tool of the header that takes an Object, i.e. Propagator and Corrector, and each item opens the current member in that tool in a new tab.
 The address of an item is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>` with a lock.
 The member is appended as `#tyo=`, written with `encodeLink` of the runtime.
-The DyLAN-licensed tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+The two tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 
 ## The viewer of the landing page
@@ -565,7 +602,7 @@ In `tests/test_site.py`, the site is built, and every link of its pages is check
 The tests that need the icons are skipped while `talk/brand/` is missing.
 The bold orbit of the viewer of the landing page is propagated with pytycho, and it is checked to be closed in both frames and to stay above the Moon.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
-The same test builds a public site and a site with two made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
+The same test builds a public site and a site with three made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
 On the landing page of the public site, it opens a view of the preview of the solar system, and checks that the file of the view is fetched once and that every part stays in place while its arrays arrive.
 On a desktop and on a phone, it scrolls the page with the wheel or with one finger over each panel of each viewer, and checks that the page is scrolled until the panel is pressed and that the camera is moved afterwards.
 It opens the page of the solar system and checks that the viewer fills the window below the header.

@@ -40,3 +40,23 @@ updates:
       npm:
         patterns:
           - "*"
+  - package-ecosystem: "npm"
+    directory: "/talk"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns:
+          - "*"
+  - package-ecosystem: "npm"
+    directory: "/talk/app"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns:
+          - "*"

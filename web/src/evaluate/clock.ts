@@ -1,5 +1,6 @@
 import { fail } from '../errors.js';
 import { INDEX_CHANNEL, type Clock, type LayerClock } from '../scene.js';
+import type { TypedArray } from '../container.js';
 import type { SetData } from './sets.js';
 import { checkKeyframes, clockValue, loopSeconds } from './timeline.js';
 
@@ -15,19 +16,24 @@ export class TrajectoryClock {
   private readonly c0: number;
   private readonly c1: number;
   private readonly u: Float64Array;
+  private readonly values: TypedArray | null;
+  private readonly start: number;
 
   constructor(set: SetData, trajectory: number, channel: string) {
     const m = set.count(trajectory);
     this.m = m;
     this.u = new Float64Array(m);
+    this.start = set.start(trajectory);
     if (channel === INDEX_CHANNEL) {
+      this.values = null;
       this.c0 = 0;
       this.c1 = m - 1;
       for (let i = 0; i < m; i++) this.u[i] = i / (m - 1);
       return;
     }
     const c = set.channel(channel, 'clock-channel-carried');
-    const s = set.start(trajectory);
+    this.values = c;
+    const s = this.start;
     this.c0 = c[s]!;
     this.c1 = c[s + m - 1]!;
     const sign = Math.sign(c[s + 1]! - c[s]!);
@@ -50,20 +56,49 @@ export class TrajectoryClock {
 
   reading(clock: Clock, q: number): number {
     if (clock.mode === 'fraction') return q;
-    const v = clockValue(clock, q);
-    return (v - this.c0) / (this.c1 - this.c0);
+    return this.fraction(clockValue(clock, q));
+  }
+
+  fraction(value: number): number {
+    return (value - this.c0) / (this.c1 - this.c0);
   }
 
   locate(u: number): { k: number; w: number } {
-    let lo = 0;
-    let hi = this.m - 2;
+    const k = this.search(u, 0, this.m - 2);
+    return { k, w: this.weight(u, k) };
+  }
+
+  segment(u: number, hint: number): number {
+    const x = this.u;
+    const last = this.m - 2;
+    let lo = Math.min(hint, last);
+    let hi = lo + 1;
+    if (x[lo]! <= u) {
+      for (let step = 1; hi <= last && x[hi]! <= u; step *= 2) ((lo = hi), (hi = Math.min(lo + step, last + 1)));
+      return this.search(u, lo, hi - 1);
+    }
+    hi = lo;
+    for (let step = 1; lo > 0 && !(x[lo]! <= u); step *= 2) ((hi = lo), (lo = Math.max(lo - step, 0)));
+    return this.search(u, lo, hi - 1);
+  }
+
+  weight(u: number, k: number): number {
+    return (u - this.u[k]!) / (this.u[k + 1]! - this.u[k]!);
+  }
+
+  value(k: number, w: number): number {
+    const c = this.values;
+    if (c === null) return (1 - w) * k + w * (k + 1);
+    return (1 - w) * c[this.start + k]! + w * c[this.start + k + 1]!;
+  }
+
+  private search(u: number, lo: number, hi: number): number {
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
       if (this.u[mid]! <= u) lo = mid;
       else hi = mid - 1;
     }
-    const k = lo;
-    return { k, w: (u - this.u[k]!) / (this.u[k + 1]! - this.u[k]!) };
+    return lo;
   }
 }
 

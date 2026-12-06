@@ -1,5 +1,5 @@
 /**
- * The one error type a reader throws. `rule` is the name of the rule of spec/tycho-scene.md that the
+ * The only error type that the validator and the evaluator throw. `rule` is the name of the rule of docs/format.md that the
  * input breaks, such as `array-keys`, `transform-channels`, or the section-level rule `frame`.
  */
 export class TychoError extends Error {

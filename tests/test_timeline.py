@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho._evaluate import EvaluationError, ease, evaluate, keyframe_list, keyframe_value
 from pytycho.container import Container
 
 CORPUS = Path(__file__).resolve().parents[1] / "spec" / "conformance"
@@ -41,31 +40,6 @@ def test_keyframes_and_fade_write_keyframes():
         ty.keyframes()
 
 
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("linear", 0.25),
-        ("smooth", 0.25 * 0.25 * (3 - 0.5)),
-        ("in", 0.25**3),
-        ("out", 1 - 0.75**3),
-        ("in-out", 4 * 0.25**3),
-        ("hold", 0.0),
-    ],
-)
-def test_eases_at_a_quarter(name, expected):
-    assert ease(name, 0.25) == pytest.approx(expected, abs=1e-15)
-
-
-def test_in_out_above_one_half_and_keyframe_values():
-    assert ease("in-out", 0.75) == pytest.approx(1 - 0.5**3 / 2, abs=1e-15)
-    keys = keyframe_list([[1, 0], [3, 2, "smooth"], [5, 2], [5, 3], [7, 4]], "keyframes")
-    assert [keyframe_value(keys, s) for s in (0, 1, 2, 4.9, 5, 6, 8)] == [0, 0, 1, 2, 3, 3.5, 4]
-    with pytest.raises(EvaluationError, match=r"^keyframes:"):
-        keyframe_list([[1, 0], [0, 1]], "keyframes")
-    with pytest.raises(EvaluationError, match=r"^ease:"):
-        keyframe_list([[0, 0], [1, 1, "jump"]], "keyframes")
-
-
 def test_clock_keyframes_and_requires():
     scene, _ = base()
     doc = scene.to_document()
@@ -89,11 +63,7 @@ def test_a_layer_clock_reads_its_own_channel():
     with pytest.raises(ty.SceneError, match=r"^layer-clock:"):
         ty.layer_clock("tau", range=(0, 1), keyframes=[(0, 0)])
     scene, _ = base(layers=[ty.trajectories("a", reveal="grow", head=True, clock=ty.layer_clock("tau", keyframes=[(0, 10), (5, 6)]))])
-    doc, data = scene.to_document(), scene.to_container()
-    assert doc["requires"] == ["clock.keyframes", "layers.clock"]
-    out = evaluate(doc, data, doc["initial"], 5)
-    heads = [m["head"] for m in out["panels"]["p"]["layers"][0]["members"]]
-    assert heads == [[2.0, 0.0, 0.0], [2.0, 1.0, 0.0]]
+    assert scene.to_document()["requires"] == ["clock.keyframes", "layers.clock"]
 
 
 def test_a_layer_clock_needs_its_channel_and_not_the_scene_clock():
@@ -165,16 +135,9 @@ def test_a_camera_follows_the_midpoint_and_blends_geometrically():
         ty.camera_keyframe(4.0, follow=[ty.follow(0, 0), ty.follow(0, 1)], offset=(0, 1), width=4.0, ease="linear"),
     ]
     scene, _ = base(layers=[ty.trajectories("a", reveal="grow", head=True)], camera={"kind": "2d", "keyframes": keys})
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
     assert doc["requires"] == ["clock.keyframes", "camera.keyframes"]
-    t = 4 * 0.4 * 0.4 * (3 - 0.8)
-    cam = evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["camera"]
-    assert cam["center"] == pytest.approx([0.5 * t, 0.5 * 1.5])
-    assert cam["width"] == pytest.approx(2.0)
-    assert cam["height"] is None
-    doc["panels"]["v"]["layers"][0]["sets"] = {"tags": {"kind": "none"}}
-    assert evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["camera"] is None
-    assert evaluate(doc, data, doc["initial"], 9)["panels"]["p"]["camera"] is None
+    assert doc["panels"]["v"]["camera"]["keyframes"][1]["follow"] == [{"layer": 0, "member": 0}, {"layer": 0, "member": 1}]
 
 
 def test_labels_take_parts_and_anchors():
@@ -209,11 +172,7 @@ def test_labels_take_parts_and_anchors():
     with pytest.raises(ty.SceneError, match=r"label: .*member 7 is not below"):
         scene.to_document()
     scene, _ = base(layers=[ty.trajectories("a"), layer, ty.label("s", ty.at_screen(0.5, 0.5))])
-    doc, data = scene.to_document(), scene.to_container()
-    assert "layers.label" in doc["requires"]
-    out = evaluate(doc, data, doc["initial"], 0)["panels"]["p"]["layers"]
-    assert out[1] == {"kind": "label", "position": [0.0, 1.0, 0.0]}
-    assert out[2] == {"kind": "label", "position": None}
+    assert "layers.label" in scene.to_document()["requires"]
 
 
 def test_points_appear_as_the_reading_passes_them():
@@ -223,11 +182,7 @@ def test_points_appear_as_the_reading_passes_them():
             ty.points("a", 1, after="hidden"),
         ]
     )
-    doc, data = scene.to_document(), scene.to_container()
-    assert "layers.points" in doc["requires"]
-    layers = evaluate(doc, data, doc["initial"], 4)["panels"]["p"]["layers"]
-    assert layers[0]["members"] == [{"index": 0, "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]}]
-    assert len(layers[1]["members"][0]["points"]) == 5
+    assert "layers.points" in scene.to_document()["requires"]
     with pytest.raises(ty.SceneError, match=r"^points:"):
         ty.points("a", reveal="trail")
 
@@ -352,6 +307,54 @@ def test_drawing_keyframes_are_checked():
         ty.Scene(theme={"fonts": "serif"})
     with pytest.raises(ty.SceneError, match=r"^timeline:"):
         base()[0].panel("w", frame="root", reference=ty.reference("a", 0), layers=[], margin={"top": 1.0})
+
+
+def test_a_step_placed_by_a_clock_value_is_written_at_its_time_on_the_timeline():
+    scene, _ = base(clock={"mode": "epoch", "channels": ["t"], "frame_count": 10, "seconds": 5.0, "range": [4.0, 0.0]})
+    scene.step("start", 0.0)
+    scene.step("flyby", value=3.0, label="flyby")
+    scene.step("end", value=0.0)
+    assert scene.to_document()["steps"] == [
+        {"id": "start", "at": 0.0},
+        {"id": "flyby", "at": 1.25, "label": "flyby"},
+        {"id": "end", "at": 5.0},
+    ]
+
+
+def test_a_step_placed_by_a_clock_value_on_a_constant_clock_is_at_the_first_time():
+    scene, _ = base(clock={"mode": "epoch", "channels": ["t"], "frame_count": 10, "seconds": 5.0, "range": [42.0, 42.0]})
+    scene.step("hold", value=42.0)
+    assert scene.to_document()["steps"] == [{"id": "hold", "at": 0.0}]
+
+
+@pytest.mark.parametrize(
+    ("clock", "kwargs", "message"),
+    [
+        (None, {"value": 1.0}, "the clock has keyframes in place of a range"),
+        ({"channels": ["t"], "frame_count": 10}, {"value": 1.0}, "does not have an epoch clock yet"),
+        (
+            {"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]},
+            {"value": 4.5},
+            r"outside the clock range \[0.0, 4.0\]",
+        ),
+        (
+            {"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]},
+            {"at": 1.0, "value": 1.0},
+            "both a time and a clock value",
+        ),
+        ({"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]}, {}, "neither a time nor a clock value"),
+    ],
+)
+def test_a_step_placed_by_a_clock_value_needs_one_value_inside_the_range_of_an_epoch_clock(clock, kwargs, message):
+    scene, _ = base(clock=clock)
+    with pytest.raises(ty.SceneError, match=f"^steps: step 'x' .*{message}"):
+        scene.step("x", **kwargs)
+
+
+def test_a_step_placed_by_a_clock_value_needs_a_clock():
+    scene = ty.Scene()
+    with pytest.raises(ty.SceneError, match=r"^steps: step 'x' is placed by a clock value, and the scene does not have an epoch clock yet"):
+        scene.step("x", value=1.0)
 
 
 def test_legend_spacing_is_written_in_units_of_the_text_size():

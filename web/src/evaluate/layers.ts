@@ -9,17 +9,19 @@ import {
   type InsetBoxLayer,
   type MorphCoord,
   type MorphLayer,
+  type Panel,
   type Points2dValue,
   type PointsLayer,
+  type StarsLayer,
   type SurfaceLayer,
   type TrajectoriesLayer,
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
 import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
-import { scalarValue, type Context, type Frames } from './frames.js';
+import { scalarValue, type ClockAt, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
-import { inputDef, inputValue, members, insetBoxTarget } from './resolve.js';
-import { checkKeyframed, isOpacity, opacityAt, timeAt } from './timeline.js';
+import { inputDef, inputValue, members, insetBoxTarget, shownCamera } from './resolve.js';
+import { checkKeyframed, clockValue, isOpacity, opacityAt, timeAt } from './timeline.js';
 import type { SetData } from './sets.js';
 import type {
   ArrowLayerResult,
@@ -32,13 +34,14 @@ import type {
   MorphLineResult,
   MorphRegionResult,
   PointsLayerResult,
+  StarsLayerResult,
   SurfaceLayerResult,
   TrajectoriesLayerResult,
   Vec3,
 } from './types.js';
 
 export type Vertex = { sample: number; shifted: boolean; revolution?: number } | BlendVertex;
-export type BlendVertex = { k: number; w: number; shifted: boolean; revolution?: number };
+export type BlendVertex = { k: number; w: number; shifted: boolean; revolution?: number; clock?: ClockAt };
 
 export function point(tc: TrajectoryClock, u: number, shifted: boolean, revolution = 0): BlendVertex {
   const { k, w } = tc.locate(u);
@@ -86,8 +89,8 @@ export function hasHead(layer: TrajectoriesLayer): boolean {
 export function vertexPosition(v: Vertex, set: SetData, trajectory: number, f: (ctx: Context) => Vec3): Vec3 {
   const revolution = v.revolution ?? 0;
   if ('sample' in v) return f({ set, trajectory, sample: v.sample, shifted: v.shifted, revolution });
-  const a = f({ set, trajectory, sample: v.k, shifted: v.shifted, revolution });
-  const b = f({ set, trajectory, sample: v.k + 1, shifted: v.shifted, revolution });
+  const a = f({ set, trajectory, sample: v.k, shifted: v.shifted, revolution, clock: v.clock });
+  const b = f({ set, trajectory, sample: v.k + 1, shifted: v.shifted, revolution, clock: v.clock });
   const w = v.w;
   return [(1 - w) * a[0] + w * b[0], (1 - w) * a[1] + w * b[1], (1 - w) * a[2] + w * b[2]];
 }
@@ -121,13 +124,24 @@ export function referencePoint(
   const revolutions = clockRevolutions(env.clock);
   const loopReading = revolutions * bound(tc.reading(env.clock, env.q))!;
   const revolution = revolutionOf(loopReading, revolutions);
-  return { tc, loopReading, at: point(tc, revolution.u, false, revolution.revolution) };
+  const at = point(tc, revolution.u, false, revolution.revolution);
+  if (env.clock.mode === 'epoch') at.clock = { channel: env.channel, value: clockValue(env.clock, env.q) };
+  return { tc, loopReading, at };
+}
+
+export function clocked(tc: TrajectoryClock, channel: string, v: Vertex): Vertex {
+  return 'sample' in v ? v : { ...v, clock: { channel, value: tc.value(v.k, v.w) } };
 }
 
 export function referenceContexts(reference: NonNullable<Reference>, at: BlendVertex): { a: Context; b: Context; w: number } {
   const revolution = at.revolution ?? 0;
   const { set, trajectory } = reference;
-  return { a: { set, trajectory, sample: at.k, shifted: false, revolution }, b: { set, trajectory, sample: at.k + 1, shifted: false, revolution }, w: at.w };
+  const clock = at.clock;
+  return {
+    a: { set, trajectory, sample: at.k, shifted: false, revolution, clock },
+    b: { set, trajectory, sample: at.k + 1, shifted: false, revolution, clock },
+    w: at.w,
+  };
 }
 
 export function trajectoriesLayer(env: LayerEnv, layer: TrajectoriesLayer, set: SetData | null, reference: Reference = null): TrajectoriesLayerResult {
@@ -276,8 +290,68 @@ function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
   return f;
 }
 
+export const TRACK_TRAIL_POINTS = 65;
+
+export function trackFraction(env: LayerEnv, track: Track): number | null {
+  const body = env.scope.scene.bodies![track.body]!;
+  return bound(track.clock.reading(env.clock, env.q), body.before, body.after);
+}
+
+export function trackTrail(env: LayerEnv, track: Track, u: number, fraction: number, scratch: Vec3, put: (p: Vec3, i: number) => void): void {
+  const tail = Math.max(0, u - fraction);
+  for (let i = 0; i < TRACK_TRAIL_POINTS; i++)
+    put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch), i);
+}
+
+export function trackAxes(env: LayerEnv, track: Track, u: number, p: Vec3, radius: number): [Vec3, Vec3, Vec3] {
+  const axis = (j: number): Vec3 => {
+    const q = env.frames.trackPosition(track, env.display, u, [0, 0, 0], j, radius);
+    return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  };
+  return [axis(0), axis(1), axis(2)];
+}
+
+export function sphereLight(env: LayerEnv, body: string): string | null {
+  const { scene, panel } = env.scope;
+  const light = scene.light;
+  if (light === undefined || light === body) return null;
+  return shownCamera(scene.panels[panel.panel] as Panel, panel) === '3d' ? light : null;
+}
+
+export function towardLight(p: Vec3, out: Vec3): Vec3 | null {
+  out[0] -= p[0];
+  out[1] -= p[1];
+  out[2] -= p[2];
+  const n = Math.hypot(out[0], out[1], out[2]);
+  if (!(n > 0)) return null;
+  out[0] /= n;
+  out[1] /= n;
+  out[2] /= n;
+  return out;
+}
+
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
+  const radius = layer.true_size === true ? env.frames.bodyRadius(layer.body) : undefined;
+  if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer draws body ${layer.body}, which does not have a radius`);
+  if (radius !== undefined) result.axes = null;
+  const track = env.frames.track(layer.body, env.channel);
+  if (track !== null) {
+    const u = trackFraction(env, track);
+    const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer);
+    if (fraction !== undefined) result.trail = [];
+    if (u === null) return result;
+    const p = env.frames.trackPosition(track, env.display, u);
+    result.position = p;
+    if (radius !== undefined) {
+      result.axes = trackAxes(env, track, u, p, radius);
+      const light = sphereLight(env, layer.body);
+      if (env.scope.scene.light !== undefined)
+        result.light = light === null ? null : towardLight(p, env.frames.bodyOnTrack(light, env.display, track, u, [0, 0, 0]));
+    }
+    if (fraction !== undefined) trackTrail(env, track, u, fraction, [0, 0, 0], (q) => result.trail!.push([q[0], q[1], q[2]]));
+    return result;
+  }
   if (reference === null) {
     if (layer.trail !== undefined) result.trail = [];
     return result;
@@ -286,11 +360,43 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   const revolutions = clockRevolutions(env.clock);
   const { tc, loopReading, at } = referencePoint(env, reference);
   const f = (ctx: Context): Vec3 => env.frames.bodyPosition(layer.body, env.display, ctx);
-  result.position = vertexPosition(at, set, trajectory, f);
+  const p = vertexPosition(at, set, trajectory, f);
+  result.position = p;
+  if (radius !== undefined) {
+    const axis = (j: number): Vec3 => {
+      const q = vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(layer.body, env.display, ctx, j, radius));
+      return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    };
+    result.axes = [axis(0), axis(1), axis(2)];
+    const light = sphereLight(env, layer.body);
+    if (env.scope.scene.light !== undefined)
+      result.light =
+        light === null
+          ? null
+          : towardLight(
+              p,
+              vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx)),
+            );
+  }
   if (layer.trail !== undefined) {
-    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) => vertexPosition(v, set, trajectory, f));
+    result.trail = trail(tc, loopReading, revolutions, layerTrailFraction(layer), set.periodic).map((v) =>
+      vertexPosition(clocked(tc, env.channel, v), set, trajectory, f),
+    );
   }
   return result;
+}
+
+export function lightPosition(env: LayerEnv, reference: Reference): Vec3 | null {
+  const light = env.scope.scene.light;
+  if (light === undefined) return null;
+  const track = env.frames.track(light, env.channel);
+  if (track !== null) {
+    const u = trackFraction(env, track);
+    return u === null ? null : env.frames.trackPosition(track, env.display, u);
+  }
+  if (reference === null) return null;
+  const { at } = referencePoint(env, reference);
+  return vertexPosition(at, reference.set, reference.trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx));
 }
 
 function sampleTransform(env: LayerEnv, layer: TrajectoriesLayer, set: SetData, reference: Reference): { f: (ctx: Context) => Vec3; hidden: boolean } {
@@ -512,6 +618,56 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
 }
 
 export const SURFACE_RESOLUTION: readonly [number, number] = [64, 64];
+
+export const STAR_COLUMNS = 5;
+
+export function starRows(layer: StarsLayer, data: DataStore): Float32Array | Float64Array {
+  if (typeof layer.array !== 'string' || !data.has(layer.array))
+    fail('stars', `a stars layer names array ${JSON.stringify(layer.array)}, which the data container lacks`);
+  const arr = data.array(layer.array);
+  if (arr.dtype !== 'float32' && arr.dtype !== 'float64') fail('stars', `stars array ${layer.array} has dtype ${arr.dtype}, not float32 or float64`);
+  if (arr.shape.length !== 2 || arr.shape[0]! < 1 || arr.shape[1] !== STAR_COLUMNS)
+    fail('stars', `stars array ${layer.array} has shape (${arr.shape.join(', ')}), not (n, ${STAR_COLUMNS}) with n at least 1`);
+  const rows = arr.data as Float32Array | Float64Array;
+  for (let i = 0; i < rows.length; i += STAR_COLUMNS) {
+    for (let j = 0; j < STAR_COLUMNS; j++)
+      if (!Number.isFinite(rows[i + j])) fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} holds ${rows[i + j]}, which is not finite`);
+    if (rows[i] === 0 && rows[i + 1] === 0 && rows[i + 2] === 0)
+      fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} has a direction of length zero`);
+  }
+  return rows;
+}
+
+export function starAxes(env: LayerEnv, layer: StarsLayer, reference: Reference, tc?: TrajectoryClock): [Vec3, Vec3, Vec3] | null {
+  const { scene, panel } = env.scope;
+  if (shownCamera(scene.panels[panel.panel] as Panel, panel) !== '3d') return null;
+  const axes: [Vec3, Vec3, Vec3] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  if (layer.frame === env.display) return axes;
+  if (reference === null) return null;
+  const { a, w } = referenceContexts(reference, referencePoint(env, reference, tc).at);
+  const ctx: Context = { ...a, w };
+  for (const q of axes) env.frames.turnInto(q, layer.frame, env.display, ctx);
+  return axes;
+}
+
+export function starsLayer(env: LayerEnv, layer: StarsLayer, data: DataStore, reference: Reference): StarsLayerResult {
+  if (!env.frames.tree.has(layer.frame)) fail('stars', `a stars layer is in frame ${JSON.stringify(layer.frame)}, which is not declared`);
+  const rows = starRows(layer, data);
+  const axes = starAxes(env, layer, reference);
+  if (axes === null) return { kind: 'stars', directions: null };
+  const [x, y, z] = axes;
+  const directions: Vec3[] = [];
+  for (let i = 0; i < rows.length; i += STAR_COLUMNS) {
+    const n = Math.hypot(rows[i]!, rows[i + 1]!, rows[i + 2]!);
+    const [a, b, c] = [rows[i]! / n, rows[i + 1]! / n, rows[i + 2]! / n];
+    directions.push([a * x[0] + b * y[0] + c * z[0], a * x[1] + b * y[1] + c * z[1], a * x[2] + b * y[2] + c * z[2]]);
+  }
+  return { kind: 'stars', directions };
+}
 
 export function surfaceLayer(env: LayerEnv, layer: SurfaceLayer, data: DataStore): SurfaceLayerResult {
   const s = timeAt(env.clock, env.q);

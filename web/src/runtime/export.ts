@@ -2,6 +2,7 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import type { Clock } from '../scene.js';
 import { REVOLUTION_SECONDS, loopPosition, loopSeconds, positionIndex, positionProgress } from './readouts.js';
 
+/** The longest export allowed, in frames and in seconds. One loop of 72 s at 60 fps, 4320 frames, needs `{frames: 4320, seconds: 72}` or more. */
 export interface ExportLimits {
   frames: number;
   seconds: number;
@@ -46,21 +47,24 @@ export function defaultExportFps(frameCount: number, speed: number, seconds = RE
   return null;
 }
 
+/** A size of the video export, whose sizes are given by {@link sizePreset}. */
 export type SizePreset = '720p' | '1080p' | 'panels';
 
+/** The size of a video. */
 export interface ExportSize {
-  /** The size of the video in pixels, as `width` and `height`. */
+  /** The size of the video in video pixels, as `width` and `height`. */
   width: number;
   height: number;
-  /** Video pixels per CSS pixel. The layout, the fit, the line widths, and the text are laid out at a width of width / pixelRatio CSS pixels. */
+  /** Video pixels per CSS pixel. The layout is made at width / pixelRatio CSS pixels, hence a higher ratio draws it at a higher density. */
   pixelRatio: number;
 }
 
 /**
- * A preset's size at `fps`. The presets 720p and 1080p share one layout of 1280 by 720 CSS pixels,
- * at pixel ratios of 1 and 1.5. The preset `panels` is the size of the panel area rounded down to even pixels,
- * at the whole pixel ratio nearest the screen's, at most 2. Where H.264 cannot hold the size and the
- * rate there, the ratio is lowered in eighths to the largest at which it can. Both sides are kept even, as required by H.264.
+ * The {@link ExportSize} of a preset at `fps`, e.g. for an export dialog of a page.
+ *
+ * - `720p` is 1280 by 720 at a pixel ratio of 1. - `1080p` is the same layout at 1920 by 1080 and a pixel ratio of 1.5. - `panels` is
+ * `panelArea`, the panel area in CSS pixels rounded down to even sides, at the whole pixel ratio nearest `devicePixelRatio` and at most 2.
+ * The ratio is lowered in eighths until a level of H.264 up to 5.2 takes the size at `fps` and neither side exceeds 4096.
  */
 export function sizePreset(preset: SizePreset, panelArea = { w: 1280, h: 720 }, devicePixelRatio = 1, fps = 30): ExportSize {
   if (preset === '720p') return { width: 1280, height: 720, pixelRatio: 1 };
@@ -131,37 +135,43 @@ export class Mp4Writer {
   }
 }
 
+/** The options of a video export. */
 export interface ExportOptions {
-  /** A preset, or an explicit size. Defaults to 720p. */
+  /** A preset, or an explicit size. Defaults to `720p`. */
   size?: SizePreset | ExportSize;
+  /** The frames per second. Defaults to 30. */
   fps?: number;
+  /** The number of loops of the clock that the video holds. Defaults to 1. */
   loops?: number;
-  /** The playback speed, at which a revolution of the clock lasts 8 s divided by the speed. Defaults to 1. */
+  /** The playback speed, by default that of the viewer. A loop lasts `clock.seconds`, or 8 s per revolution (rule `revolutions`), divided by the speed. */
   speed?: number;
   /** The frame index of the first frame. Defaults to 0. */
   start?: number;
-  /**
-   * Whether each frame is the picture of a kiosk viewer of the video's size in CSS pixels, i.e. the panel area alone. Otherwise a frame
-   * holds the panel area over the caption readouts. Defaults to whether the viewer has the attribute `kiosk`.
-   */
+  /** Whether each frame holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
   kiosk?: boolean;
-  /** The longest export allowed, by default EXPORT_LIMITS. */
+  /** The longest export allowed, by default {@link EXPORT_LIMITS}. */
   limits?: ExportLimits;
+  /** The target bitrate in bits per second, by default 0.08 bits per pixel per frame, within 1 to 40 Mbit/s. */
   bitrate?: number;
-  /** The number of frames from one key frame to the next, by default twice the frame rate. Infinity makes the first frame the only key frame. */
+  /**
+   * The frames from one key frame to the next, by default twice the frame rate. Infinity, for a video that loops on a slide, avoids the
+   * jump of the picture at each key frame of a software encoder.
+   */
   keyFrameInterval?: number;
   /** The hardware acceleration asked of the H.264 encoder, by default `no-preference`. */
   hardwareAcceleration?: HardwareAcceleration;
   /** Called with the encoder configuration the browser accepted, before the first frame. */
   onConfig?: (config: VideoEncoderConfig) => void;
-  /** Called with each frame, as a canvas of the video's size, after it is drawn and before it is encoded. */
+  /** Called with each frame, as a canvas, and its index before it is encoded, e.g. to keep a still for a poster. */
   onFrame?: (frame: HTMLCanvasElement, k: number) => void;
+  /** Called after each frame with the number of frames done and the total. */
   onProgress?: (done: number, total: number) => void;
+  /** Cancels the export when it aborts. */
   signal?: AbortSignal;
 }
 
 export interface Picture {
-  draw(g: CanvasRenderingContext2D, index: number, q: number): void;
+  draw(g: CanvasRenderingContext2D, index: number, q: number): void | Promise<void>;
   close(): void;
 }
 
@@ -215,6 +225,70 @@ function fullRangeVideoFrame(g: CanvasRenderingContext2D, width: number, height:
   return new VideoFrame(pixels, { format: 'RGBX', codedWidth: width, codedHeight: height, ...time });
 }
 
+/** The options of an image export. */
+export interface ImageOptions {
+  /** Image pixels per CSS pixel, by default the whole ratio nearest `devicePixelRatio`, from 1 to 2. */
+  pixelRatio?: number;
+  /** Whether the image holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
+  kiosk?: boolean;
+  /**
+   * Whether the rows and the columns at the border of the image in which every pixel has the color of the background are cut, with a margin of 8 CSS
+   * pixels kept around what is drawn. The color of the top left pixel is taken as the background. Defaults to false.
+   */
+  trim?: boolean;
+}
+
+const TRIM_MARGIN = 8;
+const TRIM_TOLERANCE = 2;
+
+export function trimBox(pixels: Uint8ClampedArray, width: number, height: number, margin: number): { x: number; y: number; width: number; height: number } {
+  const [r, g, b] = [pixels[0]!, pixels[1]!, pixels[2]!];
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x);
+      if (Math.abs(pixels[i]! - r) <= TRIM_TOLERANCE && Math.abs(pixels[i + 1]! - g) <= TRIM_TOLERANCE && Math.abs(pixels[i + 2]! - b) <= TRIM_TOLERANCE)
+        continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < 0) return { x: 0, y: 0, width, height };
+  const x = Math.max(0, left - margin);
+  const y = Math.max(0, top - margin);
+  return { x, y, width: Math.min(width, right + 1 + margin) - x, height: Math.min(height, bottom + 1 + margin) - y };
+}
+
+function cropped(frame: HTMLCanvasElement, g: CanvasRenderingContext2D, margin: number): HTMLCanvasElement {
+  const box = trimBox(g.getImageData(0, 0, frame.width, frame.height).data, frame.width, frame.height, margin);
+  if (box.width === frame.width && box.height === frame.height) return frame;
+  const out = document.createElement('canvas');
+  out.width = box.width;
+  out.height = box.height;
+  out.getContext('2d')!.drawImage(frame, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+  return out;
+}
+
+export async function exportImage(source: ExportSource, index: number, q: number, options: ImageOptions = {}): Promise<Blob> {
+  const ratio = options.pixelRatio ?? Math.min(2, Math.max(1, Math.round(typeof window === 'undefined' ? 1 : window.devicePixelRatio)));
+  const w = Math.max(1, Math.round(source.panelArea.w));
+  const h = Math.max(1, Math.round(source.panelArea.h));
+  const picture = await source.open(w, h, ratio);
+  try {
+    const { frame, g } = blackCanvasWithoutSubpixelText(Math.round(w * ratio), Math.round(h * ratio));
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    await picture.draw(g, index, q);
+    const image = options.trim === true ? cropped(frame, g, Math.round(TRIM_MARGIN * ratio)) : frame;
+    return await new Promise<Blob>((resolve, reject) =>
+      image.toBlob((blob) => (blob === null ? reject(new Error('the browser did not encode the image as a PNG')) : resolve(blob)), 'image/png'),
+    );
+  } finally {
+    picture.close();
+  }
+}
+
 export async function exportVideo(source: ExportSource, options: ExportOptions = {}): Promise<Blob> {
   const missing = webCodecsMissing();
   if (missing !== null) throw new Error(missing);
@@ -259,7 +333,7 @@ export async function exportVideo(source: ExportSource, options: ExportOptions =
       if (signal?.aborted) throw aborted();
       if (failure !== null) throw failure;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
-      picture.draw(g, schedule.index(k), schedule.progress(k));
+      await picture.draw(g, schedule.index(k), schedule.progress(k));
       options.onFrame?.(frame, k);
       const video = fullRangeVideoFrame(g, width, height, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(video, { keyFrame: k % keyEvery === 0 });

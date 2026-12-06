@@ -1,8 +1,9 @@
+import { formatDate } from '../calendar.js';
 import { fail } from '../errors.js';
 import { resolveNumber, resolvePoints2d } from '../evaluate/layers.js';
 import { referenceMember, oneSet, querySets, inputDef, inputValue, type PanelScope } from '../evaluate/resolve.js';
 import type { SetCache } from '../evaluate/sets.js';
-import { isParameterPanel, type Control, type Panel, type Scene, type SetQuery, type State, type TextPart } from '../scene.js';
+import { isParameterPanel, type CalendarDate, type Control, type Panel, type Scene, type SetQuery, type State, type TextPart } from '../scene.js';
 import { clockValue, timeAt, keyframesValue, type Keyframe } from '../evaluate/timeline.js';
 import { channelAtReading, type GeometryCache } from './geometry.js';
 import { colorbarLabel } from './overlay.js';
@@ -34,6 +35,7 @@ export function formatNumber(x: number, digits?: number, decimals?: number, grou
 }
 
 interface NumberFormat {
+  date?: CalendarDate;
   width?: number;
   digits?: number;
   decimals?: number;
@@ -43,7 +45,12 @@ interface NumberFormat {
 }
 
 function formatPart(x: number, p: NumberFormat): string {
+  if (p.date !== undefined) return formatDate((p.factor ?? 1) * x + (p.offset ?? 0), p.date);
   return formatNumber((p.factor ?? 1) * x + (p.offset ?? 0), p.digits, p.decimals, p.grouping ?? false).padStart(p.width ?? 0, ' ');
+}
+
+function dateChars(date: CalendarDate): number {
+  return date.to === 'minute' ? 16 : 10;
 }
 
 export function sliderStops(scope: PanelScope, sets: SetCache, control: Extract<Control, { kind: 'slider' }>): number[] {
@@ -147,7 +154,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
     else if ('clock' in p) {
       if (p.clock === 'frame_index' || p.clock === 'frame_count') {
         const n = p.clock === 'frame_index' ? i : frameCount;
-        const format = p.factor !== undefined || p.offset !== undefined || p.decimals !== undefined || p.grouping;
+        const format = p.factor !== undefined || p.offset !== undefined || p.decimals !== undefined || p.grouping || p.date !== undefined;
         out.push(format ? formatPart(n, p) : String(n).padStart(p.width ?? 0, ' '));
       } else if (p.clock === 'time') out.push(formatPart(s, p));
       else out.push(formatPart(scene.clock.mode === 'fraction' ? q : clockValue(scene.clock, q), p));
@@ -231,6 +238,7 @@ export function* numberValues(min: number, max: number, step?: number): Generato
 }
 
 export function partChars(scene: Scene, sets: SetCache, p: Part): number | null {
+  if (typeof p === 'object' && 'date' in p && p.date !== undefined) return dateChars(p.date);
   if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'keyframes' in p || 'roc_status' in p || 'channel' in p) return null;
   if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => String(v).length));
   const write = (x: number) => formatPart(x, p);
@@ -292,13 +300,16 @@ export function readoutTiles(parts: readonly Part[]): ReadoutTile[] | null {
   return [...tiles.filter((t) => !constant(t)), ...tiles.filter(constant)];
 }
 
-/** How the last second of draws went: draws presented, late ones, and the display's refresh interval. It is the detail of the event `tycho-fps`. */
+/**
+ * The detail of the event `tycho-fps`, i.e. how the last second of draws went. It is fired when the frame rate of the Playback group
+ * changes, also when it is hidden, and with null after a second without draws.
+ */
 export interface FrameReport {
   /** Draws presented in the last second. */
   drawn: number;
-  /** Draws during playback that came more than half a refresh interval after the one they should have followed, and 0 outside playback. */
+  /** Draws during playback that came more than half a refresh interval late, and 0 outside playback. */
   late: number;
-  /** The estimated refresh interval of the display in milliseconds. */
+  /** The refresh interval of the display in milliseconds, estimated from the draws of the last second. */
   refresh: number;
 }
 

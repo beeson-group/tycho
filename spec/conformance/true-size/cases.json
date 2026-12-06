@@ -1,0 +1,7631 @@
+[
+ {
+  "name": "true size, rot, the axes of a body in a frame turned by pi",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      null,
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "true size, inertial, the axes of a body in a frame turned by pi",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4693956404725932,
+        0.11985638465105075,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09387912809451865,
+         -0.02397127693021015,
+         0.0
+        ],
+        [
+         0.02397127693021015,
+         -0.09387912809451865,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      null,
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4693956404725932,
+        0.11985638465105075,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.0958851077208406,
+        0.3755165123780746,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "true size, scaled, the axes of a body in a frame turned by pi",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.2,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      null,
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, @index, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.30000000000000004,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.29999999999999993,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999993,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.30000000000000004,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.29999999999999993,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473534e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.30000000000000004,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.050000000000000044,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.30000000000000004,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.30000000000000004,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.050000000000000044,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.29999999999999993,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.30000000000000004,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "rot, a, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "rot"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.1826016034698077,
+        0.39899178267700275,
+        0.0
+       ],
+       "axes": [
+        [
+         0.03652032069396155,
+         -0.07979835653540057,
+         0.0
+        ],
+        [
+         0.07979835653540054,
+         0.036520320693961494,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        0.10956096208188462,
+        -0.23939506960620163,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.018260160346980775,
+         0.03989917826770026,
+         0.0
+        ],
+        [
+         -0.03989917826770027,
+         -0.018260160346980775,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.21268273016377687,
+         -0.19813447851181493,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         0.10956096208188462,
+         -0.23939506960620163,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.1826016034698077,
+        0.39899178267700275,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3191934261416022,
+        -0.14608128277584614,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.021221160500310872,
+         0.29924849598121633,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4693956404725932,
+        0.11985638465105075,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.0938791280945186,
+         -0.023971276930210145,
+         0.0
+        ],
+        [
+         0.023971276930210172,
+         -0.09387912809451864,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.2816373842835559,
+        -0.07191383079063045,
+        0.0
+       ],
+       "axes": [
+        [
+         0.0469395640472593,
+         0.011985638465105072,
+         0.0
+        ],
+        [
+         -0.011985638465105086,
+         0.04693956404725932,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.09165592613037639,
+         0.2758448957117926,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2816373842835559,
+         -0.07191383079063045,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4693956404725932,
+        0.11985638465105075,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.0958851077208406,
+        0.3755165123780746,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4387912809451864,
+        0.2397127693021015,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.08775825618903726,
+         -0.04794255386042029,
+         0.0
+        ],
+        [
+         0.04794255386042029,
+         -0.08775825618903726,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.2632747685671118,
+        -0.1438276615812609,
+        0.0
+       ],
+       "axes": [
+        [
+         0.043879128094518605,
+         0.023971276930210145,
+         0.0
+        ],
+        [
+         -0.023971276930210172,
+         0.04387912809451863,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4387912809451864,
+        0.2397127693021015,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.1917702154416812,
+        0.3510330247561491,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.35447121693962813,
+        0.3302241308530249,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.0708942433879256,
+         -0.06604482617060498,
+         0.0
+        ],
+        [
+         0.06604482617060498,
+         -0.07089424338792566,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.21268273016377687,
+        -0.19813447851181493,
+        0.0
+       ],
+       "axes": [
+        [
+         0.0354471216939628,
+         0.03302241308530249,
+         0.0
+        ],
+        [
+         -0.03302241308530249,
+         0.03544712169396283,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.23104534588022096,
+         0.12622064772118446,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.21268273016377687,
+         -0.19813447851181493,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.35447121693962813,
+        0.3302241308530249,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.2641793046824199,
+        0.2835769735517025,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.2701511529340699,
+        0.42073549240394825,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.05403023058681397,
+         -0.0841470984807896,
+         0.0
+        ],
+        [
+         0.08414709848078966,
+         -0.054030230586814,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.1620906917604419,
+        -0.25244129544236893,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02701511529340697,
+         0.0420735492403948,
+         0.0
+        ],
+        [
+         -0.04207354924039483,
+         0.027015115293407,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.2701511529340699,
+        0.42073549240394825,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.33658839392315865,
+        0.2161209223472559,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.15275987688396067,
+        0.4597414928529877,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.030551975376792134,
+         -0.0919482985705975,
+         0.0
+        ],
+        [
+         0.09194829857059755,
+         -0.030551975376792107,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.09165592613037639,
+        -0.2758448957117926,
+        0.0
+       ],
+       "axes": [
+        [
+         0.015275987688396053,
+         0.04597414928529875,
+         0.0
+        ],
+        [
+         -0.04597414928529879,
+         0.015275987688396053,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.2816373842835559,
+         -0.07191383079063045,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.09165592613037639,
+         -0.2758448957117926,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.15275987688396067,
+        0.4597414928529877,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3677931942823902,
+        0.12220790150716854,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.03536860083385145,
+        0.4987474933020272,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.007073720166770277,
+         -0.09974949866040544,
+         0.0
+        ],
+        [
+         0.09974949866040544,
+         -0.00707372016677027,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.021221160500310872,
+        -0.29924849598121633,
+        0.0
+       ],
+       "axes": [
+        [
+         0.0035368600833851453,
+         0.04987474933020272,
+         0.0
+        ],
+        [
+         -0.049874749330202715,
+         0.0035368600833851627,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.03536860083385145,
+        0.4987474933020272,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3989979946416218,
+        0.028294880667081163,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.1826016034698077,
+        0.39899178267700275,
+        0.0
+       ],
+       "axes": [
+        [
+         0.03652032069396155,
+         -0.07979835653540057,
+         0.0
+        ],
+        [
+         0.07979835653540054,
+         0.036520320693961494,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        0.10956096208188462,
+        -0.23939506960620163,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.018260160346980775,
+         0.03989917826770026,
+         0.0
+        ],
+        [
+         -0.03989917826770027,
+         -0.018260160346980775,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.21268273016377687,
+         -0.19813447851181493,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         0.10956096208188462,
+         -0.23939506960620163,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.1826016034698077,
+        0.39899178267700275,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3191934261416022,
+        -0.14608128277584614,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, @index, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.021221160500310872,
+         0.29924849598121633,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.26434043008367986,
+        0.3615833911926185,
+        0.0
+       ],
+       "axes": [
+        [
+         0.052868086016735955,
+         -0.07231667823852367,
+         0.0
+        ],
+        [
+         0.07231667823852367,
+         0.05286808601673598,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        0.15860425805020792,
+        -0.21695003471557112,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.02643404300836799,
+         0.03615833911926186,
+         0.0
+        ],
+        [
+         -0.03615833911926185,
+         -0.02643404300836799,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.17473870136127564,
+         -0.23886459120973041,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         0.15860425805020792,
+         -0.21695003471557112,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.26434043008367986,
+        0.3615833911926185,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.28926671295409484,
+        -0.21147234406694393,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.09165592613037639,
+         0.2758448957117926,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4617445505907415,
+        0.14982048081381344,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09234891011814828,
+         -0.029964096162762688,
+         0.0
+        ],
+        [
+         0.029964096162762688,
+         -0.0923489101181483,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.2770467303544448,
+        -0.08989228848828806,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04617445505907408,
+         0.014982048081381344,
+         0.0
+        ],
+        [
+         -0.014982048081381372,
+         0.04617445505907415,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.1707100235254143,
+         0.23666371447722087,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2770467303544448,
+         -0.08989228848828806,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.4617445505907415,
+        0.14982048081381344,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.11985638465105075,
+        0.3693956404725932,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.39663124894240726,
+        0.28496845007756316,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.07932624978848146,
+         -0.05699369001551258,
+         0.0
+        ],
+        [
+         0.05699369001551263,
+         -0.07932624978848143,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.23797874936544433,
+        -0.1709810700465379,
+        0.0
+       ],
+       "axes": [
+        [
+         0.0396631248942407,
+         0.028496845007756316,
+         0.0
+        ],
+        [
+         -0.02849684500775629,
+         0.03966312489424073,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.21380668235027622,
+         0.15777580965148058,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.23797874936544433,
+         -0.1709810700465379,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.39663124894240726,
+        0.28496845007756316,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.22797476006205059,
+        0.3173049991539258,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.2912311689354595,
+        0.39810765201621734,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.05824623378709187,
+         -0.07962153040324338,
+         0.0
+        ],
+        [
+         0.07962153040324343,
+         -0.05824623378709187,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.17473870136127564,
+        -0.23886459120973041,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02912311689354591,
+         0.039810765201621745,
+         0.0
+        ],
+        [
+         -0.03981076520162177,
+         0.029123116893545964,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.2569033411751381,
+         0.07888790482574029,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.17473870136127564,
+         -0.23886459120973041,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.2912311689354595,
+        0.39810765201621734,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.31848612161297396,
+        0.2329849351483676,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.15275987688396067,
+        0.4597414928529877,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.030551975376792134,
+         -0.0919482985705975,
+         0.0
+        ],
+        [
+         0.09194829857059755,
+         -0.030551975376792107,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.09165592613037639,
+        -0.2758448957117926,
+        0.0
+       ],
+       "axes": [
+        [
+         0.015275987688396053,
+         0.04597414928529875,
+         0.0
+        ],
+        [
+         -0.04597414928529879,
+         0.015275987688396053,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.3,
+         0.0,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.09165592613037639,
+         -0.2758448957117926,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.15275987688396067,
+        0.4597414928529877,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3677931942823902,
+        0.12220790150716854,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.008122325295894042,
+        0.48627802947389914,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.0016244650591787993,
+         -0.09725560589477983,
+         0.0
+        ],
+        [
+         0.09725560589477986,
+         -0.0016244650591787368,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.004873395177536422,
+        -0.2917668176843395,
+        0.0
+       ],
+       "axes": [
+        [
+         0.0008122325295894014,
+         0.048627802947389914,
+         0.0
+        ],
+        [
+         -0.048627802947389914,
+         0.0008122325295893962,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.2770467303544448,
+         -0.08989228848828806,
+         0.0
+        ],
+        [
+         -0.2632747685671118,
+         -0.1438276615812609,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         -0.004873395177536422,
+         -0.2917668176843395,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.008122325295894042,
+        0.48627802947389914,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3890224235791193,
+        0.006497860236715228,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.12810905239389295,
+        0.42393071033325885,
+        0.0
+       ],
+       "axes": [
+        [
+         0.025621810478778623,
+         -0.08478614206665175,
+         0.0
+        ],
+        [
+         0.0847861420666518,
+         0.025621810478778595,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        0.07686543143633576,
+        -0.2543584261999553,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.012810905239389284,
+         0.042393071033325874,
+         0.0
+        ],
+        [
+         -0.04239307103332589,
+         -0.012810905239389325,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.23797874936544433,
+         -0.1709810700465379,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         0.07686543143633576,
+         -0.2543584261999553,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.12810905239389295,
+        0.42393071033325885,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.3391445682666071,
+        -0.10248724191511434,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.26434043008367986,
+        0.3615833911926185,
+        0.0
+       ],
+       "axes": [
+        [
+         0.052868086016735955,
+         -0.07231667823852367,
+         0.0
+        ],
+        [
+         0.07231667823852367,
+         0.05286808601673598,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        0.15860425805020792,
+        -0.21695003471557112,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.02643404300836799,
+         0.03615833911926186,
+         0.0
+        ],
+        [
+         -0.03615833911926185,
+         -0.02643404300836799,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.17473870136127564,
+         -0.23886459120973041,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         -0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.021221160500310872,
+         -0.29924849598121633,
+         0.0
+        ],
+        [
+         0.15860425805020792,
+         -0.21695003471557112,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        -0.26434043008367986,
+        0.3615833911926185,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -0.28926671295409484,
+        -0.21147234406694393,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "inertial, a, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "inertial"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "inertial",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.09999999999999998,
+         -1.2246467991473533e-17,
+         0.0
+        ],
+        [
+         0.0,
+         -0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -0.3,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.04999999999999999,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "trail": [
+        [
+         -0.09165592613037639,
+         0.2758448957117926,
+         0.0
+        ],
+        [
+         -0.1620906917604419,
+         0.25244129544236893,
+         0.0
+        ],
+        [
+         -0.3,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        0.0,
+        0.4,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, @index, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame -1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": -1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.373150991804103e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 0",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 1",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.0596493359486735e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 2",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 2,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.0596493359486735e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 3",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 3,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041036e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 4",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 5",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 5,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041036e-17,
+         -6.059649335948675e-18
+        ],
+        [
+         0.0,
+         -0.193782484342129,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.193782484342129
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0968912421710645,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.0968912421710645
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.775129937368516,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 6",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041036e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 7",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.373150991804103e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "scaled, a, frame 8",
+  "source": "reference",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "a"
+   },
+   "panels": {
+    "p1": {
+     "panel": "v",
+     "inputs": {
+      "frame": "scaled"
+     }
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 8,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "scaled",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.19999999999999996,
+         -2.3731509918041033e-17,
+         -6.059649335948674e-18
+        ],
+        [
+         0.0,
+         -0.19378248434212897,
+         -0.04948079185090459
+        ],
+        [
+         0.0,
+         -0.04948079185090459,
+         0.19378248434212897
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b2",
+       "position": [
+        -1.6,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.10000000000000009,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.09689124217106448,
+         0.024740395925452296
+        ],
+        [
+         0.0,
+         -0.024740395925452296,
+         0.09689124217106448
+        ]
+       ],
+       "trail": [
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ],
+        [
+         -1.6,
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b1",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b3",
+       "position": [
+        -1.0,
+        0.7751299373685159,
+        0.19792316740361837
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

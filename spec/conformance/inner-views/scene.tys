@@ -1,0 +1,254 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "controls.views",
+  "controls.inner_views",
+  "bodies.trajectory"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "planet_c": {
+   "parent": "ecl",
+   "origin": {
+    "body": "planet"
+   }
+  },
+  "moon_c": {
+   "parent": "planet_c",
+   "origin": {
+    "body": "moon"
+   }
+  },
+  "moon2_c": {
+   "parent": "planet_c",
+   "origin": {
+    "body": "moon2"
+   }
+  }
+ },
+ "bodies": {
+  "sun": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "image": "sun/image"
+  },
+  "planet": {
+   "trajectory": {
+    "set": "planets",
+    "member": 0
+   },
+   "image": "planet/image"
+  },
+  "moon": {
+   "frame": "planet_c",
+   "position": [
+    0.1,
+    0.0,
+    0.0
+   ],
+   "image": "moon/image"
+  },
+  "moon2": {
+   "frame": "planet_c",
+   "position": [
+    0.0,
+    0.2,
+    0.0
+   ],
+   "image": "moon/image"
+  }
+ },
+ "trajectory_sets": {
+  "planets": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "planets/offsets",
+   "positions": "planets/positions",
+   "channels": {
+    "t": {
+     "array": "planets/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 32,
+  "range": [
+   0.0,
+   1.0
+  ]
+ },
+ "panels": {
+  "full": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "sun"
+    },
+    {
+     "kind": "body",
+     "body": "planet"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "planet": {
+   "frame": "planet_c",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "planet"
+    },
+    {
+     "kind": "body",
+     "body": "moon"
+    },
+    {
+     "kind": "body",
+     "body": "moon2"
+    },
+    {
+     "kind": "body",
+     "body": "sun"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   },
+   "speed": 0.25
+  },
+  "moon": {
+   "frame": "moon_c",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "moon"
+    },
+    {
+     "kind": "body",
+     "body": "planet"
+    },
+    {
+     "kind": "body",
+     "body": "sun"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   },
+   "speed": 0.125
+  },
+  "moon2": {
+   "frame": "moon2_c",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "moon2"
+    },
+    {
+     "kind": "body",
+     "body": "planet"
+    },
+    {
+     "kind": "body",
+     "body": "sun"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   },
+   "speed": 0.125
+  }
+ },
+ "controls": [
+  {
+   "kind": "views",
+   "label": "View",
+   "views": [
+    {
+     "panel": "full",
+     "body": "sun"
+    },
+    {
+     "panel": "planet",
+     "body": "planet",
+     "views": [
+      {
+       "panel": "moon",
+       "body": "moon"
+      },
+      {
+       "panel": "moon2",
+       "body": "moon2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "playback"
+  }
+ ],
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "full"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

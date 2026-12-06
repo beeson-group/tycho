@@ -16,7 +16,7 @@
  * OF THIS SOFTWARE.
  */
 
-const NS = 'http://www.w3.org/2000/svg';
+export const SVG = 'http://www.w3.org/2000/svg';
 
 interface Glyph {
   grid: 16 | 24;
@@ -46,6 +46,29 @@ export const GLYPHS = {
   undo: { grid: 24, fill: false, d: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'] },
   plus: { grid: 24, fill: false, d: ['M5 12h14', 'M12 5v14'] },
   download: { grid: 24, fill: false, d: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'] },
+  upload: { grid: 24, fill: false, d: ['M12 3v12', 'm17 8-5-5-5 5', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'] },
+  copy: {
+    grid: 24,
+    fill: false,
+    d: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
+  },
+  image: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+      'M7 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+      'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21',
+    ],
+  },
+  send: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z',
+      'm21.854 2.147-10.94 10.939',
+    ],
+  },
   pencil: {
     grid: 24,
     fill: false,
@@ -53,6 +76,7 @@ export const GLYPHS = {
   },
   info: { grid: 24, fill: false, d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'] },
   magnifier: { grid: 24, fill: false, d: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34'] },
+  lock: { grid: 24, fill: false, d: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'] },
   settings: {
     grid: 24,
     fill: false,
@@ -61,15 +85,42 @@ export const GLYPHS = {
       'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
     ],
   },
+  sun: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+      'M12 2v2',
+      'M12 20v2',
+      'm4.93 4.93 1.41 1.41',
+      'm17.66 17.66 1.41 1.41',
+      'M2 12h2',
+      'M20 12h2',
+      'm6.34 17.66-1.41 1.41',
+      'm19.07 4.93-1.41 1.41',
+    ],
+  },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
 
+/**
+ * The name of an icon of the viewer. The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`,
+ * a cog, are not shown in the viewer. They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an
+ * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
+ * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
+ * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
+ * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
+ * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
+ * but `play` and `pause` is taken from [Lucide](https://lucide.dev).
+ *
+ * @useDeclaredType
+ */
 export type IconName = keyof typeof GLYPHS;
 
 export function icon(name: IconName, cls?: string): SVGSVGElement {
   const g: Glyph = GLYPHS[name];
-  const svg = document.createElementNS(NS, 'svg');
+  const svg = document.createElementNS(SVG, 'svg');
   const attrs: Record<string, string> = {
     viewBox: `0 0 ${g.grid} ${g.grid}`,
     'aria-hidden': 'true',
@@ -81,7 +132,7 @@ export function icon(name: IconName, cls?: string): SVGSVGElement {
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
   svg.setAttribute('class', cls === undefined ? `i i-${name}` : `i i-${name} ${cls}`);
   for (const d of g.d) {
-    const p = document.createElementNS(NS, 'path');
+    const p = document.createElementNS(SVG, 'path');
     p.setAttribute('d', d);
     svg.appendChild(p);
   }

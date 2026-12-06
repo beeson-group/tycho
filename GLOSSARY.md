@@ -2,17 +2,29 @@
 
 The words used in TyCHO in a narrower sense than in everyday English, and the words coined for TyCHO, are defined here, each with one meaning across pytycho, the runtime, the schema, and the docs. An entry is added the moment a term is settled, hence the file grows as terms are settled, and the names in the code are chosen after it. Before a word is coined, the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English already has is used instead.
 
+## Array reference
+
+The JSON object `{"sha256", "dtype", "shape"}` with which an array of a data container is referred to in an object. The array is stored in the container with its SHA-256 as its name.
+
 ## Attribute
 
 One number of a whole trajectory set, such as the mass ratio of the system in which every member was computed.
 
 Avoid "parameter", which is one number per trajectory.
 
+## Blob
+
+The data container of the catalog in which the members of one branch are stored, named by its own SHA-256.
+
 ## Board
 
 A panel with a 2d camera on which the person at the page draws with the pointer, in place of moving the camera. What is drawn is a sketch or a pull, by the board mode that the page or the pencil sets, and the viewer sends it to the page as an event.
 
 Avoid "canvas" and "whiteboard".
+
+## Body-fixed frame
+
+The frame of a planet or a moon that turns with its surface, with its z axis on the north pole and its x axis on the prime meridian, as in the rotation model of the IAU.
 
 ## Branch
 
@@ -24,13 +36,23 @@ The control in the header of a panel that names the camera of the panel and list
 
 Avoid "view switch", "projection switch", and "2d/3d toggle".
 
+## Candidate
+
+A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds `CLOSURE_TOLERANCE` times the Frobenius norm of its monodromy matrix, or `EXTENT_TOLERANCE` times its extent. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed, and never stored.
+
+Avoid "guess" and "arc".
+
+## Canonical bytes
+
+The ASCII text, with sorted keys and without whitespace, into which the kind and the recipe of an object are written before the SHA-256 of its identifier is taken. Each number is written there as `=` followed by the 16 hexadecimal digits of its binary64 bits.
+
 ## Caption
 
 The strip below the panels in which a readout may be shown.
 
 ## Catalog
 
-The periodic orbits of a page given as initial conditions, i.e. the initial state of every member of every family of every system, each with its period and its source.
+The objects published at tycho.observer, of every kind and of every system, each with its recipe, its parameters, and its source. The catalog of a page is the part that the page is given, such as the periodic orbits of one release.
 
 ## Channel
 
@@ -62,11 +84,15 @@ Avoid "value" for the mode "epoch".
 
 The rule by which the viewer decides on the release of a stroke whether its sketch is closed, from where the stroke crosses itself and from how near it ends to its start.
 
+## Context
+
+The trajectory set, the trajectory, and the sample in which an attribute or a channel has a value. A body with a trajectory has a context between two samples, with the weight of the second one, in which every channel is interpolated.
+
 ## Control point
 
 One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points, and an open sketch starts at its first control point and ends at its last one. The person at the page drags a control point to bend the curve near it.
 
-Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable buttons with six dots, i.e. the panel handles and the frame handles.
+Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable button with six dots in a panel header, i.e. the frame handle.
 
 ## Convention
 
@@ -82,6 +108,10 @@ The binary file `data.tyd`, in which the named, typed arrays of a scene are stor
 
 Avoid "data file" and "view" for an array of the container.
 
+## Date
+
+A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whose value is a number of days after the epoch of the date. The epoch of a date is a date and a time, as in astrodynamics, and it is not related to the clock mode "epoch".
+
 ## Display frame
 
 The frame in which a panel draws.
@@ -90,9 +120,27 @@ The frame in which a panel draws.
 
 The trajectory sets over which a slider ranges, whose values of the slider's parameter are the values at which the slider stops.
 
+## Drawn member
+
+A member of a branch that the catalog tool draws. A branch of more than 1000 members has 1000 drawn members, at equal steps of arc length, and every member of a smaller branch is drawn.
+
+## DyLAN access verification page
+
+The page of tycho.observer at `access/` on which a holder of a DyLAN license is let into the DyLAN-licensed tools. Each locked entry of the header leads there with `?for=` and the folder of its tool.
+
+## DyLAN-licensed
+
+Said of a tool of the site, such as Slingshot and Orbit, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
+
+Avoid "gated".
+
 ## Evaluator
 
-The pure function that returns what each panel draws at a frame index. One evaluator is written in Python and one in TypeScript, and both are held to the answers of the conformance corpus.
+The pure function of the runtime that returns what each panel draws at a frame index. It is held to the answers of the conformance corpus.
+
+## Extent
+
+The largest distance of the positions of a periodic orbit over one period from its initial position. The positions are those of the samples of `propagate` at `CHECK_TOLERANCE`, hence pytycho and the runtime give the same extent.
 
 ## Family
 
@@ -101,6 +149,12 @@ Periodic orbits that are continued from each other. In a catalog, a family is gi
 ## Feature
 
 A named part of the scene format that a scene declares in its `requires` list, so that a reader that does not implement the part rejects the scene.
+
+## Flight
+
+The move of the camera from one view of a views control to another, over 2.5 s, in place of a cut. The body of the view keeps its place on screen, or glides to its place in the new view along a straight line, while the width of the view changes by orders of magnitude.
+
+Avoid "zoom" and "transition".
 
 ## Frame
 
@@ -126,6 +180,10 @@ The integer number of an instant of the animation. Two indices that differ by a 
 
 Avoid "animation frame", "step", and "tick".
 
+## Frozen recipe
+
+The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, and family are frozen for the model `cr3bp/1`.
+
 ## Ghost
 
 The members of a family born at a bifurcation, drawn as a dashed curve in the parameter panel of the catalog page while the family that bifurcates is shown. A ghost does not change the axes of the panel.
@@ -133,6 +191,18 @@ The members of a family born at a bifurcation, drawn as a dashed curve in the pa
 ## Hard invariant
 
 A rule of TyCHO that is never traded away for another goal, and that an agent does not break without asking first. The hard invariants are listed at the top of `AGENTS.md`.
+
+## Home view
+
+The first view of a views control, e.g. the whole solar system, from which the person at the page goes to the other views.
+
+## Identifier
+
+The 32 characters computed from the kind and the recipe of an object, by which the object is cited, linked, and found.
+
+## Inner view
+
+A view of a views control that belongs to another view of the control, e.g. a moon of a planet. The buttons of the inner views of the shown view are shown in a second row of the control, and so are those of the view that the shown inner view belongs to.
 
 ## Input
 
@@ -150,9 +220,27 @@ A value given at a time of the timeline, together with the easing toward the nex
 
 Avoid "key", "tween", "shot", and "camera key".
 
+## Kind
+
+What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
+
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
+
+## Light
+
+The body of a scene from whose position the spheres are lit under a 3d camera, e.g. the Sun, so that a planet has a day side and a night side. Under a 3d camera, its own sphere is drawn bright over its whole disc, with a glow around it.
+
+Avoid "sun" and "lamp" for the light of a scene.
+
+## Light mark
+
+The sun icon that the viewer draws at the edge of a 3d panel, in the direction of the light of the scene, while the light is outside the panel or behind the camera.
+
+## Locator
+
+The files of a release of the catalog in which the identifier of every periodic orbit is mapped to its branch and its row.
 
 ## Loop
 
@@ -169,6 +257,18 @@ One trajectory of a trajectory set, as an orbit is a member of a family.
 A layer that deforms declared curves and regions continuously along a closed-form homotopy over the timeline.
 
 Avoid "tween".
+
+## Network diagram
+
+A drawing of a feed-forward neural network, in which the neurons of each layer of the network stand in a column, and a connection, a straight line, joins each neuron to every neuron of the next column. It is built by `Scene.network_diagram` from `trajectories` and `points` layers, and it is not a kind of layer.
+
+Avoid "sketch", which is a curve drawn on a board. Avoid "layer" for a column, "node" for a neuron, and "edge" for a connection, since a layer is a part of a panel and an edge is the outline of a marker.
+
+## Object
+
+One entry with a kind and a recipe. Objects are what the catalog is made of, and what is passed between tools, scripts, and talks.
+
+Avoid "record".
 
 ## Page
 
@@ -188,17 +288,11 @@ The part of the page in which the panels are laid out.
 
 Avoid "stage".
 
-## Panel handle
-
-A button of the Add panel group in the top bar, with six dots and the label or the id of a declared panel. A click on the panel handle adds the declared panel where there is most room, and a drag of it onto a panel splits or replaces this panel.
-
-Avoid "chip".
-
 ## Parameter
 
-One number per trajectory, such as the Jacobi constant of each member of a family. An input of kind parameter holds a value of a parameter, and the member whose value is nearest is shown. The built-in parameter `@index` is the number of the member in its set.
+One number per trajectory, such as the Jacobi constant of each member of a family. An input of kind parameter holds a value of a parameter, and the member whose value is nearest is shown. The built-in parameter `@index` is the number of the member in its set. The parameters of an object are the numbers reported with it, which are kept outside its recipe.
 
-Avoid "selector".
+Avoid "selector", and "value" or "derived" for the parameters of an object.
 
 ## Parameter panel
 
@@ -220,6 +314,10 @@ The button in the header of a panel with which the person at the page enters and
 
 Avoid "pen", which is a kind of pointer, and "draw button".
 
+## Piece
+
+A stretch of a family between two gaps, which the parameter panel of the catalog tool draws as a separate line.
+
 ## Playback
 
 The control that plays and pauses the clock and switches the clock channel.
@@ -232,21 +330,39 @@ An input that stores a mutable list of 2D coordinates edited in a compact 2D pic
 
 Avoid "picker_state".
 
+## Portrait
+
+The form of a body with a true size under a 2d camera, i.e. its sphere seen from the portrait longitude and latitude, with north up on the screen, whatever the plane of the panel. pytycho sets the portrait of each shipped map, e.g. Jupiter at its Great Red Spot.
+
+Avoid "face" and "disc".
+
 ## Pull
 
 A vector that the person at the page draws on a board by a drag, from an origin to the pointer, as the band of a slingshot is pulled. The viewer sends the pull to the page while it is drawn, and keeps nothing of it.
 
 Avoid "drag" and "arrow", which is a kind of layer.
 
+## Pulse
+
+One lighting of a network diagram, which starts at a time of the timeline and runs from the first column to the last.
+
 ## Readout
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.
+
+## Recipe
+
+What is needed to recompute an object, e.g. the model, the mass ratio, the initial state, and the period of a periodic orbit. Only the kind and the recipe of an object are hashed into its identifier.
 
 ## Reference trajectory
 
 The one trajectory that a panel follows, at whose current sample the bodies and the readouts of the panel are placed and read.
 
 Avoid "driver" and "context".
+
+## Release
+
+The files of the catalog as cut in one month, named by year and month, such as `2026.12`. The files of a release are never changed or deleted.
 
 ## Revolution
 
@@ -262,6 +378,10 @@ The JavaScript that draws a scene in the browser, which is embedded in every pag
 
 One stored point of a trajectory, with the value of every channel at this point.
 
+## Save as HTML
+
+To write a tool of the site into one file that works offline, with its stylesheets, its scripts, the runtime, and the files that it reads embedded. The periodic orbit catalog page is the catalog tool saved as HTML.
+
 ## Scene
 
 What is shown on a page, as described by the scene document `scene.tys` and the data container `data.tyd`.
@@ -273,6 +393,16 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 ## Selected member
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+
+## Send
+
+The button of the catalog tool whose menu opens the current member in a DyLAN-licensed tool, as `#tyo=` in the link of the tool.
+
+## Single object
+
+The tool of the site at `o/`, on which the objects of a link, an address of the catalog, or a `.tyo` file are drawn and described. Its short name in the header is Object.
+
+Avoid "page of an object".
 
 ## Sketch
 
@@ -290,7 +420,9 @@ The choice of one family branch of a catalog and of one of its members, the curr
 
 ## Source
 
-Where the initial conditions of a member of a catalog come from, i.e. JPL or DyLAN.
+Where an object comes from, such as JPL, DyLAN, or the person who contributed it.
+
+Avoid "provenance".
 
 ## Step
 
@@ -304,6 +436,12 @@ A layer that draws a 3D height field over a 2D domain, from a stored height grid
 
 Avoid "mesh" and "plot".
 
+## System
+
+One pair of bodies with one model and one mass ratio, which is the value that JPL reports, such as the Earth-Moon system in the circular restricted three-body problem.
+
+Avoid "mass parameter" for the mass ratio.
+
 ## Tabs
 
 The control that sets a choice, with one tab per value.
@@ -312,9 +450,19 @@ The control that sets a choice, with one tab per value.
 
 A string that labels a whole trajectory set, by which a set is found among others.
 
+## Texture
+
+The equirectangular map of the surface of a body, or the radial strip of its rings, stored as a PNG, JPEG, or WebP file in a `uint8` array.
+
+Avoid "skin", and avoid "image", which is the picture drawn in place of the dot of a body.
+
 ## Toggle
 
 An input that holds true or false, and the control, drawn as a checkbox, that sets it.
+
+## Tool
+
+A page of tycho.observer, for which the runtime and the catalog are fetched from the site. A tool is not a Page, which is one file and works offline.
 
 ## Trajectory
 
@@ -328,6 +476,12 @@ Trajectories that share a frame and a meaning, such as a family of periodic orbi
 
 Avoid "track set" and "family" for a set that is not a family.
 
+## True size
+
+The size at which a body layer with `true_size` draws a body, i.e. its radius, as a sphere under a 3d camera and as its portrait under a 2d camera. The dot of the layer is drawn while the sphere is smaller than the dot on the screen.
+
+Avoid "real size" and "globe".
+
 ## Truncation order
 
 The number of terms of a series that are summed before the sum is cut off, as in the `terms` of a `morph` layer with the map `zeta`, which evaluates the Riemann zeta function from this many terms.
@@ -336,9 +490,13 @@ Avoid "degree" and "length" for it.
 
 ## View
 
-What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline.
+What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline. A view of a views control is the view of a declared panel from its declared camera.
 
 Avoid "view" for a panel or for an array of the data container.
+
+## Views control
+
+A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel. A view may have inner views. In a views control with view toggles, a hold of a button flips the toggle of its view, e.g. whether its body is drawn.
 
 ## Viewer
 

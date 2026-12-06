@@ -13,6 +13,7 @@ export type LabelLayer = Extract<Layer, { kind: 'label' }>;
 export type PointsLayer = Extract<Layer, { kind: 'points' }>;
 export type MorphLayer = Extract<Layer, { kind: 'morph' }>;
 export type SurfaceLayer = Extract<Layer, { kind: 'surface' }>;
+export type StarsLayer = Extract<Layer, { kind: 'stars' }>;
 export type ParameterInput = Extract<Input, { kind: 'parameter' }>;
 export type Choice = Extract<Input, { kind: 'choice' }>;
 export type Toggle = Extract<Input, { kind: 'toggle' }>;
@@ -23,6 +24,7 @@ export type ShownPanel = NonNullable<State['panels'][string]>;
 /** The name of a camera of the camera switch (rule `camera-switch`): `3d`, or the plane of a 2d camera. */
 export type CameraName = NonNullable<ShownPanel['camera']>;
 export const CAMERA_NAMES: readonly CameraName[] = ['3d', 'xy', 'xz', 'yz'];
+/** The value of an input, i.e. a number for kind `parameter` or `number`, a string for a choice, a boolean for a toggle, and points for `points_2d`. */
 export type InputValue = number | string | boolean | Points2DValue;
 export type DeclaredPanel = Panel | ParameterPanel;
 
@@ -42,8 +44,9 @@ export function offersCameraSwitch(panel: DeclaredPanel): boolean {
   return !isParameterPanel(panel) && panel.camera_switch !== false;
 }
 
-/** The scene format version this reader implements. */
+/** The major version of the scene format that this runtime reads. */
 export const SCENE_MAJOR = 0;
+/** The minor version of the scene format that this runtime reads. */
 export const SCENE_MINOR = 6;
 
 /** Features from `requires` that this reader implements, i.e. the features of section 4 that version 0.6 of the format includes. */
@@ -62,28 +65,16 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'inputs.points_2d',
   'layers.morph',
   'layers.surface',
+  'layers.stars',
   'controls.action',
+  'controls.views',
+  'controls.inner_views',
+  'controls.view_toggles',
   'panels.parameters',
-]);
-
-export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
-  'format',
-  'version',
-  'requires',
-  'generator',
-  'title',
-  'theme',
-  'frames',
-  'bodies',
-  'trajectory_sets',
-  'inputs',
-  'clock',
-  'panels',
-  'controls',
-  'readouts',
-  'initial',
-  'steps',
-  'overlays',
+  'bodies.radius',
+  'bodies.trajectory',
+  'bodies.light',
+  'parts.date',
 ]);
 
 export const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;

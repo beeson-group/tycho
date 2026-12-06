@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pytycho.readthedocs.io/en/stable/schema/0.6/scene.schema.json",
   "title": "TyCHO scene",
-  "description": "Structure of scene.tys, version 0.6. The rules that this schema cannot express are in tycho-scene.md.",
+  "description": "Structure of scene.tys, version 0.6. The rules that this schema cannot express are on the Scene format page of the docs.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -64,6 +64,10 @@
       "additionalProperties": {
         "$ref": "#/$defs/body"
       }
+    },
+    "light": {
+      "description": "The spheres under a 3d camera are lit from the position of the body with this id. (rule `light`)",
+      "$ref": "#/$defs/id"
     },
     "trajectory_sets": {
       "description": "The trajectory sets of the scene are declared here by id. (rule `trajectory-set`)",
@@ -311,7 +315,7 @@
               "maxItems": 3
             },
             {
-              "description": "The origin is placed at the position of a body, in the parent frame and in the same context. (rule `body-origin-cycle`)",
+              "description": "The origin is placed at the position of a body, in the parent frame and in the same context, and a body with a trajectory at the clock value of this context. (rules `body-origin-cycle` and `body-context`)",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -367,25 +371,55 @@
       }
     },
     "body": {
-      "description": "A body is a named point, e.g. a primary of the three-body problem, without a radius or a shape. (rule `body`)",
+      "description": "A body is a named point, e.g. a primary of the three-body problem. With a radius, it is also a sphere. (rules `body` and `body-radius`)",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "frame",
-        "position"
-      ],
       "properties": {
         "label": {
           "description": "The name shown for the body is plain text.",
           "type": "string"
         },
         "frame": {
-          "description": "The position of the body is given in the frame with this id. (rule `body`)",
+          "description": "The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)",
           "$ref": "#/$defs/id"
         },
         "position": {
           "description": "The position is given by three constant scalars in the frame of the body. (rule `body`)",
           "$ref": "#/$defs/point"
+        },
+        "trajectory": {
+          "description": "The body moves along the trajectory of index member of the trajectory set with id set, in place of a position. (rule `body-trajectory`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "set",
+            "member"
+          ],
+          "properties": {
+            "set": {
+              "description": "The trajectory set is the one with this id.",
+              "$ref": "#/$defs/id"
+            },
+            "member": {
+              "description": "The trajectory is the one of this index in the set.",
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "before": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its first sample before its trajectory starts, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
+        },
+        "after": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its last sample after its trajectory ends, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
         },
         "color": {
           "description": "The body is drawn in this color, and in the foreground of the theme by default.",
@@ -394,6 +428,92 @@
         "image": {
           "description": "A uint8 array of the data container with this name holds a PNG, JPEG, or WebP image, which is drawn in place of the disc of the body.",
           "$ref": "#/$defs/name"
+        },
+        "radius": {
+          "description": "The radius of the sphere of the body is given in the length unit of the frame of the body. (rule `body-radius`)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "texture": {
+          "description": "A uint8 array of the data container with this name holds an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)",
+          "$ref": "#/$defs/name"
+        },
+        "rings": {
+          "description": "The rings of the body lie in the xy plane of its frame. (rule `body-radius`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inner",
+            "outer",
+            "texture"
+          ],
+          "properties": {
+            "inner": {
+              "description": "The radius of the inner edge is given in the length unit of the frame of the body.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "outer": {
+              "description": "The radius of the outer edge is given in the length unit of the frame of the body, and it is larger than the inner radius.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "texture": {
+              "description": "A uint8 array of the data container with this name holds a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.",
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        "portrait": {
+          "description": "The point of the surface at the center of the portrait, i.e. of the body drawn under a 2d camera, is given by its longitude and latitude. (rule `true-size`)",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "longitude": {
+              "description": "The longitude is given in radians, east positive, and it is 0 by default.",
+              "type": "number"
+            },
+            "latitude": {
+              "description": "The latitude is given in radians, north positive, and it is 0 by default.",
+              "type": "number",
+              "minimum": -1.5707963267948966,
+              "maximum": 1.5707963267948966
+            }
+          }
+        }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "trajectory"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "frame",
+          "position"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "before"
+              ]
+            },
+            {
+              "required": [
+                "after"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "position"
+          ]
         }
       }
     },
@@ -1128,7 +1248,7 @@
       ],
       "properties": {
         "fraction": {
-          "description": "The length of the trail is a fraction of the whole loop, in (0, 1]. (rule `panel`)",
+          "description": "The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)",
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 1
@@ -1563,7 +1683,7 @@
           }
         },
         {
-          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory. (rule `body-layer`)",
+          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory, or at the clock value along its own trajectory. (rule `body-layer`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1580,13 +1700,17 @@
               "$ref": "#/$defs/id"
             },
             "trail": {
-              "description": "With a trail, the path of the body over the trail of the reference trajectory is drawn as well. (rule `body-layer`)",
+              "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)",
               "$ref": "#/$defs/trail"
             },
             "size": {
               "description": "The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.",
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "true_size": {
+              "description": "With true_size, the body is drawn at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)",
+              "type": "boolean"
             },
             "visible": {
               "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",
@@ -2021,6 +2145,38 @@
             },
             "opacity": {
               "description": "The opacity of the surface is in [0, 1], or keyframed, and 1 by default.",
+              "$ref": "#/$defs/opacity"
+            },
+            "visible": {
+              "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",
+              "$ref": "#/$defs/inputRef"
+            }
+          }
+        },
+        {
+          "description": "In a stars layer, the stars of a stored array are drawn behind the other layers of a panel, each in its direction. (rule `stars`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "array",
+            "frame"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"stars\".",
+              "const": "stars"
+            },
+            "array": {
+              "description": "The name of a 2D float32 or float64 array of shape (n, 5) in data.tyd, with one star in each row, as its direction, its visual magnitude V, and its color index B-V.",
+              "$ref": "#/$defs/name"
+            },
+            "frame": {
+              "description": "The id of the frame in which the directions of the stars are given.",
+              "$ref": "#/$defs/id"
+            },
+            "opacity": {
+              "description": "The opacity of the stars is in [0, 1], or keyframed, and 1 by default.",
               "$ref": "#/$defs/opacity"
             },
             "visible": {
@@ -2815,6 +2971,11 @@
           "description": "With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)",
           "type": "boolean"
         },
+        "speed": {
+          "description": "While the panel is the first shown panel, the clock advances at the playback speed times this number, which is above 0 and 1 by default. (rule `panel-speed`)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "reference": {
           "description": "The reference trajectory of the panel is given here.",
           "$ref": "#/$defs/reference"
@@ -3174,6 +3335,34 @@
           }
         },
         {
+          "description": "A views control has one round button per view, and a press of a button shows the panel of the view. (rule `views-control`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "label",
+            "views"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"views\".",
+              "const": "views"
+            },
+            "label": {
+              "description": "The name of the group of buttons, which is not printed, is plain text.",
+              "type": "string"
+            },
+            "views": {
+              "description": "The views are listed in the order of their buttons, and the first is the home view.",
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/view"
+              }
+            }
+          }
+        },
+        {
           "description": "A playback control plays and pauses the clock and switches the clock channel. A scene without one is static.",
           "type": "object",
           "additionalProperties": false,
@@ -3188,6 +3377,76 @@
           }
         }
       ]
+    },
+    "view": {
+      "description": "A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        },
+        "toggle": {
+          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "$ref": "#/$defs/id"
+        },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "views": {
+          "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/inner_view"
+          }
+        }
+      }
+    },
+    "inner_view": {
+      "description": "An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        },
+        "toggle": {
+          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "$ref": "#/$defs/id"
+        },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
     },
     "readout": {
       "description": "A readout is a text that shows current values, read at the reference trajectory.",
@@ -3602,6 +3861,28 @@
         }
       }
     },
+    "calendarDate": {
+      "description": "The number is shown as the calendar date that many days after an epoch, in place of digits, decimals, grouping, and width. (rule `date`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch"
+      ],
+      "properties": {
+        "epoch": {
+          "description": "The epoch is a date and a time of the proleptic Gregorian calendar in the years 0001 to 9999, written as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$"
+        },
+        "to": {
+          "description": "The date is shown to the \"day\", as YYYY-MM-DD, or to the \"minute\", as YYYY-MM-DD HH:MM, and to the day by default.",
+          "enum": [
+            "day",
+            "minute"
+          ]
+        }
+      }
+    },
     "textPart": {
       "description": "A part of a text is a string, shown as it is, or a value, a subscript, or a superscript. (rule `timeline-parts`)",
       "anyOf": [
@@ -3649,6 +3930,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3693,6 +3978,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3737,6 +4026,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3781,6 +4074,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3830,6 +4127,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3874,6 +4175,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },

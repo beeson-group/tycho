@@ -193,12 +193,6 @@ describe('references (input-scope to members, visible)', () => {
     ];
     return s;
   };
-  it('a parameter input by nearest takes the lowest index on a tie, and one by index rounds and clamps', () => {
-    const r = evaluate(scene(), data(), state(), 0);
-    expect(trajectory(r, 0).members.map((m) => m.index)).toEqual([0]);
-    expect(trajectory(r, 1).members.map((m) => m.index)).toEqual([1]);
-    expect(trajectory(r, 2)).toEqual({ kind: 'trajectories', set: null, members: [] });
-  });
   it('per-panel scope against shared scope, a matching tags query, and a hidden layer (visible)', () => {
     const st = state();
     st.inputs = { idx: 0, fam: 'x', show: true };
@@ -379,5 +373,134 @@ describe('the drawing keys of the timeline section', () => {
     expect(ruleOf({ head: { glow: { channel: '@index' } } })).toBe('timeline');
     expect(ruleOf({ head: { glow: { channel: 'nope' } } })).toBe('timeline');
     expect(ruleOf({ color: { channel: 'time', thresholds: [1, 0], colors: ['#000000', '#ffffff', '#ff0000'] } })).toBe('timeline');
+  });
+});
+
+const oneTrajectory = (positions: number[][], channels: Record<string, number[]>, over: Partial<Scene> = {}): [Scene, MemoryStore] => {
+  const data = new MemoryStore().add('off', [0, positions.length], 'uint32').add('pos', positions);
+  for (const [name, values] of Object.entries(channels)) data.add(name, values);
+  const scene = baseScene({
+    frames: { root: {} },
+    trajectory_sets: {
+      s: {
+        frame: 'root',
+        trajectories: 1,
+        offsets: 'off',
+        positions: 'pos',
+        channels: Object.fromEntries(Object.keys(channels).map((k) => [k, { array: k }])),
+        attrs: { k: 2 },
+        periodic: false,
+      },
+    },
+    clock: { mode: 'fraction', channels: ['@index', ...Object.keys(channels)], frame_count: 8 },
+    panels: { main: { frame: 'root', reference: { sets: { set: 's' }, member: { index: 0 } }, layers: [] } },
+    initial: state('main', '@index'),
+    ...over,
+  });
+  return [scene, data];
+};
+const ruleOf = (f: () => unknown): string => {
+  try {
+    f();
+  } catch (e) {
+    return (e as { rule?: string }).rule ?? 'no rule';
+  }
+  return 'no error';
+};
+
+describe('scenes of one trajectory (transform, set-query, clock-channel-carried, input-scope)', () => {
+  it('an edge with an origin from an attribute times a factor, a rotation by a channel, and a scale by an attribute gives s R (p - o)', () => {
+    const pts = [
+      [1, 2, 3],
+      [0.5, -1, 0],
+      [2, 0, 1],
+    ];
+    const angle = [0.3, 0.7, 1.1];
+    const [scene, data] = oneTrajectory(pts, { a: angle });
+    scene.frames.child = {
+      parent: 'root',
+      origin: [1, { attr: 'k', factor: -1 }, 0.5],
+      rotation: { axis: 'z', angle: { channel: 'a' } },
+      scale: { attr: 'k' },
+    };
+    scene.panels.main!.frame = 'child';
+    scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 's' }, members: 'all', reveal: 'none' }];
+    validate(scene, data, state('main', '@index'));
+    const want = pts.map(([x, y, z], i) => {
+      const [dx, dy, dz] = [x! - 1, y! + 2, z! - 0.5];
+      const [c, s] = [Math.cos(angle[i]!), Math.sin(angle[i]!)];
+      return [2 * (c * dx - s * dy), 2 * (s * dx + c * dy), 2 * dz];
+    });
+    close(trajectory(evaluate(scene, data, state('main', '@index'), 0)).members[0]!.line, want);
+  });
+  it('a set query of a layer that matches two sets is refused under rule set-query', () => {
+    const [scene, data] = oneTrajectory(
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+      ],
+      {},
+    );
+    scene.trajectory_sets.s!.tags = { a: 'x' };
+    scene.trajectory_sets.t = { ...scene.trajectory_sets.s! };
+    scene.panels.main!.layers = [{ kind: 'trajectories', sets: { tags: { a: 'x' } }, members: 'all' }];
+    expect(ruleOf(() => evaluate(scene, data, state('main', '@index'), 0))).toBe('set-query');
+  });
+  it('a set without the clock channel is drawn whole, but cannot take a head, a grow, a hidden before, or be the reference trajectory', () => {
+    const [scene, data] = oneTrajectory(
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [2, 0, 0],
+      ],
+      { t: [0, 1, 2] },
+      { clock: { mode: 'epoch', channels: ['t'], frame_count: 4, range: [0, 4] } },
+    );
+    const { channels: _, ...bare } = scene.trajectory_sets.s!;
+    scene.trajectory_sets.u = bare;
+    const layer = { kind: 'trajectories', sets: { set: 'u' }, members: 'all' } as const;
+    scene.panels.main!.layers = [layer];
+    expect(trajectory(evaluate(scene, data, state('main', 't'), 1)).members[0]!.line).toHaveLength(3);
+    for (const reads of [{ head: true }, { reveal: 'grow' }, { before: 'hidden' }] as const) {
+      scene.panels.main!.layers = [{ ...layer, ...reads }];
+      expect(ruleOf(() => evaluate(scene, data, state('main', 't'), 1))).toBe('clock-channel-carried');
+    }
+    scene.panels.main!.layers = [];
+    scene.panels.main!.reference = { sets: { set: 'u' }, member: { index: 0 } };
+    expect(ruleOf(() => evaluate(scene, data, state('main', 't'), 1))).toBe('clock-channel-carried');
+  });
+  it('a parameter input over @index selects the nearest member, the lower one on a tie, and clamps to the members', () => {
+    const data = new MemoryStore().add('off', [0, 2, 4, 6], 'uint32').add(
+      'pos',
+      Array.from({ length: 6 }, () => [0, 0, 0]),
+    );
+    const scene = baseScene({
+      frames: { root: {} },
+      trajectory_sets: { s: { frame: 'root', trajectories: 3, offsets: 'off', positions: 'pos' } },
+      inputs: { k: { kind: 'parameter', parameter: '@index', default: 0 } },
+      clock: { mode: 'fraction', channels: ['@index'], frame_count: 2 },
+      panels: {
+        main: {
+          frame: 'root',
+          reference: { sets: { set: 's' }, member: { index: 0 } },
+          layers: [{ kind: 'trajectories', sets: { set: 's' }, members: { input: 'k' } }],
+        },
+      },
+    });
+    for (const [value, index] of [
+      [-0.6, 0],
+      [0.49, 0],
+      [0.5, 0],
+      [0.51, 1],
+      [1.5, 1],
+      [1.6, 2],
+      [2.5, 2],
+    ] as const) {
+      const st = state('main', '@index', { inputs: { k: value } });
+      expect(
+        trajectory(evaluate(scene, data, st, 0)).members.map((m) => m.index),
+        `k = ${value}`,
+      ).toEqual([index]);
+    }
   });
 });

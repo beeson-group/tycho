@@ -1,0 +1,147 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "controls.views",
+  "bodies.trajectory"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "planet_c": {
+   "parent": "ecl",
+   "origin": {
+    "body": "planet"
+   }
+  }
+ },
+ "bodies": {
+  "sun": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "image": "sun/image"
+  },
+  "planet": {
+   "trajectory": {
+    "set": "planets",
+    "member": 0
+   },
+   "image": "planet/image"
+  }
+ },
+ "trajectory_sets": {
+  "planets": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "planets/offsets",
+   "positions": "planets/positions",
+   "channels": {
+    "t": {
+     "array": "planets/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 32,
+  "range": [
+   0.0,
+   1.0
+  ]
+ },
+ "panels": {
+  "full": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "sun"
+    },
+    {
+     "kind": "body",
+     "body": "planet"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "planet": {
+   "frame": "planet_c",
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "planet"
+    },
+    {
+     "kind": "body",
+     "body": "sun"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   },
+   "speed": 0.25
+  }
+ },
+ "controls": [
+  {
+   "kind": "views",
+   "label": "View",
+   "views": [
+    {
+     "panel": "full",
+     "body": "sun"
+    },
+    {
+     "panel": "planet",
+     "body": "planet"
+    }
+   ]
+  },
+  {
+   "kind": "playback"
+  }
+ ],
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "full"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

@@ -1,0 +1,212 @@
+[
+ {
+  "name": "views-control: an inner view has inner views",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "views": [
+          {
+           "panel": "moon2",
+           "body": "moon2"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view has an empty list of inner views",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the panel of an inner view has a 2d camera",
+  "rule": "views-control",
+  "scene": {
+   "panels": {
+    "moon2": {
+     "camera": {
+      "kind": "2d",
+      "plane": "xy"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: the body of an inner view does not have an image",
+  "rule": "views-control",
+  "scene": {
+   "bodies": {
+    "moon2": {
+     "image": null
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: the panel of an inner view is not declared",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon"
+        },
+        {
+         "panel": "gone",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the panel of an inner view is the panel of another view",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon"
+        },
+        {
+         "panel": "full",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the panel of an inner view is the panel of its view",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon"
+        },
+        {
+         "panel": "planet",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: two inner views show one panel",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon"
+        },
+        {
+         "panel": "moon",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

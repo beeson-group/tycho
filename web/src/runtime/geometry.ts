@@ -1,8 +1,9 @@
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { bound, clockRevolutions, revolutionOf, TrajectoryClock } from '../evaluate/clock.js';
-import { Frames } from '../evaluate/frames.js';
-import { hasHead, point, type Vertex } from '../evaluate/layers.js';
+import { Frames, type Context } from '../evaluate/frames.js';
+import { clocked, hasHead, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
+import type { Vec3 } from '../evaluate/types.js';
 import { SetCache, type SetData } from '../evaluate/sets.js';
 import type { Clock, Scene, TrajectoriesLayer } from '../scene.js';
 import { INDEX_CHANNEL } from '../scene.js';
@@ -63,11 +64,15 @@ export class TrajectoryGeometry {
     const set = this.set;
     const k = this.storeRevolution(j);
     const s = set.start(t);
+    const q: Vec3 = [0, 0, 0];
+    const ctx: Context = { set, trajectory: t, sample: 0, shifted: false, revolution: k };
+    const buf = st.buf;
     for (let i = 0; i < set.count(t); i++) {
-      st.buf.set(
-        this.frames.transform(set.position(t, i), set.def.frame, this.frame, { set, trajectory: t, sample: i, shifted: false, revolution: k }),
-        3 * (s + i),
-      );
+      ctx.sample = i;
+      this.frames.transformInto(set.positionInto(t, i, q), set.def.frame, this.frame, ctx);
+      buf[3 * (s + i)] = q[0];
+      buf[3 * (s + i) + 1] = q[1];
+      buf[3 * (s + i) + 2] = q[2];
     }
     st.done[t] = 1;
     return st.buf;
@@ -172,7 +177,7 @@ export class GeometryCache {
     this.scene = scene;
     this.data = data;
     this.sets = new SetCache(scene, data);
-    this.frames = new Frames(scene);
+    this.frames = new Frames(scene, this.sets);
   }
 
   bytes(name: string): Uint8Array {
@@ -460,23 +465,35 @@ export class BodyTrailTable {
   }
 
   vertex(v: Vertex, out: { [i: number]: number }, o = 0): void {
-    const buf = this.revolution(vertexRevolution(v));
     if ('sample' in v) {
+      const buf = this.revolution(vertexRevolution(v));
       const a = 3 * v.sample;
       out[o] = buf[a]!;
       out[o + 1] = buf[a + 1]!;
       out[o + 2] = buf[a + 2]!;
       return;
     }
-    const a = 3 * v.k;
-    const w = v.w;
-    for (let c = 0; c < 3; c++) out[o + c] = (1 - w) * buf[a + c]! + w * buf[a + 3 + c]!;
+    const { frames, body, display, set, trajectory } = this;
+    const p = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx));
+    out[o] = p[0];
+    out[o + 1] = p[1];
+    out[o + 2] = p[2];
   }
 
-  polyline(tc: TrajectoryClock, ua: number, ub: number, revolutions: number, out: Float32Array): number {
+  axes(v: Vertex, radius: number): [Vec3, Vec3, Vec3] {
+    const { frames, body, display, set, trajectory } = this;
+    const p = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx));
+    const axis = (j: number): Vec3 => {
+      const q = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx, j, radius));
+      return [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    };
+    return [axis(0), axis(1), axis(2)];
+  }
+
+  polyline(tc: TrajectoryClock, channel: string, ua: number, ub: number, revolutions: number, out: Float32Array): number {
     let n = 0;
     const put = (v: Vertex) => {
-      this.vertex(v, out, 3 * n);
+      this.vertex(clocked(tc, channel, v), out, 3 * n);
       n++;
     };
     const a = revolutionOf(ua, revolutions);

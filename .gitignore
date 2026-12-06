@@ -10,6 +10,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 docs/_build/
+site/_build/
 docs/_extra/
 
 web/LICENSE
@@ -19,6 +20,8 @@ web/THIRD_PARTY_NOTICES.md
 web/*.tgz
 
 examples/**/data/
+site/catalog/data/
+site/catalog/*.tyd
 
 examples/**/*.tyd
 examples/**/*.tys
@@ -32,3 +35,4 @@ examples/**/*.png
 .zed/
 
 docs/reference.md
+docs/api/javascript-reference.md

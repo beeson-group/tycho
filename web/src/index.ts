@@ -1,34 +1,58 @@
 export { Container, DATA_VERSION, decodeEmbedded } from './container.js';
 export type { ArrayInfo, ArrayInput, DataArray, DataHeader, DataStore, Dtype, EncodedArrayInfo, RawArrayInfo, TypedArray } from './container.js';
 export { TychoError } from './errors.js';
+export {
+  CHECK_TOLERANCE,
+  CLOSURE_TOLERANCE,
+  EXTENT_TOLERANCE,
+  INTEGRATOR_TOLERANCE,
+  SAME_ORBIT_TOLERANCE,
+  closure,
+  derivative,
+  distance,
+  isCandidate,
+  jacobi,
+  librationPoints,
+  monodromy,
+  propagate,
+  stabilityIndex,
+} from './cr3bp.js';
+export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
+export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
+export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
+export { contribute, show } from './links.js';
+export type { Contribution, ShowOptions } from './links.js';
+export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
+export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
 export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
-export type { ExportLimits, ExportOptions, ExportSize, SizePreset } from './runtime/export.js';
+export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
 export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
+export type { ColormapId } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';
+export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
 import type { ExportOptions } from './runtime/export.js';
 import { icon as viewerIcon, type IconName } from './runtime/icons.js';
 
-/** Exports a video of a viewer's current state and resolves to an MP4 blob. */
+/** Exports a video of the current state of a viewer, the same as {@link TychoViewerElement.exportVideo}. */
 export function exportVideo(element: TychoViewerElement, options?: ExportOptions): Promise<Blob> {
   return element.exportVideo(options);
 }
 
 /**
- * One of the viewer's icons as an `<svg>` without a size, for a page around the viewer. The width and the height of the icon are set
- * in the stylesheet of the page, and the icon is drawn in the text color. It is hidden from assistive technology, and the label is
- * therefore written on the button around it.
+ * An icon of the viewer as a new `<svg>`, for a page around the viewer. Its size is set in the stylesheet of the page, and it is drawn in
+ * the text color. It is hidden from screen readers, hence its button carries the label, e.g. with `aria-label`.
  */
 export function icon(name: IconName): SVGSVGElement {
   return viewerIcon(name);

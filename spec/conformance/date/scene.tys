@@ -1,0 +1,118 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "layers.label",
+  "parts.date"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {}
+ },
+ "trajectory_sets": {
+  "days": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "days/offsets",
+   "positions": "days/positions",
+   "channels": {
+    "t": {
+     "array": "days/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 576000,
+  "range": [
+   0.0,
+   400.0
+  ]
+ },
+ "panels": {
+  "main": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "days"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "label",
+     "text": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01T00:00",
+        "to": "minute"
+       }
+      }
+     ],
+     "at": {
+      "point": [
+       0.5,
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "camera": {
+    "kind": "2d",
+    "plane": "xy"
+   }
+  }
+ },
+ "readouts": [
+  {
+   "place": "caption",
+   "parts": [
+    "Date ",
+    {
+     "clock": "value",
+     "date": {
+      "epoch": "2000-01-01T00:00",
+      "to": "minute"
+     }
+    }
+   ]
+  },
+  {
+   "place": "panel",
+   "parts": [
+    "Day ",
+    {
+     "channel": "t",
+     "date": {
+      "epoch": "2000-01-01"
+     }
+    }
+   ]
+  }
+ ],
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "main"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

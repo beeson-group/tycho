@@ -1,38 +1,35 @@
 # TyCHO
 
-TyCHO, the Typed Celestial HTML Observer, turns trajectories computed elsewhere into pages, each of which is one HTML file with an animated, interactive picture of them.
-A page has a black background, sliders, tabs, and panels you drag and drop.
-It can show the same orbit family in several reference frames side by side, e.g. a rotating frame next to an inertial one.
+TyCHO, the Typed Celestial HTML Observer, turns trajectories computed elsewhere into pages.
+A page is one HTML file with an animated, interactive picture of them, e.g. an orbit family in a rotating frame next to an inertial one.
 
-A Python script declares what the page shows as a scene over NumPy arrays.
-A scene is made of the following pieces, whose names are defined in the [glossary](glossary.md).
+A Python script declares what a page shows as a scene over NumPy arrays.
+The pieces of a scene are defined in the [glossary](glossary.md).
 
-- Trajectory sets hold the trajectories.
-  A trajectory is a sequence of samples, and a trajectory set is a collection of trajectories that share a frame and a meaning, e.g. the members of one orbit family.
-  Each sample can carry channels, which are numbers stored beside its position, such as the time.
-- Bodies are named points, e.g. the primary and the secondary of the three-body problem.
-- Frames are coordinate frames, and they form a tree in which every frame but the root is defined against its parent.
-- Inputs are the values that the person at the page can change, e.g. which member of a family is shown.
-- The clock is the time of the animation, which every panel shares.
-- A panel is one picture on the page, with its own display frame, camera, reference trajectory, and layers.
-  The scene declares its panels, and the page may show one declared panel several times, hence two shown panels can show the same declared panel in two frames.
-- Controls are the widgets that change the inputs and the clock, e.g. sliders and tabs.
-  Readouts are the pieces of text that show current values.
+- Trajectory sets hold the trajectories, i.e. sequences of samples, each of which may carry channels such as the time.
+- Bodies are named points, e.g. the primary and the secondary.
+- Frames form a tree, in which every frame but the root is defined against its parent.
+- Inputs are the values that the person at the page can change.
+- The clock is the time of the animation, shared by every panel.
+- A panel is one picture, with its own frame, camera, reference trajectory, and layers.
+  One declared panel may be shown several times, e.g. in two frames.
+- Controls change the inputs and the clock, and readouts show current values.
 
-The browser runtime draws a scene, and it only rotates, scales, and translates points, and blends linearly between two stored samples.
-It does not integrate any equation of motion, and every number on screen therefore comes from the library that computed the trajectory.
-The page works offline, from disk, inside an iframe, or on a reveal.js slide (a slide of a presentation written in HTML), since the runtime and the data are inlined into its one file.
+The runtime only rotates, scales, and translates points, and blends linearly between stored samples.
+It does not integrate equations of motion, hence every number on screen comes from the library that computed the trajectory.
+The one exception are [periodic orbits](guide/periodic-orbits.md) of the circular restricted three-body problem, which pytycho and the runtime propagate from an initial state and a period.
+The runtime and the data are inlined, so a page works offline, inside an iframe, and on a reveal.js slide.
 
 ## Two packages
 
-| Package | Registry | What it is |
+| Package | Registry | Contents |
 |---|---|---|
-| `pytycho` | PyPI, the Python Package Index | the Python API, i.e. the `Scene` builder, which records the declarations, the data container, which holds the arrays, and the HTML writer, which bundles the runtime into the page |
-| `@beeson-group/tycho` | npm | the browser runtime, i.e. the validator, which reads and checks a scene, the evaluator, which computes what each panel draws, and the `<tycho-viewer>` element, which shows a scene on a page. It ships as an ECMAScript module and as an immediately invoked function expression (a classic script that defines the global `tycho`) |
+| `pytycho` | PyPI | The `Scene` builder, the data container, and the HTML writer |
+| `@beeson-group/tycho` | npm | The validator, the evaluator, and the `<tycho-viewer>` element, as an ES module and as a classic script |
 
-Most users need only `pytycho`, since every page it writes carries the runtime inline.
-The npm package serves to embed the viewer (the `<tycho-viewer>` element) in a website or an application that you build.
-Both packages are released together under one version, which is {{ version }} for this documentation.
+Most users need only `pytycho`, since each page it writes carries the runtime.
+The npm package is for putting the viewer on a website or in an application.
+Both are released together, at version {{ version }} for this documentation.
 
 ## Where to start
 
@@ -43,65 +40,64 @@ Both packages are released together under one version, which is {{ version }} fo
 :link: quickstart
 :link-type: doc
 
-The quickstart shows how to install pytycho, write the minimal scene, a page of one looping trajectory in two frames, and build the Broucke example.
+You install pytycho, write the minimal scene, and build the Broucke example.
 :::
 
 :::{grid-item-card} How-to pages
 :link: guide/thinning
 :link-type: doc
 
-One how-to page explains thinning, which keeps a subset of the stored samples and thus makes a page smaller.
-A [second](guide/html.md) explains what the page holds, how it is embedded in another page, and how its video is exported.
+[Thinning](guide/thinning.md) makes a page smaller.
+Embedding and video export are explained in [the page](guide/html.md).
 :::
 
 :::{grid-item-card} Gallery
 :link: gallery
 :link-type: doc
 
-The gallery holds the pages that pytycho writes for the examples, i.e. Broucke's families of periodic orbits in the elliptic restricted three-body problem, the invariant manifolds of three Earth–Moon periodic orbits, the map from the s-plane to the z-plane, and the Riemann zeta function.
+The gallery shows the pages of the examples, from Broucke's periodic orbits to the map from the s-plane to the z-plane.
 :::
 
 :::{grid-item-card} Scene reference
 :link: reference
 :link-type: doc
 
-The scene reference describes every key of a scene, with its units and its default, and it is generated from the JSON Schema of the scene document.
+Every key of a scene is described, from the JSON Schema.
 :::
 
 :::{grid-item-card} API
 :link: api/index
 :link-type: doc
 
-The API pages document the Python API from its docstrings, and the `<tycho-viewer>` element together with the functions that the JavaScript bundle exports.
+The Python API and the JavaScript API of the viewer are documented.
 :::
 
 :::{grid-item-card} Glossary
 :link: glossary
 :link-type: doc
 
-The glossary defines each word that TyCHO uses in a narrower sense than everyday English, with one meaning across pytycho, the runtime, the schema, and the docs.
+The glossary defines the words that TyCHO uses in a narrower sense than everyday English.
 :::
 
-:::{grid-item-card} Spec
-:link: spec
+:::{grid-item-card} Scene format
+:link: format
 :link-type: doc
 
-The spec is the contract between pytycho, which writes a scene, and the runtime, which draws it.
-It gives the layout of the data container and the named rules that both evaluators follow.
+The scene format gives the layout of the data container and every rule that an error names.
 :::
 
-:::{grid-item-card} Conformance
-:link: conformance
+:::{grid-item-card} Objects
+:link: objects
 :link-type: doc
 
-The conformance corpus is a set of test scenes with the answers that both evaluators, in Python and in TypeScript, must give.
+An object is an entry of a catalog, e.g. a periodic orbit, exchanged as a `.tyo` file or a link under an identifier computed from its recipe.
 :::
 
 :::{grid-item-card} Agents
 :link: agents
 :link-type: doc
 
-The agent skill of TyCHO, one page of instructions in the Agent Skills format, sets out for a coding agent how to write scenes, and the Agents page describes how to install it.
+You install the agent skill, with which a coding agent writes scenes.
 :::
 ::::
 
@@ -110,13 +106,15 @@ The agent skill of TyCHO, one page of instructions in the Agent Skills format, s
 
 Quickstart <quickstart>
 Thinning <guide/thinning>
+Periodic orbits <guide/periodic-orbits>
 The page <guide/html>
 Gallery <gallery>
 Scene reference <reference>
+Scene format <format>
+Objects <objects>
+Catalog <catalog>
 API <api/index>
 Glossary <glossary>
-Spec <spec>
-Conformance <conformance>
 Agents <agents>
 Changelog <changelog>
 ```

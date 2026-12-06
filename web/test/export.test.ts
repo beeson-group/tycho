@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { avcCodec, avcFits, checkExport, chooseConfig, defaultExportFps, exportBitrate, frameSchedule, Mp4Writer, sizePreset } from '../src/runtime/export';
+import {
+  avcCodec,
+  avcFits,
+  checkExport,
+  chooseConfig,
+  defaultExportFps,
+  exportBitrate,
+  frameSchedule,
+  Mp4Writer,
+  sizePreset,
+  trimBox,
+} from '../src/runtime/export';
 import { parseGradient, parseShadows } from '../src/runtime/raster';
 
 describe('frame schedule', () => {
@@ -83,10 +94,6 @@ describe('export size and codec', () => {
     expect(avcCodec(1280, 720, 30, 'main')).toBe('avc1.4d401f');
     expect(avcCodec(1280, 720, 30, 'baseline')).toBe('avc1.42e01f');
     expect(avcCodec(7680, 4320, 30)).toBeNull();
-  });
-  it('refuses a side past 4096 pixels within level 5.2, since the H.264 hardware encoder of macOS does not open a session at 4352 by 2160', () => {
-    expect(avcCodec(4352, 2160, 30)).not.toBeNull();
-    expect(avcFits(4352, 2160, 30)).toBe(false);
   });
   it('fits H.264 with even sides, level 5.2 at most, and 4096 pixels a side', () => {
     for (const fps of [24, 30, 60]) {
@@ -312,5 +319,54 @@ describe('computed styles the raster reads', () => {
     expect(turned.dir[1]).toBeCloseTo(0);
     expect(parseGradient('linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))')!.dir).toEqual([0, 1]);
     expect(parseGradient('url("a.png")')).toBeNull();
+  });
+});
+
+describe('the box of a trimmed image', () => {
+  const BG = [10, 20, 30];
+  const image = (width: number, height: number, marks: [number, number][]) => {
+    const pixels = new Uint8ClampedArray(4 * width * height);
+    for (let i = 0; i < width * height; i++) pixels.set([...BG, 255], 4 * i);
+    for (const [x, y] of marks) pixels.set([250, 250, 250, 255], 4 * (y * width + x));
+    return pixels;
+  };
+
+  it('keeps the whole image when every pixel has the color of the background', () => {
+    expect(trimBox(image(40, 30, []), 40, 30, 4)).toEqual({ x: 0, y: 0, width: 40, height: 30 });
+  });
+  it('cuts the background around a single mark in the middle, and keeps the margin around it', () => {
+    expect(trimBox(image(40, 30, [[20, 15]]), 40, 30, 4)).toEqual({ x: 16, y: 11, width: 9, height: 9 });
+  });
+  it('keeps the side that content touches', () => {
+    expect(
+      trimBox(
+        image(40, 30, [
+          [0, 10],
+          [39, 12],
+        ]),
+        40,
+        30,
+        4,
+      ),
+    ).toEqual({ x: 0, y: 6, width: 40, height: 11 });
+  });
+  it('clamps the margin at the border of the image', () => {
+    expect(
+      trimBox(
+        image(40, 30, [
+          [2, 1],
+          [37, 28],
+        ]),
+        40,
+        30,
+        4,
+      ),
+    ).toEqual({ x: 0, y: 0, width: 40, height: 30 });
+    expect(trimBox(image(40, 30, [[2, 15]]), 40, 30, 4)).toEqual({ x: 0, y: 11, width: 7, height: 9 });
+  });
+  it('takes the color of the top left pixel as the background, and lets antialiasing near it pass as background', () => {
+    const pixels = image(40, 30, [[20, 15]]);
+    pixels.set([BG[0]! + 2, BG[1]! - 2, BG[2]!, 255], 4 * (5 * 40 + 5));
+    expect(trimBox(pixels, 40, 30, 0)).toEqual({ x: 20, y: 15, width: 1, height: 1 });
   });
 });

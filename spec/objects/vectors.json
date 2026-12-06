@@ -1,0 +1,587 @@
+{
+  "identifiers": [
+    {
+      "name": "Earth-Moon L1, from the design of Astra",
+      "object": {
+        "kind": "equilibrium-point",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "point": 1
+        }
+      },
+      "valid": false,
+      "canonical": "{\"kind\":\"equilibrium-point\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"point\":\"=3ff0000000000000\"}}",
+      "sha256": "50d7610ba199a9d82dca4019fe478cd9308d34d3f23ccff40f09c1ed51385b64",
+      "identifier": "a3bp22x1k6mxgbea80czwhwcv4r8td6k"
+    },
+    {
+      "name": "Earth-Moon system under an obsolete model name, from the design of Fable",
+      "object": {
+        "kind": "system",
+        "recipe": {
+          "model": "cr3bp-synodic/1",
+          "mass_ratio": 0.01215058560962404
+        }
+      },
+      "valid": false,
+      "canonical": "{\"kind\":\"system\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp-synodic/1\"}}",
+      "sha256": "2b65189b1e452719571a781ab234c7dc1f26c8df5dffe512da008295d854f67e",
+      "identifier": "5djhh6ry8mkhjnrtf0db4d67vgfjdj6z"
+    },
+    {
+      "name": "negative zero, an integer, and nested keys of a kind that is not frozen",
+      "object": {
+        "kind": "test",
+        "recipe": {
+          "b": [
+            -0.0,
+            0.0
+          ],
+          "a": {
+            "d": "x",
+            "c": 1
+          }
+        }
+      },
+      "valid": false,
+      "canonical": "{\"kind\":\"test\",\"recipe\":{\"a\":{\"c\":\"=3ff0000000000000\",\"d\":\"x\"},\"b\":[\"=0000000000000000\",\"=0000000000000000\"]}}",
+      "sha256": "64294b0da2fc35f4bc16120e6cacac4f9b8da9a299f6fa045304156d9836a697",
+      "identifier": "cgmmp3d2zgtz9f0p2876sb5c9ydrvad2"
+    },
+    {
+      "name": "Earth-Moon system",
+      "object": {
+        "kind": "system",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "primary": 399,
+          "secondary": 301
+        },
+        "system": {
+          "primary": "Earth",
+          "secondary": "Moon",
+          "primary_naif": 399,
+          "secondary_naif": 301,
+          "length_km": 389703.264829278,
+          "time_s": 382981.289129055
+        },
+        "source": {
+          "name": "JPL"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"system\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"primary\":\"=4078f00000000000\",\"secondary\":\"=4072d00000000000\"}}",
+      "sha256": "6638f923e30982762133782ab823a2a09407e75278ff8d826e8b822e6d0d3e89",
+      "identifier": "crwfj8z31617c89kf0nbg8x2m2a0fstj"
+    },
+    {
+      "name": "Earth-Moon L1 northern halo orbit",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": [
+            -0.4145618480314011,
+            2.772689506889051e-23,
+            0.9075312043329506,
+            -1.1555581216266303e-12,
+            1.4076145460136695,
+            3.997993612440678e-13
+          ],
+          "period": 3.123314392276159
+        },
+        "parameters": {
+          "jacobi": 0.195162730858155,
+          "stability": 243.405726813375
+        },
+        "source": {
+          "name": "JPL"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":\"=4008fc8c418f9e24\",\"state\":[\"=bfda882e6addb549\",\"=3b40c28779699000\",\"=3fed0a7ee156b45c\",\"=bd74542bcee93d0c\",\"=3ff68596d4880aa4\",\"=3d5c22251fda58f4\"]}}",
+      "sha256": "742a180d58b7f5631b2d167d72dd0479bd208c80c2c3114c29147b2586516400",
+      "identifier": "egn1g3arpztp66sd2syq5q84f6yj1340"
+    },
+    {
+      "name": "Earth-Moon L1 northern halo family, three members",
+      "object": {
+        "kind": "family",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": {
+            "sha256": "14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925",
+            "dtype": "float64",
+            "shape": [
+              3,
+              6
+            ]
+          },
+          "period": {
+            "sha256": "29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec",
+            "dtype": "float64",
+            "shape": [
+              3
+            ]
+          }
+        },
+        "source": {
+          "name": "JPL"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"family\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"state\":{\"dtype\":\"float64\",\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"shape\":[\"=4008000000000000\",\"=4018000000000000\"]}}}",
+      "sha256": "17663b0d431362032fc1b461a9f079ab59837bfdbb2f2ae7fd1315a5bee729d0",
+      "identifier": "2xk3p3a32dh06by1phgtkw3sndcr6yzx"
+    },
+    {
+      "name": "Earth-Moon L1 northern halo orbit of the design of Fable",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": [
+            0.5967041870754796,
+            2.3663796834060744e-24,
+            0.7878938775227553,
+            -1.920633361912574e-12,
+            0.39625738442298,
+            2.6386733836860685e-12
+          ],
+          "period": 3.028005407697335
+        },
+        "parameters": {
+          "jacobi": 2.21083072983166,
+          "stability": 151.455483460993
+        },
+        "source": {
+          "name": "JPL"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"period\":\"=4008395ae6315e9e\",\"state\":[\"=3fe31833611c03b1\",\"=3b06e2df50220000\",\"=3fe9366d3895b940\",\"=bd80e4e1c0b16ae0\",\"=3fd95c47eeb94af0\",\"=3d8735c3a4d2dfe6\"]}}",
+      "sha256": "50c4f36b40eb4884cab47ecb1693d49be84d38f6cbfce8eb23a6d5dd3f66aea5",
+      "identifier": "a32f6tt0xd489jnmfv5hd4ymkfm4te7p"
+    },
+    {
+      "name": "the system of the Earth-Moon mass ratio without its bodies",
+      "object": {
+        "kind": "system",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404
+        },
+        "system": {
+          "length_km": 389703.264829278,
+          "time_s": 382981.289129055
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"system\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\"}}",
+      "sha256": "224cd267ed6ce97984ea52f609e3639a7cb3f29973fe6bdddaa7ec85e3cfaf2e",
+      "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms"
+    }
+  ],
+  "arrays": [
+    {
+      "name": "the state of the family",
+      "dtype": "float64",
+      "values": [
+        [
+          -0.4145618480314011,
+          2.772689506889051e-23,
+          0.9075312043329506,
+          -1.1555581216266303e-12,
+          1.4076145460136695,
+          3.997993612440678e-13
+        ],
+        [
+          -0.3641870280501572,
+          2.2980794909046442e-23,
+          0.9287011742821223,
+          -4.739711376497865e-13,
+          1.3569187325232817,
+          1.8090331302468728e-13
+        ],
+        [
+          -0.3130180833593991,
+          7.590568030076768e-24,
+          0.9469160380615897,
+          -8.010852052015884e-13,
+          1.3054888490046312,
+          3.285864482869423e-13
+        ]
+      ],
+      "sha256": "14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925",
+      "shape": [
+        3,
+        6
+      ]
+    },
+    {
+      "name": "the period of the family",
+      "dtype": "float64",
+      "values": [
+        3.123314392276159,
+        3.122735707232846,
+        3.121917757294143
+      ],
+      "sha256": "29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec",
+      "shape": [
+        3
+      ]
+    },
+    {
+      "name": "negative zero, written as positive zero",
+      "dtype": "float64",
+      "values": [
+        -0.0,
+        1.0,
+        0.0
+      ],
+      "sha256": "17550ce418055ff4cd54b803e704300eac4212c3edcef00f92f1e6e506a5b069",
+      "shape": [
+        3
+      ]
+    },
+    {
+      "name": "positive zero, the same reference as negative zero",
+      "dtype": "float64",
+      "values": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "sha256": "17550ce418055ff4cd54b803e704300eac4212c3edcef00f92f1e6e506a5b069",
+      "shape": [
+        3
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "a key given twice",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"mass_ratio\":0.2,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "NaN in the parameters",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"parameters\":{\"x\":NaN}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "a number that overflows binary64",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":1e400,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "an integer of 5,000 digits",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"source\":{\"x\":99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "an integer of 400 digits in the parameters",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"parameters\":{\"x\":10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "a trailing comma",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "a byte order mark",
+      "text": "﻿{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "arrays and objects nested 65 levels deep",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"source\":{\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}]}",
+      "rule": "object-json"
+    },
+    {
+      "name": "another format",
+      "text": "{\"format\":\"tycho-data\",\"version\":\"1.0\",\"objects\":[]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "another version",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.1\",\"objects\":[]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a key beside the objects",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[],\"root\":\"x\"}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "an unknown block",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"media\":{}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "an object without a recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\"}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a lone surrogate in the block source",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"source\":{\"x\":\"\\ud800\"}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a lone surrogate in a key of the block source",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"source\":{\"\\udfff\":1}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a kind that is not frozen",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":1}}]}",
+      "rule": "object-kind"
+    },
+    {
+      "name": "a boolean in the recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":true,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "null in the recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":null,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a string that begins with =",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"=cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a key that begins with =",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"=x\":1,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a character outside ASCII",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\\u00e9\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a quotation mark in a string",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp\\\"/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a control character in a string",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\\n\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "an integer of 2**53",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"state\":[1,0,0,0,1,0],\"period\":9007199254740992}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "a number above 2**53 - 1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"state\":[1,0,0,0,1,0],\"period\":1.5e16}}]}",
+      "rule": "object-canonical"
+    },
+    {
+      "name": "another model",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp-synodic/1\",\"mass_ratio\":0.01215058560962404,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a mass ratio above 0.5",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.6,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an extra key in the recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"epoch\":0,\"primary\":399,\"secondary\":301}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a state of 5 numbers",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"state\":[1,0,0,0,1],\"period\":3}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a negative period",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"state\":[1,0,0,0,1,0],\"period\":-3}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a family state of 7 columns",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":{\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"dtype\":\"float64\",\"shape\":[3,7]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[3]}},\"source\":{\"name\":\"JPL\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a family period of another length",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":{\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"dtype\":\"float64\",\"shape\":[3,6]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[4]}},\"source\":{\"name\":\"JPL\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a family state of float32",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":{\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"dtype\":\"float32\",\"shape\":[3,6]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[3]}},\"source\":{\"name\":\"JPL\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an uppercase SHA-256",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":{\"sha256\":\"14C72C86DA02154A804DC97BA626FC873F1751C798F7A47C522D800D6145D925\",\"dtype\":\"float64\",\"shape\":[3,6]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[3]}},\"source\":{\"name\":\"JPL\"}}]}",
+      "rule": "object-array"
+    },
+    {
+      "name": "a sample that is not an array reference",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"samples\":{\"x\":[1,2]}}]}",
+      "rule": "object-array"
+    },
+    {
+      "name": "an unknown key of the block system",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"system\":{\"radius_km\":1737.1}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a parameter that is a string",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"parameters\":{\"x\":\"1\"}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a sample whose dtype is a list",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"samples\":{\"x\":{\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"dtype\":[\"float64\"],\"shape\":[1]}}}]}",
+      "rule": "object-array"
+    },
+    {
+      "name": "a system with the NAIF ID code of its primary only",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a system with the NAIF ID code of its secondary only",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"secondary\":301}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a number of a body that is not an integer",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399.5,\"secondary\":301}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a number of a body that is a string",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":\"301\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a NAIF ID code of the block system that disagrees with the recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1,\"primary\":399,\"secondary\":301},\"system\":{\"primary_naif\":399,\"secondary_naif\":302}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "a NAIF ID code of the block system of a system whose recipe lacks the codes",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"system\":{\"primary_naif\":399}}]}",
+      "rule": "object-envelope"
+    }
+  ],
+  "links": [
+    {
+      "name": "a system, compressed by zlib of Python",
+      "link": "https://tycho.observer/o/#tyo=eNpdj0FPxCAQhf_LnLECLV3g7sVo4t2YhqWsxV2gATRpmv53ZzXdRE-TN9_LmzcrnFIOpoKGutgp3aXjh7O1AIEvl4tPEQlrKOqd6NcVzj6OCMpSqgvIsrN-dqBXCGl0F0Q2t8f5niELppQhm-oTaNpQxpmgQoqeqp53tCMwZx9MXkC3ShEozqY4_mrKNrIfweybER5MrhP8McNzwrK3tCEaf_ofuS8pI3Bx8b1OwxmTW6kOtG1430mu-EESqD64oVwJV5I1XCrGFRXiWid9ZvvzajQBJzy-PMG2vW3fAItmuQ",
+      "objects": [
+        {
+          "kind": "system",
+          "recipe": {
+            "model": "cr3bp/1",
+            "mass_ratio": 0.01215058560962404,
+            "primary": 399,
+            "secondary": 301
+          },
+          "system": {
+            "primary": "Earth",
+            "secondary": "Moon",
+            "primary_naif": 399,
+            "secondary_naif": 301,
+            "length_km": 389703.264829278,
+            "time_s": 382981.289129055
+          },
+          "source": {
+            "name": "JPL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a periodic orbit, compressed by CompressionStream of Node.js",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg",
+      "objects": [
+        {
+          "kind": "periodic-orbit",
+          "recipe": {
+            "model": "cr3bp/1",
+            "mass_ratio": 0.01215058560962404,
+            "state": [
+              -0.4145618480314011,
+              2.772689506889051e-23,
+              0.9075312043329506,
+              -1.1555581216266303e-12,
+              1.4076145460136695,
+              3.997993612440678e-13
+            ],
+            "period": 3.123314392276159
+          },
+          "parameters": {
+            "jacobi": 0.195162730858155,
+            "stability": 243.405726813375
+          },
+          "source": {
+            "name": "JPL"
+          }
+        }
+      ]
+    }
+  ],
+  "refused_links": [
+    {
+      "name": "a link without #tyo=",
+      "link": "https://tycho.observer/o/#abc",
+      "rule": "object-link"
+    },
+    {
+      "name": "a character outside base64url",
+      "link": "#tyo=eJ+r",
+      "rule": "object-link"
+    },
+    {
+      "name": "padding",
+      "link": "#tyo=eNpNj8FuwyAQRP9lz9QFbBzg3kuVSL1XlUUwqUkCWEArWZb_vZtWlnpa7b6Z0ewKl5SDqaChLnZKT-l8dbYWIPDtcvEpImENxX0n-n2Fm48jgrKU6gKy7KyfHegVQhrdHZHN7Xl-ZsiCKWXIpvoEmjaUcSaokKKnqucd7Tayx6B7zj6YvKD_xeQ6obs4m-L4dzslrEN20RCNv4Bulfqn2o-UEbi7-Fmn4YbJrVQH2ja87yRX_CAJVB_cUB6EK8kaLhXjigrxqJO-sv19JpqAE17fjrBtH9sPdAtdYA==",
+      "rule": "object-link"
+    },
+    {
+      "name": "bytes that are not zlib",
+      "link": "#tyo=AAAA",
+      "rule": "object-link"
+    },
+    {
+      "name": "a kind that is not frozen",
+      "link": "#tyo=eNo1zOEKwiAUhuF7Ob-3pWuO8lZGhDqjU9Nj6oIQ7z0h-vnxvHwFbhSdyiAhf8ydetIPa3KCDt42JiTfhA-s7b_IpcAT_drAvnbcUEfcXR8IfW5ZtAaDBVnA0Wq3Vpl41OHAmzmV0jWqjASSDYyPXDBxEjM7z-PEpg5-J5LXeqlfqGAxgA",
+      "rule": "object-kind"
+    },
+    {
+      "name": "bytes after the zlib stream",
+      "link": "#tyo=eNo1yUEKwjAQBdC7_LXWBne5ioik6ZRGTafMDEIJuXtn4_LxGhaWmgwRduSVrzy9KZvigh-JFt58wjC6_xMfDZ-yzR56qFH1E8plJ8SGyjN9vbLcp_0W_GpSfUmywojjEHp_9hMfqyboanVuaw",
+      "rule": "object-link"
+    },
+    {
+      "name": "a zlib stream that is cut short",
+      "link": "#tyo=eNo1yUEKwjAQBdC7_LXWBne5ioik6ZRGTafMDEIJuXtn4_LxGhaWmgwRduSVrzy9KZvigh-JFt58wjC6_xMfDZ-yzR56qFH1E8plJ8SGyjN9vbLcp_0W_GpSfUmywojjEHp_",
+      "rule": "object-link"
+    },
+    {
+      "name": "arrays nested 100,000 levels deep",
+      "link": "#tyo=eNrtzMFKAzEUhtF3ybrWDu7mVaTINI046jQliWIZ5t0Ngu_QxTm7y_dz1_CayzK1MIZ2i2_5IZ_eU2w17MJ3KnXOl16G_aHf_2V8XsPHfDn3UG-1paW3kuJ8TWFcw5LP6bOnWJ5O18eht2Wq9aVMbc5hPOyHbRdq_irxb_3TvwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB36wgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADcrW07br9IDv95",
+      "rule": "object-json"
+    }
+  ]
+}

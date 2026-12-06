@@ -78,48 +78,24 @@ def build_html(
     *,
     title: str | None = None,
     runtime: str | None = None,
-    kiosk: bool = False,
+    kiosk: bool | str = False,
+    kiosk_phone: bool | str = False,
+    autoplay: bool = False,
     minimal: bool | str = False,
     board: str | None = None,
 ) -> str:
-    """Render a complete standalone TyCHO HTML page.
+    """Renders the page as a string.
 
-    Parameters
-    ----------
-    document : dict or str
-        Scene document as a dictionary or as the JSON text of a scene.tys file.
-    container : bytes
-        Encoded TyCHO data container holding the arrays used by the scene.
-    title : str or None, optional
-        Page title. If None, use the scene's title, falling back to "TyCHO".
-    runtime : str or None, optional
-        JavaScript runtime to inline in the page. If None, use the bundled
-        runtime.
-    kiosk : bool, optional
-        If True, hide the viewer controls and start playback automatically.
-    minimal : bool or str, optional
-        If True, enable the viewer's minimal mode. A nonempty string sets
-        the value of the minimal attribute, for example "slide".
-    board : str or None, optional
-        ID of a declared panel to enable as a drawing board. The panel must
-        support a 2D camera.
-
-    Returns
-    -------
-    str
-        Complete HTML page with the scene, data, and JavaScript runtime inlined.
-
-    Raises
-    ------
-    ValueError
-        If the base64-encoded scene or data exceeds the size limit, the
-        runtime contains a closing script tag, or the board does not name
-        a supported panel.
-    json.JSONDecodeError
-        If the scene text is invalid JSON when read to resolve the title
-        or validate the board.
-    RuntimeError
-        If the bundled runtime is requested but missing.
+    ``document`` is the scene as a dict or as the text of ``scene.tys``. ``title`` defaults to the
+    scene's title. ``kiosk`` hides the controls and autoplays, for slides, either as a flag or a token string such as
+    ``"panels picker"``, which names the parts that stay. ``kiosk_phone``, in the same form, makes the viewer such a kiosk on a
+    phone, in place of what ``kiosk`` and ``minimal`` say. ``autoplay`` plays the clock once the page is loaded.
+    ``minimal`` applies the viewer's ``minimal`` attribute, either as a flag or a token string such as ``"slide"``.
+    ``board`` is the id of a declared panel with a 2d camera. Every panel that shows it gets a pencil button,
+    with which the person at the page draws sketches on the panel, and the page reads them from JavaScript.
+    ``runtime`` overrides the bundled runtime, for development. Raises :class:`ValueError` when
+    the base64 of the scene or of the data is longer than :data:`MAX_STRING`, and for a ``board`` that is
+    not a declared panel or that has a 3d camera.
     """
     if title is None:
         title = (json.loads(document) if isinstance(document, str) else document).get("title") or "TyCHO"
@@ -129,8 +105,16 @@ def build_html(
     scene_b64, data_b64 = _encoded(document, container)
     page = _resource("template.html")
     attrs = ""
-    if kiosk:
+    if kiosk is True:
         attrs += " kiosk"
+    elif isinstance(kiosk, str) and kiosk:
+        attrs += f' kiosk="{html_escape.escape(kiosk)}"'
+    if kiosk_phone is True:
+        attrs += " kiosk-phone"
+    elif isinstance(kiosk_phone, str) and kiosk_phone:
+        attrs += f' kiosk-phone="{html_escape.escape(kiosk_phone)}"'
+    if autoplay:
+        attrs += " autoplay"
     if minimal is True:
         attrs += " minimal"
     elif isinstance(minimal, str) and minimal:
@@ -148,33 +132,15 @@ def build_html(
 
 
 def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any) -> str:
-    """Render a TyCHO viewer snippet for embedding in an existing page.
+    """Renders only the ``<tycho-viewer>`` element with its two blocks, for pasting into a slide.
 
-    Parameters
-    ----------
-    document : dict or str
-        Scene document as a dictionary or as the JSON text of a scene.tys file.
-    container : bytes
-        Encoded TyCHO data container holding the arrays used by the scene.
-    **kwargs : Any
-        Attributes for the viewer element. Trailing underscores are stripped
-        and remaining underscores become hyphens, so ``class_`` becomes ``class``.
-        True emits an attribute without a value. False and None omit it.
-
-    Returns
-    -------
-    str
-        A <tycho-viewer> element containing the encoded scene and data.
-        The host page must load the JavaScript runtime separately.
-
-    Raises
-    ------
-    ValueError
-        If an attribute name is invalid or reserved (scene or data), the
-        theme is unsupported, the board does not name a supported panel,
-        or the base64-encoded scene or data exceeds the size limit.
-    json.JSONDecodeError
-        If the scene text is invalid JSON when read to validate the board.
+    ``document`` is the scene as a dict or as the text of ``scene.tys``. Each keyword is an attribute of the element, e.g.
+    ``theme="dark"`` or ``autoplay=True``, with an underscore written as a hyphen and a trailing underscore dropped, as in
+    ``class_="wide"``. ``True`` gives an attribute without a value, and ``False`` and ``None`` leave it out. The output DOES NOT hold
+    the runtime, which the page loads once for all its viewers from :func:`runtime_js`. Raises :class:`ValueError` for a ``theme``
+    other than ``dark`` and ``light``, for a ``board`` that :func:`build_html` refuses, for a ``scene`` or ``data`` attribute,
+    which the two blocks would override, for a name that is not an attribute name, and when the base64 of the scene or of the
+    data is longer than :data:`MAX_STRING`.
     """
     attributes = ""
     for key, value in kwargs.items():
@@ -193,54 +159,7 @@ def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any)
 
 
 def write_html(path: str | os.PathLike[str], document: dict[str, Any] | str, container: bytes, **kwargs: Any) -> dict[str, int]:
-    """Write a standalone TyCHO HTML page from :func:`build_html` to disk.
-
-    Parameters
-    ----------
-    path : str or os.PathLike[str]
-        Destination file for the generated HTML. The parent directory must
-        already exist. If the file exists, it is overwritten.
-    document : dict or str
-        Scene document as a dictionary or as the JSON text of a scene.tys file.
-    container : bytes
-        Encoded TyCHO data container holding the arrays used by the scene.
-    **kwargs : Any
-        Options forwarded to build_html, such as title, kiosk, and minimal.
-
-    Returns
-    -------
-    dict[str, int]
-        Maps each array name to its stored size in bytes. The ``"page"``
-        entry gives the size of the written HTML file in bytes.
-
-    Raises
-    ------
-    OSError
-        If the destination cannot be written, for example because its
-        parent directory does not exist.
-    ContainerError
-        If the container bytes are invalid or use an unsupported format.
-    ValueError
-        If :func:`build_html` rejects the scene, data, or rendering options.
-    TypeError
-        If a keyword option is unsupported by :func:`build_html` or the
-        scene dictionary contains a value that cannot be serialized to JSON.
-    RuntimeError
-        If the bundled JavaScript runtime is requested but missing.
-
-    Examples
-    --------
-    With an existing scene and its matching data container, write the
-    standalone page and check its size:
-
-    >>> from pathlib import Path
-    >>> from pytycho.html import write_html
-    >>> document = Path("scene.tys").read_text(encoding="utf-8")
-    >>> container = Path("data.tyd").read_bytes()
-    >>> sizes = write_html("viewer.html", document, container)
-    >>> sizes["page"] == Path("viewer.html").stat().st_size
-    True
-    """
+    """Writes the page from :func:`build_html` to ``path``, and returns the stored size in bytes of every array and of the page."""
     out = Path(path)
     out.write_text(build_html(document, container, **kwargs), encoding="utf-8")
     stored = Container(container)

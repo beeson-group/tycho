@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
 import { bound, clockRevolutions, revolutionOf, layerClock, progress } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
-import { arrowLayer, bodyLayer, hasHead, layerEnv, point, type LayerEnv } from '../src/evaluate/layers';
+import { arrowLayer, bodyLayer, hasHead, layerEnv, point, referencePoint, type LayerEnv } from '../src/evaluate/layers';
 import { referenceMember, layerVisible, oneSet, type PanelScope } from '../src/evaluate/resolve';
 import type { ArrowLayerResult, BodyLayerResult, PanelResult, TrajectoriesLayerResult, Vec3 } from '../src/evaluate/types';
 import {
@@ -151,7 +151,7 @@ const VARIANTS: Partial<TrajectoriesLayer>[] = [
   { reveal: 'trail', trail: { fraction: 0.5 }, before: 'clamp', after: 'hidden' },
 ];
 
-const seen = { wraps: 0, hidden: 0, pieces: 0, revolutions: 0, deep: 0, reference: 0 };
+const seen = { wraps: 0, hidden: 0, pieces: 0, revolutions: 0, deep: 0, reference: 0, axes: 0 };
 
 const takesVariant = (scene: Scene, l: Layer): boolean =>
   l.kind === 'trajectories' && ((scene.clock.revolutions ?? 1) === 1 || ('set' in l.sets && scene.trajectory_sets[l.sets.set]?.periodic === true));
@@ -277,20 +277,24 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
                 if (reference) reference.trajectory = referenceMember(scope, view.reference.member, reference.set);
                 const env: LayerEnv = { scope, frames: geo.frames, clock: scene.clock, channel: state.clock.channel, q, display: res.frame };
                 defs.forEach((def, li) => {
-                  if (def.kind !== 'body' || reference === null) return;
+                  if (def.kind !== 'body' || reference === null || geo.frames.track(def.body, state.clock.channel) !== null) return;
                   const want = half === 0 ? (res.layers[li] as BodyLayerResult) : bodyLayer(env, def, reference);
                   const table = geo.bodyTrail(def.body, res.frame, reference.set.id, reference.trajectory);
                   const tc = geo.readings(reference.set.id, state.clock.channel).clocks[reference.trajectory]!;
-                  const loopReading = n * bound(tc.reading(scene.clock, q))!;
+                  const { loopReading, at: v } = referencePoint(env, reference, tc);
                   const at = revolutionOf(loopReading, n);
                   const got: Vec3 = [0, 0, 0];
-                  table.vertex(point(tc, at.u, false, at.revolution), got);
+                  table.vertex(v, got);
                   expect(got, `${pid} layer ${li} frame ${i}+${half}`).toEqual(want.position);
+                  if (want.axes != null) {
+                    expect(table.axes(v, geo.frames.bodyRadius(def.body)!)).toEqual(want.axes);
+                    seen.axes++;
+                  }
                   if (def.trail !== undefined) {
                     let tail = loopReading - n * def.trail.fraction;
                     if (tail < 0 && !reference.set.periodic) tail = 0;
                     const out = new Float32Array(3 * trailCapacity(table.m, n, def.trail.fraction));
-                    const count = table.polyline(tc, tail, loopReading, n, out);
+                    const count = table.polyline(tc, state.clock.channel, tail, loopReading, n, out);
                     const trail = want.trail!;
                     expect(count, `${pid} layer ${li} frame ${i}+${half}`).toBe(trail.length);
                     const expected = Float32Array.from(trail.flat());
@@ -322,8 +326,9 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
 });
 
 describe('the corpus sweep above', () => {
-  it('met periodic wraps, trails across revolution joints and below revolution -1, hidden trajectories, end pieces, and layers in the reference trajectory context', () => {
+  it('met periodic wraps, trails across revolution joints and below revolution -1, hidden trajectories, end pieces, layers in the reference trajectory context, and the axes of true-size bodies', () => {
     expect(seen.reference).toBeGreaterThan(0);
+    expect(seen.axes).toBeGreaterThan(0);
     expect(seen.wraps).toBeGreaterThan(0);
     expect(seen.revolutions).toBeGreaterThan(0);
     expect(seen.deep).toBeGreaterThan(0);

@@ -1,15 +1,11 @@
 # Python API
 
-Everything required to build a scene is importable from the top-level package, as `import pytycho as ty`.
-The builders are the methods of `Scene` that declare the parts of a scene.
-Those that declare a frame, a body, a trajectory set, or an input return a handle, i.e. a small object that stands for a reference in the written document.
-Where a handle is passed to another declaration, the document holds the reference in its place, i.e. the id of a frame or a body, `{"set": id}` for a trajectory set, or `{"input": id}` for an input.
-The handles are documented under {mod}`pytycho.scene`, apart from `TrajectorySet`, which is documented with the package.
-The keys that each builder writes are described in the [scene reference](../reference.md), and the words are defined in the [glossary](../glossary.md).
+Everything required to build a scene can be imported from `pytycho`, by convention as `import pytycho as ty`.
+The methods of `Scene` that declare a frame, a body, a trajectory set, or an input return a handle.
+A handle passed to another declaration is written into the document as a reference, i.e. the id of a frame or a body, `{"set": id}`, or `{"input": id}`.
+The keys are described in the [scene reference](../reference.md).
 
 ## pytycho
-
-The top-level package exports the `Scene` builder, the functions that build the parts of a declaration (e.g. layers, set queries, and scalars), the data container, the evaluator, and the page writer.
 
 ```{eval-rst}
 .. automodule:: pytycho
@@ -19,9 +15,7 @@ The top-level package exports the `Scene` builder, the functions that build the 
 
 ## Handles and scalars
 
-Besides the handles `Frame`, `Body`, and `Input`, this module documents `Channel` and `Attr`, the scalars that `ty.channel` and `ty.attr` return.
-Either scalar gives a number that depends on context, i.e. it is read from the trajectory set or from the sample being evaluated (rule `sample-context` of the [spec](../spec.md)).
-The class `Rotation`, which `ty.rotation` returns, turns a frame against its parent about one axis.
+The scalars `Channel` and `Attr`, returned by `ty.channel` and `ty.attr`, are read from the sample or the trajectory set being evaluated (rule `sample-context` of the [scene format](../format.md)).
 
 ```{eval-rst}
 .. automodule:: pytycho.scene
@@ -31,8 +25,7 @@ The class `Rotation`, which `ty.rotation` returns, turns a frame against its par
 
 ## The data container
 
-The classes `Container` and `ContainerWriter` are documented with the package above.
-This module also documents the error raised for a container that breaks one of the rules `array-dtype`, `array-keys`, `container-version`, `c-order`, and `shuffle-delta-deflate`, the function that returns an array as it would be stored, and the table of stored dtypes.
+`Container` and `ContainerWriter` are documented with the package above.
 
 ```{eval-rst}
 .. automodule:: pytycho.container
@@ -42,9 +35,7 @@ This module also documents the error raised for a container that breaks one of t
 
 ## The page
 
-The function `runtime_js` returns the bundled browser runtime, i.e. the JavaScript that every page inlines.
-
 ```{eval-rst}
 .. automodule:: pytycho.html
-   :members: runtime_js, build_html, build_embed, write_html
+   :members: runtime_js
 ```

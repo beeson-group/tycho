@@ -11,8 +11,8 @@ const api = publicApi((path) => read(`web/${path}`));
 const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').length;
 
 describe('comments', () => {
-  it('are found in no tracked file, apart from the documentation of the public API, license notices, and the pragmas of zizmor', () => {
-    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  it('are found in no tracked file outside talk/, which keeps the rules of Tycho Talk, apart from the documentation of the public API, license notices, and the pragmas of zizmor', () => {
+    const tracked = execFileSync('git', ['ls-files', '-z', '--', ':!talk/'], { cwd: root, encoding: 'utf8' })
       .split('\0')
       .filter((f) => f && lstatSync(join(root, f)).isFile());
     const hits = tracked.flatMap((file) => {
@@ -101,7 +101,7 @@ describe('comments', () => {
     ].join('\n');
     const kept = (file: string) => commentsOf(file, python).length - bannedComments(file, python, new Map()).length;
     expect(kept('src/pytycho/scene.py')).toBe(3);
-    expect(kept('src/pytycho/_evaluate.py')).toBe(0);
+    expect(kept('src/pytycho/_frames.py')).toBe(0);
     expect(kept('tests/test_scene.py')).toBe(0);
   });
 

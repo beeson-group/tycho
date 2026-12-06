@@ -11,6 +11,7 @@ import {
   insetBoxLayer,
   morphLayer,
   pointsLayer,
+  starsLayer,
   surfaceLayer,
   targetPoint,
   trajectoriesLayer,
@@ -21,18 +22,20 @@ import { parameterPanel } from './parameters.js';
 import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
 import { cameraName, checkState, displayFrame, referenceMember, layerVisible, oneSet, shownCamera, type PanelScope } from './resolve.js';
 import { INDEX_CHANNEL } from '../scene.js';
+import { LAYER_KEYS } from '../scene.gen.js';
 import { SetCache } from './sets.js';
 import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './types.js';
 
 export type * from './types.js';
 
 /**
- * Evaluates `state` at frame index `frameIndex` and returns, for every panel, the display frame and one entry per layer,
- * the same answer as pytycho.evaluate. It throws a TychoError that gives the broken rule.
+ * The pure evaluator, which evaluates `state` at the frame index `frameIndex` and returns what each panel draws. Its result depends
+ * only on its arguments, and it is checked case by case against the conformance corpus. It throws a TychoError that gives the broken rule.
+ * The function does not require a DOM.
  */
 export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex: number): EvaluateResult {
   const sets = new SetCache(scene, data);
-  const frames = new Frames(scene);
+  const frames = new Frames(scene, sets);
   checkState(scene, state);
   const revolutions = clockRevolutions(scene.clock);
   const channel = state.clock.channel;
@@ -60,7 +63,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
     const env: LayerEnv = { scope, frames, clock: scene.clock, channel, q, display };
     const layers: LayerResult[] = [];
     for (const layer of declared.layers) {
-      if (!LAYER_KINDS.includes(layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
+      if (!Object.keys(LAYER_KEYS).includes(layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (!layerVisible(scope, layer)) continue;
       if (layer.kind === 'trajectories') {
         const id = oneSet(scope, layer.sets);
@@ -83,6 +86,8 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
         layers.push(morphLayer(env, layer));
       } else if (layer.kind === 'surface') {
         layers.push(surfaceLayer(env, layer, data));
+      } else if (layer.kind === 'stars') {
+        layers.push(starsLayer(env, layer, data, reference));
       } else {
         layers.push({ kind: layer.kind });
       }
@@ -94,8 +99,6 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   }
   return { panels };
 }
-
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
 
 const checkedKeyframes = new WeakMap<object, boolean>();
 

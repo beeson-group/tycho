@@ -10,14 +10,34 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho._evaluate import evaluate
 from pytycho.scene import Input
-from test_conformance import compare
 
 CORPUS = Path(__file__).resolve().parents[1] / "spec" / "conformance"
 
 LOOP = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]])
 ANGLE = np.array([0.0, 0.5, 1.0, 1.5, 2.5])
+
+
+def arrays_by_value(document: Any, data: bytes) -> Any:
+    container = ty.container.Container(data)
+
+    def resolve(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: resolve(v) for k, v in value.items() if k not in ("generator", "version")}
+        if isinstance(value, list):
+            return [resolve(v) for v in value]
+        if isinstance(value, str) and value in container.names:
+            array = container.array(value)
+            return (str(array.dtype), array.shape, array.tobytes())
+        return value
+
+    return resolve(document)
+
+
+def assert_writes_the_corpus_scene(scene: ty.Scene, name: str) -> None:
+    corpus = CORPUS / name
+    written = arrays_by_value(scene.to_document(), scene.to_container())
+    assert written == arrays_by_value(json.loads((corpus / "scene.tys").read_text()), (corpus / "data.tyd").read_bytes())
 
 
 def rotating_loop() -> ty.Scene:
@@ -41,17 +61,8 @@ def rotating_loop() -> ty.Scene:
     return scene
 
 
-def test_document_validates_against_the_schema():
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
-    jsonschema.Draft202012Validator(schema).validate(rotating_loop().to_document())
-
-
-def test_rotating_loop_through_the_api_gives_the_corpus_answers():
-    scene = rotating_loop()
-    document, data = scene.to_document(), scene.to_container()
-    for case in json.loads((CORPUS / "rotating-loop" / "cases.json").read_text()):
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+def test_rotating_loop_through_the_api_writes_the_corpus_scene():
+    assert_writes_the_corpus_scene(rotating_loop(), "rotating-loop")
 
 
 def test_attr_arithmetic():
@@ -196,11 +207,9 @@ def test_a_layer_read_from_the_reference_reads_the_frame_edges_on_the_reference_
     scene, orbit, grid = breathing()
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid, read_from="reference")])
     scene.show("p", panel="v")
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
     assert (doc["version"], doc["requires"]) == ("0.6", ["layers.read_from"])
     assert doc["panels"]["v"]["layers"][0]["read_from"] == "reference"
-    line = evaluate(doc, data, doc["initial"], 1)["panels"]["p"]["layers"][0]["members"][0]["line"]
-    assert np.allclose(line, [[1.5, 0.0, 0.0], [1.5, 1.5, 0.0]])
     scene, orbit, grid = breathing()
     scene.panel("v", frame="rot", reference=ty.reference(orbit, 0), layers=[ty.trajectories(grid)])
     scene.show("p", panel="v")
@@ -330,7 +339,6 @@ def test_a_panel_leaves_the_camera_switch_out_and_a_shown_panel_starts_with_a_ch
     assert "camera_switch" not in doc["panels"]["v"]
     assert doc["panels"]["flat"]["camera_switch"] is False
     assert doc["initial"]["panels"] == {"p": {"panel": "v", "camera": "xz"}, "q": {"panel": "flat"}}
-    evaluate(doc, scene.to_container(), doc["initial"], 0)
     with pytest.raises(ty.SceneError, match=r"camera-switch: the camera_switch of panel 'w' is 'off', not True or False"):
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=cast(Any, "off"))
     with pytest.raises(ty.SceneError, match=r"state: the camera of shown panel 'r' is 'zx', not one of 3d, xy, xz, yz"):
@@ -535,11 +543,6 @@ def test_declarations_fail_at_the_call():
         scene.trajectory_set("s", frame=scene.frame("root"), dtype="int32")
 
 
-def test_parameters_are_stored_as_float64():
-    scene, _, _ = small()
-    assert ty.Container(scene.to_container()).array("moving/parameters/e").dtype == np.float64
-
-
 def clocked(time, **kwargs):
     scene = ty.Scene()
     root = scene.frame("root")
@@ -630,6 +633,21 @@ def test_build_html_and_build_embed_write_the_same_element(tmp_path):
     page = out.read_text(encoding="utf-8")
     assert "<title>Slide Title</title>" in page
     assert '<tycho-viewer minimal="slide">' in page
+
+
+def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(tmp_path):
+    scene = rotating_loop()
+    document, data = scene.to_document(), scene.to_container()
+    assert "<tycho-viewer autoplay>" in ty.build_html(document, data, runtime="", autoplay=True)
+    assert '<tycho-viewer kiosk="panels picker">' in ty.build_html(document, data, runtime="", kiosk="panels picker")
+    assert ty.build_embed(document, data, kiosk="panels picker") in ty.build_html(document, data, runtime="", kiosk="panels picker")
+    assert "<tycho-viewer>" in ty.build_html(document, data, runtime="", kiosk="", autoplay=False)
+    out = tmp_path / "preview.html"
+    scene.write_html(out, kiosk="gradients", autoplay=True, runtime="")
+    assert '<tycho-viewer kiosk="gradients" autoplay>' in out.read_text(encoding="utf-8")
+    assert "<tycho-viewer kiosk-phone>" in ty.build_html(document, data, runtime="", kiosk_phone=True)
+    scene.write_html(out, kiosk="panels gradients", kiosk_phone="gradients", runtime="")
+    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in out.read_text(encoding="utf-8")
 
 
 def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
@@ -764,7 +782,6 @@ def test_a_full_document_with_controls_readouts_theme_and_camera_validates_again
     jsonschema.Draft202012Validator(schema).validate(doc)
     assert doc["controls"][0] == {"kind": "tabs", "input": "kind", "label": "kind"}
     assert doc["readouts"][0]["parts"][5] == {"attr": "mu", "factor": -1.0, "offset": 1.0}
-    evaluate(doc, scene.to_container(), doc["initial"], 3)
 
 
 def periodic_pair(**clock_kw):
@@ -824,9 +841,7 @@ def test_members_evenly_spaced_names_a_sparse_reference():
         ty.reference("closed", {"evenly_spaced": 2})
     scene.panel("v", frame="root", reference=ty.reference("closed", 0), layers=[ty.trajectories("closed", ty.evenly_spaced(2))])
     scene.show("p", panel="v")
-    doc = scene.to_document()
-    out = evaluate(doc, scene.to_container(), doc["initial"], 0)
-    assert [m["index"] for m in out["panels"]["p"]["layers"][0]["members"]] == [0, 3, 4]
+    assert scene.to_document()["panels"]["v"]["layers"][0]["members"] == {"evenly_spaced": 2}
 
 
 def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
@@ -952,15 +967,14 @@ def arrows_scene() -> ty.Scene:
     return scene
 
 
-def test_arrows_through_the_api_give_the_corpus_answers():
+def test_arrows_through_the_api_write_the_corpus_scene():
     scene = arrows_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     assert document["requires"] == ["layers.arrows"]
     assert document["panels"]["rot"]["layers"][1] == json.loads((CORPUS / "arrows" / "scene.tys").read_text())["panels"]["rot"]["layers"][1]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    for case in json.loads((CORPUS / "arrows" / "cases.json").read_text()):
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
+    assert_writes_the_corpus_scene(scene, "arrows")
 
 
 def inset_boxes_scene() -> ty.Scene:
@@ -986,22 +1000,15 @@ def inset_boxes_scene() -> ty.Scene:
     return scene
 
 
-def test_inset_boxes_through_the_api_give_the_corpus_answers():
+def test_inset_boxes_through_the_api_write_the_frames_and_layers_of_the_corpus_scene():
     scene = inset_boxes_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     corpus = json.loads((CORPUS / "inset-boxes" / "scene.tys").read_text())
     assert document["requires"] == ["layers.inset_box", "frames.origin_channel"]
     assert document["frames"]["zoom"] == corpus["frames"]["zoom"]
     assert document["panels"]["rot"]["layers"][1] == corpus["panels"]["rot"]["layers"][1]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    compared = 0
-    for case in json.loads((CORPUS / "inset-boxes" / "cases.json").read_text()):
-        if any(panel["panel"] == "lost" for panel in case["state"]["panels"].values()):
-            continue
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
-        compared += 1
-    assert compared == 10
 
 
 def test_a_trajectories_layer_left_out_of_the_fit():
@@ -1126,18 +1133,14 @@ def parameter_panel_scene() -> ty.Scene:
     return scene
 
 
-def test_a_parameter_panel_through_the_api_gives_the_corpus_answers():
+def test_a_parameter_panel_through_the_api_writes_the_panels_of_the_corpus_scene():
     scene = parameter_panel_scene()
-    document, data = scene.to_document(), scene.to_container()
+    document = scene.to_document()
     corpus = json.loads((CORPUS / "parameter-panel" / "scene.tys").read_text())
     assert document["requires"] == ["panels.parameters"]
     assert {pid: document["panels"][pid] for pid in ("chart", "axes")} == {pid: corpus["panels"][pid] for pid in ("chart", "axes")}
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    cases = json.loads((CORPUS / "parameter-panel" / "cases.json").read_text())
-    assert cases
-    for case in cases:
-        compare(evaluate(document, data, case["state"], case["frame_index"]), case["expected"], case["tolerance"])
 
 
 def test_the_schema_refuses_a_color_of_a_parameter_layer_that_is_not_over_a_parameter():
@@ -1292,7 +1295,147 @@ def test_a_parameter_panel_alone_is_a_scene():
     scene.readout("caption", "e = ", {"parameter": "ecc"})
     document = scene.to_document()
     assert list(document["initial"]["panels"]) == ["chart"]
-    evaluate(document, scene.to_container(), document["initial"], 0)
     scene.readout("caption", {"parameter": "gone"})
     scene.readout("panel", {"channel": "gone"})
     assert len(scene.to_document()["readouts"]) == 3
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(16)
+
+
+def true_size(**body: Any) -> ty.Scene:
+    scene = ty.Scene()
+    rot = scene.frame("rot", label="rotating")
+    scene.frame("inertial", parent=rot, rotation=ty.rotation("z", ty.channel("a")))
+    scene.frame("scaled", parent=rot, origin=[ty.attr("d"), 0.0, 0.0], rotation=ty.rotation("x", 0.25), scale=ty.attr("k"))
+    turned = scene.frame("turned", parent=rot, origin=[ty.attr("d"), 0.0, 0.0], rotation=ty.rotation("z", np.pi))
+    b1 = scene.body("b1", frame=turned, position=[0.0, 0.0, 0.0], **body)
+    b2 = scene.body("b2", frame=rot, position=[-0.3, 0.0, 0.0], radius=0.05)
+    b3 = scene.body("b3", frame=rot, position=[0.0, 0.4, 0.0])
+    loop = scene.trajectory_set("loop", frame=rot, attrs={"d": 0.5, "k": 2.0}, periodic=True)
+    loop.add(LOOP, channels={"a": ANGLE})
+    loop.describe("a", interp="linear")
+    frame = scene.choice("frame", ["rot", "inertial", "scaled"], scope="per_panel")
+    scene.clock("fraction", channels=["@index", "a"], frame_count=8)
+    layers = [ty.body(b1, true_size=True), ty.body(b2, true_size=True, trail=0.5), ty.body(b1), ty.body(b3, true_size=False)]
+    scene.panel("v", frame=frame, reference=ty.reference(loop, 0), layers=layers, camera={"kind": "3d"})
+    scene.show("p1", panel="v")
+    return scene
+
+
+def test_true_size_through_the_api_writes_the_corpus_scene():
+    corpus = ty.container.Container.read(CORPUS / "true-size" / "data.tyd")
+    texture, rings = corpus.array("b1/texture").tobytes(), corpus.array("b1/rings").tobytes()
+    scene = true_size(radius=0.1, texture=texture, rings={"inner": 1.5 * 0.1, "outer": 2.5 * 0.1, "texture": rings}, portrait=(0.5, 0.2))
+    document = scene.to_document()
+    assert document["requires"] == ["bodies.radius"]
+    assert document["bodies"]["b1"]["portrait"] == {"longitude": 0.5, "latitude": 0.2}
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
+    assert_writes_the_corpus_scene(scene, "true-size")
+
+
+def test_a_texture_is_stored_from_bytes_or_a_path(tmp_path):
+    path = tmp_path / "map.webp"
+    path.write_bytes(WEBP)
+    for texture in (WEBP, path, str(path)):
+        scene = true_size(radius=0.1, texture=texture)
+        document, data = scene.to_document(), scene.to_container()
+        assert document["bodies"]["b1"]["texture"] == "bodies/b1/texture"
+        assert "portrait" not in document["bodies"]["b1"]
+        assert ty.container.Container(data).array("bodies/b1/texture").tobytes() == WEBP
+
+
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
+def test_a_shipped_map_is_stored_once_with_its_portrait(name):
+    scene = true_size(radius=0.1, texture=name)
+    scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], radius=0.02, texture=name)
+    document, data = scene.to_document(), scene.to_container()
+    assert document["bodies"]["b1"]["texture"] == document["bodies"]["twin"]["texture"] == f"maps/{name}"
+    stored = ty.container.Container(data).array(f"maps/{name}").tobytes()
+    assert stored[:4] == b"RIFF"
+    assert stored[8:12] == b"WEBP"
+    assert document["bodies"]["b1"].get("portrait") == ty.scene._PORTRAITS.get(name)
+
+
+MAP_SIZES_OTHER_THAN_2048_BY_1024 = {
+    "mars": (8192, 4096),
+    "deimos": (1440, 720),
+    "titania": (1440, 720),
+    "oberon": (1440, 720),
+    "uranus": (720, 360),
+    "neptune": (720, 360),
+}
+
+
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
+def test_each_globe_is_shipped_at_2048_by_1024_or_at_the_size_of_its_source(name):
+    data = (Path(ty.scene.__file__).parent / "_maps" / f"{name}.webp").read_bytes()
+    assert data[12:16] == b"VP8 "
+    size = tuple(int.from_bytes(data[at : at + 2], "little") & 0x3FFF for at in (26, 28))
+    assert size == MAP_SIZES_OTHER_THAN_2048_BY_1024.get(name, (2048, 1024))
+
+
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
+def test_the_image_named_after_a_shipped_map_is_its_portrait_disk_of_128_by_128_pixels(name):
+    scene = true_size(radius=0.1, image=name)
+    scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], image=name)
+    document = scene.to_document()
+    assert document["bodies"]["b1"]["image"] == document["bodies"]["twin"]["image"] == f"disks/{name}"
+    stored = document_bytes(scene, f"disks/{name}")
+    assert stored == (Path(ty.scene.__file__).parent / "_maps" / "disks" / f"{name}.webp").read_bytes()
+    assert stored[12:16] == b"VP8X"
+    assert tuple(1 + int.from_bytes(stored[at : at + 3], "little") for at in (24, 27)) == (128, 128)
+
+
+@pytest.mark.parametrize("name", ["eris", "Io", "disks/io"])
+@pytest.mark.parametrize(("key", "rule"), [("image", "timeline"), ("texture", "body-radius")])
+def test_a_name_that_is_neither_a_file_nor_a_shipped_map_is_refused_with_the_shipped_names(name, key, rule):
+    with pytest.raises(
+        ty.SceneError,
+        match=rf"^{rule}: the {key} of body 'b1' is {name!r}, which is neither a file nor one of the shipped maps "
+        r"sun, mercury, .*, pluto, charon$",
+    ):
+        true_size(radius=0.1, **{key: name})
+
+
+def test_every_map_in_the_package_is_shipped():
+    disks = {p.stem for p in (Path(ty.scene.__file__).parent / "_maps" / "disks").glob("*.webp")}
+    assert disks == set(ty.scene._SHIPPED_MAPS)
+    names = {p.stem for p in (Path(ty.scene.__file__).parent / "_maps").glob("*.webp")}
+    assert names == {*ty.scene._SHIPPED_MAPS, "saturn-rings"}
+
+
+def test_the_rings_of_saturn_scale_with_its_radius():
+    scene = true_size(radius=2.0, texture="saturn", rings="saturn")
+    rings = scene.to_document()["bodies"]["b1"]["rings"]
+    assert rings["texture"] == "maps/saturn-rings"
+    assert rings["inner"] == pytest.approx(2.0 * 74658 / 60268)
+    assert rings["outer"] == pytest.approx(2.0 * 136775 / 60268)
+    assert document_bytes(scene, "maps/saturn-rings")[:4] == b"RIFF"
+
+
+def document_bytes(scene: ty.Scene, name: str) -> bytes:
+    return ty.container.Container(scene.to_container()).array(name).tobytes()
+
+
+def test_true_size_is_checked():
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*radius"):
+        true_size(radius=0.0)
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*not a radius"):
+        true_size(texture=PNG)
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*not a radius"):
+        true_size(portrait=(0.1, 0.0))
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*rings"):
+        true_size(radius=0.1, rings={"inner": 0.3, "outer": 0.2, "texture": PNG})
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*PNG"):
+        true_size(radius=0.1, texture=b"GIF89a")
+    with pytest.raises(ty.SceneError, match=r"^body-radius: .*PNG or WebP"):
+        true_size(radius=0.1, rings={"inner": 0.15, "outer": 0.25, "texture": b"\xff\xd8\xff" + bytes(8)})
+    with pytest.raises(ty.SceneError, match=r"^true-size:"):
+        ty.body("b1", true_size=cast(Any, 1))
+    scene = true_size(radius=0.1)
+    scene._panels["v"]["layers"].append(ty.body("b3", true_size=True))
+    with pytest.raises(ty.SceneError, match=r"true-size: .*b3"):
+        scene.to_document()

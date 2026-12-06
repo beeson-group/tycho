@@ -351,6 +351,38 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     ]);
   }, 60000);
 
+  it('shows two lines of the attribute status below a header that is wrapped onto two lines, clear of its parts, as with three panels on a phone', async () => {
+    await open('plain.html', SIZES[1]);
+    const said = await chrome.evaluate<{ header: number; clear: boolean; lines: number }>(`(async () => {
+      const root = v.shadowRoot;
+      for (let i = 0; i < 2; i++) {
+        root.querySelector('.add button').click();
+        ${frames}
+        root.querySelector('[role="menuitem"]').click();
+        ${frames}
+      }
+      v.setAttribute('status', 'Jupiter did not load. It is asked for again.\\nSaturn did not load. It is asked for again.');
+      ${frames}
+      const line = root.querySelector('.perror');
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const text = range.getBoundingClientRect();
+      const header = root.querySelector('.pheader');
+      const parts = [...header.querySelectorAll(':scope > *, .tools > *')].filter((e) => e.getClientRects().length > 0 && !e.classList.contains('sp') && !e.classList.contains('tools'));
+      return {
+        header: header.getBoundingClientRect().height,
+        clear: parts.every((e) => {
+          const o = e.getBoundingClientRect();
+          return o.right <= text.left || text.right <= o.left || o.bottom <= text.top || text.bottom <= o.top;
+        }),
+        lines: range.getClientRects().length,
+      };
+    })()`);
+    expect(said.header).toBeGreaterThan(40);
+    expect(said.lines).toBeGreaterThanOrEqual(2);
+    expect(said.clear).toBe(true);
+  }, 60000);
+
   for (const s of [{ ...SIZES[0], width: 1280 }, SIZES[1]]) {
     it(`gives each of two views controls a place of its own on a kiosk page, where every button can be pressed, ${s.width} px wide`, async () => {
       await open('kiosk-two-views.html', s);

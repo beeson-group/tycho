@@ -1778,7 +1778,8 @@ def grid(labels: bool | None = None, visible: Any = None, *, opacity: Any = None
 
     Under a 2d camera, the grid fills the visible rectangle, with square cells unless the aspect is free.
     Under a 3d camera, the grid is a plane without an edge, drawn under the data.
-    The plane runs to the horizon and fades out with the distance from the camera, and it covers the view of an orthographic camera.
+    The plane runs to the horizon and fades out with the distance from the camera.
+    Under an orthographic camera, it fades out as under the perspective camera of the same view.
     """
     layer: dict[str, Any] = {"kind": "grid"}
     for key, value in (("labels", labels), ("visible", visible), ("opacity", opacity)):

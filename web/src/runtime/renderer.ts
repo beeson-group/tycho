@@ -120,7 +120,7 @@ import { outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
-import { GridPlane, niceStep } from './grid.js';
+import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -2786,7 +2786,7 @@ interface Flight {
   readonly tb: THREE.Vector3;
 }
 
-const emptyPose = (): FlightPose => ({ quaternion: new THREE.Quaternion(), half: 1, nx: 0, ny: 0, fov: 35 });
+const emptyPose = (): FlightPose => ({ quaternion: new THREE.Quaternion(), half: 1, nx: 0, ny: 0, fov: PERSPECTIVE_FOV_DEGREES });
 
 const cameraKey = (c: Camera): string => JSON.stringify(c);
 
@@ -3302,7 +3302,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.cameraSpec = spec;
     const kept = p.keptViews.get(cameraKey(spec));
     const ortho = spec.kind === '2d' || spec.projection === 'orthographic';
-    p.camera = kept?.camera ?? (ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(35, 1, 0.01, 100));
+    p.camera = kept?.camera ?? (ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1) : new THREE.PerspectiveCamera(PERSPECTIVE_FOV_DEGREES, 1, 0.01, 100));
     const k = stretchOf(spec);
     p.scene.scale.copy(k);
     p.staticScene.scale.copy(k);

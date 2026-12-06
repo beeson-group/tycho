@@ -3,14 +3,8 @@ import type { Rgb } from './colors.js';
 
 export const LINES_ACROSS = 10;
 export const LINE_SPACING_PX = 80;
-export const ORTHOGRAPHIC_DISC = { full: 0.25, gone: 0.6 } as const;
-export const GRAZING_DEGREES = { gone: 2, full: 10 } as const;
-
-export function grazingFade(sine: number): number {
-  const degrees = (Math.asin(Math.min(1, Math.abs(sine))) * 180) / Math.PI;
-  const t = Math.min(1, Math.max(0, (degrees - GRAZING_DEGREES.gone) / (GRAZING_DEGREES.full - GRAZING_DEGREES.gone)));
-  return t * t * (3 - 2 * t);
-}
+export const PERSPECTIVE_FOV_DEGREES = 35;
+export const FADE_DISTANCES = { full: 2, gone: 8 } as const;
 
 export function niceStep(range: number, target = 6): number {
   if (!(range > 0) || !Number.isFinite(range)) return 1;
@@ -54,7 +48,6 @@ uniform vec2 uScale;
 uniform float uStep;
 uniform vec2 uDisc;
 uniform vec3 uCenter;
-uniform float uGraze;
 uniform vec3 uColor;
 uniform vec3 uZero;
 uniform float uOpacity;
@@ -80,7 +73,7 @@ void main() {
   vec2 z = clamp(1.0 - abs(p + uOrigin) / dp, 0.0, 1.0);
   float zero = max(z.x, z.y);
   float fade = 1.0 - smoothstep(uDisc.x, uDisc.y, length(r - uCenter));
-  float alpha = hit ? max(a, zero) * fade * uGraze * uOpacity : 0.0;
+  float alpha = hit ? max(a, zero) * fade * uOpacity : 0.0;
   color = vec4(mix(uColor, uZero, zero), alpha);
   vec4 c = uClip * vec4(uQ + r, 1.0);
   gl_FragDepth = hit ? clamp(0.5 + 0.5 * c.z / c.w, 0.0, 1.0) : 1.0;
@@ -121,7 +114,6 @@ export class GridPlane {
       uStep: { value: 1 },
       uDisc: { value: new THREE.Vector2() },
       uCenter: { value: new THREE.Vector3() },
-      uGraze: { value: 1 },
       uColor: { value: new THREE.Vector3(...color) },
       uZero: { value: new THREE.Vector3(...zero) },
       uOpacity: { value: 1 },
@@ -187,18 +179,14 @@ export class GridPlane {
     (this.u.uCam!.value as THREE.Vector2).set(x - origin.x, y - origin.y);
     const disc = this.u.uDisc!.value as THREE.Vector2;
     const center = this.u.uCenter!.value as THREE.Vector3;
-    if (perspective) {
-      const fade = 8 * Math.max(reach, 1e-30);
-      disc.set(0.25 * fade, fade);
-      center.copy(q).negate();
-      this.u.uGraze!.value = 1;
-    } else {
-      const shorter = Math.min(reach, (ortho.top - ortho.bottom) / ortho.zoom);
-      disc.set(ORTHOGRAPHIC_DISC.full * shorter, ORTHOGRAPHIC_DISC.gone * shorter);
+    const half = (ortho.top - ortho.bottom) / (2 * ortho.zoom);
+    const distance = Math.max(perspective ? reach : half / Math.tan((PERSPECTIVE_FOV_DEGREES * Math.PI) / 360), 1e-30);
+    disc.set(FADE_DISTANCES.full * distance, FADE_DISTANCES.gone * distance);
+    if (perspective) center.copy(q).negate();
+    else {
       this.look.copy(this.target).sub(cam);
-      center.copy(forward).multiplyScalar(this.look.dot(forward));
+      center.copy(forward).multiplyScalar(this.look.dot(forward) - distance);
       center.addScaledVector(this.normal, -height - center.dot(this.normal)).sub(q);
-      this.u.uGraze!.value = grazingFade(facing);
     }
   }
 

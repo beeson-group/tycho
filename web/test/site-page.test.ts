@@ -354,7 +354,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
 
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'tycho-site-header-'));
-    for (const folder of ['slingshot', 'orbit']) {
+    for (const folder of ['propagator', 'corrector']) {
       mkdirSync(join(scratch, 'tools', folder), { recursive: true });
       writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS);
     }
@@ -777,7 +777,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Catalog', 'Object', 'Solar system', 'Slingshot', 'Orbit', ...saved, 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Object', ...saved, 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -851,7 +851,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await chrome.evaluate(`shown()`)).toBe(LOCKED);
     await tap(await chrome.evaluate(`center('.tile.locked h2 a')`));
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 300))`);
-    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=slingshot');
+    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=propagator');
   }, 60_000);
 
   it('places a tooltip on a phone where a page that is opened on the phone places it, after the tooltip was shown on a desktop', async () => {
@@ -953,17 +953,17 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     it(`keeps every part of the DyLAN access verification page in place on ${name} while access is verified, once it is verified, and when it could not be verified`, async () => {
       await emulate(width, height, phone);
       probe = 'hang';
-      await open('public/access/?for=slingshot#tyo=sent');
+      await open('public/access/?for=propagator#tyo=sent');
       const verifying = await access();
       await release();
       await stateIs('unverified');
       const unverified = await access();
-      const { report, forwarded } = await verify('public/access/?for=slingshot#tyo=sent');
+      const { report, forwarded } = await verify('public/access/?for=propagator#tyo=sent');
       expect([verifying.state, verifying.said, verifying.open]).toEqual(['verifying', SAID.verifying, 'hidden']);
       expect([unverified.state, unverified.said, unverified.open]).toEqual(['unverified', SAID.unverified, 'visible']);
-      expect(unverified.href).toBe(`${tailnet}slingshot/#tyo=sent`);
-      expect(report.said).toBe(`${SAID.verified} Astrodynamics slingshot is being opened…`);
-      expect(forwarded).toEqual([`${tailnet}slingshot/#tyo=sent`]);
+      expect(unverified.href).toBe(`${tailnet}propagator/#tyo=sent`);
+      expect(report.said).toBe(`${SAID.verified} Astrodynamics propagator is being opened…`);
+      expect(forwarded).toEqual([`${tailnet}propagator/#tyo=sent`]);
       expect(unverified.places).toEqual(verifying.places);
       expect(report.places).toEqual(verifying.places);
     }, 60_000);
@@ -983,13 +983,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await emulate(390, 844, true);
       probe = 'refuse';
       const [asked, before] = [probes.length, navigations.length];
-      await open(`${build}/access/?for=orbit`);
+      await open(`${build}/access/?for=corrector`);
       await stateIs('unverified');
       await run(`document.querySelector('.access-open').click();`);
       await until(() => navigations.length > before, 'the opening');
       await release();
       expect(probes.slice(asked)).toEqual([tailnet]);
-      expect(navigations.slice(before)).toEqual([`${tailnet}orbit/`]);
+      expect(navigations.slice(before)).toEqual([`${tailnet}corrector/`]);
     }, 60_000);
   }
 
@@ -997,7 +997,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     it(`fetches no recording before access could not be verified, and then ${reduced ? 'starts none under reduced motion' : 'plays a recording that is in view'}`, async () => {
       await emulate(1440, 900, false, reduced);
       probe = 'hang';
-      await open('public/access/?for=slingshot');
+      await open('public/access/?for=propagator');
       const state = `return [...document.querySelectorAll('.recordings video')].map((v) => [v.readyState, v.paused, v.muted, v.playsInline, v.preload]);`;
       const waiting = await run<unknown[][]>(state);
       await release();
@@ -1037,15 +1037,15 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }
     expect(seen.public).toEqual({
       items: [
-        ['Astrodynamics slingshot', `${origin}/public/access/?for=slingshot#tyo=`, true],
-        ['Periodic orbit sketch', `${origin}/public/access/?for=orbit#tyo=`, true],
+        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, true],
+        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, true],
       ],
       same: true,
     });
     expect(seen.licensed).toEqual({
       items: [
-        ['Astrodynamics slingshot', `${origin}/licensed/slingshot/#tyo=`, false],
-        ['Periodic orbit sketch', `${origin}/licensed/orbit/#tyo=`, false],
+        ['Astrodynamics propagator', `${origin}/licensed/propagator/#tyo=`, false],
+        ['Differential corrector', `${origin}/licensed/corrector/#tyo=`, false],
       ],
       same: true,
     });

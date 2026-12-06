@@ -97,24 +97,6 @@ class Tool(NamedTuple):
 
 TOOLS = (
     Tool(
-        "catalog",
-        "Catalog",
-        "Periodic orbit catalog",
-        "{orbits} of {systems}",
-        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
-        "with the stability and the bifurcations of every family.",
-        False,
-    ),
-    Tool(
-        "o",
-        "Object",
-        "Single object",
-        "1 object, from a link or a .tyo file",
-        "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
-        "The identifier is 32 characters long and is computed from the recipe of the object.",
-        False,
-    ),
-    Tool(
         SOLAR_SYSTEM,
         "Solar system",
         "Solar system ephemeris",
@@ -126,22 +108,40 @@ TOOLS = (
         False,
     ),
     Tool(
-        "slingshot",
-        "Slingshot",
-        "Astrodynamics slingshot",
+        "catalog",
+        "Catalog",
+        "Periodic orbit catalog",
+        "{orbits} of {systems}",
+        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
+        "with the stability and the bifurcations of every family.",
+        False,
+    ),
+    Tool(
+        "propagator",
+        "Propagator",
+        "Astrodynamics propagator",
         "5 models, 5 integrators",
         "Pull a launch velocity from a point, and release it. "
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
     ),
     Tool(
-        "orbit",
-        "Orbit",
-        "Periodic orbit sketch",
+        "corrector",
+        "Corrector",
+        "Differential corrector",
         "4 models, 1 periodic orbit",
         "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
+    ),
+    Tool(
+        "o",
+        "Object",
+        "Single object",
+        "1 object, from a link or a .tyo file",
+        "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
+        "The identifier is 32 characters long and is computed from the recipe of the object.",
+        False,
     ),
 )
 

@@ -316,8 +316,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             info: true,
             menu: true,
             items: [
-              ['A', 'menuitem', 'Astrodynamics slingshot', true],
-              ['A', 'menuitem', 'Periodic orbit sketch', true],
+              ['A', 'menuitem', 'Astrodynamics propagator', true],
+              ['A', 'menuitem', 'Differential corrector', true],
             ],
           });
           expect(await errors()).toEqual([]);
@@ -350,8 +350,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
           expect(seen.planar.map((link) => ({ ...link, href: link.href.slice(0, link.href.indexOf('#tyo=') + 5) }))).toEqual([
-            { href: `${access}slingshot#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}orbit#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+            { href: `${access}propagator#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+            { href: `${access}corrector#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
           ]);
           expect(seen.same).toEqual([true, true]);
           expect(seen.spatial).toEqual([
@@ -394,7 +394,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             opened: {
               expanded: 'true',
               shown: true,
-              focus: 'Astrodynamics slingshot',
+              focus: 'Astrodynamics propagator',
               below: true,
               aligned: true,
               across: true,
@@ -416,17 +416,17 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             );
           await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
           await press('Enter');
-          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
           await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Periodic orbit sketch']);
+          expect(await state()).toEqual(['true', 'Differential corrector']);
           await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
           await press('ArrowUp');
-          expect(await state()).toEqual(['true', 'Periodic orbit sketch']);
+          expect(await state()).toEqual(['true', 'Differential corrector']);
           await press('Escape');
           expect(await state()).toEqual(['false', 'Send']);
           await press('Space');
-          expect(await state()).toEqual(['true', 'Astrodynamics slingshot']);
+          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
           await press('Tab');
           expect((await state())[0]).toBe('false');
           expect(await errors()).toEqual([]);
@@ -441,7 +441,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             ];`);
           await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
           await press('Enter');
-          expect(await state()).toEqual(['false', 'true', 'Astrodynamics slingshot']);
+          expect(await state()).toEqual(['false', 'true', 'Astrodynamics propagator']);
           await press('Escape');
           expect(await state()).toEqual(['false', 'false', 'Send']);
           await run(`document.querySelector('button[name=send]').click(); document.querySelector('button[name=settings]').click();`);

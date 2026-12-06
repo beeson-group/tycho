@@ -2343,8 +2343,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       await set(control('family'), 'lyapunov');
       return [...document.querySelectorAll('#send-menu a')].map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.getAttribute('aria-disabled')]);`);
     expect(items).toEqual([
-      ['Astrodynamics slingshot', 'https://tycho.observer/access/?for=slingshot#tyo=', null],
-      ['Periodic orbit sketch', 'https://tycho.observer/access/?for=orbit#tyo=', null],
+      ['Astrodynamics propagator', 'https://tycho.observer/access/?for=propagator#tyo=', null],
+      ['Differential corrector', 'https://tycho.observer/access/?for=corrector#tyo=', null],
     ]);
     expect(await errors()).toEqual([]);
   }, 60_000);

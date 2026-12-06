@@ -29,7 +29,7 @@ const constant = (file: string, name: string) =>
       "utf8",
     ).match(new RegExp(`export const ${name} = (\\d+);`))![1],
   );
-const DOUBLE_PRESS_MS = constant("element.ts", "DOUBLE_PRESS_MS");
+const HOLD_MS = constant("element.ts", "HOLD_MS");
 const FLIGHT_MS = constant("renderer.ts", "FLIGHT_MS");
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
@@ -104,30 +104,45 @@ try {
       await new Promise((r) => setTimeout(r, 300));
       ${frames}
     })()`);
-    const step = (code: string, wait: number) =>
-      chrome.evaluate<Seen>(`(async () => {
-        audit.snap();
-        ${code}
+    const step = async (act: () => Promise<unknown>, wait: number) => {
+      await chrome.evaluate("audit.snap()");
+      await act();
+      return chrome.evaluate<Seen>(`(async () => {
         ${frames}
         await new Promise((r) => setTimeout(r, ${wait}));
         ${frames}
         return { ...seen(), moved: audit.diff() };
       })()`);
+    };
+    const hold = async (label: string) => {
+      const at = await chrome.evaluate<{ x: number; y: number }>(
+        `(() => { const r = button(${label}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+      );
+      for (const [type, wait] of [
+        ["mousePressed", HOLD_MS + 150],
+        ["mouseReleased", 0],
+      ] as const) {
+        await chrome.send("Input.dispatchMouseEvent", {
+          type,
+          ...at,
+          button: "left",
+          buttons: type === "mousePressed" ? 1 : 0,
+          clickCount: 1,
+        });
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    };
+    const press = (label: string) =>
+      chrome.evaluate(`button(${label}).click()`);
     const name = JSON.stringify(job.hide);
     const fly = JSON.stringify(job.fly);
     const inner = JSON.stringify(job.inner);
     out[`${w}x${h}`] = [
-      await step("", 0),
-      await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
-      await step(`button(${name}).click()`, DOUBLE_PRESS_MS + 100),
-      await step(
-        `button(${fly}).click(); button(${fly}).click()`,
-        FLIGHT_MS + 300,
-      ),
-      await step(
-        `button(${inner}).click(); button(${inner}).click()`,
-        FLIGHT_MS + 300,
-      ),
+      await step(async () => {}, 0),
+      await step(() => hold(name), 0),
+      await step(() => hold(name), 0),
+      await step(() => press(fly), FLIGHT_MS + 300),
+      await step(() => press(inner), FLIGHT_MS + 300),
     ];
   }
 } finally {

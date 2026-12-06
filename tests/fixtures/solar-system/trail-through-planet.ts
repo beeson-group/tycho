@@ -23,8 +23,7 @@ if (path === null) {
 const SETUP = `(async (view) => {
   const v = document.querySelector('tycho-viewer');
   const b = [...v.shadowRoot.querySelectorAll('.views button')].find((x) => x.getAttribute('aria-label') === view);
-  if (b.closest('.field').classList.contains('toggles')) b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  else b.click();
+  b.click();
   v.pause();
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
   await new Promise((r) => setTimeout(r, 300));

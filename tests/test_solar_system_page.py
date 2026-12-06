@@ -817,7 +817,7 @@ def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_
 @NEEDS_EPHEMERIS
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_a_press_of_saturn_hides_it_in_place_a_second_shows_it_and_double_presses_fly_to_jupiter_and_europa_under_a_header_of_one_height(
+def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to_jupiter_and_europa_under_a_header_of_one_height(
     solar, tmp_path
 ):
     scene = solar[0]
@@ -835,21 +835,21 @@ def test_a_press_of_saturn_hides_it_in_place_a_second_shows_it_and_double_presse
     full = doc["panels"]["full"]["layers"]
     saturn = [k for k, layer in enumerate(full) if layer.get("visible") == {"input": "show-saturn"}]
     globe = next(k for k, layer in enumerate(doc["panels"]["jupiter"]["layers"]) if layer.get("body") == "jupiter-globe")
-    for size, (first, pressed, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
-        assert first["shown"] == pressed["shown"] == back["shown"] == "full", size
+    for size, (first, held, back, flown, inner) in _node_fixture(tmp_path, "view-toggles.ts", job).items():
+        assert first["shown"] == held["shown"] == back["shown"] == "full", size
         assert all(first["toggles"].values()), size
-        assert pressed["toggles"] == first["toggles"] | {"show-saturn": False}, size
+        assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
-        assert pressed["drawn"] == [k for k in first["drawn"] if k not in saturn], size
+        assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size
         assert "Saturn" in first["labels"] or size == "320x640", size
-        assert pressed["labels"] == [x for x in first["labels"] if x != "Saturn"], size
+        assert held["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
-        assert pressed["moved"] == back["moved"] == [], size
+        assert held["moved"] == back["moved"] == [], size
         assert (flown["shown"], flown["toggles"]) == ("jupiter", first["toggles"] | dict.fromkeys(_off(doc, "jupiter"), False)), size
         assert globe in flown["drawn"], size
         assert (inner["shown"], inner["toggles"]) == ("europa", first["toggles"] | dict.fromkeys(_off(doc, "europa"), False)), size
-        assert all(not seen["scroll"] and seen["overlaps"] == [] for seen in (first, pressed, back, flown, inner)), size
-        assert all(seen["header"] == first["header"] for seen in (pressed, back, flown, inner)), size
+        assert all(not seen["scroll"] and seen["overlaps"] == [] for seen in (first, held, back, flown, inner)), size
+        assert all(seen["header"] == first["header"] for seen in (held, back, flown, inner)), size
 
 
 @NEEDS_EPHEMERIS

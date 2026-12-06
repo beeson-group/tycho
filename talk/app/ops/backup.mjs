@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 export const VIDEO_EXTS = ['.mp4', '.m4v', '.webm', '.mov', '.ogv', '.avi', '.mkv'];
 const MAX_SNAPSHOT_FILE_BYTES = 5 * 1024 * 1024;
-const MIRROR_MAX_BYTES = 64 * 1024 * 1024;
 
 const reasonOf = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0];
-const ciGlob = (ext) => `*${ext.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)}`;
 
 function copyMetadataTree(srcDir, destDir) {
   if (!existsSync(srcDir)) return { files: 0, skippedLarge: 0 };
@@ -119,23 +117,10 @@ export function dataDirOf(raw) {
   return realpathSync(dataDir);
 }
 
-export function mirrorArgs(dataDir, maxBytes = MIRROR_MAX_BYTES) {
-  const videos = VIDEO_EXTS.map(ciGlob);
+export function mirrorArgs(dataDir) {
   return {
-    rsync: ['-az', '--delete', `--max-size=${maxBytes}`, '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*', '--exclude', '/convex/backup-snapshot.sqlite3*', ...videos.flatMap((p) => ['--exclude', p])],
-    restic: [
-      'backup',
-      dataDir,
-      '--exclude',
-      join(dataDir, 'exports'),
-      '--exclude',
-      join(dataDir, 'convex', 'db.sqlite3*'),
-      '--exclude',
-      join(dataDir, 'convex', 'backup-snapshot.sqlite3*'),
-      '--exclude-larger-than',
-      String(maxBytes),
-      ...VIDEO_EXTS.flatMap((ext) => ['--iexclude', `*${ext}`]),
-    ],
+    rsync: ['-az', '--delete', '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*'],
+    restic: ['backup', dataDir, '--exclude', join(dataDir, 'exports'), '--exclude', join(dataDir, 'convex', 'db.sqlite3*')],
   };
 }
 
@@ -146,10 +131,9 @@ export function runBackup(options = {}) {
   const resticRepo = options.resticRepo ?? env.TYCHO_TALK_RESTIC_REPOSITORY ?? '';
   const gitRemote = options.gitRemote ?? env.TYCHO_TALK_BACKUP_GITHUB_REPO ?? '';
   const stageBase = resolve(options.stageDir || env.TYCHO_TALK_BACKUP_STAGE_DIR || tmpdir());
-  const maxBytes = Number(options.maxBytes ?? env.TYCHO_TALK_UPLOAD_MAX_BYTES) || MIRROR_MAX_BYTES;
   const dryRun = options.dryRun === true;
   const summary = { restic: 'skipped', rsync: 'skipped', metadataGit: 'skipped', files: 0, skippedLarge: 0, sqliteFailed: false, errors: [] };
-  const args = mirrorArgs(dataDir, maxBytes);
+  const args = mirrorArgs(dataDir);
   const dbSnap = !dryRun && (resticRepo || sshTarget || gitRemote) ? snapshotConvexDb(dataDir, env) : null;
   if (dbSnap && !dbSnap.ok) {
     summary.sqliteFailed = true;
@@ -165,7 +149,6 @@ export function runBackup(options = {}) {
     } else {
       try {
         execFileSync('restic', ['-r', resticRepo, ...args.restic], { stdio: 'pipe', env });
-        if (dbSnap?.path) execFileSync('restic', ['-r', resticRepo, 'backup', dbSnap.path], { stdio: 'pipe', env });
         databaseBackedUp();
         summary.restic = 'ok';
       } catch (e) {
@@ -182,8 +165,6 @@ export function runBackup(options = {}) {
       try {
         if (sshTarget.startsWith('-') || /[\0\r\n\s;&|$`<>'"\\]/.test(sshTarget)) throw new Error('unsafe ssh target');
         execFileSync('rsync', [...args.rsync, '--', `${dataDir}/`, sshTarget], { stdio: 'pipe', env });
-        const convexTarget = sshTarget.endsWith(':') ? `${sshTarget}convex/` : `${sshTarget.replace(/\/+$/, '')}/convex/`;
-        if (dbSnap?.path) execFileSync('rsync', ['-az', '--', dbSnap.path, convexTarget], { stdio: 'pipe', env });
         databaseBackedUp();
         summary.rsync = 'ok';
       } catch (e) {
@@ -248,6 +229,21 @@ export function runBackup(options = {}) {
   return summary;
 }
 
+export function runRestore(target, options = {}) {
+  const env = options.env ?? process.env;
+  const resticRepo = options.resticRepo ?? env.TYCHO_TALK_RESTIC_REPOSITORY ?? '';
+  if (!resticRepo) throw new Error('TYCHO_TALK_RESTIC_REPOSITORY is not set');
+  const dest = resolve(target);
+  if (existsSync(dest) && readdirSync(dest).length) throw new Error(`the folder is not empty: ${dest}`);
+  const listed = execFileSync('restic', ['-r', resticRepo, 'snapshots', '--json'], { stdio: ['inherit', 'pipe', 'inherit'], env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const newest = JSON.parse(listed).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  if (!newest) throw new Error('the repository does not hold a snapshot');
+  execFileSync('restic', ['-r', resticRepo, 'restore', `${newest.id}:${newest.paths[0]}`, '--target', dest], { stdio: ['inherit', 'ignore', 'inherit'], env });
+  const dbSnapshot = join(dest, 'convex', 'backup-snapshot.sqlite3');
+  if (existsSync(dbSnapshot)) renameSync(dbSnapshot, join(dest, 'convex', 'db.sqlite3'));
+  return { snapshot: newest.id, time: newest.time, from: newest.paths[0], to: dest };
+}
+
 function invokedDirectly() {
   try {
     return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
@@ -258,9 +254,16 @@ function invokedDirectly() {
 
 if (invokedDirectly()) {
   try {
-    const res = runBackup({ dryRun: process.argv.includes('--dry-run') });
-    console.log(JSON.stringify(res, null, 2));
-    if (res.errors.length) process.exitCode = 1;
+    const restore = process.argv.indexOf('--restore');
+    if (restore >= 0) {
+      const target = process.argv[restore + 1];
+      if (!target || target.startsWith('--')) throw new Error('--restore needs the path of an empty folder');
+      console.log(JSON.stringify(runRestore(target), null, 2));
+    } else {
+      const res = runBackup({ dryRun: process.argv.includes('--dry-run') });
+      console.log(JSON.stringify(res, null, 2));
+      if (res.errors.length) process.exitCode = 1;
+    }
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     process.exitCode = 1;

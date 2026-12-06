@@ -11,10 +11,10 @@ describe('the strength of the glow of the light', () => {
     for (const away of [2, 50, 215.03]) expect(lightGlowStrength(radiusAt(away), HALF, FOV)).toBeCloseTo(1, 12);
   });
 
-  it('falls with the distance to the power 0.8 beyond that, which is the irradiance to the power 0.4', () => {
-    expect(GLOW_FALLOFF).toBe(0.8);
-    expect(lightGlowStrength(radiusAt(10 * 215.03), HALF, FOV)).toBeCloseTo(10 ** -0.8, 12);
-    expect(lightGlowStrength(radiusAt(30 * 215.03), HALF, FOV)).toBeCloseTo(30 ** -0.8, 12);
+  it('falls with the distance to the power 0.4 beyond that, which is the irradiance to the power 0.2', () => {
+    expect(GLOW_FALLOFF).toBe(0.4);
+    expect(lightGlowStrength(radiusAt(10 * 215.03), HALF, FOV)).toBeCloseTo(10 ** -0.4, 12);
+    expect(lightGlowStrength(radiusAt(30 * 215.03), HALF, FOV)).toBeCloseTo(30 ** -0.4, 12);
   });
 
   it('does not depend on the size of the panel or on the field of view for one distance', () => {

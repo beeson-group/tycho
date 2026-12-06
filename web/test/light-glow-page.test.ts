@@ -188,7 +188,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
   };
 
   const near = { center: [0, 0, 0], width: 6, azimuth: -60, elevation: 30 };
-  const far = { center: [0, 0, 0], width: 600, azimuth: -60, elevation: 30 };
+  const far = { center: [0, 0, 0], width: 6000, azimuth: -60, elevation: 30 };
   const fromPlanet = (azimuth: number, elevation: number): object => ({ center: [10, 0, 0], width: 2, azimuth, elevation });
 
   it('is drawn around the body that is the light, and not around the same body in a scene without a light', async () => {

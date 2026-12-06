@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const GLOW_FULL_WITHIN_RADII = 215.03;
-export const GLOW_FALLOFF = 0.8;
+export const GLOW_FALLOFF = 0.4;
 export const GLOW_CORE_FULL_BELOW = 16;
 export const GLOW_CORE_GONE_ABOVE = 48;
 const HALO = 0.85;

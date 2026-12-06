@@ -187,7 +187,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
   });
 
   for (const s of SIZES) {
-    it(`keeps the views control, the sun icon, and the Reset view button with the words views and camera, at the size of a ${s.size}`, async () => {
+    it(`keeps the views control, the sun icon, and the Reset view button, and not the Timeline view button, with the words views and camera, at the size of a ${s.size}`, async () => {
       await open('kiosk-views-camera.html', s);
       const parts = `(() => {
         const root = v.shadowRoot;
@@ -257,6 +257,14 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
       expect(await press('Reset view')).toEqual([]);
       const reset = await chrome.evaluate<Parts>(parts);
       expect(Math.hypot(...reset.camera.map((x, i) => x - first.camera[i]!)) / Math.hypot(...first.camera)).toBeLessThan(1e-9);
+      const timelineView = await chrome.evaluate<boolean[]>(`(async () => {
+        v.renderer.offKeys = () => true;
+        v.renderer.onChange();
+        ${frames}
+        const button = v.shadowRoot.querySelector('.follow');
+        return [button.hidden, button.getClientRects().length > 0];
+      })()`);
+      expect(timelineView).toEqual([false, false]);
     }, 60000);
   }
 

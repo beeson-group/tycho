@@ -132,7 +132,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk { grid-template-rows: 1fr; }
 .root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
-.root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset) { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
 .root.kiosk-gradients .cbar-t, .root.kiosk-gradients .cbar-n { display: none; }
 .root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }

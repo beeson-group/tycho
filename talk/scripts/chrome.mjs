@@ -400,11 +400,13 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
 
 export const deckSettled = `(async () => {
   if (!window.Reveal?.isReady()) return false;
-  await document.fonts.ready;
-  await window.MathJax?.startup?.promise;
-  await Promise.all((window.Beeson?.backdrops ?? []).map((backdrop) => backdrop.ready));
-  await window.Beeson?.figures?.ready;
-  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const T = [Math.round(performance.now())];
+  await document.fonts.ready; T.push(Math.round(performance.now()));
+  await window.MathJax?.startup?.promise; T.push(Math.round(performance.now()));
+  await Promise.all((window.Beeson?.backdrops ?? []).map((backdrop) => backdrop.ready)); T.push(Math.round(performance.now()));
+  await window.Beeson?.figures?.ready; T.push(Math.round(performance.now()));
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); T.push(Math.round(performance.now()));
+  window.settleTimes = T;
   return true;
 })()`;
 

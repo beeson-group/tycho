@@ -56,6 +56,7 @@ const videosWithoutPoster =`[...document.querySelectorAll('video:not([poster])')
   .map((video) => video.getAttribute('src') ?? video.querySelector('source')?.getAttribute('src'))`;
 
 mkdirSync(options.out, { recursive: true });
+{ const { execSync } = await import('node:child_process'); for (const c of ['sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string', 'uptime', 'system_profiler SPDisplaysDataType | head -30', 'vm_stat | head -8']) { try { console.log(c + ':\n' + execSync(c, { encoding: 'utf8' })); } catch {} } }
 const failures = [];
 const allowed = [];
 
@@ -224,6 +225,7 @@ try {
         if (at.h !== h || (at.v ?? 0) !== v) {
           page.errors.push(`opened at #/${at.h}/${at.v ?? 0}, set hash: true in Reveal.initialize`);
         }
+        console.log('load ' + name + ' ' + JSON.stringify(await page.evaluate(`(() => { const n = performance.getEntriesByType('navigation')[0]; return { dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), settle: window.settleTimes, now: Math.round(performance.now()) }; })()`)));
         const shot = await page.screenshot();
         const facts = { ...(await page.evaluate(slideFacts)), name: `${name} (#/${h}/${v})` };
         const errors = [...page.errors, ...(await page.evaluate(deckProblems))];
@@ -268,7 +270,7 @@ try {
       }
     };
     while (steps < 1000 && !(await animated.evaluate(atEnd))) {
-      await animated.evaluate('Reveal.next()');
+      globalThis.nextIn = (globalThis.nextIn ?? 0) + await animated.evaluate('(() => { const t = performance.now(); Reveal.next(); return performance.now() - t; })()');
       const faded = new Promise((done) => setTimeout(done, stepDelay));
       const next = await animated.evaluate('Reveal.getIndices()');
       const within = next.h === at.h && (next.v ?? 0) === (at.v ?? 0);
@@ -291,13 +293,13 @@ try {
     }
     if (shown) ended(shown);
     await new Promise((done) => setTimeout(done, 1000));
-    console.log(`${theme}: ${steps} steps run with animations`);
+    console.log(`${theme}: ${steps} steps run with animations, Reveal.next in page ${(globalThis.nextIn/1000).toFixed(1)}s`); globalThis.nextIn = 0;
     const sheets = await browser.newPage();
     for (const [n, slideFrames] of frames.entries()) {
       if (!slideFrames.length) continue;
       writeFileSync(join(options.out, `steps-${theme}-${String(n + 1).padStart(2, '0')}.png`), Buffer.from(await sheets.evaluate(stepsSheet(slideFrames)), 'base64'));
     }
-    await sheets.close();
+    console.log('sheet times decode/draw/encode ms: ' + JSON.stringify(await sheets.evaluate('window.sheetTimes'))); await sheets.close();
     console.log(`${theme}: ${frames.filter((slideFrames) => slideFrames.length).length} sheets of steps saved to ${options.out}/steps-${theme}-*.png`);
     for (const error of animated.errors) failures.push(`${theme} animated run: ${error}`);
     await animated.close();

@@ -52,12 +52,14 @@ export const stepResumed = `(() => {
 
 export const stepsSheet = (frames) => `(async () => {
   const frames = ${JSON.stringify(frames)};
+  const t0 = performance.now();
   const images = await Promise.all(frames.map(({ shot }) => new Promise((done, fail) => {
     const image = new Image();
     image.onload = () => done(image);
     image.onerror = fail;
     image.src = 'data:image/' + (shot.startsWith('/9j/') ? 'jpeg' : 'png') + ';base64,' + shot;
   })));
+  const t1 = performance.now();
   const width = 960;
   const height = Math.round(width * images[0].naturalHeight / images[0].naturalWidth);
   const gap = 8;
@@ -81,7 +83,10 @@ export const stepsSheet = (frames) => `(async () => {
     context.fillStyle = '#ffffff';
     context.fillText(label, x + 12, y + 8);
   });
-  return canvas.toDataURL('image/png').split(',')[1];
+  const t2 = performance.now();
+  const out = canvas.toDataURL('image/png').split(',')[1];
+  (window.sheetTimes ??= []).push([frames.length, Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2), canvas.width + 'x' + canvas.height]);
+  return out;
 })()`;
 
 export const stepWatch = String.raw`(() => {

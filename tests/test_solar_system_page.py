@@ -36,6 +36,24 @@ def _build():
 build = _build()
 
 
+@pytest.mark.parametrize(("azimuth", "elevation"), [(-100.0, 25.0), (40.0, 30.0), (170.0, 75.0)])
+def test_the_fitted_width_holds_every_point_within_the_margin_of_every_panel_under_the_perspective_camera_and_is_not_wider(
+    azimuth, elevation
+):
+    points = np.random.default_rng(3).normal(size=(200, 3)) * [3.0, 2.0, 0.4]
+    width = build.fitted_width(points, azimuth, elevation)
+    right, up = build.screen_axes(azimuth, elevation)
+
+    def reach(aspect: float) -> float:
+        distance = width / (2 * np.tan(np.radians(build.PERSPECTIVE_FOV_DEG) / 2) * aspect)
+        shrink = distance / (distance - points @ build.camera_direction(azimuth, elevation))
+        return float(max((np.abs(points @ right) * shrink).max(), (np.abs(points @ up) * shrink).max() * aspect))
+
+    reaches = [reach(aspect) for aspect in (1e-9, 0.5, 1.0, build.WIDEST_PANEL_ASPECT)]
+    assert max(reaches) == pytest.approx(width / 2 / build.VIEW_MARGIN)
+    assert max(reaches[0], reaches[-1]) == max(reaches)
+
+
 def _collinear_force(x: float, mu: float) -> float:
     return x - (1 - mu) * (x + mu) / abs(x + mu) ** 3 - mu * (x - 1 + mu) / abs(x - 1 + mu) ** 3
 

@@ -39,6 +39,7 @@ HOME_ELEVATION = 25.0
 HOME_AZIMUTH = -100.0
 VIEW_MARGIN = 1.2
 WIDEST_PANEL_ASPECT = 2.4
+PERSPECTIVE_FOV_DEG = 35.0
 MOONLESS_VIEW_RADII = 3.5
 MOON_VIEW_GLOBES = 3.0
 MOON_VIEW_ASPECT = 2.0
@@ -327,8 +328,10 @@ def screen_axes(azimuth: float, elevation: float) -> tuple[np.ndarray, np.ndarra
 
 def fitted_width(points: np.ndarray, azimuth: float, elevation: float) -> float:
     right, up = screen_axes(azimuth, elevation)
-    across, upward = 2 * np.abs(points @ right).max(), 2 * np.abs(points @ up).max()
-    return float(VIEW_MARGIN * max(across, upward * WIDEST_PANEL_ASPECT))
+    nearer = 2 * np.tan(np.radians(PERSPECTIVE_FOV_DEG) / 2) * WIDEST_PANEL_ASPECT * (points @ camera_direction(azimuth, elevation))
+    across = 2 * VIEW_MARGIN * np.abs(points @ right) + np.maximum(nearer, 0.0)
+    upward = 2 * VIEW_MARGIN * WIDEST_PANEL_ASPECT * np.abs(points @ up) + nearer
+    return float(max(across.max(), upward.max()))
 
 
 def plane_frame(scene: ty.Scene, id: str, parent: Any, normal: np.ndarray, label: str | None = None) -> str:
@@ -435,7 +438,6 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     layers.append(ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]))
     camera = {
         "kind": "3d",
-        "projection": "orthographic",
         "keyframes": [
             ty.camera_keyframe_3d(
                 0.0,
@@ -583,7 +585,6 @@ def planet_panel(
     view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"{planet.label}, inertial")
     camera = {
         "kind": "3d",
-        "projection": "orthographic",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
     reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
@@ -618,7 +619,6 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
     width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT
     camera = {
         "kind": "3d",
-        "projection": "orthographic",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
     reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})

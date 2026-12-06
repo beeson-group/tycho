@@ -61,6 +61,7 @@ import type {
   State,
   StaticText,
   SurfaceLayer,
+  StarsLayer,
   TrajectoriesLayer,
   Panel,
 } from '../scene.js';
@@ -121,6 +122,7 @@ import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
+import { StarsDraw } from './stars.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -528,7 +530,13 @@ export interface SurfacePlan {
   layer: SurfaceLayer;
 }
 
-export type LayerPlan = TrajectoryPlan | ArrowPlan | InsetBoxPlan | BodyPlan | MarkPlan | PointsPlan | LabelPlan | MorphPlan | SurfacePlan;
+export interface StarsPlan {
+  kind: 'stars';
+  index: number;
+  layer: StarsLayer;
+}
+
+export type LayerPlan = TrajectoryPlan | ArrowPlan | InsetBoxPlan | BodyPlan | MarkPlan | PointsPlan | LabelPlan | MorphPlan | SurfacePlan | StarsPlan;
 
 export interface PanelPlan {
   declaredId: string;
@@ -616,6 +624,8 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       layers.push({ kind: 'morph', index, layer });
     } else if (layer.kind === 'surface') {
       layers.push({ kind: 'surface', index, layer });
+    } else if (layer.kind === 'stars') {
+      layers.push({ kind: 'stars', index, layer });
     } else layers.push({ kind: layer.kind, index, layer });
   });
   return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
@@ -2723,6 +2733,7 @@ class PanelRender {
   readonly id: string;
   readonly scene = new THREE.Scene();
   readonly staticScene = new THREE.Scene();
+  readonly sky = new THREE.Scene();
   readonly underlay = new THREE.Vector4(-1, -1, -1, -1);
   underlayDirty = true;
   staticKey = '';
@@ -3348,11 +3359,16 @@ export class PanelAreaRenderer implements ContextHolder {
     p.staticScene.scale.copy(view.stretch);
   }
 
-  private drawStatic(p: PanelRender): void {
-    if (p.staticScene.children.length === 0) return;
+  private renderStatic(p: PanelRender): void {
     const gl = this.gl!;
-    if (!this.cacheStatic || turns(p.cameraSpec) || p.flightCamera !== null) {
-      gl.render(p.staticScene, p.drawn);
+    if (p.sky.children.length > 0) gl.render(p.sky, p.drawn);
+    if (p.staticScene.children.length > 0) gl.render(p.staticScene, p.drawn);
+  }
+
+  private drawStatic(p: PanelRender): void {
+    const gl = this.gl!;
+    if (p.staticScene.children.length === 0 || !this.cacheStatic || turns(p.cameraSpec) || p.flightCamera !== null) {
+      this.renderStatic(p);
       return;
     }
     const size = gl.getDrawingBufferSize(this.buffer);
@@ -3396,7 +3412,7 @@ export class PanelAreaRenderer implements ContextHolder {
     target.scissorTest = true;
     gl.setRenderTarget(target);
     gl.clear(true, false, true);
-    gl.render(p.staticScene, p.drawn);
+    this.renderStatic(p);
     gl.setRenderTarget(null);
   }
 
@@ -3425,7 +3441,7 @@ export class PanelAreaRenderer implements ContextHolder {
     s.scissorTest = true;
     gl.setRenderTarget(s);
     gl.clear(true, false, true);
-    gl.render(p.staticScene, p.drawn);
+    this.renderStatic(p);
     gl.setRenderTarget(null);
     this.region.min.set(0, 0);
     this.region.max.set(Math.min(r.z, target.width - r.x), Math.min(r.w, target.height - r.y));
@@ -3465,6 +3481,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.draws.clear();
     for (const o of [...p.scene.children]) a.scene.add(o);
     for (const o of [...p.staticScene.children]) a.staticScene.add(o);
+    for (const o of [...p.sky.children]) a.sky.add(o);
     a.scene.scale.copy(p.scene.scale);
     a.staticScene.scale.copy(p.staticScene.scale);
     const camera = () => (p.camera instanceof THREE.OrthographicCamera ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera());
@@ -3613,7 +3630,7 @@ export class PanelAreaRenderer implements ContextHolder {
           if (lp.kind === 'points' && lp.set === null) continue;
           const color = lp.kind === 'points' ? JSON.stringify(lp.color ?? null) : '';
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${lp.set?.id ?? ''}\0${plan.display}\0${JSON.stringify(lp.layer)}\0${color}\0${theme}`;
-        } else if (lp.kind === 'morph' || lp.kind === 'surface') {
+        } else if (lp.kind === 'morph' || lp.kind === 'surface' || lp.kind === 'stars') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
         } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}`;
         else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
@@ -3648,7 +3665,9 @@ export class PanelAreaRenderer implements ContextHolder {
                         ? new MorphDraw(this.ctx, lp.layer, key, lp.index)
                         : lp.kind === 'surface'
                           ? new SurfaceDraw(this.ctx, lp.layer, key)
-                          : new MarkDraw(this.ctx, lp.layer, p.cameraSpec, key);
+                          : lp.kind === 'stars'
+                            ? new StarsDraw(lp.layer, this.ctx.geometry.data, this.ctx.theme, key)
+                            : new MarkDraw(this.ctx, lp.layer, p.cameraSpec, key);
         draw.group.renderOrder = lp.index;
         let k = 0;
         for (const o of draw.group.children) o.renderOrder = 256 * lp.index + k++;
@@ -3673,6 +3692,11 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const lp of plan.layers) {
       const d = p.draws.get(lp.index);
       if (d === undefined) continue;
+      if (d instanceof StarsDraw) {
+        p.sky.add(d.group);
+        keys.push(d.key);
+        continue;
+      }
       inStaticRun &&= d instanceof TrajectoryDraw && d.isStatic;
       (inStaticRun ? p.staticScene : p.scene).add(d.group);
       if (inStaticRun) keys.push(d.key);
@@ -3706,6 +3730,7 @@ export class PanelAreaRenderer implements ContextHolder {
         else if (d instanceof LabelDraw && lp.kind === 'label') d.update(env, lp, plan.reference);
         else if (d instanceof MorphDraw && lp.kind === 'morph') d.update(env, lp.layer);
         else if (d instanceof SurfaceDraw && lp.kind === 'surface') d.update(env, lp.layer);
+        else if (d instanceof StarsDraw && lp.kind === 'stars' && d.update(env, lp.layer, plan.reference)) p.underlayDirty = true;
       }
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;

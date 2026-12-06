@@ -352,8 +352,8 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
           await sleep(50);
         }
       },
-      async screenshot(clip) {
-        const { data } = await call('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) });
+      async screenshot(clip, format = 'png') {
+        const { data } = await call('Page.captureScreenshot', { format, ...(clip ? { clip } : {}) });
         return Buffer.from(data, 'base64');
       },
       async pdf() {

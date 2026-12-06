@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,7 +14,7 @@ function check(t, page) {
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.once('close', (status) => done({ status, stdout, stderr }));
+    child.once('close', (status) => done({ status, stdout, stderr, out }));
   });
 }
 
@@ -64,6 +64,21 @@ test('the check fails on an element moved at a step without a move in its markup
   assert.deepEqual(failed(run, 'slide 2 (#/1/0)'), []);
   assert.deepEqual(failed(run, 'slide 3 (#/2/0)'), []);
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at step 1, "A line pushed down on purpose\." is placed \d+ px lower/);
+});
+
+test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps', { timeout: 300000 }, async (t) => {
+  const run = await check(t, 'check-moves.html');
+  const size = (name) => {
+    const png = readFileSync(join(run.out, name));
+    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  };
+  for (const theme of ['dark', 'light']) {
+    for (const n of ['01', '02', '03']) assert.ok(existsSync(join(run.out, `steps-${theme}-${n}.png`)), `steps-${theme}-${n}.png`);
+    assert.match(run.stdout, new RegExp(`^${theme}: 3 sheets of steps saved to .*steps-${theme}-\\*\\.png$`, 'm'));
+    const kept = size(`steps-${theme}-02.png`);
+    const moved = size(`steps-${theme}-01.png`);
+    assert.ok(kept.width * kept.height > 2 * moved.width * moved.height, `the sheet of the slide with fades is ${kept.width} by ${kept.height} px, the one of 2 steps ${moved.width} by ${moved.height} px`);
+  }
 });
 
 test('the check fails on text off the slide at the last step of its slide, unless the slide allows outside', { timeout: 300000 }, async (t) => {

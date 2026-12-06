@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { deckSettled, deckUrl, launch } from './chrome.mjs';
 import { figureProblems } from './figures.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
-import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from './slide-problems.mjs';
+import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepWatch } from './slide-problems.mjs';
 import { deckTex } from './tex.mjs';
 import { launch as launchWebDriver, serve } from './webdriver.mjs';
 
@@ -18,6 +18,7 @@ const { values: options } = parseArgs({
 });
 const themes = options.themes.split(',');
 const stepDelay = 250;
+const halfSize = { x: 0, y: 0, width: 1920, height: 1080, scale: 0.5 };
 
 const listSlides = `[...document.querySelectorAll('.reveal .slides > section')].flatMap((s, h) => {
   const stack = s.querySelectorAll(':scope > section');
@@ -52,6 +53,40 @@ const texAsWritten = (text) => `(() => {
 
 const videosWithoutPoster =`[...document.querySelectorAll('video:not([poster])')]
   .map((video) => video.getAttribute('src') ?? video.querySelector('source')?.getAttribute('src'))`;
+
+const sheetOf = (frames) => `(async () => {
+  const frames = ${JSON.stringify(frames)};
+  const pictures = await Promise.all(frames.map(({ shot }) => new Promise((done, fail) => {
+    const picture = new Image();
+    picture.onload = () => done(picture);
+    picture.onerror = fail;
+    picture.src = 'data:image/' + (shot.startsWith('/9j/') ? 'jpeg' : 'png') + ';base64,' + shot;
+  })));
+  const width = 960;
+  const height = Math.round(width * pictures[0].naturalHeight / pictures[0].naturalWidth);
+  const gap = 8;
+  const columns = Math.min(frames.length, Math.max(2, Math.ceil(Math.sqrt(9 * frames.length / 16))));
+  const rows = Math.ceil(frames.length / columns);
+  const canvas = document.createElement('canvas');
+  canvas.width = columns * width + (columns + 1) * gap;
+  canvas.height = rows * height + (rows + 1) * gap;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#808080';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.font = 'bold 28px sans-serif';
+  context.textBaseline = 'top';
+  pictures.forEach((picture, i) => {
+    const x = gap + (i % columns) * (width + gap);
+    const y = gap + Math.floor(i / columns) * (height + gap);
+    context.drawImage(picture, x, y, width, height);
+    const label = frames[i].label;
+    context.fillStyle = 'rgba(0, 0, 0, 0.75)';
+    context.fillRect(x, y, context.measureText(label).width + 24, 44);
+    context.fillStyle = '#ffffff';
+    context.fillText(label, x + 12, y + 8);
+  });
+  return canvas.toDataURL('image/png').split(',')[1];
+})()`;
 
 mkdirSync(options.out, { recursive: true });
 const failures = [];
@@ -201,7 +236,7 @@ try {
   await listDrafts();
   for (const theme of themes) {
     for (const file of readdirSync(options.out)) {
-      if (file.startsWith(`${theme}-`) && file.endsWith('.png')) rmSync(join(options.out, file));
+      if ((file.startsWith(`${theme}-`) || file.startsWith(`steps-${theme}-`)) && file.endsWith('.png')) rmSync(join(options.out, file));
     }
 
     const first = await browser.newPage();
@@ -251,6 +286,14 @@ try {
     const measured = theme === themes[0] && (await animated.evaluate(stepsMeasured)) && (await animated.evaluate(stepWatch));
     if (theme === themes[0] && !measured) console.log(`copies, moves, and words off the slide: not measured, since this browser lacks checkVisibility or getAnimations`);
     let shown = measured ? await animated.evaluate('beesonStep()') : null;
+    const settles = await animated.evaluate(`typeof document.getAnimations === 'function'`);
+    const frames = slides.map(() => []);
+    let at = await animated.evaluate('Reveal.getIndices()');
+    let step = 0;
+    const slideOf = ({ h, v }) => slides.findIndex(([sh, sv]) => sh === h && sv === (v ?? 0));
+    const capture = async (label) => frames[slideOf(at)]?.push({ label, shot: (await animated.screenshot(halfSize, 'jpeg')).toString('base64') });
+    if (settles) await animated.waitFor(stepSettled, 60000);
+    await capture('step 0');
     const ended = (found) => {
       for (const problem of outsideProblems(found)) report(named(found.h, found.v), found.allow, problem);
       for (const problem of overlapProblems(found)) {
@@ -259,9 +302,19 @@ try {
     };
     while (steps < 1000 && !(await animated.evaluate(atEnd))) {
       await animated.evaluate('Reveal.next()');
-      await new Promise((done) => setTimeout(done, stepDelay));
+      const faded = new Promise((done) => setTimeout(done, stepDelay));
+      const next = await animated.evaluate('Reveal.getIndices()');
+      const within = next.h === at.h && (next.v ?? 0) === (at.v ?? 0);
+      step = within ? step + 1 : 0;
+      at = next;
+      if (within && (await animated.evaluate(stepHalfway))) {
+        await capture(`step ${step - 1} to ${step}`);
+        await animated.evaluate(stepResumed);
+      }
+      await faded;
+      if (settles) await animated.waitFor(stepSettled, 60000);
+      await capture(`step ${step}`);
       if (measured) {
-        await animated.waitFor(stepSettled, 60000);
         const found = await animated.evaluate('beesonStep()');
         if (found.h !== shown.h || found.v !== shown.v) ended(shown);
         shown = found;
@@ -272,6 +325,13 @@ try {
     if (shown) ended(shown);
     await new Promise((done) => setTimeout(done, 1000));
     console.log(`${theme}: ${steps} steps run with animations`);
+    const sheets = await browser.newPage();
+    for (const [n, slideFrames] of frames.entries()) {
+      if (!slideFrames.length) continue;
+      writeFileSync(join(options.out, `steps-${theme}-${String(n + 1).padStart(2, '0')}.png`), Buffer.from(await sheets.evaluate(sheetOf(slideFrames)), 'base64'));
+    }
+    await sheets.close();
+    console.log(`${theme}: ${frames.filter((slideFrames) => slideFrames.length).length} sheets of steps saved to ${options.out}/steps-${theme}-*.png`);
     for (const error of animated.errors) failures.push(`${theme} animated run: ${error}`);
     await animated.close();
   }

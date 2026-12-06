@@ -28,6 +28,28 @@ export const stepSettled = `(async () => {
   return !running().length;
 })()`;
 
+export const stepHalfway = `(() => {
+  if (typeof document.getAnimations !== 'function') return false;
+  const slides = document.querySelector('.reveal .slides');
+  const running = document.getAnimations().filter((animation) => animation.playState === 'running' && animation.playbackRate
+    && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    && slides.contains(animation.effect.target));
+  if (!running.length) return false;
+  const half = Math.max(...running.map((animation) => animation.effect.getComputedTiming().endTime)) / 2;
+  for (const animation of running) {
+    animation.pause();
+    animation.currentTime = half;
+  }
+  window.beesonHalfway = running;
+  return true;
+})()`;
+
+export const stepResumed = `(() => {
+  for (const animation of window.beesonHalfway ?? []) animation.play();
+  window.beesonHalfway = [];
+  return true;
+})()`;
+
 export const stepWatch = String.raw`(() => {
   const kinds = 'h1, h2, h3, h4, p, li, td, th, .foot, figcaption, .caption, .math, table, figure, .figure-box, img, .tikz, .qr';
   const texts = 'h1, h2, h3, h4, p, li, td, th, .foot, figcaption, .caption, .math';

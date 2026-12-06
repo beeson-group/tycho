@@ -8,6 +8,8 @@ import {
   type CameraName,
   type Choice,
   type Control,
+  type InnerView,
+  type View,
   type Layout,
   type ParameterPanel,
   type ShownPanel,
@@ -36,7 +38,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
-import { icon, type IconName } from './icons.js';
+import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
   colorbarLink,
@@ -66,7 +68,7 @@ import {
   type FrameReport,
   type ReadoutTile,
 } from './readouts.js';
-import { GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
+import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
@@ -104,7 +106,16 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
-const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay'] as const;
+const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views', 'camera'] as const;
+const VIEW_BUTTON = 32;
+const VIEW_GAP = 6;
+const INNER_GAP = 16;
+export const HOLD_MS = 450;
+export const HOLD_SHOWN_AFTER_MS = 120;
+const HOLD_RING_RADIUS = 14.5;
+const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
+const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
+const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -119,7 +130,10 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
 .root.kiosk-gradients .cbar-t, .root.kiosk-gradients .cbar-n { display: none; }
 .root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }
 .root.kiosk-picker > .picker { position: relative; right: auto; bottom: auto; grid-area: 1 / 2 / -1 / 3; align-self: center; margin: 10px 10px 10px 0; }
@@ -127,6 +141,11 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-replay { grid-template-rows: 1fr auto; }
 .root.kiosk-replay footer { display: flex; grid-column: 1 / -1; justify-content: flex-end; }
 .root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
+.root.kiosk-views { grid-template-rows: auto 1fr; }
+.root.kiosk-views.kiosk-replay { grid-template-rows: auto 1fr auto; }
+.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px 0; }
+.root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
+.root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
@@ -138,14 +157,33 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .vars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; max-width: 100%; }
 .vars:empty { display: none; }
 .vars:not(:empty) { min-height: 30px; }
-.add { display: flex; align-items: center; min-width: 0; }
-.handles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.add { display: flex; align-items: center; min-width: 0; margin-left: auto; }
 .k { color: var(--dim); font-size: 12px; }
-.handles > .k { margin-right: 2px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
 .field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
 
+.views { display: grid; gap: ${VIEW_GAP}px; }
+.views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
+.views button, .views button * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--accent); }
+.views button:hover img { filter: brightness(1.2); }
+.views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--accent); }
+.viewrows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: ${VIEW_GAP}px ${INNER_GAP}px; min-width: 0; }
+.inner { display: grid; }
+.inner > .views { grid-area: 1 / 1; }
+.inner > .views.off { visibility: hidden; opacity: 0; pointer-events: none; }
+.inner.fade > .views { transition: opacity ${FLIGHT_MS}ms ease-in-out, visibility ${FLIGHT_MS}ms; }
+.toggles .views button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 1px var(--ring); }
+.toggles .views button[aria-pressed="false"] img { opacity: 0.3; filter: saturate(0.4); }
+.toggles .views button[aria-pressed="false"]:hover img { filter: saturate(0.4) brightness(1.2); }
+.toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid var(--fg); pointer-events: none; }
+.toggles .views button.holds::before { border-style: dashed; }
+.views .hold { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; overflow: visible; }
+.views .hold circle { fill: none; stroke: var(--ring); stroke-width: 3; stroke-dasharray: ${HOLD_RING_LENGTH}; stroke-dashoffset: ${HOLD_RING_LENGTH}; opacity: 0; }
+.views button.charging .hold circle { stroke-dashoffset: 0; opacity: 1;
+  transition: stroke-dashoffset ${HOLD_MS - HOLD_SHOWN_AFTER_MS}ms linear ${HOLD_SHOWN_AFTER_MS}ms, opacity 0s linear ${HOLD_SHOWN_AFTER_MS}ms; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); }
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
   overflow-wrap: anywhere; }
@@ -235,7 +273,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.pheader .pencil[aria-pressed="true"],
+.pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -270,7 +309,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.perror { position: absolute; inset: 34px 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
+.perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
+.perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
@@ -398,13 +438,27 @@ footer { position: relative; }
 }
 `;
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex], [contenteditable]';
+
 type Template = Extract<DropPayload, { kind: 'declared' }> & { label: string };
-type DragPayload = Template | Extract<DropPayload, { kind: 'panel' }>;
+type DragPayload = Extract<DropPayload, { kind: 'panel' }>;
 
 interface Widget {
   el: HTMLElement;
   showRange?: [number, number] | undefined;
   sync(scope: PanelScope): void;
+}
+
+export function viewColumns(n: number, room: number): number {
+  const fits = Math.max(1, Math.floor((room + VIEW_GAP) / (VIEW_BUTTON + VIEW_GAP)));
+  return Math.ceil(n / Math.ceil(n / fits));
+}
+
+function imageDataUrl(bytes: Uint8Array): string {
+  const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(text)}`;
 }
 
 function showInRange(w: Widget, t: number): void {
@@ -454,8 +508,10 @@ interface PanelDom {
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
   hint: HTMLElement;
   pencil: HTMLButtonElement | null;
+  sun: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
+  preadout: HTMLDivElement;
   error: HTMLDivElement;
   follow: HTMLButtonElement;
   drop: HTMLDivElement;
@@ -666,15 +722,68 @@ export function fillReadout(r: ReadoutDom, pieces: string[] | { error: string })
   setText(r.line, ok ? pieces.join('') : pieces.error);
 }
 
-export function dropText(payload: { kind: string }, zone: DropZone): string {
-  const panel = payload.kind === 'panel';
-  if (zone === 'centre') return panel ? 'swap' : 'replace';
-  const side = { left: 'left', right: 'right', top: 'above', bottom: 'below' }[zone];
-  return `${panel ? 'move' : 'split'} ${side}`;
+export function dropText(zone: DropZone): string {
+  if (zone === 'centre') return 'swap';
+  return `move ${{ left: 'left', right: 'right', top: 'above', bottom: 'below' }[zone]}`;
+}
+
+type ViewsControl = Extract<Control, { kind: 'views' }>;
+
+interface ViewPlace {
+  body: string;
+  parent: string | null;
+  depth: number;
+}
+
+function viewPlace(control: ViewsControl, panel: string): ViewPlace | undefined {
+  const home = control.views[0].panel;
+  for (const v of control.views) {
+    if (v.panel === panel) return v.panel === home ? { body: v.body, parent: null, depth: 0 } : { body: v.body, parent: home, depth: 1 };
+    const inner = v.views?.find((w) => w.panel === panel);
+    if (inner !== undefined) return { body: inner.body, parent: v.panel, depth: v.panel === home ? 1 : 2 };
+  }
+  return undefined;
+}
+
+function viewStop(control: ViewsControl, shown: string, target: string): string {
+  const home = control.views[0].panel;
+  const a = viewPlace(control, shown);
+  const b = viewPlace(control, target);
+  if (a !== undefined && b !== undefined) {
+    if (a.parent === target || b.parent === shown) return target;
+    if (a.parent !== null && a.parent === b.parent) return a.parent;
+  }
+  return shown === home || target === home ? target : home;
+}
+
+function flightBody(control: ViewsControl, from: string, to: string): string | undefined {
+  const a = viewPlace(control, from);
+  const b = viewPlace(control, to);
+  if (b === undefined) return undefined;
+  if (a === undefined) return b.depth === 0 ? undefined : b.body;
+  return b.depth < a.depth ? a.body : b.body;
+}
+
+function everyView(control: ViewsControl): (View | InnerView)[] {
+  return control.views.flatMap((v) => [v, ...(v.views ?? [])]);
+}
+
+function inputsNamed(value: unknown, out: Set<string>): Set<string> {
+  if (Array.isArray(value)) for (const x of value) inputsNamed(x, out);
+  else if (typeof value === 'object' && value !== null)
+    for (const [k, x] of Object.entries(value)) {
+      if (k === 'input' && typeof x === 'string') out.add(x);
+      else inputsNamed(x, out);
+    }
+  return out;
 }
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function panelLabels(scene: Scene): string {
+  return JSON.stringify(Object.entries(scene.panels).map(([id, p]) => p!.label ?? id));
 }
 
 function controlsKey(scene: Scene): string {
@@ -727,7 +836,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -759,6 +868,16 @@ export class TychoViewerElement extends Base {
   private minimal = false;
   private keepPicker = false;
   private keepReplay = false;
+  private keepViews = false;
+  private viewRows: { row: HTMLElement; groups: HTMLElement[]; most: number }[] = [];
+  private viewImages: { img: HTMLImageElement; array: string; bytes: Uint8Array }[] = [];
+  private viewsBar: HTMLElement | null = null;
+  private anchorRate = 1;
+  private exportRate = 1;
+  private route: { control: ViewsControl; panel: string } | null = null;
+  private landings: (() => void)[] = [];
+  private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
+  private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
   private keepPanels = false;
   private slideMode = false;
@@ -799,10 +918,6 @@ export class TychoViewerElement extends Base {
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
-  private addHandles: HTMLElement[] = [];
-  private addLabels: { template: Template; label: HTMLElement }[] = [];
-  private addButton: HTMLButtonElement | null = null;
-  private addGroup: HTMLElement | null = null;
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
     play: HTMLButtonElement;
@@ -861,8 +976,12 @@ export class TychoViewerElement extends Base {
     this.stop();
   }
 
-  attributeChangedCallback(name: string): void {
-    if (name !== 'noexport') this.applyTheme();
+  attributeChangedCallback(name: string, before?: string | null, after?: string | null): void {
+    if (name === 'status') {
+      if (this.shadowRoot === null || before === after) return;
+      if (this.statusEl.className === 'status') setText(this.statusEl, this.getAttribute('status') || 'loading…');
+      this.invalidate();
+    } else if (name !== 'noexport') this.applyTheme();
     else if (this.store !== null) {
       this.cancelExport?.();
       this.placeExport();
@@ -881,6 +1000,7 @@ export class TychoViewerElement extends Base {
     const kept = (kiosk ?? '').split(/\s+/);
     this.keepPicker = kept.includes('picker');
     this.keepReplay = this.kiosk && kept.includes('replay');
+    this.keepViews = this.kiosk && kept.includes('views');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
     style.textContent = STYLE;
@@ -896,12 +1016,10 @@ export class TychoViewerElement extends Base {
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
     this.addEl = el('div', 'add');
-    this.addEl.setAttribute('role', 'group');
-    this.addEl.setAttribute('aria-label', 'Add panel');
     this.header.append(this.titleEl, this.varsEl, this.addEl);
     this.panelArea = el('div', 'panel-area');
     this.panelsEl = el('div', 'panels');
-    this.statusEl = el('div', 'status', 'loading…');
+    this.statusEl = el('div', 'status', this.getAttribute('status') || 'loading…');
     this.panelArea.append(this.panelsEl, this.statusEl);
     this.board.listen(this.panelsEl);
     this.statsEl = el('div', 'stats');
@@ -1050,11 +1168,16 @@ export class TychoViewerElement extends Base {
 
   /**
    * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer holds them. The
-   * views and the state stay. On a failed check, or without a scene of `loadArrays`, the promise is rejected with a TychoError and the
-   * viewer stays as it was.
+   * views and the state stay. While the camera flies between two views of a views control, the arrays are replaced when the flight has
+   * ended. On a failed check, without a scene of `loadArrays`, or when `loadArrays` showed another scene during the flight, the promise is
+   * rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
+    const flown = this.scene;
+    if (this.flying()) await new Promise<void>((landed) => this.landings.push(landed));
     const scene = this.scene;
+    if (scene !== flown)
+      fail('scene', 'updateArrays replaces arrays of the scene that was shown when it was called, and loadArrays showed another scene during the flight');
     const shown = this.memory;
     if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
     const ticket = this.loads;
@@ -1101,7 +1224,7 @@ export class TychoViewerElement extends Base {
       this.buildFooter();
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
-      this.relabelAddGroup();
+      if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
     }
     if (fresh) {
       this.start();
@@ -1109,6 +1232,10 @@ export class TychoViewerElement extends Base {
       return;
     }
     if (scene === old) {
+      for (const view of this.viewImages) {
+        const bytes = this.geometry.bytes(view.array);
+        if (bytes !== view.bytes) view.img.src = imageDataUrl((view.bytes = bytes));
+      }
       this.reserveReadouts([...this.captions, ...[...this.panelDom.values()].flatMap((dom) => dom.readouts)], true);
       if (this.panelDom.size > 0) this.syncWidgets();
       for (const dom of this.panelDom.values()) dom.barsFor = null;
@@ -1163,7 +1290,7 @@ export class TychoViewerElement extends Base {
       this.root.style.setProperty('--root-height', `${this.root.clientHeight}px`);
       this.measurePanelArea();
       this.layoutDom();
-      this.fitAddGroup();
+      this.fitViews();
       this.invalidate();
     });
     this.resizeObserver.observe(this.panelArea);
@@ -1203,6 +1330,7 @@ export class TychoViewerElement extends Base {
   private stop(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    for (const landed of this.landings.splice(0)) landed();
     this.shown = false;
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.viewObserver?.disconnect();
@@ -1574,8 +1702,22 @@ export class TychoViewerElement extends Base {
     this.board.flush();
     const store = this.store!;
     const clock = this.scene!.clock;
+    const rate = this.rate();
+    if (rate !== this.anchorRate) {
+      if (store.playing)
+        this.anchor = {
+          index: loopPosition(this.anchor.index, now - this.anchor.time, 1000, clock.frame_count, this.anchorRate, loopSeconds(clock)),
+          time: now,
+        };
+      this.anchorRate = rate;
+    }
+    const first = this.firstPanel();
+    if (rate !== this.exportRate && (first === null || this.renderer?.flightOf(first) == null)) {
+      this.exportRate = rate;
+      this.refreshExport?.();
+    }
     if (store.playing) {
-      let x = loopPosition(this.anchor.index, now - this.anchor.time, 1000, clock.frame_count, this.speed, loopSeconds(clock));
+      let x = loopPosition(this.anchor.index, now - this.anchor.time, 1000, clock.frame_count, rate, loopSeconds(clock));
       const stop = this.stopAt;
       const end = clock.end === 'stop' ? Math.floor(this.anchor.index / clock.frame_count) * clock.frame_count + clock.frame_count * (1 - 1e-9) : Infinity;
       const target = Math.min(stop?.x ?? Infinity, end);
@@ -1658,18 +1800,31 @@ export class TychoViewerElement extends Base {
         ? positionProgress(this.reached, scene.clock.frame_count)
         : (this.heldProgress ?? store.frame / scene.clock.frame_count);
     const errors = renderer.renderAt(st, q, w, h, ratio);
+    this.continueRoute();
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
+    const status = this.getAttribute('status') ?? '';
+    const said = this.panelDom.get(this.firstPanel() ?? '');
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
+      if (dom.sun !== null) {
+        const state = renderer.sun?.(pid) ?? 'disabled';
+        if (dom.sun.disabled !== (state === 'disabled')) dom.sun.disabled = state === 'disabled';
+        if (dom.sun.getAttribute('aria-pressed') !== String(state === 'on')) dom.sun.setAttribute('aria-pressed', String(state === 'on'));
+      }
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
       if (dom.barsFor !== st) {
         if (dom.plot === null) this.syncBars(pid, dom);
         else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
-      setText(dom.error, errors.get(pid) ?? dom.plotError);
+      const wrong = errors.get(pid) ?? dom.plotError;
+      const text = wrong === '' && dom === said ? status : wrong;
+      if (dom.error.textContent !== text) {
+        dom.error.textContent = text;
+        dom.error.classList.toggle('said', wrong === '');
+      }
       dom.plot?.draw(ratio);
     }
     const first = captionPanel(scene, st);
@@ -1735,6 +1890,85 @@ export class TychoViewerElement extends Base {
   private firstPanel(): string | null {
     const walk = (n: Layout): string => (n.kind === 'panel' ? n.id : walk(n.a));
     return this.store === null ? null : walk(this.store.state.layout);
+  }
+
+  private panelSpeed(id: string): number {
+    const declared = this.scene!.panels[id];
+    return declared === undefined || isParameterPanel(declared) ? 1 : (declared.speed ?? 1);
+  }
+
+  private rate(): number {
+    const first = this.firstPanel();
+    if (first === null) return this.speed;
+    const to = this.panelSpeed(this.store!.state.panels[first]!.panel);
+    const flight = this.renderer?.flightOf(first) ?? null;
+    return this.speed * (flight === null ? to : this.panelSpeed(flight.from) ** (1 - flight.s) * to ** flight.s);
+  }
+
+  private showView(control: ViewsControl, panel: string): void {
+    const first = this.firstPanel();
+    const renderer = this.renderer;
+    if (first === null) return;
+    if (renderer?.flightOf(first) != null) {
+      this.route = { control, panel };
+      return;
+    }
+    this.route = null;
+    const shown = this.store!.state.panels[first]!.panel;
+    if (shown === panel) return;
+    const flies = renderer?.transitions === true;
+    const to = flies ? viewStop(control, shown, panel) : panel;
+    if (to !== panel) this.route = { control, panel };
+    const body = flightBody(control, shown, to);
+    if (flies && body !== undefined) renderer!.fly(first, body);
+    const values = this.swapViewValues(control, shown, to);
+    this.byControl(() =>
+      this.store!.update((s) =>
+        values.reduce((acc, [id, x]) => withInput(this.scene!, acc, id, x), withDrop(this.scene!, s, first, 'centre', { kind: 'declared', panel: to })),
+      ),
+    );
+  }
+
+  private swapViewValues(control: ViewsControl, from: string, to: string): [string, boolean][] {
+    const views = everyView(control);
+    if (!views.some((v) => v.off !== undefined)) return [];
+    const toggles = [...new Set(views.flatMap((v) => (v.toggle === undefined ? [] : [v.toggle])))];
+    let kept = this.viewValues.get(control);
+    if (kept === undefined) this.viewValues.set(control, (kept = new Map()));
+    kept.set(from, Object.fromEntries(toggles.map((id) => [id, this.toggleValue(id)])));
+    const off = views.find((v) => v.panel === to)?.off ?? [];
+    const values = kept.get(to) ?? Object.fromEntries(toggles.map((id) => [id, !off.includes(id) && inputDef(this.scene!, id)?.default === true]));
+    return Object.entries(values);
+  }
+
+  private reads(panel: string): Set<string> {
+    const declared = this.scene!.panels[panel];
+    if (declared === undefined) return new Set();
+    let found = this.panelReads.get(declared);
+    if (found === undefined) this.panelReads.set(declared, (found = inputsNamed(declared, new Set())));
+    return found;
+  }
+
+  private flippable(toggle: string): boolean {
+    const first = this.firstPanel();
+    return first !== null && this.reads(this.store!.state.panels[first]!.panel).has(toggle);
+  }
+
+  private flying(): boolean {
+    const first = this.firstPanel();
+    return first !== null && (this.route !== null || this.renderer?.flightOf(first) != null);
+  }
+
+  private continueRoute(): void {
+    const route = this.route;
+    const first = this.firstPanel();
+    if (first !== null && this.renderer?.flightOf(first) != null) return;
+    if (route === null || first === null) {
+      for (const landed of this.landings.splice(0)) landed();
+      return;
+    }
+    this.route = null;
+    queueMicrotask(() => this.showView(route.control, route.panel));
   }
 
   private startClock(): void {
@@ -1842,12 +2076,18 @@ export class TychoViewerElement extends Base {
     this.stopAt = { x: target, index };
   }
 
-  /** Plays to the next step, and returns its id, or null when the time shown is at or past the last step. */
+  /**
+   * Plays to the next step, and returns its id, or null when the time shown is at or past the last step. While the clock plays, the next
+   * step is shown at once, paused, and the event `tycho-step` is fired.
+   */
   next(): string | null {
     const t = this.time + 1e-6;
     const i = this.steps.findIndex((st) => st.at > t);
     if (i < 0) return null;
-    this.playTo(i);
+    if (this.store?.playing === true) {
+      this.goto(i);
+      this.reachStep(i);
+    } else this.playTo(i);
     return this.steps[i]!.id;
   }
 
@@ -2027,8 +2267,8 @@ export class TychoViewerElement extends Base {
       }
       speed.addEventListener('change', () => {
         this.speed = Number(speed.value);
-        this.anchor = { index: this.playPosition(), time: performance.now() };
         this.refreshExport?.();
+        this.invalidate();
       });
       cap.append(play, scrub, frame, withChevron(speed));
       let channel: { el: HTMLDivElement; set(id: string): void } | null = null;
@@ -2096,7 +2336,7 @@ export class TychoViewerElement extends Base {
       panelArea: this.pictureSize(kiosk),
       open: (w, h, ratio) => this.openTwin(kiosk ? 'kiosk' : 'picture', w, h, ratio),
     };
-    return runExport(source, { speed: this.speed, ...options });
+    return runExport(source, { speed: this.rate(), ...options });
   }
 
   /**
@@ -2174,8 +2414,12 @@ export class TychoViewerElement extends Base {
       throw e;
     }
     return {
-      draw: (g, index, q) => {
+      draw: async (g, index, q) => {
         twin.drawAt(index, q, ratio);
+        if (twin.renderer?.mapsPending) {
+          await twin.renderer.ready();
+          twin.drawAt(index, q, ratio);
+        }
         rasterize(g, twin);
       },
       close: () => {
@@ -2307,16 +2551,16 @@ export class TychoViewerElement extends Base {
       if (running !== null) return;
       const clock = this.scene!.clock;
       loops.value = '1';
-      fps.value = String(defaultExportFps(clock.frame_count, this.speed, loopSeconds(clock)) ?? EXPORT_FPS[0]);
+      fps.value = String(defaultExportFps(clock.frame_count, this.rate(), loopSeconds(clock)) ?? EXPORT_FPS[0]);
     };
     const refresh = () => {
       if (running !== null) return;
       const st = panelsSize();
       const clock = this.scene!.clock;
-      const sch = frameSchedule(clock.frame_count, Number(fps.value), Number(loops.value), this.speed, 0, loopSeconds(clock));
+      const sch = frameSchedule(clock.frame_count, Number(fps.value), Number(loops.value), this.rate(), 0, loopSeconds(clock));
       const refused = checkExport(sch.count, Number(fps.value));
       const panels = size.value === 'panels' ? `${st.width}×${st.height}, ` : '';
-      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${this.speed}× speed`;
+      info.textContent = refused ?? `${panels}${sch.count} frames, ${sch.duration.toFixed(1)} s at ${formatNumber(this.rate())}× speed`;
       info.title = info.textContent;
       start.disabled = refused !== null;
     };
@@ -2398,6 +2642,7 @@ export class TychoViewerElement extends Base {
       btn.addEventListener('click', () => this.runAction(control.from, control.to));
       return { el: btn, showRange, sync: () => undefined };
     }
+    if (control.kind === 'views') return this.viewsWidget(control);
     if (control.kind === 'points_2d') return null;
     const v = inputDef(scene, control.input);
     if (v === undefined) return null;
@@ -2521,6 +2766,183 @@ export class TychoViewerElement extends Base {
     return null;
   }
 
+  private viewButton(control: ViewsControl, v: View | InnerView): HTMLButtonElement {
+    const scene = this.scene!;
+    const b = el('button');
+    b.type = 'button';
+    const name = scene.panels[v.panel]?.label ?? v.panel;
+    b.setAttribute('aria-label', name);
+    b.title = name;
+    b.setAttribute('aria-pressed', 'false');
+    const img = el('img');
+    img.alt = '';
+    img.draggable = false;
+    const array = scene.bodies![v.body]!.image!;
+    const bytes = this.geometry!.bytes(array);
+    img.src = imageDataUrl(bytes);
+    this.viewImages.push({ img, array, bytes });
+    b.append(img);
+    const toggle = v.toggle;
+    if (toggle === undefined) {
+      b.addEventListener('click', () => this.showView(control, v.panel));
+      return b;
+    }
+    b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
+    this.holdToFlip(b, toggle, () => this.showView(control, v.panel));
+    b.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      if (ev.key === 'Enter') this.showView(control, v.panel);
+      else if (!ev.repeat && this.flippable(toggle)) this.flipToggle(toggle);
+    });
+    b.addEventListener('keyup', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') ev.preventDefault();
+    });
+    return b;
+  }
+
+  private toggleValue(id: string): boolean {
+    const inputs = this.store!.state.inputs;
+    return (inputs !== undefined && Object.hasOwn(inputs, id) ? inputs[id] : inputDef(this.scene!, id)?.default) === true;
+  }
+
+  private flipToggle(id: string, to = !this.toggleValue(id)): void {
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, id, to)));
+  }
+
+  private holdToFlip(b: HTMLButtonElement, toggle: string, show: () => void): void {
+    const ring = document.createElementNS(SVG, 'svg');
+    ring.setAttribute('class', 'hold');
+    ring.setAttribute('viewBox', `0 0 ${VIEW_BUTTON} ${VIEW_BUTTON}`);
+    ring.setAttribute('aria-hidden', 'true');
+    const circle = document.createElementNS(SVG, 'circle');
+    circle.setAttribute('cx', String(VIEW_BUTTON / 2));
+    circle.setAttribute('cy', String(VIEW_BUTTON / 2));
+    circle.setAttribute('r', String(HOLD_RING_RADIUS));
+    ring.append(circle);
+    b.append(ring);
+    let timer = 0;
+    let spent = false;
+    let touch = false;
+    const flip = () => {
+      spent = true;
+      if (this.flippable(toggle)) this.flipToggle(toggle);
+    };
+    const stopHold = () => {
+      clearTimeout(timer);
+      timer = 0;
+      b.classList.remove('charging');
+    };
+    b.addEventListener('pointerdown', (ev) => {
+      spent = false;
+      touch = ev.pointerType !== 'mouse';
+      if (ev.button !== 0) return;
+      if (ev.shiftKey) {
+        flip();
+        return;
+      }
+      b.classList.toggle('charging', this.flippable(toggle));
+      timer = window.setTimeout(() => {
+        stopHold();
+        flip();
+      }, HOLD_MS);
+    });
+    b.addEventListener('pointermove', (ev) => {
+      if (timer === 0) return;
+      const box = b.getBoundingClientRect();
+      if (ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom) stopHold();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(type, stopHold);
+    b.addEventListener('click', (ev) => {
+      if (spent && ev.detail > 0) spent = false;
+      else show();
+    });
+    b.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      if (touch) return;
+      stopHold();
+      flip();
+    });
+  }
+
+  private viewsWidget(control: ViewsControl): Widget {
+    const row = el('div', 'views');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', control.label);
+    const buttons = control.views.map((v) => this.viewButton(control, v));
+    row.append(...buttons);
+    const toggles = control.views[0].toggle !== undefined;
+    const f = el('span', toggles ? 'field toggles' : 'field');
+    f.addEventListener('pointerdown', stop);
+    const groups = control.views.flatMap((v) => {
+      if (v.views === undefined) return [];
+      const group = el('div', 'views off');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', this.scene!.panels[v.panel]?.label ?? v.panel);
+      const inner = v.views.map((w) => this.viewButton(control, w));
+      group.append(...inner);
+      return [{ view: v, el: group, buttons: inner }];
+    });
+    const stack = el('div', 'inner');
+    if (groups.length === 0) f.append(row);
+    else {
+      stack.append(...groups.map((g) => g.el));
+      const rows = el('div', 'viewrows');
+      rows.append(row, stack);
+      f.append(rows);
+    }
+    this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
+    const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
+    const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
+      const flips = this.reads(shown).has(v.toggle!);
+      b.setAttribute('aria-pressed', String(!flips || this.toggleValue(v.toggle!)));
+      if (v.panel === shown) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+      b.classList.toggle('holds', holds);
+      const told = flips ? `${PRESS_SHOWS} ${HOLD_FLIPS}` : PRESS_SHOWS;
+      b.title = `${name(v.panel)}\n${told}`;
+      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${told}` : told);
+    };
+    return {
+      el: f,
+      sync: (scope) => {
+        const shown = scope.panel.panel;
+        const owner = control.views.find((v) => v.panel === shown || v.views?.some((w) => w.panel === shown));
+        buttons.forEach((b, i) => {
+          const v = control.views[i]!;
+          if (toggles) mark(b, v, shown, v === owner && v.panel !== shown);
+          else b.setAttribute('aria-pressed', v.panel === shown ? 'true' : v === owner ? 'mixed' : 'false');
+        });
+        if (groups.length === 0) return;
+        const first = this.firstPanel();
+        stack.classList.toggle('fade', first !== null && this.renderer?.flightOf(first) != null);
+        for (const g of groups) {
+          g.el.classList.toggle('off', g.view !== owner);
+          g.buttons.forEach((b, j) => {
+            const w = g.view.views![j]!;
+            if (toggles) mark(b, w, shown, false);
+            else b.setAttribute('aria-pressed', String(w.panel === shown));
+          });
+        }
+      },
+    };
+  }
+
+  private fitViews(): void {
+    for (const { row, groups, most } of this.viewRows) {
+      const host = this.viewsBar ?? this.header;
+      const style = getComputedStyle(host);
+      const room = host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 6;
+      row.style.gridTemplateColumns = `repeat(${viewColumns(row.children.length, room)}, ${VIEW_BUTTON}px)`;
+      if (most === 0) continue;
+      const columns = viewColumns(most, room);
+      for (const g of groups) {
+        g.style.gridTemplateColumns = `repeat(${columns}, ${VIEW_BUTTON}px)`;
+        g.style.gridTemplateRows = `repeat(${Math.ceil(most / columns)}, ${VIEW_BUTTON}px)`;
+      }
+    }
+  }
+
   private templateChoice(): { id: string; def: Choice; label: string } | null {
     const scene = this.scene!;
     const declared = Object.values(scene.panels).map((v) => v!);
@@ -2544,6 +2966,10 @@ export class TychoViewerElement extends Base {
     const scene = this.scene!;
     this.varsEl.replaceChildren();
     this.sceneWidgets = [];
+    this.viewRows = [];
+    this.viewImages = [];
+    this.viewsBar?.remove();
+    this.viewsBar = null;
     for (const p of this.pickers) p.dispose();
     this.pickers = [];
     const mobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
@@ -2557,18 +2983,21 @@ export class TychoViewerElement extends Base {
         this.pickers.push(picker);
         continue;
       }
-      if (c.kind !== 'action' && inputDef(scene, c.input)?.scope === 'per_panel') continue;
+      if (c.kind !== 'action' && c.kind !== 'views' && inputDef(scene, c.input)?.scope === 'per_panel') continue;
       const w = this.makeWidget(c, undefined);
-      if (w) {
-        this.sceneWidgets.push(w);
-        this.varsEl.appendChild(w.el);
-      }
+      if (w === null) continue;
+      this.sceneWidgets.push(w);
+      if (c.kind === 'views' && this.keepViews) {
+        if (this.viewsBar === null) this.root.insertBefore((this.viewsBar = el('div', 'viewsbar')), this.panelArea);
+        this.viewsBar.append(w.el);
+      } else this.varsEl.appendChild(w.el);
     }
-    this.buildAddGroup();
+    this.buildAddButton();
     this.statsEl.replaceChildren();
     this.captions = (scene.readouts ?? []).filter((r) => r.place === 'caption').map((r) => buildReadout(r.parts, 'wide'));
     this.statsEl.append(...this.captions.map((r) => r.root));
     this.reserveReadouts(this.captions);
+    this.fitViews();
   }
 
   private reserveReadouts(readouts: ReadoutDom[], arraysOnly = false): void {
@@ -2577,77 +3006,20 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
-  private buildAddGroup(): void {
-    this.addEl.replaceChildren();
-    const items = this.templates();
-    const group = el('div', 'handles');
-    group.appendChild(el('span', 'k', 'Add panel'));
-    this.addHandles = [];
-    this.addLabels = [];
-    for (const t of items) {
-      const c = buildHandle(t.label, false);
-      c.body.setAttribute('role', 'button');
-      c.body.tabIndex = 0;
-      c.body.setAttribute('aria-roledescription', 'draggable');
-      c.body.title = 'Drag onto a panel: an edge splits it, the center replaces it. Click to add a panel.';
-      c.body.addEventListener('pointerdown', (ev) => this.startDrag(ev, t, c.body, c.root));
-      c.body.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Enter' && ev.key !== ' ') return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.addPanel(t);
-      });
-      group.appendChild(c.root);
-      this.addHandles.push(c.root);
-      this.addLabels.push({ template: t, label: c.label });
-    }
-    const fallback = el('button', 'btn');
-    fallback.type = 'button';
-    fallback.setAttribute('aria-haspopup', 'menu');
-    fallback.setAttribute('aria-expanded', 'false');
-    fallback.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
-    fallback.hidden = true;
-    fallback.addEventListener('pointerdown', stop);
-    fallback.addEventListener('click', () =>
+  private buildAddButton(): void {
+    const button = el('button', 'btn');
+    button.type = 'button';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
+    button.addEventListener('pointerdown', stop);
+    button.addEventListener('click', () =>
       this.openMenu(
-        fallback,
-        items.map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
+        button,
+        this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
       ),
     );
-    this.addEl.append(group, fallback);
-    this.addGroup = group;
-    this.addButton = fallback;
-    this.fitAddGroup();
-  }
-
-  private relabelAddGroup(): void {
-    const templates = this.templates();
-    let changed = false;
-    for (const [i, { template, label }] of this.addLabels.entries()) {
-      const text = templates[i]!.label;
-      if (template.label === text) continue;
-      template.label = text;
-      label.textContent = text;
-      changed = true;
-    }
-    if (!changed) return;
-    this.closeMenu(false);
-    this.fitAddGroup();
-  }
-
-  private fitAddGroup(): void {
-    const group = this.addGroup;
-    const button = this.addButton;
-    if (group === null || button === null || this.addHandles.length < 2) return;
-    const focused = this.shadowRoot?.activeElement ?? null;
-    group.hidden = false;
-    button.hidden = true;
-    const first = this.addHandles[0]!;
-    const last = this.addHandles[this.addHandles.length - 1]!;
-    const wraps = last.offsetTop > first.offsetTop + first.offsetHeight / 2;
-    group.hidden = wraps;
-    button.hidden = !wraps;
-    if (wraps && focused !== null && group.contains(focused)) button.focus();
+    this.addEl.replaceChildren(button);
   }
 
   private addPanel(t: Template): void {
@@ -2701,7 +3073,10 @@ export class TychoViewerElement extends Base {
     anchor.setAttribute('aria-expanded', 'true');
     const outside = (ev: Event) => {
       const path = ev.composedPath();
-      if (!path.includes(menu) && !path.includes(anchor)) this.closeMenu(false);
+      if (path.includes(menu) || path.includes(anchor)) return;
+      this.closeMenu(true);
+      const takesFocus = path.some((t) => t !== this && t instanceof HTMLElement && t.matches(FOCUSABLE));
+      if (!takesFocus) ev.preventDefault();
     };
     window.addEventListener('pointerdown', outside, true);
     this.menu = {
@@ -2773,7 +3148,7 @@ export class TychoViewerElement extends Base {
           framedBy === choice.id ||
           (framedBy !== null &&
             (scene.controls ?? []).some(
-              (c) => c.kind !== 'playback' && c.kind !== 'action' && c.input === framedBy && inputDef(scene, framedBy)?.scope === 'per_panel',
+              (c) => 'input' in c && c.kind !== 'points_2d' && c.input === framedBy && inputDef(scene, framedBy)?.scope === 'per_panel',
             ));
       } else {
         setText(dom.handleLabel, frameLabel);
@@ -2872,7 +3247,7 @@ export class TychoViewerElement extends Base {
       pc.appendChild(w.el);
     });
     for (const c of scene.controls ?? []) {
-      if (c.kind === 'playback' || c.kind === 'action' || inputDef(scene, c.input)?.scope !== 'per_panel') continue;
+      if (c.kind === 'playback' || c.kind === 'action' || c.kind === 'views' || inputDef(scene, c.input)?.scope !== 'per_panel') continue;
       if ((choice !== null && c.kind === 'tabs' && c.input === choice.id) || axes.includes(c.input)) continue;
       const w = this.makeWidget(c, pid);
       if (w) {
@@ -2887,6 +3262,7 @@ export class TychoViewerElement extends Base {
       'house',
       'Reset view',
       `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+      'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));
     let plot: ParameterPlot | null = null;
@@ -2903,8 +3279,17 @@ export class TychoViewerElement extends Base {
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
     const camera = offersCameraSwitch(declared) ? buildCameraSwitch() : null;
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
+    const sun =
+      plotted === null && scene.light !== undefined
+        ? iconButton('sun', 'Toward the light', 'Toward the light: turn the camera to show the light and follow it, press again to turn back', 'icon sun')
+        : null;
+    sun?.setAttribute('aria-pressed', 'false');
+    sun?.addEventListener('click', () => {
+      this.renderer?.toggleSun(pid);
+      this.invalidate();
+    });
     const tools = el('span', 'tools');
-    tools.append(...(camera === null ? [] : [camera.root]), ...(pencil === null ? [] : [pencil]), home, close);
+    tools.append(...[sun, camera?.root ?? null, pencil].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
@@ -2921,8 +3306,10 @@ export class TychoViewerElement extends Base {
       camera,
       hint,
       pencil,
+      sun,
       close,
       readouts,
+      preadout,
       error,
       follow,
       drop,
@@ -2981,6 +3368,7 @@ export class TychoViewerElement extends Base {
   private observeOverlay(dom: PanelDom): void {
     this.overlayObserver?.observe(dom.header);
     this.overlayObserver?.observe(dom.bars);
+    this.overlayObserver?.observe(dom.preadout);
     if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
   }
 
@@ -2995,7 +3383,8 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header);
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
-    this.renderer?.setClearance(pid, { header, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+    const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
+    this.renderer?.setClearance(pid, { header, readout, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
   }
 
   private removePanelDom(pid: string): void {
@@ -3005,7 +3394,7 @@ export class TychoViewerElement extends Base {
       this.renderer?.bind(pid, null);
       this.board.detach(pid);
     }
-    for (const part of [dom.header, dom.bars, dom.body]) this.overlayObserver?.unobserve(part);
+    for (const part of [dom.header, dom.bars, dom.preadout, dom.body]) this.overlayObserver?.unobserve(part);
     dom.host.remove();
     this.panelDom.delete(pid);
   }
@@ -3203,7 +3592,7 @@ export class TychoViewerElement extends Base {
       const host = under?.closest('.panel') as HTMLElement | null;
       if (!host) return;
       const id = host.dataset.id!;
-      if (payload.kind === 'panel' && payload.id === id) return;
+      if (payload.id === id) return;
       const dom = this.panelDom.get(id);
       if (!dom) return;
       const r = dom.host.getBoundingClientRect();
@@ -3212,7 +3601,7 @@ export class TychoViewerElement extends Base {
       dom.drop.hidden = false;
       dom.drop.style.inset =
         zone === 'left' ? '0 50% 0 0' : zone === 'right' ? '0 0 0 50%' : zone === 'top' ? '0 0 50% 0' : zone === 'bottom' ? '50% 0 0 0' : '0';
-      setText(dom.dropLabel, dropText(payload, zone));
+      setText(dom.dropLabel, dropText(zone));
     };
     this.endDrag = follow(capture, move, (released) => {
       this.endDrag = null;
@@ -3221,12 +3610,7 @@ export class TychoViewerElement extends Base {
       ghost?.remove();
       handle.classList.remove('source');
       this.root.classList.remove('dragging');
-      if (!released) return;
-      if (!dragged) {
-        if (payload.kind !== 'panel') this.addPanel(payload);
-        return;
-      }
-      if (target) this.dropOn(target.id, target.zone, payload);
+      if (released && dragged && target) this.dropOn(target.id, target.zone, payload);
     });
   }
 

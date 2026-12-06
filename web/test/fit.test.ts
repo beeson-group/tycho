@@ -954,6 +954,26 @@ describe('an axis title under the text of a label layer', () => {
   });
 });
 
+describe('the label of a body under the text of a label layer', () => {
+  const moon: Disc[] = [{ label: 'Enceladus', at: [100, 0], size: 4 }];
+  const saturn = (more: Partial<Layer> = {}): Layer => ({ kind: 'label', text: 'Saturn', at: { point: [112, 3, 0] }, ...more }) as Layer;
+  it('is hidden, as Enceladus under Saturn written at the tip of the rings, and is shown beside a text that it does not meet', () => {
+    expect(pixelPanel(moon, false, [saturn()]).shown()).toEqual([]);
+    expect(pixelPanel(moon, false, [saturn({ at: { point: [112, 40, 0] } })]).shown()).toEqual(['Enceladus']);
+  });
+  it('is shown while the text is not drawn, at an opacity of 0', () => {
+    expect(pixelPanel(moon, false, [saturn({ opacity: 0 })]).shown()).toEqual(['Enceladus']);
+  });
+  it('returns once it is 2 px clear of the text, so that it does not flicker at its edge', () => {
+    const { show, shown } = pixelPanel(moon, false, [saturn({ at: { point: [100, 16, 0] } })]);
+    expect(shown()).toEqual(['Enceladus']);
+    show(800, 200);
+    expect(shown()).toEqual([]);
+    show(400, 200);
+    expect(shown()).toEqual(['Enceladus']);
+  });
+});
+
 describe('the label of a body over the disc of another body', () => {
   it('is hidden when the other disc is the larger one, as L1 beside the Moon, and is shown over a smaller disc', () => {
     const discs = (moon: number, l1: number): Disc[] => [

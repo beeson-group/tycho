@@ -60,6 +60,8 @@ export interface BodyLayerResult {
   trail?: Vec3[];
   /** Present only when the layer has `true_size`: the images of the points at the radius along the three axes of the frame of the body, minus `position`. Null as `position` is. */
   axes?: [Vec3, Vec3, Vec3] | null;
+  /** Present only when the layer has `true_size` and the scene has a `light`: the unit vector from `position` toward the `light` of the scene, or null (rule `light`). */
+  light?: Vec3 | null;
 }
 
 /** The result of a layer of axes or of a grid, for which the evaluator does not compute anything. */
@@ -121,6 +123,13 @@ export interface SurfaceLayerResult {
   z_den?: [number, number][];
 }
 
+/** The result of a stars layer (rule `stars`). */
+export interface StarsLayerResult {
+  kind: 'stars';
+  /** The direction of each star in the display frame, of length 1, or null while the stars are not drawn. */
+  directions: Vec3[] | null;
+}
+
 /** The result of one layer, whose kind is told apart by `kind`. */
 export type LayerResult =
   | TrajectoriesLayerResult
@@ -131,7 +140,8 @@ export type LayerResult =
   | LabelLayerResult
   | PointsLayerResult
   | MorphLayerResult
-  | SurfaceLayerResult;
+  | SurfaceLayerResult
+  | StarsLayerResult;
 
 /** The window of a camera with keyframes (rule `camera-keyframes`). */
 export interface CameraResult {

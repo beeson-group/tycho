@@ -309,6 +309,54 @@ def test_drawing_keyframes_are_checked():
         base()[0].panel("w", frame="root", reference=ty.reference("a", 0), layers=[], margin={"top": 1.0})
 
 
+def test_a_step_placed_by_a_clock_value_is_written_at_its_time_on_the_timeline():
+    scene, _ = base(clock={"mode": "epoch", "channels": ["t"], "frame_count": 10, "seconds": 5.0, "range": [4.0, 0.0]})
+    scene.step("start", 0.0)
+    scene.step("flyby", value=3.0, label="flyby")
+    scene.step("end", value=0.0)
+    assert scene.to_document()["steps"] == [
+        {"id": "start", "at": 0.0},
+        {"id": "flyby", "at": 1.25, "label": "flyby"},
+        {"id": "end", "at": 5.0},
+    ]
+
+
+def test_a_step_placed_by_a_clock_value_on_a_constant_clock_is_at_the_first_time():
+    scene, _ = base(clock={"mode": "epoch", "channels": ["t"], "frame_count": 10, "seconds": 5.0, "range": [42.0, 42.0]})
+    scene.step("hold", value=42.0)
+    assert scene.to_document()["steps"] == [{"id": "hold", "at": 0.0}]
+
+
+@pytest.mark.parametrize(
+    ("clock", "kwargs", "message"),
+    [
+        (None, {"value": 1.0}, "the clock has keyframes in place of a range"),
+        ({"channels": ["t"], "frame_count": 10}, {"value": 1.0}, "does not have an epoch clock yet"),
+        (
+            {"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]},
+            {"value": 4.5},
+            r"outside the clock range \[0.0, 4.0\]",
+        ),
+        (
+            {"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]},
+            {"at": 1.0, "value": 1.0},
+            "both a time and a clock value",
+        ),
+        ({"mode": "epoch", "channels": ["t"], "frame_count": 10, "range": [0.0, 4.0]}, {}, "neither a time nor a clock value"),
+    ],
+)
+def test_a_step_placed_by_a_clock_value_needs_one_value_inside_the_range_of_an_epoch_clock(clock, kwargs, message):
+    scene, _ = base(clock=clock)
+    with pytest.raises(ty.SceneError, match=f"^steps: step 'x' .*{message}"):
+        scene.step("x", **kwargs)
+
+
+def test_a_step_placed_by_a_clock_value_needs_a_clock():
+    scene = ty.Scene()
+    with pytest.raises(ty.SceneError, match=r"^steps: step 'x' is placed by a clock value, and the scene does not have an epoch clock yet"):
+        scene.step("x", value=1.0)
+
+
 def test_legend_spacing_is_written_in_units_of_the_text_size():
     scene = ty.Scene()
     scene.legend([ty.entry("a", line={"color": "#ff0000"})], at=(0.5, 0.0), handle_length=1.8, handle_pad=0.8, column_spacing=1.2)

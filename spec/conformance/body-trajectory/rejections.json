@@ -1,0 +1,194 @@
+[
+ {
+  "name": "body-trajectory: a body with a trajectory on a fraction clock",
+  "rule": "body-trajectory",
+  "scene": {
+   "clock": {
+    "mode": "fraction",
+    "range": null
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: the set of a body lacks the clock channel",
+  "rule": "body-trajectory",
+  "scene": {
+   "trajectory_sets": {
+    "moons": {
+     "channels": {
+      "t": null
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: the set of a body lacks the second clock channel",
+  "rule": "body-trajectory",
+  "scene": {
+   "trajectory_sets": {
+    "moons": {
+     "channels": {
+      "tau": null
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body with a trajectory on a clock whose first channel is @index",
+  "rule": "body-trajectory",
+  "scene": {
+   "clock": {
+    "channels": [
+     "@index",
+     "t",
+     "tau"
+    ]
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a member past the trajectories of the set",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "moon": {
+     "trajectory": {
+      "member": 1
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body in its own frame along a set that is not declared",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "l1": {
+     "trajectory": {
+      "set": "gone"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body with a position and a before",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "before": "hidden"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body with a position and an after",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "after": "hidden"
+    }
+   }
+  }
+ },
+ {
+  "name": "body-trajectory: a body with a position and a before of clamp",
+  "rule": "body-trajectory",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "before": "clamp"
+    }
+   }
+  }
+ },
+ {
+  "name": "body: a body with both a position and a trajectory",
+  "rule": "body",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "trajectory": {
+      "set": "planets",
+      "member": 0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "body: a body with neither a position nor a trajectory",
+  "rule": "body",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "position": null
+    }
+   }
+  }
+ },
+ {
+  "name": "body-context: a body that can be hidden as an origin",
+  "rule": "body-context",
+  "scene": {
+   "bodies": {
+    "planet": {
+     "after": "hidden"
+    }
+   }
+  }
+ },
+ {
+  "name": "transform-channels: the set of a body with a trajectory lacks a channel on the path from the frame of the body",
+  "rule": "transform-channels",
+  "scene": {
+   "bodies": {
+    "l4": {
+     "trajectory": {
+      "set": "planets"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "transform-channels: the reference set lacks the first clock channel in a display frame about a body with a trajectory",
+  "rule": "transform-channels",
+  "scene": {
+   "trajectory_sets": {
+    "tau_only": {
+     "frame": "ecl",
+     "trajectories": 1,
+     "offsets": "craft/offsets",
+     "positions": "craft/positions",
+     "channels": {
+      "tau": {
+       "array": "craft/tau",
+       "interp": "linear"
+      }
+     },
+     "periodic": false
+    }
+   },
+   "panels": {
+    "planet": {
+     "reference": {
+      "sets": {
+       "set": "tau_only"
+      }
+     }
+    }
+   },
+   "initial": {
+    "clock": {
+     "channel": "tau"
+    }
+   }
+  }
+ }
+]

@@ -13,6 +13,7 @@ which reports every failure at once.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import itertools
 import json
 import math
@@ -26,7 +27,7 @@ import numpy as np
 
 from . import __version__
 from ._complex import ZETA_MAX_TERMS, line_samples, region_samples, zeta
-from ._frames import Context, FrameTree
+from ._frames import Context, FrameTree, _rotate
 from ._thin import select
 from .container import ContainerWriter
 
@@ -62,20 +63,62 @@ def _check_id(value: Any, what: str) -> str:
 
 
 _MAPS = Path(__file__).parent / "_maps"
-_SHIPPED_MAPS = ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", "titan")
+_STARS = Path(__file__).parent / "_stars.npy"
+_SHIPPED_MAPS = (
+    "sun",
+    "mercury",
+    "venus",
+    "earth",
+    "moon",
+    "mars",
+    "phobos",
+    "deimos",
+    "ceres",
+    "jupiter",
+    "io",
+    "europa",
+    "ganymede",
+    "callisto",
+    "saturn",
+    "enceladus",
+    "titan",
+    "uranus",
+    "titania",
+    "oberon",
+    "neptune",
+    "triton",
+    "pluto",
+    "charon",
+)
 _PORTRAITS = {
+    "mercury": {"longitude": math.radians(170.0), "latitude": 0.0},
+    "venus": {"longitude": math.pi, "latitude": 0.0},
     "earth": {"longitude": -math.pi / 2, "latitude": 0.0},
     "mars": {"longitude": math.radians(-70.0), "latitude": 0.0},
+    "ceres": {"longitude": math.radians(-121.0), "latitude": math.radians(10.0)},
     "jupiter": {"longitude": math.radians(-48.7), "latitude": 0.0},
+    "io": {"longitude": math.radians(75.0), "latitude": 0.0},
+    "ganymede": {"longitude": math.radians(-145.0), "latitude": math.radians(10.0)},
+    "callisto": {"longitude": math.radians(-56.0), "latitude": math.radians(10.0)},
     "saturn": {"longitude": 0.0, "latitude": math.radians(27.0)},
+    "uranus": {"longitude": 0.0, "latitude": math.radians(35.0)},
+    "titania": {"longitude": math.radians(30.0), "latitude": math.radians(-40.0)},
+    "oberon": {"longitude": math.radians(35.0), "latitude": math.radians(-40.0)},
+    "neptune": {"longitude": 0.0, "latitude": math.radians(-20.0)},
+    "triton": {"longitude": math.radians(15.0), "latitude": math.radians(-30.0)},
+    "pluto": {"longitude": math.pi, "latitude": math.radians(20.0)},
+    "charon": {"longitude": 0.0, "latitude": math.radians(25.0)},
 }
 _SATURN_RADIUS_KM = 60268.0
 _SATURN_RINGS_KM = (74658.0, 136775.0)
+_OBLIQUITY_J2000 = math.radians(84381.448 / 3600)
 
 
-def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True) -> bytes:
+def _image_bytes(value: str | os.PathLike[str] | bytes, what: str, rule: str, *, jpeg: bool = True, shipped: bool = True) -> bytes:
     if isinstance(value, (bytes, bytearray, memoryview)):
         raw = bytes(value)
+    elif shipped and isinstance(value, str) and not os.path.isfile(value):
+        raise SceneError(f"{rule}: {what} is {value!r}, which is neither a file nor one of the shipped maps {', '.join(_SHIPPED_MAPS)}")
     else:
         with open(value, "rb") as fh:
             raw = fh.read()
@@ -635,10 +678,49 @@ def _text_style(value: Mapping[str, Any], what: str, out: dict[str, Any]) -> Non
         out["opacity"] = _opacity(value["opacity"], f"the opacity of {what}")
 
 
-FORMAT_KEYS = ("width", "digits", "decimals", "grouping", "factor", "offset")
+FORMAT_KEYS = ("width", "digits", "decimals", "grouping", "factor", "offset", "date")
+EPOCH = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?")
+
+
+def _civil(match: re.Match[str]) -> dt.datetime:
+    y, m, d, hh, mm, ss = (int(g or 0) for g in match.groups())
+    return dt.datetime(y, m, d, hh, mm, ss)
+
+
+def _date(value: Any) -> dict[str, Any]:
+    spec = {"epoch": value} if isinstance(value, str) else value
+    if not isinstance(spec, Mapping) or "epoch" not in spec:
+        raise SceneError(f"date: a date is an epoch string or a dict of epoch and to, not {value!r}")
+    if extra := set(spec) - {"epoch", "to"}:
+        raise SceneError(f"date: a date has unknown keys {sorted(extra)}")
+    epoch = spec["epoch"]
+    match = EPOCH.fullmatch(epoch) if isinstance(epoch, str) else None
+    try:
+        valid = match is not None and match.group(1) != "0000" and bool(_civil(match))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise SceneError(
+            f"date: the epoch {epoch!r} is not a date and time of the years 0001 to 9999 "
+            "as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS"
+        )
+    out: dict[str, Any] = {"epoch": epoch}
+    if "to" in spec:
+        out["to"] = _enum(spec["to"], ("day", "minute"), "date: the to of a date")
+    return out
+
+
+def _has_date(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return isinstance(value.get("date"), Mapping) or any(_has_date(v) for v in value.values())
+    return isinstance(value, list) and any(_has_date(v) for v in value)
 
 
 def _format(p: Mapping[str, Any], out: dict[str, Any]) -> None:
+    if "date" in p:
+        if clash := [k for k in ("digits", "decimals", "grouping", "width") if k in p]:
+            raise SceneError(f"date: a part gives a date and {', '.join(clash)}, which the date replaces")
+        out["date"] = _date(p["date"])
     if "digits" in p and "decimals" in p:
         raise SceneError("timeline-parts: a part gives both digits and decimals, not one")
     if "digits" in p:
@@ -763,7 +845,12 @@ def _fmt(kw: Mapping[str, Any]) -> dict[str, Any]:
 
 def clock_value(**fmt: Any) -> dict[str, Any]:
     """The part ``{"clock": "value"}``, the shared value of the clock channel (rule `timeline-parts`). ``fmt`` takes digits or decimals,
-    grouping, factor, and offset, e.g. ``clock_value(factor=4.3426, decimals=1)`` for a time in days."""
+    grouping, factor, and offset, e.g. ``clock_value(factor=4.3426, decimals=1)`` for a time in days.
+
+    With ``date``, the value after ``factor`` and ``offset`` is a number of days after an epoch, and it is shown as a calendar date in place
+    of digits, decimals, grouping, and width (rule `date`). ``date`` is the epoch as an ISO 8601 string, e.g.
+    ``clock_value(date="2000-01-01T12:00")`` for days from J2000, or a dict ``{"epoch": ..., "to": "minute"}`` for the time of day too.
+    The same ``date`` is taken by ``clock_time``, ``keyframed_number``, and every dict of a number part."""
     return _text_part({"clock": "value", **_fmt(fmt)})
 
 
@@ -906,7 +993,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         raise SceneError(f"panel: a layer is a dict with a kind, not {layer!r}")
     kind = _enum(
         layer["kind"],
-        ("trajectories", "arrow", "inset_box", "body", "axes", "grid", "label", "points", "morph", "surface"),
+        ("trajectories", "arrow", "inset_box", "body", "axes", "grid", "label", "points", "morph", "surface", "stars"),
         "panel: a layer kind",
     )
     out: dict[str, Any] = {"kind": kind}
@@ -1192,6 +1279,12 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             _check_zeta_samples(out["items"], out["terms"])
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a morph layer's opacity")
+    elif kind == "stars":
+        allowed |= {"array", "frame", "opacity"}
+        out["array"] = _text(layer.get("array"), "stars: a stars layer's array")
+        out["frame"] = _text(layer.get("frame"), "stars: a stars layer's frame")
+        if "opacity" in layer:
+            out["opacity"] = _opacity(layer["opacity"], "a stars layer's opacity")
     else:
         allowed |= {
             "source",
@@ -1692,7 +1785,8 @@ def grid(labels: bool | None = None, visible: Any = None, *, opacity: Any = None
 
     Under a 2d camera, the grid fills the visible rectangle, with square cells unless the aspect is free.
     Under a 3d camera, the grid is a plane without an edge, drawn under the data.
-    The plane runs to the horizon and fades out with the distance from the camera, and it covers the view of an orthographic camera.
+    The plane runs to the horizon and fades out with the distance from the camera.
+    Under an orthographic camera, it fades out as under the perspective camera of the same view.
     """
     layer: dict[str, Any] = {"kind": "grid"}
     for key, value in (("labels", labels), ("visible", visible), ("opacity", opacity)):
@@ -1896,6 +1990,37 @@ def surface(
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
+
+
+def stars(array: str, *, frame: Any, opacity: Any = None, visible: Any = None) -> dict[str, Any]:
+    """A stars layer drawing stars at infinite distance behind the other layers of a 3d camera.
+
+    ``array`` is the name given to :meth:`Scene.array` for an array of shape ``(n, 5)``.
+    Each row holds a direction in ``frame``, the visual magnitude V, and the color index B-V of one star.
+    Only the rotation from ``frame`` to the display frame turns the stars.
+    """
+    layer: dict[str, Any] = {"kind": "stars", "array": array, "frame": _id(frame)}
+    for key, value in (("opacity", opacity), ("visible", visible)):
+        if value is not None:
+            layer[key] = value
+    return _check_layer(layer)
+
+
+def bright_stars(axes: str = "equatorial") -> np.ndarray:
+    """The 1630 stars of the Yale Bright Star Catalog with a visual magnitude V of at most 5.0, as a float32 array of shape ``(1630, 5)``.
+
+    Each row holds the unit direction of one star, its V, and its color index B-V, in the rows that :func:`stars` takes.
+    The directions are in the mean equator and equinox of J2000 for ``axes="equatorial"``.
+    For ``axes="ecliptic"``, they are turned about x by the obliquity of J2000, 84381.448 arcseconds, into the axes of the ecliptic of
+    J2000.
+    """
+    if axes not in ("equatorial", "ecliptic"):
+        raise ValueError(f"axes is {axes!r}, not 'equatorial' or 'ecliptic'")
+    rows = np.load(_STARS).astype(np.float64)
+    if axes == "ecliptic":
+        c, s = math.cos(_OBLIQUITY_J2000), math.sin(_OBLIQUITY_J2000)
+        rows[:, 1], rows[:, 2] = c * rows[:, 1] + s * rows[:, 2], c * rows[:, 2] - s * rows[:, 1]
+    return rows.astype(np.float32)
 
 
 def _offers_camera_switch(panel: Mapping[str, Any]) -> bool:
@@ -2352,7 +2477,7 @@ class TrajectorySet:
                 f"trajectory-set: keep has {len(keep)} entries for the {len(self.positions)} trajectories of trajectory set {self.id!r}"
             )
         try:
-            tree = FrameTree(self.scene._frames, self.scene._bodies)
+            tree = self.scene._tree()
             in_frames = []
             for fid in frame_ids:
                 per_trajectory = []
@@ -2378,15 +2503,22 @@ class TrajectorySet:
 
 
 class Scene:
-    """A TyCHO scene under construction."""
+    """A TyCHO scene under construction.
 
-    def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None) -> None:
+    With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
+    camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is drawn bright over its whole
+    disc with a glow around it. The spheres under a 2d camera and all spheres without ``light`` are drawn unlit. The body is declared
+    with :meth:`body` before the scene is written, and it cannot be hidden by ``before`` or ``after``.
+    """
+
+    def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None, light: str | Body | None = None) -> None:
         self.title = _text(title, "a title") if title is not None else None
         self.theme: dict[str, str] | None = None
         if theme is not None:
             if extra := set(theme) - {"background", "foreground", "grid", "font", "gutter"}:
                 raise SceneError(f"scene: a theme has unknown keys {sorted(extra)}")
             self.theme = {k: (_text(v, "the theme font") if k == "font" else _color(v, f"theme {k}")) for k, v in theme.items()}
+        self.light = None if light is None else _check_id(_id(light), "the light")
         self._frames: dict[str, dict[str, Any]] = {}
         self._bodies: dict[str, dict[str, Any]] = {}
         self._sets: dict[str, TrajectorySet] = {}
@@ -2403,19 +2535,30 @@ class Scene:
         self._arrays: dict[str, tuple[np.ndarray, str]] = {}
 
     def array(self, name: str, values: Any, *, dtype: str = "float32") -> str:
-        """Stores a two-dimensional height array in ``data.tyd`` for a surface grid source."""
-        name = _text(name, "surface: array name")
+        """Stores a two-dimensional array in ``data.tyd`` for a surface grid source or a stars layer, and returns its name."""
+        name = _text(name, "an array name")
         if dtype not in ("float32", "float64"):
             raise SceneError(f"array-dtype: array {name!r} dtype must be float32 or float64, not {dtype!r}")
         arr = np.asarray(values, dtype=np.float64)
-        if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2:
-            raise SceneError(f"surface: grid array {name!r} must have 2d shape with at least 2x2 samples, got {arr.shape}")
         with np.errstate(over="ignore"):
             stored = arr.astype(dtype)
         if not np.all(np.isfinite(stored)):
-            raise SceneError(f"finite-number: grid array {name!r} has non-finite values as {dtype}")
+            raise SceneError(f"finite-number: array {name!r} has non-finite values as {dtype}")
         self._arrays[name] = (stored, dtype)
         return name
+
+    def _check_stars(self, layer: Mapping[str, Any], where: str) -> list[str]:
+        out = []
+        if layer["frame"] not in self._frames:
+            out.append(f"stars: a stars layer of {where} is in frame {layer['frame']!r}, which is not declared")
+        if layer["array"] not in self._arrays:
+            return [*out, f"stars: a stars layer of {where} names array {layer['array']!r}, which was not added to the scene"]
+        rows = self._arrays[layer["array"]][0]
+        if rows.ndim != 2 or rows.shape[0] < 1 or rows.shape[1] != 5:
+            return [*out, f"stars: a stars layer of {where} names array {layer['array']!r} of shape {rows.shape}, not (n, 5)"]
+        if (zero := np.flatnonzero(np.all(rows[:, :3] == 0.0, axis=1))).size:
+            out.append(f"stars: row {zero[0]} of array {layer['array']!r} has a direction of length zero")
+        return out
 
     def _check_rational_defaults(self, src: Mapping[str, Any], where: str) -> list[str]:
 
@@ -2502,8 +2645,11 @@ class Scene:
         self,
         id: str,
         *,
-        frame: Any,
-        position: Sequence[Any],
+        frame: Any = None,
+        position: Sequence[Any] | None = None,
+        trajectory: tuple[TrajectorySet | str, int] | None = None,
+        before: str | None = None,
+        after: str | None = None,
         label: str | None = None,
         color: str | None = None,
         image: str | os.PathLike[str] | bytes | None = None,
@@ -2512,16 +2658,26 @@ class Scene:
         rings: str | Mapping[str, Any] | None = None,
         portrait: Sequence[float] | None = None,
     ) -> Body:
-        """Declares a body, a point at three numbers or attributes in ``frame``.
+        """Declares a body, a point at three numbers or attributes in ``frame``, or a point that moves along a trajectory.
+
+        With ``trajectory``, a trajectory set and the index of one of its trajectories, in place of ``position``, the body is at the
+        point of this trajectory at the clock value, on an epoch clock. Its position and every channel are interpolated linearly
+        between the two neighboring samples before the transforms, and the body is read in ``frame``, which is the frame of the set by
+        default. A libration point is thus the trajectory of a moon in a frame that is scaled or rotated about the planet.
+        ``before`` and ``after`` are "clamp", the default, which holds the body at the end of its trajectory, or "hidden", which
+        hides it. A body that can be hidden is not allowed as the origin of a frame.
 
         ``image`` is the path or the bytes of a PNG, JPEG, or WebP file, e.g. a photograph of the Earth, stored in the data container
-        and drawn in place of the body's disc.
+        and drawn in place of the body's disc. It is also the name of a map that TyCHO ships, and the image is then the disk of its
+        portrait, 128 by 128 pixels, i.e. the sphere seen from its portrait longitude and latitude with north up.
 
         With a ``radius``, in the length unit of ``frame``, the body is also a sphere, which a body layer with ``true_size`` draws.
         Its surface is fixed in ``frame``, with the north pole on +z and longitude 0 on +x.
         ``texture`` is the equirectangular map of the surface, with longitude 0 at its center and north at its top. It is the name
-        of a map that TyCHO ships ("sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", or
-        "titan"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is shaded in ``color``.
+        of a map that TyCHO ships ("sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "ceres", "jupiter",
+        "io", "europa", "ganymede", "callisto", "saturn", "enceladus", "titan", "uranus", "titania", "oberon", "neptune",
+        "triton", "pluto", or "charon"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is
+        shaded in ``color``.
         ``rings`` are "saturn", the shipped rings of Saturn scaled to ``radius``, or a dict with ``inner`` and ``outer`` radii and a
         ``texture``, the path or the bytes of a PNG or WebP strip from the inner edge on the left to the outer edge on the right, whose
         alpha is the opacity of the rings. The rings lie in the xy plane of ``frame``.
@@ -2529,14 +2685,40 @@ class Scene:
         A shipped map sets it, e.g. Jupiter at its Great Red Spot, and it is (0, 0) otherwise.
         """
         self._new(self._bodies, id, "body")
-        if _id(frame) not in self._frames:
+        if (position is None) == (trajectory is None):
+            raise SceneError(
+                f"body: body {id!r} has {'neither a position nor' if position is None else 'both a position and'} a trajectory"
+            )
+        if frame is not None and _id(frame) not in self._frames:
             raise SceneError(f"body: the frame {_id(frame)!r} of body {id!r} is not declared")
-        out: dict[str, Any] = {"frame": _id(frame), "position": _point(position, f"the position of body {id!r}")}
+        out: dict[str, Any] = {}
+        if position is not None:
+            if frame is None:
+                raise SceneError(f"body: body {id!r} has a position but not a frame")
+            if before is not None or after is not None:
+                raise SceneError(f"body-trajectory: body {id!r} has a before or an after but not a trajectory")
+            out = {"frame": _id(frame), "position": _point(position, f"the position of body {id!r}")}
+        else:
+            if isinstance(trajectory, (str, bytes)) or not isinstance(trajectory, Sequence) or len(trajectory) != 2:
+                raise SceneError(f"body-trajectory: the trajectory of body {id!r} is a trajectory set and a member, not {trajectory!r}")
+            member = trajectory[1]
+            if isinstance(member, bool) or not isinstance(member, (int, np.integer)) or member < 0:
+                raise SceneError(f"body-trajectory: the member of the trajectory of body {id!r} is {member!r}, not an index")
+            out = {"trajectory": {"set": _check_id(_id(trajectory[0]), "a trajectory set id"), "member": int(member)}}
+            if frame is not None:
+                out["frame"] = _id(frame)
+            for key, value in (("before", before), ("after", after)):
+                if value not in (None, "clamp", "hidden"):
+                    raise SceneError(f"body-trajectory: the {key} of body {id!r} is {value!r}, not clamp or hidden")
+                if value is not None:
+                    out[key] = value
         if label is not None:
             out["label"] = _text(label, "a body label")
         if color is not None:
             out["color"] = _color(color, f"the color of body {id!r}")
-        if image is not None:
+        if isinstance(image, str) and image in _SHIPPED_MAPS:
+            out["image"] = self._shipped(image, "disks")
+        elif image is not None:
             name = f"bodies/{id}/image"
             self._images[name] = _image_bytes(image, f"the image of body {id!r}", "timeline")
             out["image"] = name
@@ -2548,10 +2730,10 @@ class Scene:
         self._bodies[id] = out
         return Body(id)
 
-    def _shipped(self, name: str) -> str:
-        key = f"maps/{name}"
+    def _shipped(self, name: str, kind: str = "maps") -> str:
+        key = f"{kind}/{name}"
         if key not in self._images:
-            self._images[key] = (_MAPS / f"{name}.webp").read_bytes()
+            self._images[key] = (_MAPS / ("" if kind == "maps" else kind) / f"{name}.webp").read_bytes()
         return key
 
     def _sphere(self, id: str, radius: float, texture: Any, rings: Any, portrait: Sequence[float] | None) -> dict[str, Any]:
@@ -2577,7 +2759,9 @@ class Scene:
             if not 0.0 < inner < outer:
                 raise SceneError(f"body-radius: the rings of body {id!r} go from {inner} to {outer}, not from a positive inner radius out")
             name = f"bodies/{id}/rings"
-            self._images[name] = _image_bytes(rings["texture"], f"the texture of the rings of body {id!r}", "body-radius", jpeg=False)
+            self._images[name] = _image_bytes(
+                rings["texture"], f"the texture of the rings of body {id!r}", "body-radius", jpeg=False, shipped=False
+            )
             out["rings"] = {"inner": inner, "outer": outer, "texture": name}
         if portrait is not None:
             if isinstance(portrait, (str, bytes)) or len(portrait) != 2:
@@ -2587,6 +2771,87 @@ class Scene:
                 "latitude": _finite(portrait[1], "a portrait latitude"),
             }
         return out
+
+    def body_fixed_frame(
+        self,
+        id: str,
+        *,
+        parent: Any,
+        pole: Sequence[float],
+        prime_meridian: Sequence[float],
+        clock_span: Sequence[float],
+        clock_channel: str | None = None,
+        obliquity: float = _OBLIQUITY_J2000,
+        spin_set: str = "spin",
+    ) -> tuple[TrajectorySet, int]:
+        """Declares the body-fixed frame ``id`` of a planet or a moon, which turns with its surface, and returns its spin trajectory.
+
+        The body-fixed frame follows the rotation model of the IAU Working Group on Cartographic Coordinates and Rotational Elements.
+        Its z axis is the north pole of the body, and its x axis points to longitude 0 on the prime meridian. ``parent`` is a frame
+        centered on the body with the axes of the ecliptic of J2000, e.g. a frame whose origin is the body of the planet in an
+        ephemeris. ``obliquity`` is the angle in radians between this ecliptic and the equator of J2000, 84381.448 arcseconds by
+        default. ``pole`` is the right ascension and the declination of the north pole, ``alpha0`` and ``delta0``, in radians in the
+        equatorial frame of J2000. ``prime_meridian`` is ``(W0, Wdot)``, and the angle of the prime meridian east of the node of the
+        equator of the body on the equator of J2000 is ``W = W0 + Wdot * v`` at the clock value ``v``. On a clock in days from J2000,
+        the IAU values go in directly, e.g. the Earth has the pole (0, pi/2) and the prime meridian (190.147 degrees, 360.9856235
+        degrees per day), both in radians. The pole is held at its value of J2000.
+
+        The frame is the last of the frames ``id + "_node"``, ``id + "_equator"``, and ``id``, each turned about one axis against the
+        one before, the last one by the channel ``spin``. The angle of the frame is linear in the clock value, hence it is stored at
+        the two ends of ``clock_span``, the first and the last clock value of the page, as one trajectory of the trajectory set
+        ``spin_set``, which this method declares at its first call and which all bodies of a scene share. Its positions are zeros,
+        and its channels are ``spin`` and ``clock_channel``, the first clock channel of the scene by default. The return value is the
+        trajectory set and the index of the trajectory, as ``trajectory`` of :meth:`body` takes them. A body with this trajectory, the
+        frame ``id``, and a ``radius`` is the globe of the planet, at its center and turning at its true rate.
+        """
+        if isinstance(pole, (str, bytes)) or len(pole) != 2:
+            raise SceneError(f"transform: the pole of frame {id!r} is a right ascension and a declination, not {pole!r}")
+        if isinstance(prime_meridian, (str, bytes)) or len(prime_meridian) != 2:
+            raise SceneError(f"transform: the prime meridian of frame {id!r} is (W0, Wdot), not {prime_meridian!r}")
+        if isinstance(clock_span, (str, bytes)) or len(clock_span) != 2:
+            raise SceneError(f"body-trajectory: the clock span of frame {id!r} is two clock values, not {clock_span!r}")
+        alpha0, delta0 = (_finite(x, f"the pole of frame {id!r}") for x in pole)
+        w0, w_rate = (_finite(x, f"the prime meridian of frame {id!r}") for x in prime_meridian)
+        start, stop = (_finite(x, f"the clock span of frame {id!r}") for x in clock_span)
+        if not start < stop:
+            raise SceneError(f"body-trajectory: the clock span of frame {id!r} goes from {start} to {stop}, not forward")
+        eps = _finite(obliquity, "the obliquity")
+        if clock_channel is None:
+            if self._clock is None:
+                raise SceneError(f"body-trajectory: frame {id!r} needs a clock channel, and the scene does not have a clock yet")
+            clock_channel = self._clock["channels"][0]
+        clock_channel = _text(clock_channel, "a clock channel")
+        if spin_set in self._sets and self._sets[spin_set].channels and set(self._sets[spin_set].channels[0]) != {"spin", clock_channel}:
+            raise SceneError(f"body-trajectory: trajectory set {spin_set!r} holds other channels than spin and {clock_channel!r}")
+
+        def turn(p: np.ndarray, *steps: tuple[str, float, bool]) -> np.ndarray:
+            for axis, angle, inverse in steps:
+                p = _rotate(p, axis, np.array([[angle]]), inverse=inverse)
+            return p
+
+        equatorial_pole = np.array([[math.cos(delta0) * math.cos(alpha0), math.cos(delta0) * math.sin(alpha0), math.sin(delta0)]])
+        x, y, z = turn(equatorial_pole, ("x", eps, True))[0]
+        longitude, latitude = math.atan2(y, x), math.asin(max(-1.0, min(1.0, z)))
+        node, tilt = -(longitude + math.pi / 2), latitude - math.pi / 2
+        meridian = turn(
+            np.array([[1.0, 0.0, 0.0]]),
+            ("x", delta0 - math.pi / 2, True),
+            ("z", -(alpha0 + math.pi / 2), True),
+            ("x", eps, True),
+            ("z", node, False),
+            ("x", tilt, False),
+        )[0]
+        offset = math.atan2(meridian[1], meridian[0])
+        node_frame = self.frame(f"{id}_node", parent=parent, rotation=rotation("z", node))
+        equator = self.frame(f"{id}_equator", parent=node_frame, rotation=rotation("x", tilt))
+        self.frame(id, parent=equator, rotation=rotation("z", channel("spin")))
+        if spin_set not in self._sets:
+            root = next(fid for fid, f in self._frames.items() if "parent" not in f)
+            self.trajectory_set(spin_set, frame=root, dtype="float64")
+        ts = self._sets[spin_set]
+        values = np.array([start, stop])
+        member = ts.add(np.zeros((2, 3)), channels={clock_channel: values, "spin": -(w0 + offset + w_rate * values)})
+        return ts, member
 
     def trajectory_set(
         self,
@@ -2812,6 +3077,7 @@ class Scene:
         label: str | None = None,
         opacity: Any = None,
         margin: Mapping[str, float] | None = None,
+        speed: float | None = None,
     ) -> str:
         """Declares a panel, given by a frame or a choice input over frames, a reference trajectory, and layers.
 
@@ -2822,6 +3088,9 @@ class Scene:
         The header of a shown panel offers the camera switch, with which the person at the page chooses a 3d camera or a 2d camera of
         the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
         only two dimensions.
+
+        With ``speed``, a number above 0, the clock advances at the playback speed times ``speed`` while the panel is the first shown
+        panel, e.g. a slower clock in a panel about a moon than in a panel of the whole system (rule `panel-speed`).
         """
         self._new(self._panels, id, "panel")
         if not isinstance(reference, Mapping) or set(reference) != {"sets", "member"}:
@@ -2842,6 +3111,8 @@ class Scene:
             raise SceneError(f"camera-switch: the camera_switch of panel {id!r} is {camera_switch!r}, not True or False")
         if not camera_switch:
             out["camera_switch"] = False
+        if speed is not None:
+            out["speed"] = _positive(speed, f"the speed of panel {id!r}", "panel-speed")
         if label is not None:
             out["label"] = _text(label, "a panel label")
         if margin is not None:
@@ -3149,6 +3420,76 @@ class Scene:
         self._add_show_range(ctrl, show_range)
         self._controls.append(ctrl)
 
+    def views_control(self, views: Sequence[Any], *, label: str = "View") -> None:
+        """A views control, a row of round buttons, one per view ``(panel, body)``, each drawn as the ``image`` of its body.
+
+        A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
+        camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
+        planet, each a panel in a frame centered on the planet with a ``speed`` of its own. The ``label`` names the group of buttons
+        for a screen reader and is not printed.
+
+        A view ``(panel, body, inner)`` has the inner views ``inner``, a list of at least one ``(panel, body)``, e.g. one per moon of
+        the planet. The buttons of the inner views of the shown view, or of the view that the shown inner view belongs to, are shown
+        in a second row. A declared panel is the panel of one view or inner view of the control only.
+
+        A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
+        ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
+        The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
+        In a control with toggles, a press of a button shows its view, and a hold of the button flips its toggle, e.g. one that is
+        the ``visible`` of the body and its trail. The toggle does not need a control of its own. A hold does not flip a toggle that
+        no layer of the shown panel reads, e.g. the one of the body of the shown view, and its button is then marked as on.
+
+        A view of a control with toggles may also name ``off``, a list of toggles of the control, e.g. ``{"panel": "mars", "body":
+        mars, "toggle": show_mars, "off": [show_venus, show_earth]}``. When a view names ``off``, the control keeps the values of its
+        toggles per view. A view that is first shown starts with the toggles in its ``off`` false and the others at their default,
+        and a view that is shown again has the values that it was left with.
+        """
+
+        def listed(v: Any) -> bool:
+            return not isinstance(v, (str, bytes, Mapping)) and isinstance(v, Sequence)
+
+        def view(v: Any, inner: bool) -> dict[str, Any]:
+            what = "an inner view" if inner else "a view"
+            if isinstance(v, Mapping):
+                if inner and "views" in v:
+                    raise SceneError("views-control: an inner view has the key views, which only a view has")
+                if not {"panel", "body"} <= set(v) or not set(v) <= {"panel", "body", "toggle", "off", "views"}:
+                    raise SceneError(f"views-control: {what} has the keys {sorted(v)}, not panel, body, toggle, off, and views")
+                panel, body, toggle, off, nested = v["panel"], v["body"], v.get("toggle"), v.get("off"), v.get("views")
+            elif listed(v) and len(v) == 3 and inner:
+                raise SceneError(f"views-control: the inner view {v!r} has inner views of its own")
+            elif listed(v) and len(v) in ((2,) if inner else (2, 3)):
+                panel, body, toggle, off, nested = v[0], v[1], None, None, v[2] if len(v) == 3 else None
+            else:
+                pairs = "a (panel, body) pair" if inner else "a (panel, body) pair or a (panel, body, inner views) triple"
+                raise SceneError(f"views-control: {what} is {v!r}, not {pairs}")
+            out: dict[str, Any] = {
+                "panel": _check_id(panel, f"views-control: the panel of {what}"),
+                "body": _check_id(_id(body), f"views-control: the body of {what}"),
+            }
+            if toggle is not None:
+                out["toggle"] = _input_ref(toggle, f"views-control: the toggle of {what}")["input"]
+            if off is not None:
+                if not listed(off):
+                    raise SceneError(f"views-control: the off of {what} is {off!r}, not a list of toggles")
+                out["off"] = [_input_ref(t, f"views-control: the off of {what}")["input"] for t in off]
+            if nested is not None:
+                if not listed(nested):
+                    raise SceneError(
+                        f"views-control: the inner views of panel {out['panel']!r} are {nested!r}, not a list of (panel, body) pairs"
+                    )
+                if len(nested) == 0:
+                    raise SceneError(f"views-control: the view of panel {out['panel']!r} has 0 inner views, not one or more")
+                out["views"] = [view(w, True) for w in nested]
+            return out
+
+        if not listed(views):
+            raise SceneError(f"views-control: the views are {views!r}, not a list of (panel, body) pairs")
+        out = [view(v, False) for v in views]
+        if len(out) < 2:
+            raise SceneError(f"views-control: a views control has {len(out)} views, not two or more")
+        self._controls.append({"kind": "views", "label": _text(label, "a views label"), "views": out})
+
     def playback(self) -> None:
         """The playback, bound to the clock."""
         self._controls.append({"kind": "playback"})
@@ -3158,11 +3499,20 @@ class Scene:
         _enum(place, ("caption", "panel"), "control: a readout place")
         self._readouts.append({"place": place, "parts": [_text_part(p) for p in parts]})
 
-    def step(self, id: str, at: float, *, label: str | None = None) -> str:
-        """A step, a named time ``at`` of the timeline at which a presentation stops (rule `steps`)."""
+    def step(self, id: str, at: float | None = None, *, value: float | None = None, label: str | None = None) -> str:
+        """A step, a named time ``at`` of the timeline at which a presentation stops (rule `steps`).
+
+        A step is placed by ``value``, a value of the clock channel, in place of ``at`` on an epoch clock with a ``range``, which is
+        declared before the step. Its time is then the first time of the timeline at which the clock shows this value, e.g. the day of
+        a flyby on a clock in days.
+        """
         _check_id(id, "a step id")
         if any(st["id"] == id for st in self._steps):
             raise SceneError(f"steps: step {id!r} is declared twice")
+        if (at is None) == (value is None):
+            raise SceneError(f"steps: step {id!r} has {'neither a time nor' if at is None else 'both a time and'} a clock value")
+        if value is not None:
+            at = self._time_of_value(_finite(value, f"steps: the clock value of step {id!r}"), f"step {id!r}")
         spec: dict[str, Any] = {"id": id, "at": _finite(at, f"steps: the time of step {id!r}")}
         if self._steps and spec["at"] < self._steps[-1]["at"]:
             raise SceneError(f"steps: step {id!r} at {spec['at']} comes before step {self._steps[-1]['id']!r} at {self._steps[-1]['at']}")
@@ -3170,6 +3520,17 @@ class Scene:
             spec["label"] = _text(label, "a step label")
         self._steps.append(spec)
         return id
+
+    def _time_of_value(self, value: float, what: str) -> float:
+        clock = self._clock
+        if clock is None or clock["mode"] != "epoch":
+            raise SceneError(f"steps: {what} is placed by a clock value, and the scene does not have an epoch clock yet")
+        if "range" not in clock:
+            raise SceneError(f"steps: {what} is placed by a clock value, and the clock has keyframes in place of a range")
+        a, b = clock["range"]
+        if not min(a, b) <= value <= max(a, b):
+            raise SceneError(f"steps: {what} is placed at the clock value {value}, outside the clock range [{a}, {b}]")
+        return 0.0 if a == b else clock.get("seconds", 8.0) * (value - a) / (b - a)
 
     def text(self, text: Any, at: Sequence[float], **style: Any) -> None:
         """A text overlay over the whole panel area at the fractions ``at = (fx, fy)`` of its width and height.
@@ -3226,6 +3587,11 @@ class Scene:
             raise SceneError("clock: the scene does not have a clock")
         if not self._panels:
             raise SceneError("panel: the scene does not have a panel")
+        if self.light is not None:
+            if self.light not in self._bodies:
+                raise SceneError(f"light: the light is body {self.light!r}, which is not declared")
+            if "hidden" in (self._bodies[self.light].get("before"), self._bodies[self.light].get("after")):
+                raise SceneError(f"light: the light is body {self.light!r}, which can be hidden")
         doc: dict[str, Any] = {"format": "tycho-scene", "version": "0.6"}
         layers = [layer for panel in self._panels.values() if "kind" not in panel for layer in panel["layers"]]
         requires = [
@@ -3259,9 +3625,16 @@ class Scene:
                 ("inputs.points_2d", any(spec["kind"] == "points_2d" for spec in self._inputs.values())),
                 ("layers.morph", any(layer["kind"] == "morph" for layer in layers)),
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
+                ("layers.stars", any(layer["kind"] == "stars" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
+                ("controls.views", any(c["kind"] == "views" for c in self._controls)),
+                ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
+                ("controls.view_toggles", any("toggle" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
                 ("panels.parameters", any("kind" in panel for panel in self._panels.values())),
                 ("bodies.radius", any("radius" in b for b in self._bodies.values())),
+                ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
+                ("bodies.light", self.light is not None),
+                ("parts.date", _has_date([self._readouts, list(self._panels.values()), self._overlays])),
             )
             if used
         ]
@@ -3275,6 +3648,8 @@ class Scene:
         doc["frames"] = self._frames
         if self._bodies:
             doc["bodies"] = self._bodies
+        if self.light is not None:
+            doc["light"] = self.light
         doc["trajectory_sets"] = {}
         for ts in self._sets.values():
             spec: dict[str, Any] = {}
@@ -3333,9 +3708,10 @@ class Scene:
             elif ts.kept is not None:
                 failures += self._check_kept(ts)
         failures += self._check_clock_channels(doc["clock"])
+        failures += self._check_tracks(doc["clock"])
         tree: FrameTree | None
         try:
-            tree = FrameTree(self._frames, self._bodies)
+            tree = self._tree()
             for fid in self._frames:
                 tree.requirements(fid, tree.root)
         except ValueError as exc:
@@ -3377,6 +3753,30 @@ class Scene:
             if not 0.0 <= st["at"] <= length:
                 failures.append(f"steps: step {st['id']!r} is at {st['at']} s, outside the loop of [0, {length}] s")
         return sorted(set(failures))
+
+    def _tree(self) -> FrameTree:
+        clock = self._clock
+        time = clock["channels"][0] if clock is not None and clock.get("mode") == "epoch" else None
+        return FrameTree(self._frames, self._bodies, self._sets, time)
+
+    def _check_tracks(self, clock: Mapping[str, Any]) -> list[str]:
+        out = []
+        for bid, body in self._bodies.items():
+            if "trajectory" not in body:
+                continue
+            where = f"body-trajectory: body {bid!r} moves along trajectory set {body['trajectory']['set']!r}"
+            ts = self._sets.get(body["trajectory"]["set"])
+            if clock.get("mode") != "epoch":
+                out.append(f"body-trajectory: body {bid!r} has a trajectory, and the clock is not in epoch mode")
+            elif clock["channels"][0] == INDEX:
+                out.append(f"body-trajectory: body {bid!r} has a trajectory, and the first clock channel is {INDEX}")
+            elif ts is None:
+                out.append(f"{where}, which is not declared")
+            elif body["trajectory"]["member"] >= len(ts.positions):
+                out.append(f"{where}, which has {len(ts.positions)} trajectories, and not member {body['trajectory']['member']}")
+            elif missing := [c for c in clock["channels"] if c != INDEX and c not in ts.channels[0]]:
+                out.append(f"{where}, which lacks clock channels {missing}")
+        return out
 
     def _check_kept(self, ts: TrajectorySet) -> list[str]:
         kept = ts.kept or []
@@ -3447,6 +3847,16 @@ class Scene:
             return [f"{what} names {iid!r}, which is a {spec['kind']}, not a {kind}"]
         return []
 
+    def _check_text(self, text: Any, what: str) -> list[str]:
+        out = []
+        for part in text if isinstance(text, list) else []:
+            if isinstance(part, Mapping) and "input" in part:
+                out += self._check_input(part["input"], None, f"control: {what}")
+                kind = self._inputs.get(part["input"], {}).get("kind")
+                if "date" in part and kind not in (None, "number", "parameter"):
+                    out.append(f"date: {what} gives a date to the {kind} input {part['input']!r}, whose value is not a number")
+        return out
+
     def _check_query(self, query: Mapping[str, Any], what: str) -> list[str]:
         if "set" in query:
             return [] if query["set"] in self._sets else [f"{what} names {query['set']!r}, which is not a trajectory set"]
@@ -3513,20 +3923,25 @@ class Scene:
                     out += self._check_query(at["sets"], f"set-query: a label of {where}")
                 if "frame" in at and at["frame"] not in self._frames:
                     out.append(f"label: a label of {where} has a point in {at['frame']!r}, which is not a frame")
-                for part in layer["text"] if isinstance(layer["text"], list) else []:
-                    if isinstance(part, Mapping) and "input" in part:
-                        out += self._check_input(part["input"], None, f"control: a label of {where}")
+                out += self._check_text(layer["text"], f"a label of {where}")
+            elif layer["kind"] == "axes":
+                for title in layer.get("titles", []):
+                    out += self._check_text(title, f"an axes title of {where}")
             elif layer["kind"] == "morph":
                 if isinstance(layer.get("period"), Mapping):
                     out += self._check_input(layer["period"]["input"], "number", f"morph: a morph period of {where}")
                 for item in layer["items"]:
                     if "visible" in item:
                         out += self._check_input(item["visible"]["input"], "toggle", f"visible: a morph item of {where}")
+            elif layer["kind"] == "stars":
+                out += self._check_stars(layer, where)
             elif layer["kind"] == "surface":
                 src = layer["source"]
                 if src["kind"] == "grid":
                     if src["array"] not in self._arrays:
                         out.append(f"surface: {where} names grid array {src['array']!r}, which was not added to the scene")
+                    elif len(shape := self._arrays[src["array"]][0].shape) != 2 or min(shape) < 2:
+                        out.append(f"surface: grid array {src['array']!r} must have at least 2x2 samples, got {shape}")
                 else:
                     out += self._check_input(src["poles"]["input"], "points_2d", f"surface: poles of {where}")
                     if "zeros" in src:
@@ -3799,10 +4214,16 @@ class Scene:
                 target = self._panels[layer["panel"]]["frame"]
                 target = values[target["input"]] if isinstance(target, Mapping) else target
                 through(references[0], target, f"the inset box of panel {layer['panel']!r}")
+            elif layer["kind"] == "body" and "trajectory" in self._bodies[layer["body"]]:
+                if tree is not None:
+                    try:
+                        tree.body_requirements(layer["body"], frame)
+                    except ValueError as exc:
+                        rule, _, message = str(exc).partition(": ")
+                        out.append(f"{rule}: {where}: {message}")
             elif layer["kind"] == "body" and len(references) == 1:
                 d = references[0]
-                body = self._bodies[layer["body"]]
-                through(d, body["frame"], f"body {layer['body']!r}", layer["body"])
+                through(d, self._bodies[layer["body"]]["frame"], f"body {layer['body']!r}", layer["body"])
             elif layer["kind"] == "points":
                 matched = self._match(layer["sets"], values)
                 if len(matched) > 1:
@@ -3850,6 +4271,30 @@ class Scene:
                             out.append(f"control: {where}: a label names attribute {part['attr']!r}, which trajectory set {d.id!r} lacks")
                         if "channel" in part and part["channel"] not in d.channels[0]:
                             out.append(f"control: {where}: a label names channel {part['channel']!r}, which trajectory set {d.id!r} lacks")
+        shows_3d = (panel.get("camera") or {}).get("kind") == "3d" or _offers_camera_switch(panel)
+        if tree is not None and len(references) == 1 and shows_3d:
+            d = references[0]
+            for layer in panel["layers"]:
+                if layer["kind"] != "stars" or layer["frame"] not in self._frames:
+                    continue
+                channels, attrs = tree.turn_requirements(layer["frame"], frame)
+                if missing := sorted(channels - set(d.channels[0]) - {INDEX}) + sorted(attrs - set(d.attrs)):
+                    out.append(f"transform-channels: {where}: trajectory set {d.id!r} lacks {missing} for a stars layer in frame {frame!r}")
+        if tree is not None and self.light is not None and shows_3d:
+            for layer in panel["layers"]:
+                body = layer["body"] if layer["kind"] == "body" else None
+                if body is None or not layer.get("true_size") or body == self.light or "radius" not in self._bodies[body]:
+                    continue
+                own = self._bodies[body].get("trajectory")
+                context = self._sets.get(own["set"]) if own is not None else references[0] if len(references) == 1 else None
+                if context is None:
+                    continue
+                channels, attrs = tree.body_requirements(self.light, frame)
+                if missing := sorted(channels - set(context.channels[0]) - {INDEX}) + sorted(attrs - set(context.attrs)):
+                    out.append(
+                        f"light: {where}: trajectory set {context.id!r} lacks {missing} for the light {self.light!r} on body {body!r} "
+                        f"in frame {frame!r}"
+                    )
         for key in (panel.get("camera") or {}).get("keyframes", []):
             for target in key.get("follow", []):
                 layer = panel["layers"][target["layer"]]
@@ -3910,10 +4355,51 @@ class Scene:
                     out += _color_data(ts, layer.get("color"), where, "parameter-panel")
         return out
 
+    def _check_views(self, control: Mapping[str, Any]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        toggles = "toggle" in control["views"][0]
+        every = [w for view in control["views"] for w in (view, *view.get("views", ()))]
+        named = {w["toggle"] for w in every if "toggle" in w}
+        for v in every:
+            panel, body = self._panels.get(v["panel"]), self._bodies.get(v["body"])
+            if panel is None:
+                out.append(f"views-control: a view shows panel {v['panel']!r}, which is not declared")
+            elif (panel.get("camera") or {}).get("kind") != "3d":
+                out.append(f"views-control: a view shows panel {v['panel']!r}, which does not have a 3d camera")
+            if v["panel"] in seen:
+                out.append(f"views-control: two views show panel {v['panel']!r}")
+            seen.add(v["panel"])
+            if body is None:
+                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which is not declared")
+            elif "image" not in body:
+                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which does not have an image")
+            if "off" in v and not toggles:
+                out.append(f"views-control: the view of panel {v['panel']!r} names off in a control without toggles")
+            elif "off" in v:
+                of = f"views-control: the off of the view of panel {v['panel']!r} names"
+                for i, t in enumerate(v["off"]):
+                    if t not in named:
+                        out.append(f"{of} {t!r}, which no view of the control names as its toggle")
+                    elif t in v["off"][:i]:
+                        out.append(f"{of} toggle {t!r} twice")
+            if ("toggle" in v) != toggles:
+                unlike = "does not name" if toggles else "names"
+                out.append(f"views-control: the view of panel {v['panel']!r} {unlike} a toggle, unlike the first view")
+            elif "toggle" in v:
+                spec, of = self._inputs.get(v["toggle"]), f"views-control: the view of panel {v['panel']!r} names"
+                if spec is None or spec["kind"] != "toggle":
+                    out.append(f"{of} {v['toggle']!r} as its toggle, which is not a declared toggle")
+                elif spec.get("scope") == "per_panel":
+                    out.append(f"{of} toggle {v['toggle']!r}, whose scope is per_panel, not shared")
+        return out
+
     def _check_control(self, control: Mapping[str, Any], combos: Callable[[set[str]], list[dict[str, str]]]) -> list[str]:
         ckind = control["kind"]
         if ckind == "playback":
             return []
+        if ckind == "views":
+            return self._check_views(control)
         if ckind == "action":
             out: list[str] = []
             step_ids = {st["id"] for st in self._steps}
@@ -3986,9 +4472,8 @@ class Scene:
     ) -> list[str]:
         out = []
         parts = [p for p in readout["parts"] if isinstance(p, Mapping)]
+        out += self._check_text(parts, "a readout")
         for part in parts:
-            if "input" in part:
-                out += self._check_input(part["input"], None, "control: a readout")
             if "roc_status" in part:
                 rs = part["roc_status"]
                 out += self._check_input(rs["poles"]["input"], "points_2d", "control: a roc_status part")
@@ -4096,7 +4581,6 @@ def _edges_used(tree: FrameTree, src: str, dst: str, _stack: tuple[str, ...] = (
             continue
         used.add(fid)
         origin = tree.frames[fid].get("origin")
-        if isinstance(origin, Mapping):
-            body = tree.bodies[origin["body"]]
-            used |= _edges_used(tree, body["frame"], tree.frames[fid]["parent"], (*_stack, fid))
+        if isinstance(origin, Mapping) and "trajectory" not in tree.bodies[origin["body"]]:
+            used |= _edges_used(tree, tree.body_frame(origin["body"]), tree.frames[fid]["parent"], (*_stack, fid))
     return used

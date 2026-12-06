@@ -1,0 +1,1967 @@
+[
+ {
+  "name": "stars, panel same, frame 0: the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "same"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel rot, frame 0: the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "rot"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel tilted, frame 0: the origin and the scale on the path are not applied",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "tilted"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "tilted",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.8775825618903728,
+         0.479425538604203
+        ],
+        [
+         0.0,
+         -0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         0.5773502691896258,
+         0.2298760645740102,
+         0.7834689921130461
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel up, frame 0: the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "up"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.8775825618903728,
+         -0.479425538604203
+        ],
+        [
+         0.0,
+         0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         0.5773502691896258,
+         0.7834689921130461,
+         0.22987606457401025
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel flat, frame 0: the stars are not drawn under a 2d camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel alone, frame 0: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "alone"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel bare, frame 0: the reference trajectory does not need a channel when the path does not have a rotation",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel same, frame 1: the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "same"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel rot, frame 1: the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "rot"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.9689124217106447,
+         0.24740395925452294,
+         0.0
+        ],
+        [
+         -0.24740395925452294,
+         0.9689124217106447,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.41656310502163496,
+         0.7022405899699911,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel tilted, frame 1: the origin and the scale on the path are not applied",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "tilted"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "tilted",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.9689124217106447,
+         0.21711740038440563,
+         0.11861177641841196
+        ],
+        [
+         -0.24740395925452294,
+         0.8503006452922328,
+         0.46452135963892854
+        ],
+        [
+         0.0,
+         -0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         0.41656310502163496,
+         0.3394776322397536,
+         0.8433446014196244
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel up, frame 1: the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "up"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.9689124217106447,
+         -0.24740395925452294,
+         0.0
+        ],
+        [
+         0.21711740038440563,
+         0.8503006452922328,
+         -0.479425538604203
+        ],
+        [
+         0.11861177641841196,
+         0.46452135963892854,
+         0.8775825618903728
+        ],
+        [
+         0.7532351780977312,
+         0.6162740960092715,
+         0.22987606457401025
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel flat, frame 1: the stars are not drawn under a 2d camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel alone, frame 1: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "alone"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel bare, frame 1: the reference trajectory does not need a channel when the path does not have a rotation",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 1,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel same, frame 4: the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "same"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel rot, frame 4: the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "rot"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.5403023058681398,
+         0.8414709848078965,
+         0.0
+        ],
+        [
+         -0.8414709848078965,
+         0.5403023058681398,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         -0.17387981785735257,
+         0.7977671813308447,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel tilted, frame 4: the origin and the scale on the path are not applied",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "tilted"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "tilted",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.5403023058681398,
+         0.7384602626041288,
+         0.4034226801113349
+        ],
+        [
+         -0.8414709848078965,
+         0.4741598817790379,
+         0.2590347239999257
+        ],
+        [
+         0.0,
+         -0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         -0.17387981785735257,
+         0.42331010301486627,
+         0.8891424889338253
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel up, frame 4: the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "up"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         0.5403023058681398,
+         -0.8414709848078965,
+         0.0
+        ],
+        [
+         0.7384602626041288,
+         0.4741598817790379,
+         -0.479425538604203
+        ],
+        [
+         0.4034226801113349,
+         0.2590347239999257,
+         0.8775825618903728
+        ],
+        [
+         0.9712101060965611,
+         -0.06251339657923236,
+         0.22987606457401025
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel flat, frame 4: the stars are not drawn under a 2d camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel alone, frame 4: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "alone"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel bare, frame 4: the reference trajectory does not need a channel when the path does not have a rotation",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel same, frame 6: the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "same"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel rot, frame 6: the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "rot"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.4161468365471424,
+         0.9092974268256817,
+         0.0
+        ],
+        [
+         -0.9092974268256817,
+         -0.4161468365471424,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         -0.7652456022541454,
+         0.28472062604833753,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel tilted, frame 6: the origin and the scale on the path are not applied",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "tilted"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "tilted",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.4161468365471424,
+         0.7979835653540055,
+         0.4359404086073183
+        ],
+        [
+         -0.9092974268256817,
+         -0.36520320693961544,
+         -0.19951142125004898
+        ],
+        [
+         0.0,
+         -0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         -0.7652456022541454,
+         -0.026930607338987105,
+         0.6431748678384783
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel up, frame 6: the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "up"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.4161468365471424,
+         -0.9092974268256817,
+         0.0
+        ],
+        [
+         0.7979835653540055,
+         -0.36520320693961544,
+         -0.479425538604203
+        ],
+        [
+         0.4359404086073183,
+         -0.19951142125004898,
+         0.8775825618903728
+        ],
+        [
+         0.47214385042319923,
+         -0.8510212567518637,
+         0.22987606457401025
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel flat, frame 6: the stars are not drawn under a 2d camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel alone, frame 6: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "alone"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel bare, frame 6: the reference trajectory does not need a channel when the path does not have a rotation",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 6,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel same, frame 7: the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "same"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel rot, frame 7: the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "rot"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.8011436155469337,
+         0.5984721441039564,
+         0.0
+        ],
+        [
+         -0.5984721441039564,
+         -0.8011436155469337,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         -0.8080685355964841,
+         -0.11701242859466048,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel tilted, frame 7: the origin and the scale on the path are not applied",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "tilted"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "tilted",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.8011436155469337,
+         0.5252087174427744,
+         0.28692283002665153
+        ],
+        [
+         -0.5984721441039564,
+         -0.703069666573794,
+         -0.38408870938290723
+        ],
+        [
+         0.0,
+         -0.479425538604203,
+         0.8775825618903728
+        ],
+        [
+         -0.8080685355964841,
+         -0.37948453062863446,
+         0.45057378174114726
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel up, frame 7: the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "up"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         -0.8011436155469337,
+         -0.5984721441039564,
+         0.0
+        ],
+        [
+         0.5252087174427744,
+         -0.703069666573794,
+         -0.479425538604203
+        ],
+        [
+         0.28692283002665153,
+         -0.38408870938290723,
+         0.8775825618903728
+        ],
+        [
+         0.006343885453288178,
+         -0.9731992345112697,
+         0.22987606457401025
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel flat, frame 7: the stars are not drawn under a 2d camera",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel alone, frame 7: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "alone"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "rot",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": null
+      },
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars, panel bare, frame 7: the reference trajectory does not need a channel when the path does not have a rotation",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 7,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "stars",
+       "directions": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.5773502691896258,
+         0.5773502691896258,
+         0.5773502691896258
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

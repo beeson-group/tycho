@@ -1607,7 +1607,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const seen = await run<{
           checked: boolean[];
           trueSize: string[][];
-          spheres: number[];
+          spheres: number[][];
           moved: string[][];
           label: string;
           maps: string[];
@@ -1626,8 +1626,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const trueSize = () => v.scene.panels.rotating.layers.filter((l) => l.true_size).map((l) => l.body);
           const spheres = async () => {
             const draws = [...v.renderer.panels.values()].flatMap((p) => [...p.draws.values()].filter((d) => d.trueSize));
-            await Promise.all(draws.map((d) => d.ready));
-            return draws.filter((d) => d.sphere.uniforms.textured.value === 1).length;
+            await Promise.all(draws.map((d) => d.ready.then(() => d.mapsReady())));
+            return [draws.length, draws.filter((d) => d.sphere.sphere.visible && d.sphere.uniforms.map.value === null).length];
           };
           const before = places();
           const out = { checked: [bodies.checked], trueSize: [trueSize()], spheres: [await spheres()], moved: [] };
@@ -1654,7 +1654,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.checked).toEqual([true, false, true]);
         expect(seen.trueSize).toEqual([['primary', 'secondary'], [], ['primary', 'secondary']]);
-        expect(seen.spheres).toEqual([2, 0, 2]);
+        expect(seen.spheres).toEqual([
+          [2, 0],
+          [0, 0],
+          [2, 0],
+        ]);
         expect(seen.moved).toEqual([[], []]);
         expect(seen.label).toBe('Show bodies');
         expect(seen.maps).toEqual(seen.textures);

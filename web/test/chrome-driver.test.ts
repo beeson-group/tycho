@@ -1,9 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chromeArgs, closeChrome } from '../scripts/chrome.mjs';
-import { Chrome, findChrome } from './chrome-driver';
+import { Chrome, findChrome, guard, sweepProfiles } from './chrome-driver';
 
 const chromePath = findChrome();
 
@@ -47,6 +48,51 @@ describe('the arguments of Chrome', () => {
   it('do not disable a feature on Linux and Windows', () => {
     expect(features('linux')).toEqual([]);
     expect(features('win32')).toEqual([]);
+  });
+});
+
+describe('sweepProfiles', () => {
+  it('removes the profiles older than the limit and keeps the younger ones and other entries', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'sweep-'));
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
+    for (const [name, age] of [
+      ['tycho-chrome-old', 2],
+      ['tycho-chrome-young', 0.5],
+      ['other-old', 2],
+    ] as const) {
+      mkdirSync(join(folder, name));
+      utimesSync(join(folder, name), hoursAgo(age), hoursAgo(age));
+    }
+    sweepProfiles(folder, 3600_000);
+    expect(readdirSync(folder).sort()).toEqual(['other-old', 'tycho-chrome-young']);
+    rmSync(folder, { recursive: true });
+  });
+});
+
+describe('guard', () => {
+  const idle = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+
+  it('keeps the profile of a running Chrome young, so that a sweep does not remove it', async () => {
+    const chrome = idle();
+    const profile = mkdtempSync(join(tmpdir(), 'guard-'));
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
+    utimesSync(profile, twoHoursAgo, twoHoursAgo);
+    guard(chrome, profile);
+    await expect.poll(() => Date.now() - statSync(profile).mtimeMs, { timeout: 5000 }).toBeLessThan(60_000);
+    chrome.kill();
+    await expect.poll(() => existsSync(profile), { timeout: 5000 }).toBe(false);
+  });
+
+  it('ends Chrome and removes its profile when the process that launched it is killed', async () => {
+    const owner = idle();
+    const chrome = idle();
+    const profile = mkdtempSync(join(tmpdir(), 'guard-'));
+    const exited = new Promise((done) => chrome.once('exit', done));
+    guard(chrome, profile, owner.pid);
+    owner.kill('SIGKILL');
+    await exited;
+    expect(chrome.signalCode).toBe('SIGKILL');
+    await expect.poll(() => existsSync(profile), { timeout: 5000 }).toBe(false);
   });
 });
 

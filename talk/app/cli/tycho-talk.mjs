@@ -968,8 +968,9 @@ export async function checkProjectCommand(options = {}, dir = process.cwd(), env
   });
   const savedImages = [];
   for (const img of result.images || []) {
-    if (!Number.isInteger(img.slide) || img.slide < 1 || img.slide > 9999 || !MODES.has(img.mode) || typeof img.base64 !== 'string') throw new Error('the server sent a screenshot that is not valid');
-    savedImages.push(writeContained(root, `check/slide-${String(img.slide).padStart(2, '0')}-${img.mode}.png`, Buffer.from(img.base64, 'base64')));
+    if (!Number.isInteger(img.slide) || img.slide < 1 || img.slide > 9999 || !MODES.has(img.mode) || typeof img.base64 !== 'string' || (img.kind !== undefined && img.kind !== 'steps')) throw new Error('the server sent a screenshot that is not valid');
+    const n = String(img.slide).padStart(2, '0');
+    savedImages.push(writeContained(root, img.kind === 'steps' ? `check/steps-${img.mode}-${n}.png` : `check/slide-${n}-${img.mode}.png`, Buffer.from(img.base64, 'base64')));
   }
   return { ...result, savedImages, uploaded: synced.uploaded, conflicts: synced.conflicts };
 }

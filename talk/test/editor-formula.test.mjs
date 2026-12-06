@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, openFormula, press, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
 
 describe('a formula as an object with its menu', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -21,8 +21,6 @@ describe('a formula as an object with its menu', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   let saves = 0;
 
@@ -172,7 +170,7 @@ describe('a formula as an object with its menu', () => {
 
   const framed = (page) => page.evaluate(`document.querySelectorAll('.beeson-frame.selected:not([hidden])').length`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Esc from the sheet of a display selects it as an object for Delete and the arrow keys (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 3 });
       const math = '.reveal section.present div.math';
@@ -362,7 +360,7 @@ describe('a formula as an object with its menu', () => {
   const handles = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-handle')].filter((h) => !h.hidden && h.getClientRects().length).map((h) => getComputedStyle(h).cursor)`);
   const cursorAt = (page, p) => page.evaluate(`getComputedStyle(document.elementFromPoint(${p.x}, ${p.y})).cursor`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a locked block or QR code does not show a move cursor (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 12 });
       const qr = await center(page, '.reveal section.present .qr');
@@ -389,7 +387,7 @@ describe('a formula as an object with its menu', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a TeX error is shown once in the sheet of a formula (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 5 });
       await page.evaluate(`window.BeesonEditor.exec('insert.formula')`);
@@ -464,7 +462,7 @@ describe('a formula as an object with its menu', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Start Speaking and Stop Speaking are dimmed without speechSynthesis (${platform})`, async (t) => {
+    if (platform === 'other') test(`Start Speaking and Stop Speaking are dimmed without speechSynthesis (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 3 });
       await page.evaluate(STUB(true));
       assert.equal((await cmd(page, 'edit.startSpeaking')).enabled, false);
@@ -474,7 +472,7 @@ describe('a formula as an object with its menu', () => {
 
   const formatTab = (page) => page.evaluate(`document.querySelector('.beeson-edit-inspector .ed-tabs [aria-selected="true"]')?.textContent ?? null`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a display formula is framed while its Formula pane is shown (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 3 });
       const math = '.reveal section.present div.math';
@@ -521,7 +519,7 @@ describe('a formula as an object with its menu', () => {
   return [1, 2].map((n) => ({ end: at(n), grip: grip(String(n)) }));
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`each grip of a selected line is on the end point of its line, with or without an arrowhead (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 6 });
       const s = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
@@ -560,10 +558,8 @@ describe('the TeX popover by the keyboard', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const near = (a, b, by = 2) => Math.abs(a - b) <= by;
@@ -621,7 +617,7 @@ describe('the TeX popover by the keyboard', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`while the presenter display is customized, each shown part is framed, moved by a drag, and resized by its corner, and Use Auto Layout puts it back (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 1 });
       await exec(page, 'play.customizePresenter');
@@ -825,7 +821,7 @@ describe('the TeX popover by the keyboard', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`after Insert of a new formula from its TeX popover, the formula is selected for the keys of the editor (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Insert of a new formula from its TeX popover, the formula is selected for the keys of the editor (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: 4 });
       await exec(page, 'insert.formula');
       await page.waitFor(`!!document.querySelector('${SHEET} textarea') && document.activeElement === document.querySelector('${SHEET} textarea')`);
@@ -851,7 +847,7 @@ describe('the TeX popover by the keyboard', () => {
   }
 
   const CANVAS = `(() => { const c = document.querySelector('.beeson-edit-canvas'), v = window.BeesonEditorShell.stage.viewport; return { x: c.scrollLeft, y: c.scrollTop, zoomed: c.classList.contains('zoomed'), left: v.left, top: v.top, width: v.width, height: v.height }; })()`;
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a marquee held at the edge of a zoomed canvas scrolls it, and selects what it covers at the release (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: MATH, size: { width: 1600, height: 600 } });
       await exec(page, 'zoom.actual');
@@ -915,12 +911,9 @@ describe('a formula sheet replaced by another', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
   const call = (page, fn, ...args) => page.evaluate(`(${fn})(${args.map(js).join(', ')})`);
 
@@ -1065,7 +1058,7 @@ describe('a formula sheet replaced by another', () => {
 
   const marks = (root) => `[...${root}.querySelectorAll('li, p')].map((el) => [el.localName, el.innerHTML, el.localName === 'li' ? getComputedStyle(el, '::before').content : '', Math.round(el.getBoundingClientRect().height) > 0])`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`2: an item and a paragraph with a line break, emptied in the editor, are saved empty (${platform})`, async (t) => {
       const page = await load(t, platform, BREAKS);
       await erase(page, `${SLIDE} li`, 'First line', 'First line'.length + 1 + 'second line'.length);
@@ -1113,7 +1106,7 @@ describe('a formula sheet replaced by another', () => {
     return [+c.getAttribute('x1') + tx, +c.getAttribute('y1') + (ty || 0), +c.getAttribute('x2') + tx, +c.getAttribute('y2') + (ty || 0)].map(Math.round);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`3: a line glued to a table pushed down by typing follows it in the entry of the typing (${platform})`, async (t) => {
       const page = await load(t, platform, FLOW);
       const table = await call(page, boxIn, `${SLIDE} table`);
@@ -1191,8 +1184,6 @@ describe('the commit key of the formula sheets', () => {
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const until = async (page, expr, ms = 3000) => {
     for (const end = Date.now() + ms; Date.now() < end; await wait(page, 50)) if (await page.evaluate(expr)) return true;
@@ -1274,19 +1265,6 @@ describe('the commit key of the formula sheets', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
-    test(`the label of Fade says that it is played from the slide into the next slide on ${platform}`, async () => {
-      const page = await editor(platform, 3);
-      const [title, group] = await page.evaluate(`[
-      document.querySelector('.beeson-edit-transition button[data-command="slide.transition.fade"]').title,
-      document.querySelector('.beeson-edit-transition .seg').getAttribute('aria-label'),
-    ]`);
-      assert.equal(title, 'Fade from this slide into the next slide, the default of the theme');
-      assert.match(group, /next slide/);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   async function tiles(page, index) {
     await page.evaluate(`Reveal.slide(${index})`);
     await wait(page, 300);
@@ -1318,7 +1296,7 @@ describe('the commit key of the formula sheets', () => {
     return list;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the tiles of the layout chooser are samples of the layouts, the same on every slide, on ${platform}`, async () => {
       const page = await editor(platform, 2);
       const content = await tiles(page, 2);

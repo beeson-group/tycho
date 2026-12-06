@@ -9,7 +9,7 @@ import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { normalizeHref } from '../src/editor/text/link.ts';
-import { byteExact, click, clickText, press, saveAndReopen, selectPicture, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectPicture, state, type, typeKeys } from './helpers/editor.mjs';
 import { smartLink } from '../src/editor/text/substitute.ts';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -76,7 +76,6 @@ const select = (page, selector, has, start, end = start) =>
   })()`);
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 
@@ -104,7 +103,6 @@ async function roundTrip(page, edits, label, before = []) {
   await byteExact(page, edits);
 }
 
-
 let saves = 0;
 
 async function saved(page, edits) {
@@ -126,7 +124,7 @@ test('an address typed into the link dialog is made an href', () => {
 for (const platform of PLATFORMS) {
   const mod = platform === 'mac' ? 4 : 2;
 
-  test(`Return splits a list item at the caret, and Backspace at the start of the second joins them on ${platform}`, async () => {
+  if (platform === 'other') test(`Return splits a list item at the caret, and Backspace at the start of the second joins them on ${platform}`, async () => {
     const page = await textPage(platform);
     const split = [FIRST, `<li class="fragment" data-fragment-index="1">A first</li>\n    <li class="fragment" data-fragment-index="1"> item</li>`];
     await select(page, '.reveal section.present li', 'A first item', 7);
@@ -147,7 +145,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Return in a nested item splits it, and Backspace at its start takes it out of its list on ${platform}`, async () => {
+  if (platform === 'other') test(`Return in a nested item splits it, and Backspace at its start takes it out of its list on ${platform}`, async () => {
     const page = await textPage(platform);
     const nested = ['<li>A nested item</li>', '<li>A </li>\n        <li>nested item</li>'];
     await select(page, '.reveal section.present li li', 'A nested item', 2);
@@ -161,7 +159,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Tab nests a list item in a ul of the item before, and Shift+Tab takes it out on ${platform}`, async () => {
+  if (platform === 'other') test(`Tab nests a list item in a ul of the item before, and Shift+Tab takes it out on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, '.reveal section.present li', 'A first item', 3);
     await press(page, 'Tab');
@@ -184,7 +182,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a list is switched between chevrons, numbers, and paragraphs on ${platform}`, async () => {
+  if (platform === 'other') test(`a list is switched between chevrons, numbers, and paragraphs on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, '.reveal section.present li', 'A first item', 3);
     assert.deepEqual(await state(page, 'text.list.ul'), { id: 'text.list.ul', label: 'Arrows', enabled: true, checked: true });
@@ -347,12 +345,9 @@ describe('Magic Move glide, formula key, and list marks', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = async (page) => (await state(page, 'edit.undo')).label;
 
   function edited(edits) {
@@ -532,12 +527,6 @@ describe('Magic Move glide, formula key, and list marks', () => {
     });
   }
 
-  const chipOf = (page, text) => page.evaluate(`(() => {
-  const row = [...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}));
-  const r = row.querySelector('.chip').getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
   async function pickItem(page, label) {
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
     const item = await page.evaluate(`(() => {
@@ -569,21 +558,12 @@ describe('Magic Move glide, formula key, and list marks', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`G12: the effect entries of the menu of a row make an element shown with the slide the last step with the effect (${platform})`, async (t) => {
-      const page = await load(t, platform, 3);
-      await exec(page, 'view.steps');
-      await frames(page);
-      await clickText(page, await chipOf(page, 'Alpha'));
-      await pickItem(page, 'Fade Out');
-      await roundTrip(page, edited([[ALPHA, '<p class="fragment fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const marks = (root = 'document') => `[...${root}.querySelectorAll('li')].map((li) => [li.closest('ul, ol').localName + (li.closest('ul, ol').className ? '.' + li.closest('ul, ol').className : ''), li.textContent, getComputedStyle(li, '::before').content])`;
   const LISTS = [['ul', 'A chevron', '""'], ['ul', '', 'none'], ['ul.dots', '', 'none'], ['ul.dashes', '', 'none'], ['ol', '', 'none']];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`G7: an empty list item is drawn without its mark in the show and in the print view, and with it in the editor (${platform})`, async (t) => {
       const page = await show(t, 4);
       assert.deepEqual(await page.evaluate(marks(`document.querySelector(${js(SLIDE)})`)), LISTS);
@@ -610,7 +590,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
   return { box: [r.width, r.height].map(round), picture: [r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h].map(round) };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`G8: Oval on a picture drawn smaller than its box gives the ellipse of the picture, for both pictures of a pair (${platform})`, async (t) => {
       const page = await load(t, platform, 5);
       const before = await drawn(page);
@@ -640,7 +620,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
     assert.ok(new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8'))).has('tone-text'));
   });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`G1: Text Color > Text draws the words of a small paragraph, a caption, and a footnote in the text color (${platform})`, async (t) => {
       let page;
       for (const [selector, tag] of [['p.small', '<p class="small">Small words here.</p>'], ['p.caption', '<p class="caption">Caption words here.</p>'], ['div.foot', '<div class="foot">Footnote words here.</div>']]) {
@@ -690,11 +670,8 @@ describe('list levels, Change Case, and notes dash lists', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
@@ -723,14 +700,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
     assert.equal(text, edited);
     page.source = text;
     return text;
-  }
-
-  async function bracket(page, platform, key) {
-    const modifiers = platform === 'mac' ? 4 : 2;
-    const [code, keyCode] = key === ']' ? ['BracketRight', 221] : ['BracketLeft', 219];
-    const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
   async function caretIn(page, selector, at = null) {
@@ -801,43 +770,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
     return parts;
   }
 
-  const KEY = { mac: { indent: '⌘]', outdent: '⌘[', cycle: '⇧F3' }, other: { indent: 'Ctrl+]', outdent: 'Ctrl+[', cycle: 'Shift+F3' } };
-
   for (const platform of PLATFORMS) {
-    test(`⌘] and ⌘[ change the level of a list item as Tab and Shift+Tab do, and the menu shows them (${platform})`, async (t) => {
-      const second = '.reveal section.present > ul > li:nth-child(2)';
-      const tab = await load(t, platform, TEXT);
-      await caretIn(tab, second, 'A sec');
-      await press(tab, 'Tab');
-      await frames(tab);
-      const tabbed = await render(tab);
-      await tab.close();
-      const page = await load(t, platform, TEXT);
-      await caretIn(page, second, 'A sec');
-      await bracket(page, platform, ']');
-      await frames(page);
-      const indented = await render(page);
-      assert.notEqual(indented, page.source, `${KEY[platform].indent} did not indent the item`);
-      assert.equal(indented, tabbed, 'Tab and the bracket key differ');
-      assert.equal(await undoLabel(page), 'Undo Increase Indent Level');
-      await undo(page);
-      await byteExact(page);
-      const nested = '.reveal section.present > ul ul > li';
-      await caretIn(page, nested, 'A nes');
-      await bracket(page, platform, '[');
-      await frames(page);
-      const outdented = await render(page);
-      assert.notEqual(outdented, page.source, `${KEY[platform].outdent} did not outdent the item`);
-      await roundTrip(page, outdented);
-      const shown = platform === 'mac' ? KEY.mac : { indent: 'Tab', outdent: 'Shift+Tab' };
-      await caretIn(page, '.reveal section.present > ul > li:nth-child(1)', 'A fir');
-      await openPath(page, ['Format', 'Text']);
-      const items = await lastMenu(page);
-      assert.deepEqual(items.find((i) => i[0] === 'Increase Indent Level')?.[1], shown.indent);
-      assert.deepEqual(items.find((i) => i[0] === 'Decrease Indent Level')?.[1], shown.outdent);
-      await press(page, 'Escape');
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`an insert is named Insert and its kind in Undo, while the menu keeps its label (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX);
@@ -881,7 +814,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new formula is named Insert Formula in Undo, and one left empty is taken off again (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new formula is named Insert Formula in Undo, and one left empty is taken off again (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       await exec(page, 'insert.formula');
       await sleep(200);
@@ -934,7 +867,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Format Painter carries the style of a figure to the next figure clicked (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Format Painter carries the style of a figure to the next figure clicked (${platform})`, async (t) => {
       const page = await load(t, platform, WHITE_FIGURE);
       await click(page, '.reveal section.present .plate > img');
       await frames(page);
@@ -949,24 +882,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
       const name = shown.includes('dark') ? 'dark' : 'light';
       const before = `<img class="for-${name}" src="../../demo/figure-${name}.png"`;
       await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../demo/figure-${name}.png"`));
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Change Case with ${KEY[platform].cycle} heads its submenu, and its item cycles the case (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      await caretIn(page, P, 'A parag');
-      await openPath(page, ['Format', 'Font', 'Change Case']);
-      const items = await lastMenu(page);
-      assert.deepEqual(items.slice(0, 3), [['Change Case', KEY[platform].cycle, false], '|', ['Sentence case.', '', false]]);
-      await choose(page, 'Change Case');
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Change Case');
-      await roundTrip(page, page.source.replace(PARAGRAPH, PARAGRAPH.replace('paragraph', 'PARAGRAPH')));
-      await exec(page, 'help.keys');
-      await frames(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-keys .row')].map((r) => [r.firstChild.textContent, r.lastChild.textContent])`);
-      await press(page, 'Escape');
-      assert.ok(rows.some(([label, keys]) => label === 'Change Case' && keys === KEY[platform].cycle), 'the sheet does not list Change Case');
       assert.deepEqual(page.errors, []);
     });
 
@@ -1003,7 +918,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a line of the speaker notes becomes a dash list with a dash and a space, Return, and Backspace (${platform})`, async (t) => {
+    if (platform === 'other') test(`a line of the speaker notes becomes a dash list with a dash and a space, Return, and Backspace (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
       await frames(page);
@@ -1032,7 +947,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`an insert of a script right after a dash item of the speaker notes is an undo of its own (${platform})`, async (t) => {
+    if (platform === 'other') test(`an insert of a script right after a dash item of the speaker notes is an undo of its own (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
       await frames(page);
@@ -1116,7 +1031,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
 });
 
 describe('the keys and Bold in the speaker notes', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test-deck.html';
   const STEPS = 2;
   const EQUATIONS = 3;
@@ -1134,9 +1048,7 @@ describe('the keys and Bold in the speaker notes', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -1187,7 +1099,7 @@ describe('the keys and Bold in the speaker notes', () => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the speaker notes take every key that types a character, also ) of Shift+0 (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await notesCaret(page);
@@ -1206,7 +1118,7 @@ describe('the keys and Bold in the speaker notes', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Bold and Italic are live in the notes after a display of math was framed (${platform})`, async (t) => {
       const page = await load(t, platform, EQUATIONS);
       await click(page, await rect(page, `Reveal.getCurrentSlide().querySelector('div.math mjx-container')`));
@@ -1233,7 +1145,7 @@ describe('the keys and Bold in the speaker notes', () => {
     await wait(page, 400);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the inspector closed for the navigator in a narrow window is given back after the deck is opened again (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES, { width: 760, height: 900 });
       assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true });

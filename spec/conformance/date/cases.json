@@ -1,0 +1,40 @@
+[
+ {
+  "name": "date: a label whose text is a date is placed at its anchor",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 44640,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "label",
+       "position": [
+        0.5,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { editProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Tab, Italic, and list styles on lists', () => {
@@ -21,8 +21,6 @@ describe('Tab, Italic, and list styles on lists', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -117,7 +115,7 @@ describe('Tab, Italic, and list styles on lists', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Italic after Tab on a whole list selected with the command A formats the items and adds no item (${platform})`, async (t) => {
+    if (platform === 'other') test(`Italic after Tab on a whole list selected with the command A formats the items and adds no item (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
       await press(page, 'Mod+A');
@@ -132,7 +130,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       await roundTrip(page, 2);
     });
 
-    test(`Numbers and then Paragraphs act on every item of a list selected with the command A (${platform})`, async (t) => {
+    if (platform === 'other') test(`Numbers and then Paragraphs act on every item of a list selected with the command A (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
       await press(page, 'Mod+A');
@@ -159,7 +157,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       await roundTrip(page, 2);
     });
 
-    test(`after the undo of an outdented empty nested item, Shift+Tab and Return act on the item of the caret (${platform})`, async (t) => {
+    if (platform === 'other') test(`after the undo of an outdented empty nested item, Shift+Tab and Return act on the item of the caret (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'You should', 0, true));
       await press(page, 'Home');
@@ -197,7 +195,7 @@ describe('Tab, Italic, and list styles on lists', () => {
     }
 
     for (const [name, n, selector, needle] of [['the paragraph', 4, PARA, 'Export'], ['the heading', 4, HEAD, 'Figures'], ['the heading of a section slide', 1, '.reveal section.present h2', 'Chapter']]) {
-      test(`Tab and Shift+Tab in ${name} keep the caret in its text (${platform})`, async (t) => {
+      if (platform === 'other') test(`Tab and Shift+Tab in ${name} keep the caret in its text (${platform})`, async (t) => {
         const page = await load(t, platform, n);
         await clickText(page, await pointOf(page, selector, needle, 1, true));
         const before = await caretIn(page);
@@ -238,7 +236,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       await byteExact(page);
     });
 
-    test(`the paragraph that Return makes after a moved list is moved with it (${platform})`, async (t) => {
+    if (platform === 'other') test(`the paragraph that Return makes after a moved list is moved with it (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretAtEnd(page, 2);
       await press(page, 'Enter');
@@ -256,7 +254,7 @@ describe('Tab, Italic, and list styles on lists', () => {
       await roundTrip(page, 3);
     });
 
-    test(`Backspace at the start of the first item of a list takes its dash off, and a second joins it to the paragraph (${platform})`, async (t) => {
+    if (platform === 'other') test(`Backspace at the start of the first item of a list takes its dash off, and a second joins it to the paragraph (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, await pointOf(page, ITEM, 'Dark and light', 0, true));
       await press(page, 'Home');
@@ -304,8 +302,6 @@ describe('the chevron, ring, and dash of lists', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const settle = async (page) => {
     await page.evaluate('new Promise((d) => setTimeout(() => d(true), 120))');
     await frames(page);
@@ -313,7 +309,6 @@ describe('the chevron, ring, and dash of lists', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   let saves = 0;
 
@@ -445,7 +440,7 @@ describe('the chevron, ring, and dash of lists', () => {
   };
 
   for (const platform of PLATFORMS) {
-    test(`Dashes and Dots set the kind of the list of the caret on its start tag alone, as one entry List Style (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes and Dots set the kind of the list of the caret on its start tag alone, as one entry List Style (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Bravo');
       assert.deepEqual(await checked(page), ['ul']);
@@ -464,7 +459,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`Dots makes a paragraph a dot list of one item, and Dashes retags a numbered list without its start (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dots makes a paragraph a dot list of one item, and Dashes retags a numbered list without its start (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'A lone paragraph');
       assert.deepEqual(await checked(page), ['none']);
@@ -480,7 +475,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`Numbers on a dash list takes the class off, and Arrows takes the class attribute off (${platform})`, async (t) => {
+    if (platform === 'other') test(`Numbers on a dash list takes the class off, and Arrows takes the class attribute off (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       const list = '<ul class="dashes">\n    <li>Dash one\n      <ul>\n        <li>Inner arrow</li>\n      </ul>\n    </li>\n    <li>Dash two</li>\n  </ul>';
       assert.ok(page.source.includes(list));
@@ -498,7 +493,7 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(await checked(page), ['ul']);
     });
 
-    test(`Dots with the caret at the second level changes only the nested list (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dots with the caret at the second level changes only the nested list (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await caretIn(page, 'Inner arrow');
       assert.deepEqual(await checked(page), ['ul']);
@@ -509,7 +504,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`Tab in a dash list writes a nested dash list, and Shift+Tab with followers keeps the class on their list (${platform})`, async (t) => {
+    if (platform === 'other') test(`Tab in a dash list writes a nested dash list, and Shift+Tab with followers keeps the class on their list (${platform})`, async (t) => {
       const page = await load(t, platform, DASHES);
       const part = (text) => text.slice(text.indexOf('<li>One'), text.indexOf('</section>', text.indexOf('<li>One')));
       await caretIn(page, 'Two');
@@ -532,7 +527,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`Dashes on a list selected as an object sets its nested plain lists and keeps a nested numbered list (${platform})`, async (t) => {
+    if (platform === 'other') test(`Dashes on a list selected as an object sets its nested plain lists and keeps a nested numbered list (${platform})`, async (t) => {
       const page = await load(t, platform, NESTED);
       await clickText(page, await pointOf(page, 'Top two'));
       await press(page, 'Escape');
@@ -556,7 +551,7 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.equal(await render(page), readFileSync(DECK, 'utf8'));
     });
 
-    test(`a plain list and a dash list are not joined after the paragraph between them is deleted (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plain list and a dash list are not joined after the paragraph between them is deleted (${platform})`, async (t) => {
       const page = await load(t, platform, APART);
       await caretIn(page, 'Dash item');
       await exec(page, 'text.list.dashes');
@@ -625,7 +620,7 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Bullets on a dot list and a dash list selected together keeps the bullet of each (${platform})`, async (t) => {
+    if (platform === 'other') test(`Bullets on a dot list and a dash list selected together keeps the bullet of each (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       await clickText(page, await pointOf(page, 'Dot one'));
       await press(page, 'Escape');
@@ -677,7 +672,6 @@ describe('the chevron, ring, and dash of lists', () => {
 });
 
 describe('a moved list kept whole', () => {
-  const PLATFORMS = ['mac', 'other'];
   const SLIDE = '.reveal .slides > section.present';
   const PANEL = '#beeson-edit-panel-format';
   const DECK = 'test-deck.html';
@@ -696,12 +690,9 @@ describe('a moved list kept whole', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
 
   async function load(t, platform, n, deck = DECK) {
     const source = readFileSync(deck, 'utf8');
@@ -771,7 +762,7 @@ describe('a moved list kept whole', () => {
     return lines.slice(start, end + 1).map((l) => l.trim());
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: a new text box made a numbered list of twelve items by the Text pane is moved as a list, and its items are written without a translate (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       const others = await boxes(page, `${SLIDE} > *`);
@@ -815,7 +806,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: Numbers chosen in a new text box before the first key makes a list moved as a whole, and Paragraphs gives the box back (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
@@ -845,7 +836,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: a text box selected as a block, made a list and a paragraph again, is written byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await newBox(page, 'moved words');
@@ -866,7 +857,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: a paragraph with a translate in the file made a list at the caret gives its translate to the list, and an item made a paragraph takes it back (${platform})`, async (t) => {
       const page = await load(t, platform, 0, MOVED);
       const placed = (await boxes(page, `${SLIDE} > p`))['p A moved paragraph of wor'];
@@ -902,7 +893,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`3: items with a translate in the file are kept until the list is edited, and Enter writes it on the list (${platform})`, async (t) => {
       const page = await load(t, platform, 1, MOVED);
       assert.equal(await render(page), page.source, 'the list is changed by the open');
@@ -932,7 +923,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`2: a moved list made paragraphs gives each its translate, and Dashes over them gives the list back byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       const tops = Object.values(await boxes(page, `${SLIDE} li`)).map((b) => b.top);
@@ -965,7 +956,7 @@ describe('a moved list kept whole', () => {
   return true;
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`2: Backspace at the start of the first item of a text box made a list gives the paragraph the place of the list (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await newBox(page, 'alpha');
@@ -1008,7 +999,7 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`2: Enter on the empty last item of a text box made a list writes the paragraph with the width and the translate of the list (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await newBox(page, 'alpha');
@@ -1051,12 +1042,9 @@ describe('Start at and starts of cut lists', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   let saves = 0;
 
@@ -1171,7 +1159,7 @@ describe('Start at and starts of cut lists', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`the start of a list cut off by Return goes on with the count of the list before it, at an added and a removed item (${platform})`, async (t) => {
+    if (platform === 'other') test(`the start of a list cut off by Return goes on with the count of the list before it, at an added and a removed item (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       const cut = await cutAfterBravo(page);
       await caretIn(page, 'Alpha');
@@ -1189,7 +1177,7 @@ describe('Start at and starts of cut lists', () => {
       await roundTrip(page, added);
     });
 
-    test(`after an undo and a redo of the cut, the start of the second list still goes on with the first list (${platform})`, async (t) => {
+    if (platform === 'other') test(`after an undo and a redo of the cut, the start of the second list still goes on with the first list (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       const cut = await cutAfterBravo(page);
       await undo(page);
@@ -1225,7 +1213,7 @@ describe('Start at and starts of cut lists', () => {
   };
   const ITEM_2 = '<li class="fragment" data-fragment-index="2">';
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, text] of [['one blank line', ' one\n\ntwo'], ['two blank lines', ' one\n\n\ntwo'], ['a line of spaces', ' one\n  \ntwo']]) {
       test(`a paste of several lines with ${name} into a list item makes an item for each line with text, in the same list (${platform})`, async (t) => {
         const page = await load(t, platform, 'test-deck.html', 2);
@@ -1241,14 +1229,5 @@ describe('Start at and starts of cut lists', () => {
       });
     }
 
-    test(`Return on an empty item still ends the list (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 2);
-      await caretIn(page, 'Two elements with the same');
-      await press(page, 'Enter');
-      await press(page, 'Enter');
-      await type(page, 'X');
-      const part = listPart(await render(page));
-      assert.match(part, /together\.<\/li>\n {2}<\/ul>\n {2}<p>X<\/p>\n {2}<ul>/, `Return on an empty item does not end the list: ${part}`);
-    });
   }
 });

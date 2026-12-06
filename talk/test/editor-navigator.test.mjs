@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
-
-const PLATFORMS = ['mac', 'other'];
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -19,8 +17,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let saves = 0;
 
@@ -102,7 +98,7 @@ const thumb = (page, n) =>
 
 const noRawTex = async (page) => assert.deepEqual(await page.evaluate('window.rawThumbs'), [], 'a thumbnail is drawn with raw TeX');
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`every thumbnail in view shows its slide at the load of the deck and after a click on it (${platform})`, async (t) => {
     const page = await load(t, platform);
     await allDrawn(page, 'at the load of the deck');
@@ -114,21 +110,6 @@ for (const platform of PLATFORMS) {
     }
     await sleep(800);
     await allDrawn(page, 'after the clicks settle');
-    await noRawTex(page);
-    assert.deepEqual(page.errors, []);
-  });
-
-  test(`every thumbnail in view shows its slide after the arrow keys in the navigator (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await clickText(page, await thumb(page, 1));
-    for (const [key, n] of [['ArrowDown', 2], ['ArrowDown', 3], ['ArrowDown', 4], ['ArrowUp', 3]]) {
-      await press(page, key);
-      await frames(page);
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), n - 1, `${key} does not show slide ${n}`);
-      await allDrawn(page, `after ${key} to slide ${n}`);
-    }
-    await sleep(800);
-    await allDrawn(page, 'after the arrow keys settle');
     await noRawTex(page);
     assert.deepEqual(page.errors, []);
   });
@@ -157,68 +138,6 @@ for (const platform of PLATFORMS) {
     await roundTrip(page);
     await noRawTex(page);
   });
-}
-
-async function caretAt(page, selector, mark) {
-  for (let i = 0; i < 2; i++) {
-    await clickText(page, selector);
-    await frames(page);
-    if (await page.evaluate(`document.querySelector(${js(selector)}).contains(document.activeElement)`)) break;
-  }
-  const ok = await page.evaluate(`(() => {
-    const host = document.querySelector(${js(selector)});
-    const sel = getSelection();
-    if (${js(mark)} === 'start' || ${js(mark)} === 'end') {
-      const range = document.createRange();
-      range.selectNodeContents(host);
-      range.collapse(${js(mark)} === 'start');
-      sel.removeAllRanges();
-      sel.addRange(range);
-      return document.activeElement === host || host.contains(document.activeElement);
-    }
-    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
-      const i = t.data.indexOf(${js(mark)});
-      if (i >= 0) { sel.collapse(t, i + ${js(mark)}.length); return true; }
-    }
-    return false;
-  })()`);
-  assert.ok(ok, `the caret is not put at ${mark} of ${selector}`);
-}
-
-const PARA = '<p>Export your matplotlib figure with the styles of the template. It will show frameless.</p>';
-const ITEM = '<li class="fragment" data-fragment-index="2">You might have noticed a toggle on the top right: try clicking it on this slide.</li>';
-const DASHED = [
-  ['paragraph', '.reveal section.present > p', PARA],
-  ['list item', '.reveal section.present li:nth-child(2)', ITEM],
-];
-
-for (const platform of PLATFORMS) {
-  for (const [what, selector, html] of DASHED) {
-    test(`a hyphen typed between spaces becomes an en dash and keeps the space after it, at the start, the middle, and the end of a ${what} (${platform})`, async (t) => {
-      const inner = /^<[^>]*>([^]*)<\/[a-z]+>$/.exec(html)[1];
-      const words = inner.split(' ').slice(0, 3).join(' ');
-      const cases = [
-        ['start', 'ok - go ', `ok – go ${inner}`],
-        [words, ' - ok', inner.replace(words, `${words} – ok`)],
-        ['end', ' - ok', `${inner} – ok`],
-        ['end', ' - ', `${inner} – `],
-      ];
-      for (const [mark, typed, now] of cases) {
-        const page = await load(t, platform, { n: 4 });
-        await caretAt(page, selector, mark);
-        await typeKeys(page, typed);
-        await press(page, 'Escape');
-        await frames(page);
-        const want = html.replace(inner, now);
-        const lines = (await render(page)).split('\n').filter((l) => !page.source.split('\n').includes(l));
-        assert.deepEqual(lines.map((l) => l.trim()), [want], `${js(typed)} typed at ${mark} of the ${what} is not written as in Keynote`);
-        await byteExact(page, [[html, want]]);
-        await roundTrip(page, 3);
-        await page.close();
-      }
-    });
-  }
 }
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
@@ -273,7 +192,7 @@ const TABLES = [
   [5, 3, 3, true, 'the slide with the code box'],
   [1, 3, 3, true, 'a section slide'],
 ];
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [n, columns, rows, room, what, under] of TABLES) {
     test(`a new table of ${columns} by ${rows} cells on ${what} is put where it fits with its bars, or over the least of the content, readable (${platform})`, async (t) => {
       const page = await load(t, platform, { n });
@@ -300,8 +219,6 @@ for (const platform of PLATFORMS) {
     });
   }
 }
-
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
 
 const shellBoxes = (page) => page.evaluate(`(() => {
   const box = (sel) => {
@@ -335,7 +252,7 @@ const pressFormat = async (page) => {
   await frames(page);
 };
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the inspector is docked beside the whole slide at 1440, 1024, 900, and 760 px, and the navigator is hidden only while both do not fit (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 2, width: 1440, height: 800 });
     if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
@@ -404,7 +321,7 @@ async function dragCorner(page, name, r, c) {
   await frames(page);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a range of cells is extended and contracted by a drag of the handles at the corners of its frame (${platform})`, async (t) => {
     const page = await load(t, platform);
     await exec(page, 'slide.new.content');

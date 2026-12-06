@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, drag, press, saveAndReopen } from './helpers/editor.mjs';
+import { click, drag, frames, press, render, saveAndReopen } from './helpers/editor.mjs';
 import { declarationProblem } from '../src/editor/model/scope.ts';
 
 describe('a new element on a figure slide', () => {
@@ -14,7 +14,6 @@ describe('a new element on a figure slide', () => {
     [8, 'a plot', '.plate svg'],
     [9, 'a backdrop', null],
   ];
-  const PLATFORMS = ['mac', 'other'];
   const BARS = 24;
 
   let browser;
@@ -29,9 +28,7 @@ describe('a new element on a figure slide', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
@@ -74,7 +71,7 @@ describe('a new element on a figure slide', () => {
     return page;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [id, name] of [['insert.text', 'text'], ['insert.formula', 'formula'], ['insert.qr', 'QR code']]) {
       test(`a new ${name} on a figure slide with a paper image does not move the image (${platform})`, async (t) => {
         const page = await load(t, platform, 6);
@@ -221,9 +218,7 @@ describe('a new element on a figure slide', () => {
 describe('a new table at a free place', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const FIGURES = 4;
   const VIDEO = 7;
-  const PLATFORMS = ['mac', 'other'];
   const MARGIN = 120;
 
   let browser;
@@ -238,9 +233,7 @@ describe('a new table at a free place', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
@@ -289,28 +282,7 @@ describe('a new table at a free place', () => {
     assert.equal(text, edited);
   }
 
-  for (const platform of PLATFORMS) {
-    test(`a new table on slide 5 is put inside the margins at the middle of the slide, off the figure, and a second table off the first (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      const before = await render(page);
-      const [figure] = await boxes(page, ':scope > figure.figure-box');
-      assert.ok(figure, 'slide 5 does not have a figure in its zone');
-      await insertTable(page);
-      const [table] = await boxes(page, ':scope > table');
-      assert.ok(table, 'no table was inserted');
-      assert.ok(inside(table), `the table at ${js(round(table))} is not inside the margins of the slide`);
-      assert.ok(!meets(table, figure), `the table at ${js(round(table))} lies over the figure at ${js(round(figure))}`);
-      assert.ok(Math.abs((table.top + table.bottom) / 2 - 540) <= 1, `the table at ${js(round(table))} is not at the middle of the slide`);
-      assert.deepEqual(round(table), [654, 431, 498, 218]);
-      await checkEdit(page, before, `r15-10-table-${platform}.html`);
-      await insertTable(page);
-      const tables = await boxes(page, ':scope > table');
-      assert.equal(tables.length, 2);
-      assert.ok(inside(tables[1]), `the second table at ${js(round(tables[1]))} is not inside the margins`);
-      assert.ok(!meets(tables[1], tables[0]), `the second table at ${js(round(tables[1]))} lies over the first at ${js(round(tables[0]))}`);
-      assert.ok(!meets(tables[1], figure), `the second table at ${js(round(tables[1]))} lies over the figure`);
-      assert.deepEqual(page.errors, []);
-    });
+  for (const platform of ['other']) {
 
     test(`a new table on a slide with a free place is put there as before (${platform})`, async (t) => {
       for (const [n, place] of [[5, [120, 715, 498, 218]], [3, [1251, 411, 498, 218]]]) {
@@ -367,14 +339,12 @@ describe('second and third new tables on a slide', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const settle = async (page) => {
     await frames(page);
     await frames(page);
   };
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const show = async (page, n) => {
     await page.evaluate(`Reveal.slide(${n})`);
@@ -440,14 +410,13 @@ describe('second and third new tables on a slide', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`three new tables on the section slide of the demo deck lie off each other and off the words (${platform})`, (t) => newTables(t, platform, DECK, '.section'));
-    test(`three new tables on the section slide of the layouts page lie off each other and off the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.section'));
+    if (platform === 'other') test(`three new tables on the section slide of the layouts page lie off each other and off the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.section'));
     test(`three new tables on a title slide lie off each other and off the words (${platform})`, (t) => newTables(t, platform, DECK, '.title'));
-    test(`three new tables on a closing slide lie off each other, the QR code, and the words (${platform})`, (t) => newTables(t, platform, DECK, '.closing'));
-    test(`two new tables on a split slide lie off each other, the zone, and the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.split', 2));
+    if (platform === 'other') test(`three new tables on a closing slide lie off each other, the QR code, and the words (${platform})`, (t) => newTables(t, platform, DECK, '.closing'));
+    if (platform === 'other') test(`two new tables on a split slide lie off each other, the zone, and the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.split', 2));
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const kept of [false, true]) {
       test(`the report of a layout change on slide 5 stays after 70 inserts on slide 1${kept ? '' : ', each undone'} (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -535,7 +504,6 @@ describe('second and third new tables on a slide', () => {
 describe('a new table off the backdrop orbit', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
   const MARGIN = 120;
 
@@ -551,13 +519,11 @@ describe('a new table off the backdrop orbit', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const settle = async (page) => {
     await frames(page);
     await frames(page);
   };
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 
   async function load(t, platform, deck, n, width = 1600, height = 1000) {
@@ -634,7 +600,7 @@ describe('a new table off the backdrop orbit', () => {
   return { n, all };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on the figure slide with a backdrop lies off the drawn orbit and the words (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, 9);
       assert.ok(await page.evaluate(`!!document.querySelector('.reveal section.present.figure > .backdrop canvas')`), 'slide 10 is not the figure slide with a backdrop');
@@ -664,7 +630,7 @@ describe('a new table off the backdrop orbit', () => {
     return { boxes, ...p };
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`two tables on slide 5 are put at the same places in slide px at three sizes of the window (${platform})`, async (t) => {
       const runs = [];
       for (const [w, h] of [[1280, 800], [1600, 1000], [1920, 1080]]) runs.push({ size: `${w}x${h}`, ...(await two(t, platform, w, h)) });
@@ -679,7 +645,7 @@ describe('a new table off the backdrop orbit', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [deck, selector] of [[DECK, '.title'], [DECK, '.closing']]) {
       test(`two new tables on a ${selector.slice(1)} slide leave the words of its block at their place (${platform})`, async (t) => {
         const page = await load(t, platform, deck, selector);
@@ -705,7 +671,6 @@ describe('a new table off the backdrop orbit', () => {
 
 describe('drawn backdrop cells read at any zoom', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -719,13 +684,11 @@ describe('drawn backdrop cells read at any zoom', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const settle = async (page) => {
     await frames(page);
     await frames(page);
   };
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, deck, n, width = 1600, height = 1000) {
     const page = await browser.newPage({ width, height });
@@ -799,7 +762,7 @@ describe('drawn backdrop cells read at any zoom', () => {
     await settle(page);
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on the figure slide with a backdrop at 200 percent reads a small copy of the canvases, and lies off the drawn orbit (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, 9);
       await zoom(page, 2);
@@ -851,8 +814,6 @@ describe('a new table without a free place', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');

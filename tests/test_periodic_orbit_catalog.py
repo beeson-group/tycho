@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import base64
+import ast
 import hashlib
 import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -21,16 +20,17 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+import pytycho as ty
 from pytycho.container import Container
 
 ROOT = Path(__file__).resolve().parents[1]
-HERE = ROOT / "examples" / "periodic-orbit-catalog"
+HERE = ROOT / "site" / "catalog"
 SAMPLE = HERE / "sample"
 INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 
 
-def _load(name: str):
-    spec = importlib.util.spec_from_file_location(f"periodic_orbit_catalog_{name}", HERE / f"{name}.py")
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -38,10 +38,11 @@ def _load(name: str):
     return module
 
 
-pack = _load("pack")
-build = _load("build")
-fetch = _load("fetch")
-bifurcations = _load("bifurcations")
+pack = _load("site_catalog_pack", HERE / "pack.py")
+builder = _load("site_catalog_build", HERE / "build.py")
+fetch = _load("site_catalog_fetch", HERE / "fetch.py")
+bifurcations = _load("site_catalog_bifurcations", HERE / "bifurcations.py")
+site_build = _load("site_build", ROOT / "site" / "build.py")
 
 
 @pytest.fixture(scope="session")
@@ -53,8 +54,7 @@ def sample_input(tmp_path_factory) -> Path:
 
 @pytest.fixture
 def without_bifurcations(monkeypatch):
-    for module in (pack, build.load_pack()):
-        monkeypatch.setattr(module, "find_bifurcations", lambda branches, _systems, _map: {key: [] for key in branches})
+    monkeypatch.setattr(pack, "find_bifurcations", lambda branches, _systems, _map: {key: [] for key in branches})
 
 
 def _family(s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -319,58 +319,39 @@ def test_an_added_file_requires_a_jpl_answer_with_members(tmp_path, empty_answer
         pack.pack(folder, added, tmp_path / "out.tyd")
 
 
-@pytest.mark.usefixtures("without_bifurcations")
-def test_the_sample_can_be_built_with_a_pinned_default_input(tmp_path, monkeypatch):
-    monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
-    assert build.build_sample(tmp_path, runtime="").is_file()
-
-
-def test_only_the_default_input_is_checked_against_the_release_hash(tmp_path, monkeypatch, sample_input):
-    monkeypatch.setattr(build, "INPUT", tmp_path / "release.tyd")
-    build.INPUT.write_bytes(sample_input.read_bytes())
-    monkeypatch.setattr(build, "INPUT_SHA256", "0" * 64)
-    assert build.read_input(sample_input).meta["catalog"]["branches"]
-    with pytest.raises(SystemExit, match="SHA-256"):
-        build.read_input(build.INPUT)
-
-
-def test_both_thinning_rules_keep_the_two_ends_and_at_most_the_cap():
+def test_the_choice_at_equal_steps_of_arc_length_keeps_the_two_ends_and_at_most_the_limit():
     s = np.linspace(0.0, 1.0, 5000) ** 3
     points = np.column_stack([s, np.zeros_like(s)])
-    by_arc = build.thin_by_arc(points, 100)
-    by_count = build.thin_by_count(len(s), 100)
-    for keep in (by_arc, by_count):
-        assert keep[0] == 0
-        assert keep[-1] == len(s) - 1
-        assert np.all(np.diff(keep) > 0)
-        assert len(keep) <= 100
-    arc_steps = np.diff(s[by_arc])
+    keep = builder.thin_by_arc(points, 100)
+    assert keep[0] == 0
+    assert keep[-1] == len(s) - 1
+    assert np.all(np.diff(keep) > 0)
+    assert len(keep) <= 100
+    arc_steps = np.diff(s[keep])
     assert arc_steps.max() < 3 * np.median(arc_steps)
-    assert np.unique(np.diff(by_count)[:-1]).size == 1
-    assert build.thin_by_arc(points[:50], 100).tolist() == list(range(50))
+    assert builder.thin_by_arc(points[:50], 100).tolist() == list(range(50))
 
 
 def test_a_long_step_uses_at_most_one_arc_length_interval():
     points = np.r_[np.arange(5), 100 + np.arange(5)][:, None]
-    assert build.thin_by_arc(points, 6).tolist() == [0, 2, 4, 5, 7, 9]
+    assert builder.thin_by_arc(points, 6).tolist() == [0, 2, 4, 5, 7, 9]
 
 
 def test_thinning_keeps_the_ends_and_respects_the_cap_with_repeated_points():
     points = np.array([[0.0], [0.0], [1.0], [1.0]])
-    assert build.thin_by_arc(points, 2).tolist() == [0, 3]
+    assert builder.thin_by_arc(points, 2).tolist() == [0, 3]
 
 
-def test_the_member_cap_requires_at_least_two_members(capsys):
-    with pytest.raises(SystemExit) as exc:
-        build.main(["--members", "1", "--input", "missing.tyd"])
-    assert exc.value.code == 2
-    assert "at least 2" in capsys.readouterr().err
+def _join(tmp_path: Path, catalog: str, page: str) -> str:
+    (tmp_path / "catalog.js").write_text(catalog, encoding="utf-8")
+    (tmp_path / "page.js").write_text(page, encoding="utf-8")
+    return site_build.module(tmp_path / "page.js")
 
 
-def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
+def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build(tmp_path):
     catalog = "export const a = 1;\nexport function b() {}\nexport async function c() {}\nexport class D {}\n"
     page = "import { a, b } from './catalog.js';\nconsole.log(a, b());\n"
-    joined = build.module(catalog, page)
+    joined = _join(tmp_path, catalog, page)
     assert "export" not in joined
     assert "import" not in joined
     assert "const a = 1;" in joined
@@ -382,10 +363,9 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
         (catalog, "import { a as b } from './catalog.js';\n"),
         (catalog, "import { x } from './other.js';\n"),
         (catalog, "  import { a } from './catalog.js';\n"),
-        (catalog, "import { a } from './catalog.js';\nimport { b } from './catalog.js';\n"),
     ):
         with pytest.raises(SystemExit):
-            build.module(bad_catalog, bad_page)
+            _join(tmp_path, bad_catalog, bad_page)
 
 
 @pytest.mark.parametrize(
@@ -395,186 +375,74 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build():
         ("if (true) import('./other.js');", "dynamic import"),
         ("const url = `http://example.org/${import\n('./other.js')}`;", "dynamic import"),
         ("if (true) console.log(import.meta.url);", "import.meta"),
-        ("const a = 2;", r"(?i)both.*\ba\b"),
-        ("function* a() {}", r"(?i)both.*\ba\b"),
-        ("async function a() {}", r"(?i)both.*\ba\b"),
+        ("import { a } from './catalog.js';\nconst a = 2;", r"declare a more than once"),
+        ("import { a } from './catalog.js';\nfunction* a() {}", r"declare a more than once"),
+        ("import { a } from './catalog.js';\nasync function a() {}", r"declare a more than once"),
     ],
 )
-def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(page, message):
+def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(tmp_path, page, message):
     with pytest.raises(SystemExit, match=message):
-        build.module("export const a = 1;\n", page)
+        _join(tmp_path, "export const a = 1;\n", page)
 
 
-def test_a_runtime_import_match_names_its_file_and_line():
+def test_a_runtime_import_match_names_its_file_and_line(tmp_path):
     with pytest.raises(SystemExit, match=r"catalog\.js:2.*dynamic import"):
-        build.module("export const a = 1;\n// import('./other.js');\n", "")
+        _join(tmp_path, "export const a = 1;\n// import('./other.js');\n", "import { a } from './catalog.js';\n")
     with pytest.raises(SystemExit, match=r"page\.js:3.*import\.meta"):
-        build.module("export const a = 1;\n", "import { a } from './catalog.js';\n\nconsole.log(import.meta.url);")
+        _join(tmp_path, "export const a = 1;\n", "import { a } from './catalog.js';\n\nconsole.log(import.meta.url);")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
-def test_the_joined_module_executes_across_a_semicolonless_boundary():
+def test_the_joined_module_executes_across_a_semicolonless_boundary(tmp_path):
     catalog = "export const a = 1\n"
     page = "import {\n  a,\n} from './catalog.js';\n(() => process.stdout.write(String(a) + '\\n'))()\n{\n  const a = 2;\n}\n"
-    result = subprocess.run(["node", "--input-type=module"], input=build.module(catalog, page), text=True, capture_output=True, check=False)
+    result = subprocess.run(
+        ["node", "--input-type=module"], input=_join(tmp_path, catalog, page), text=True, capture_output=True, check=False
+    )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the joined module")
 def test_the_module_of_the_page_is_parsed_by_node():
-    joined = build.module((HERE / "catalog.js").read_text(encoding="utf-8"), (HERE / "page.js").read_text(encoding="utf-8"))
+    joined = site_build.module(HERE / "page.js")
     command = ["node", "--check", "--input-type=module"]
     result = subprocess.run(command, input=joined, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
-    twice = subprocess.run(command, input=joined + "\nconst { TOLERANCE } = {};\n", text=True, capture_output=True, check=False)
+    twice = subprocess.run(command, input=joined + "\nconst { PARAMETERS } = {};\n", text=True, capture_output=True, check=False)
     assert "has already been declared" in twice.stderr
 
 
-def test_the_sample_page_is_built_from_the_sample_answers(tmp_path):
-    runtime = None if (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file() else ""
-    page = build.build_sample(tmp_path, runtime=runtime)
-    html = page.read_text(encoding="utf-8")
-    assert '<script type="application/octet-stream" id="catalog-data" data-encoding="base64">' in html
-    assert html.count('<script type="module">') == 1
-    assert "<title>Periodic orbit catalog</title>" in html
-    assert "<script src=" not in html
-    data = Container.read(tmp_path / "periodic-orbit-catalog.tyd")
-    catalog = data.meta["catalog"]
-    assert catalog["systems"][0]["id"] == "earth-moon"
-    assert catalog["systems"][0]["radius_primary"] == 6378.1366
-    branches = {b["key"]: b for b in catalog["branches"]}
-    assert branches["earth-moon/halo/L1/S"]["mirror_of"] == "earth-moon/halo/L1/N"
-    assert branches["earth-moon/vertical/L5"]["mirror"] == "y"
-    assert {f["id"]: f["planar"] for f in catalog["families"]} == {"lyapunov": True, "halo": False, "vertical": False}
-    assert sorted(n for n in data.names if n.startswith("earth-moon/halo/L1/N/")) == [
-        f"earth-moon/halo/L1/N/{a}" for a in ("period", "source", "stability", "state")
-    ]
-    assert data.array("earth-moon/halo/L1/N/state").shape == (41, 6)
-
-
-def test_the_page_holds_the_map_of_each_body_with_its_portrait_from_pytycho(tmp_path):
-    build.build_sample(tmp_path, runtime="")
-    data = Container.read(tmp_path / "periodic-orbit-catalog.tyd")
-    maps = ROOT / "src" / "pytycho" / "_maps"
-    assert sorted(n for n in data.names if n.startswith("maps/")) == ["maps/earth", "maps/moon"]
-    assert data.array("maps/earth").tobytes() == (maps / "earth.webp").read_bytes()
-    assert data.meta["catalog"]["bodies"] == {
-        "Earth": {"texture": "maps/earth", "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
-        "Moon": {"texture": "maps/moon"},
-    }
-
-
-def test_the_preview_is_the_page_marked_for_the_preview(tmp_path, sample_input):
-    page = build.build(sample_input, tmp_path, runtime="", preview=True)
-    assert page == tmp_path / "periodic-orbit-catalog-preview.html"
-    full = build.build(sample_input, tmp_path, runtime="")
-    marked = full.read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-preview>', 1)
-    assert page.read_text(encoding="utf-8") == marked
-
-
-def test_the_slide_holds_the_branch_that_the_page_shows_first_alone(tmp_path, sample_input):
-    page = build.build_slide(sample_input, tmp_path, runtime="")
-    assert page == tmp_path / "periodic-orbit-catalog-slide.html"
-    html = page.read_text(encoding="utf-8")
-    assert '<tycho-viewer minimal="slide">' in html
-    assert "<script src=" not in html
-    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', html))
-    scene = json.loads(base64.b64decode(blocks["scene"]))
-    data = Container(base64.b64decode(blocks["data"]))
-    assert set(scene["trajectory_sets"]) == {"family", "orbit"}
-    assert scene["frames"].keys() == {"rotating", "secondary-fixed"}
-    assert scene["frames"]["secondary-fixed"]["rotation"] == {"axis": "z", "angle": np.pi}
-    system = Container.read(sample_input).meta["catalog"]["systems"][0]
-    assert scene["bodies"]["primary"]["radius"] == pytest.approx(system["radius_primary"] / system["lunit"], rel=1e-12)
-    assert scene["bodies"]["secondary"]["texture"] == "maps/moon"
-    assert sorted(n for n in data.names if n.startswith("maps/")) == ["maps/earth", "maps/moon"]
-    assert [layer["body"] for layer in scene["panels"]["rotating"]["layers"] if layer.get("true_size")] == ["primary", "secondary"]
-    source = Container.read(sample_input)
-    key = "earth-moon/halo/L1/N"
-    keep = build.kept(source, key, build.MEMBERS, "arc")
-    assert len(keep) == 41
-    jacobi = source.array(f"{key}/jacobi")
-    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
-    assert len(shown) == build.SLIDE_MEMBERS
-    assert np.isin(shown, jacobi[keep]).all()
-    assert [shown[0], shown[-1]] == [jacobi[keep[0]], jacobi[keep[-1]]]
-    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
-    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
-
-
-def test_the_slide_frames_the_family_in_a_panel_of_16_by_9(tmp_path, sample_input):
-    page = build.build_slide(sample_input, tmp_path, runtime="")
-    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
-    scene = json.loads(base64.b64decode(blocks["scene"]))
-    data = Container(base64.b64decode(blocks["data"]))
-    (keyframe,) = scene["panels"]["rotating"]["camera"]["keyframes"]
-    a, e = np.radians(keyframe["azimuth"]), np.radians(keyframe["elevation"])
-    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
-    right = np.cross([0, 0, 1], normal)
-    right /= np.linalg.norm(right)
-    up = np.cross(normal, right)
-    points = np.concatenate([data.array(scene["trajectory_sets"][name]["positions"]) for name in ("family", "orbit")])
-    offsets = points - keyframe["center"]
-    across, upward = (offsets * right).sum(1), (offsets * up).sum(1)
-    half = keyframe["width"] / 2
-    assert np.abs(across).max() < half
-    assert np.abs(upward).max() < half * 9 / 16
-    assert max(np.ptp(across) / (2 * half), np.ptp(upward) / (2 * half * 9 / 16)) > 0.85
-
-
-def test_the_slide_is_framed_without_the_false_warnings_of_matmul_on_apple_silicon():
+def test_a_family_is_framed_without_the_false_warnings_of_matmul_on_apple_silicon():
     points = np.random.default_rng(0).normal(size=(5120, 3))
-    keyframe = build.framing(points, **build.SLIDE_VIEW, aspect=build.SLIDE_ASPECT)
+    keyframe = site_build.framing(points, **site_build.HERO_VIEW, aspect=16 / 9)
     assert np.isfinite(keyframe["center"]).all()
     assert keyframe["width"] > 0
-
-
-def test_the_slide_starts_at_the_branch_and_the_number_of_orbits_of_the_page():
-    page = (HERE / "page.js").read_text(encoding="utf-8")
-    slot = re.search(
-        r"new Slot\(catalog, \{\s*system: [^\n]*'([\w-]+)' :[^\n]*\n\s*family: '(\w+)',\s*libr: (\d+),\s*branch: '(\w+)',", page
-    )
-    assert slot is not None
-    assert {"system": slot[1], "family": slot[2], "libr": int(slot[3]), "branch": slot[4]} == build.SLIDE
-    assert re.search(rf"^const view = \{{.*?^  count: {build.SLIDE_MEMBERS},$", page, re.MULTILINE | re.DOTALL)
-
-
-def test_the_slide_keeps_the_members_that_the_page_built_with_the_same_flags_keeps(tmp_path, sample_input):
-    page = build.build_slide(sample_input, tmp_path, members=12, rule="every", runtime="")
-    blocks = dict(re.findall(r'data-tycho="(\w+)" data-encoding="base64">([^<]*)<', page.read_text(encoding="utf-8")))
-    scene = json.loads(base64.b64decode(blocks["scene"]))
-    data = Container(base64.b64decode(blocks["data"]))
-    source = Container.read(sample_input)
-    key = "earth-moon/halo/L1/N"
-    keep = build.kept(source, key, 12, "every")
-    jacobi = source.array(f"{key}/jacobi")
-    shown = data.array(scene["trajectory_sets"]["family"]["parameters"]["jacobi"]["array"])
-    assert len(shown) == len(keep) < build.SLIDE_MEMBERS
-    current = data.array(scene["trajectory_sets"]["orbit"]["parameters"]["jacobi"]["array"])
-    assert current == pytest.approx([jacobi[keep[len(keep) >> 1]]], rel=1e-6)
 
 
 @pytest.mark.parametrize("value", ["['it\\'s']", '["it\'s"]', "{ a: 1, // the first\n  b: 2 }", "{ a: 1, /* the first */ b: 2 }", "[`a`]"])
 def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(tmp_path, monkeypatch, value):
     (tmp_path / "page.js").write_text(f"const ODD = {value};\n", encoding="utf-8")
-    monkeypatch.setattr(build, "HERE", tmp_path)
+    monkeypatch.setattr(site_build, "CATALOG", tmp_path)
     with pytest.raises(SystemExit, match="ODD"):
-        build.literal("ODD")
+        site_build.literal("ODD")
 
 
-def test_a_member_of_the_slide_is_not_sampled_at_an_absolute_tolerance_that_the_integrator_cannot_take():
-    with pytest.raises(SystemExit, match="atol"):
-        build.sampled(np.array([0.8, 0, 0, 0, 0.1, 0]), 3.0, 0.01215, {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160})
+def test_a_member_on_the_landing_page_is_sampled_as_the_catalog_tool_samples_it_with_the_propagator_of_pytycho():
+    state, options = np.array([0.8, 0, 0, 0, 0.1, 0]), {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160}
+    positions, time = site_build.sampled(state, 3.0, 0.01215, options)
+    run = ty.propagate(state, 0.01215, 3.0, rtol=1e-9, atol=1e-12, min_samples=96, max_samples=160)
+    assert positions.tolist() == run.states[:, :3].tolist()
+    assert time.tolist() == run.time.tolist()
 
 
-def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():
+def test_a_member_on_the_landing_page_is_sampled_over_one_period_on_its_orbit():
     answer = json.loads((SAMPLE / "earth-moon_halo_L1_N.json").read_text(encoding="utf-8"))
     mu = float(answer["system"]["mass_ratio"])
     row = [float(v) for v in answer["data"][len(answer["data"]) // 2]]
     state, period = np.array(row[:6]), row[answer["fields"].index("period")]
     options = {"rtol": 1e-9, "minSamples": 96, "maxSamples": 160}
-    positions, time = build.sampled(state, period, mu, options)
+    positions, time = site_build.sampled(state, period, mu, options)
     assert 96 <= len(time) <= 160
     assert time[0] == 0
     assert time[-1] == pytest.approx(period, rel=1e-12)
@@ -584,18 +452,6 @@ def test_a_member_of_the_slide_is_sampled_over_one_period_on_its_orbit():
     for j in (17, 61, 113):
         end = bifurcations.integrate(state[None], np.array([time[j]]), mu, 1e-12)[0][0]
         assert positions[j] == pytest.approx(end[:3], abs=1e-5)
-
-
-@pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
-def test_the_whole_catalog_is_thinned_to_about_the_cap_per_branch(tmp_path):
-    build.build(INPUT, tmp_path, runtime="")
-    data = Container.read(tmp_path / "periodic-orbit-catalog.tyd")
-    branches = data.meta["catalog"]["branches"]
-    assert len({b["system"] for b in branches}) == 7
-    for branch in branches:
-        if not branch["mirror_of"]:
-            assert branch["count"] == len(data.array(f"{branch['key']}/period")) == min(branch["whole"], build.MEMBERS)
-        assert all(0 <= b["at"] <= branch["count"] - 1 for b in branch["bifurcations"])
 
 
 @pytest.mark.skipif(not INPUT.is_file(), reason="needs periodic-orbit-catalog-input.tyd, attached to each GitHub Release")
@@ -1165,44 +1021,9 @@ def test_a_branch_is_not_born_at_a_bifurcation_of_its_mirror_image():
     assert [(b["type"], b["into"]) for b in found["north"] + found["south"]] == [("fold", []), ("fold", [])]
 
 
-def test_a_bifurcation_is_placed_among_the_kept_members_of_its_piece():
-    keep = np.array([0, 10, 20, 30])
-    places = {0.0: "tangent", 5.0: "doubling", 12.5: "tripling", 17.25: "quadrupling", 30.0: "doubling"}
-    found = [{"at": at, "type": kind, "into": ["a/b"]} for at, kind in places.items()]
-    assert [b["at"] for b in build.on_kept(found, keep, [])] == [0.0, 0.5, 1.25, 1.725, 3.0]
-    assert [(b["type"], b["into"]) for b in build.on_kept(found, keep, [])] == [(kind, ["a/b"]) for kind in places.values()]
-    assert [b["at"] for b in build.on_kept(found, keep, [15])] == [0.0, 0.5, 1.0, 2.0, 3.0]
-    assert [b["at"] for b in build.on_kept(found, keep, [12, 19])] == [0.0, 0.5, 3.0]
-    assert [b["at"] for b in build.on_kept(found, np.arange(31), [15])] == [b["at"] for b in found]
-
-
-def test_bifurcations_of_one_type_within_two_kept_members_are_all_kept():
-    found = [{"at": at, "type": "tripling", "into": []} for at in (12.0, 12.0, 18.0, 27.0)]
-    assert [b["at"] for b in build.on_kept(found, np.arange(0, 101, 10), [])] == [1.2, 1.2, 1.8, 2.7]
-
-
-def test_the_page_takes_its_bifurcations_from_the_input(tmp_path, monkeypatch, sample_input):
+def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(sample_input):
     source = Container.read(sample_input)
-    made_up = {"at": 20.5, "type": "quadrupling", "into": ["earth-moon/lyapunov/L1"]}
-    for entry in source.meta["catalog"]["branches"]:
-        entry["bifurcations"] = [made_up] if entry["key"].startswith("earth-moon/vertical") else []
-    monkeypatch.setattr(build, "read_input", lambda _path: source)
-    build.build(sample_input, tmp_path, members=5, runtime="")
-    branches = {b["key"]: b for b in Container.read(tmp_path / "periodic-orbit-catalog.tyd").meta["catalog"]["branches"]}
-    keep = build.kept(source, "earth-moon/vertical/L4", 5, "arc")
-    at = float(np.interp(20.5, keep, np.arange(len(keep))))
-    assert at != 20.5
-    for key in ("earth-moon/vertical/L4", "earth-moon/vertical/L5"):
-        assert branches[key]["bifurcations"] == [{**made_up, "at": pytest.approx(at, abs=1e-3)}]
-    assert branches["earth-moon/lyapunov/L1"]["bifurcations"] == []
-
-
-def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp_path, sample_input):
-    build.build(sample_input, tmp_path, runtime="")
-    source, data = Container.read(sample_input), Container.read(tmp_path / "periodic-orbit-catalog.tyd")
-    branches = {b["key"]: b for b in data.meta["catalog"]["branches"]}
-    packed = {b["key"]: b["bifurcations"] for b in source.meta["catalog"]["branches"]}
-    assert packed == {key: b["bifurcations"] for key, b in branches.items()}
+    branches = {b["key"]: b for b in source.meta["catalog"]["branches"]}
     lyapunov = branches["earth-moon/lyapunov/L1"]["bifurcations"]
     halo = [b for b in lyapunov if b["into"]]
     assert len(halo) == 1
@@ -1218,3 +1039,26 @@ def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(tmp
             assert all(key in branches and key != b["key"] for key in bifurcation["into"])
             assert bifurcation["type"] != "fold" or not bifurcation["into"]
     assert "earth-moon/lyapunov/L1" in next(b for b in branches["earth-moon/halo/L1/N"]["bifurcations"] if b["into"])["into"]
+
+
+@pytest.mark.parametrize("script", ["pack.py", "fetch.py", "bifurcations.py"])
+def test_a_tool_of_the_catalog_imports_only_numpy_pytycho_and_the_standard_library(script):
+    tree = ast.parse((HERE / script).read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "the script imports nothing relative to itself"
+            assert node.module is not None
+            imported.add(node.module.split(".")[0])
+    assert imported, "the script imports nothing, so the walk found no import"
+    assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == set()
+
+
+@pytest.mark.parametrize("module", [pack, fetch], ids=["pack", "fetch"])
+def test_a_tool_of_the_catalog_prints_its_help(module, capsys):
+    with pytest.raises(SystemExit) as exit:
+        module.main(["--help"])
+    assert exit.value.code == 0
+    assert "usage:" in capsys.readouterr().out

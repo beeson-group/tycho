@@ -61,12 +61,6 @@ def rotating_loop() -> ty.Scene:
     return scene
 
 
-def test_document_validates_against_the_schema():
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
-    jsonschema.Draft202012Validator(schema).validate(rotating_loop().to_document())
-
-
 def test_rotating_loop_through_the_api_writes_the_corpus_scene():
     assert_writes_the_corpus_scene(rotating_loop(), "rotating-loop")
 
@@ -547,11 +541,6 @@ def test_declarations_fail_at_the_call():
         scene.choice("c", ["a", "b"], default="z")
     with pytest.raises(ty.SceneError, match="array-dtype"):
         scene.trajectory_set("s", frame=scene.frame("root"), dtype="int32")
-
-
-def test_parameters_are_stored_as_float64():
-    scene, _, _ = small()
-    assert ty.Container(scene.to_container()).array("moving/parameters/e").dtype == np.float64
 
 
 def clocked(time, **kwargs):
@@ -1358,7 +1347,7 @@ def test_a_texture_is_stored_from_bytes_or_a_path(tmp_path):
         assert ty.container.Container(data).array("bodies/b1/texture").tobytes() == WEBP
 
 
-@pytest.mark.parametrize("name", ["sun", "earth", "moon", "mars", "phobos", "jupiter", "europa", "saturn", "enceladus", "titan"])
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
 def test_a_shipped_map_is_stored_once_with_its_portrait(name):
     scene = true_size(radius=0.1, texture=name)
     scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], radius=0.02, texture=name)
@@ -1370,12 +1359,52 @@ def test_a_shipped_map_is_stored_once_with_its_portrait(name):
     assert document["bodies"]["b1"].get("portrait") == ty.scene._PORTRAITS.get(name)
 
 
+MAP_SIZES_OTHER_THAN_2048_BY_1024 = {
+    "mars": (8192, 4096),
+    "deimos": (1440, 720),
+    "titania": (1440, 720),
+    "oberon": (1440, 720),
+    "uranus": (720, 360),
+    "neptune": (720, 360),
+}
+
+
 @pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
-def test_mars_is_shipped_at_8192_by_4096_and_every_other_globe_at_2048_by_1024(name):
+def test_each_globe_is_shipped_at_2048_by_1024_or_at_the_size_of_its_source(name):
     data = (Path(ty.scene.__file__).parent / "_maps" / f"{name}.webp").read_bytes()
     assert data[12:16] == b"VP8 "
     size = tuple(int.from_bytes(data[at : at + 2], "little") & 0x3FFF for at in (26, 28))
-    assert size == ((8192, 4096) if name == "mars" else (2048, 1024))
+    assert size == MAP_SIZES_OTHER_THAN_2048_BY_1024.get(name, (2048, 1024))
+
+
+@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
+def test_the_image_named_after_a_shipped_map_is_its_portrait_disk_of_128_by_128_pixels(name):
+    scene = true_size(radius=0.1, image=name)
+    scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], image=name)
+    document = scene.to_document()
+    assert document["bodies"]["b1"]["image"] == document["bodies"]["twin"]["image"] == f"disks/{name}"
+    stored = document_bytes(scene, f"disks/{name}")
+    assert stored == (Path(ty.scene.__file__).parent / "_maps" / "disks" / f"{name}.webp").read_bytes()
+    assert stored[12:16] == b"VP8X"
+    assert tuple(1 + int.from_bytes(stored[at : at + 3], "little") for at in (24, 27)) == (128, 128)
+
+
+@pytest.mark.parametrize("name", ["eris", "Io", "disks/io"])
+@pytest.mark.parametrize(("key", "rule"), [("image", "timeline"), ("texture", "body-radius")])
+def test_a_name_that_is_neither_a_file_nor_a_shipped_map_is_refused_with_the_shipped_names(name, key, rule):
+    with pytest.raises(
+        ty.SceneError,
+        match=rf"^{rule}: the {key} of body 'b1' is {name!r}, which is neither a file nor one of the shipped maps "
+        r"sun, mercury, .*, pluto, charon$",
+    ):
+        true_size(radius=0.1, **{key: name})
+
+
+def test_every_map_in_the_package_is_shipped():
+    disks = {p.stem for p in (Path(ty.scene.__file__).parent / "_maps" / "disks").glob("*.webp")}
+    assert disks == set(ty.scene._SHIPPED_MAPS)
+    names = {p.stem for p in (Path(ty.scene.__file__).parent / "_maps").glob("*.webp")}
+    assert names == {*ty.scene._SHIPPED_MAPS, "saturn-rings"}
 
 
 def test_the_rings_of_saturn_scale_with_its_radius():

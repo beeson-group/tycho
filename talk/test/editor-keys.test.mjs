@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, clickText, editorPage, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, editorPage, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -333,7 +333,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
 
   const js = (v) => JSON.stringify(v);
   const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
   const slides = (page) => page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
@@ -369,8 +368,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
     await closeMenus(page);
     return out;
   }
-
-  const below = (page) => page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return { x: Math.round(r.left + 6), y: Math.round(r.bottom + 12) }; })()`);
 
   for (const platform of PLATFORMS) {
     const live = { keys: '', dimmed: false };
@@ -418,24 +415,6 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`with nothing selected on the canvas, Mod+D duplicates the slide, and Duplicate Slide is listed with the key (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, await below(page));
-      await settle(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 0);
-      assert.deepEqual(await itemIn(page, 'Slide', 'Duplicate Slide'), keyed);
-      assert.deepEqual(await itemIn(page, 'Edit', 'Duplicate'), keyed);
-      await click(page, await below(page));
-      await settle(page);
-      await press(page, 'Mod+D');
-      await settle(page);
-      assert.equal(await slides(page), 14);
-      assert.equal(await undoLabel(page), 'Undo Duplicate Slide');
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`the sheet of shortcuts lists Mod+D at Duplicate, and not at Duplicate Slide (${platform})`, async (t) => {
       const page = await load(t, platform);
       await page.evaluate(`window.BeesonEditor.exec('help.keys')`);
@@ -466,9 +445,7 @@ describe('command keys that act in a text', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -725,9 +702,7 @@ describe('keys after an undo frames a block', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 

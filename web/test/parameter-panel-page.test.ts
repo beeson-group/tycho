@@ -477,7 +477,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
   }, 30000);
 
   it('plots the members without the numbers and the titles in a panel that is too small for them, where a tap makes a member current', async () => {
-    await open({ ...SIZES[1], height: 400 });
+    await open({ ...SIZES[1], height: 368 });
     expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
     expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
     const first = await member(0);
@@ -628,7 +628,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     });
   }
 
-  it('is added, moved, replaced, and closed as any other panel, and shows every member again at the key F and at fitAll', async () => {
+  it('is added, moved, swapped, and closed as any other panel, and shows every member again at the key F and at fitAll', async () => {
     await open(SIZES[0], 40, 'orbits');
     const shown = () => chrome.evaluate<{ panels: Record<string, { panel: string }>; layout: unknown }>(`JSON.parse(JSON.stringify(viewer.state))`);
     const plots = () =>
@@ -648,16 +648,16 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       await mouse('mouseReleased', to);
       await settle();
     };
-    const handle = `[...viewer.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === 'Family')`;
     expect(await plots()).toEqual([null]);
 
-    const grip = () =>
-      chrome.evaluate<{ x: number; y: number }>(
-        `(() => { const r = ${handle}.querySelector('.body').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
-      );
-    const click = await grip();
-    await mouse('mousePressed', click, 1);
-    await mouse('mouseReleased', click);
+    const press = async (selector: string) => {
+      const at = await center(selector);
+      await mouse('mousePressed', at, 1);
+      await mouse('mouseReleased', at);
+    };
+    await press('.add button');
+    const items = await chrome.evaluate<string[]>(`[...viewer.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
+    await press(`.menu [role=menuitem]:nth-child(${items.indexOf('Family') + 1})`);
     await settle();
     const added = await shown();
     const pid = Object.keys(added.panels).find((id) => added.panels[id]!.panel === 'chart')!;
@@ -706,11 +706,10 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
     expect(await errors()).toBe('');
 
-    await drag(await grip(), await center('.panel[data-id="p2"] .pbody'));
-    expect(Object.values((await shown()).panels).map((p) => p.panel)).toEqual(['chart', 'chart']);
-    expect(await plots()).toEqual(['Parameter panel', 'Parameter panel']);
+    await drag(await center(`.panel[data-id="${pid}"] .pheader .handle .body`), await center('.panel[data-id="p2"] .pbody'));
+    expect(leaves((await shown()).layout)).toEqual(leaves(first.layout));
+    expect(await plots()).toContain('Parameter panel');
     expect(await errors()).toBe('');
-    expect(await chrome.evaluate<string>(`q('.stats .readout dd b').textContent`)).toBe('—');
 
     await chrome.evaluate(`q('.panel[data-id="p2"] button[aria-label="Close panel"]').click(); frames(3)`);
     expect(Object.keys((await shown()).panels)).toEqual([pid]);

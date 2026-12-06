@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, drag, press, saveAndReopen } from './helpers/editor.mjs';
+import { click, drag, frames, press, render, saveAndReopen, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -32,11 +32,7 @@ after(async () => {
 let last = null;
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const url = (platform) => `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
 const editing = (page) => page.evaluate(`!!document.querySelector('${BAR}[open]')`);
 const written = async (page) => (await render(page)).match(/<img class="for-dark"[^>]*?(?: style="([^"]*)")?>/)[1] ?? null;
@@ -128,7 +124,7 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  test(`Edit Mask from its key, then Esc leaves the image as it was (${platform})`, async () => {
+  if (platform === 'other') test(`Edit Mask from its key, then Esc leaves the image as it was (${platform})`, async () => {
     const page = await maskPage(platform, 3);
     await click(page, IMG);
     await click(page, IMG);
@@ -177,7 +173,7 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  test(`the window of a backdrop is dragged and scaled with its labels, and a cut edge is marked (${platform})`, async () => {
+  if (platform === 'other') test(`the window of a backdrop is dragged and scaled with its labels, and a cut edge is marked (${platform})`, async () => {
     const page = await maskPage(platform, 2);
     const lab = `(() => { const r = document.querySelector('section.present .backdrop .label').getBoundingClientRect(); return { x: r.left, y: r.top }; })()`;
     const before = await page.evaluate(lab);

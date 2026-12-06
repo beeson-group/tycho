@@ -1,0 +1,163 @@
+[
+ {
+  "name": "views-control: a view names a toggle that is not declared",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "gone"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view names an input that is not a toggle",
+  "rule": "views-control",
+  "scene": {
+   "inputs": {
+    "n": {
+     "kind": "number",
+     "min": 0.0,
+     "max": 1.0,
+     "default": 0.5
+    }
+   },
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "n"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view names a toggle with the scope per_panel",
+  "rule": "views-control",
+  "scene": {
+   "inputs": {
+    "show_sun": {
+     "scope": "per_panel"
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: an inner view does not name a toggle while the views do",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view does not name a toggle while its inner views do",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

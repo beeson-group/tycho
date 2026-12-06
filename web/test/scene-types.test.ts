@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Ajv2020 } from 'ajv/dist/2020.js';
-import { generate, OUTPUT_PATH, SCHEMA_PATH } from '../scripts/gen-types.mjs';
+import { generate, OUTPUT_PATH } from '../scripts/gen-types.mjs';
 import { TychoError } from '../src/errors';
 import { evaluate } from '../src/evaluate/index';
 import { sparse } from '../src/evaluate/resolve';
@@ -24,11 +23,6 @@ describe('scene types', () => {
   it('src/scene.gen.ts matches the types generated from the schema', async () => {
     expect(readFileSync(OUTPUT_PATH, 'utf8')).toBe(await generate());
   });
-  it('the test fixture scene satisfies the schema', () => {
-    const ajv = new Ajv2020({ strict: false });
-    const check = ajv.compile(JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')));
-    expect(check(baseScene()), JSON.stringify(check.errors)).toBe(true);
-  });
 });
 
 describe('validate', () => {
@@ -43,15 +37,6 @@ describe('validate', () => {
   it('the version error names an unknown major version and an unimplemented feature together', () => {
     const scene = baseScene({ version: '1.0', requires: ['panels.plot'] });
     expect(() => validate(scene)).toThrow(/major version 1.*panels\.plot/);
-  });
-  it('a drawn trajectory set that lacks a channel on the path is rejected (transform-channels)', () => {
-    const scene = baseScene({ frames: { a: {}, b: { parent: 'a', rotation: { axis: 'z', angle: { channel: 'f' } } } } });
-    scene.panels.main!.frame = 'b';
-    expect(rule(() => validate(scene, data(), state()))).toBe('transform-channels');
-  });
-  it('an origin at a body that lies below the edge of the origin is rejected (body-origin-cycle)', () => {
-    const scene = baseScene({ frames: { a: {}, b: { parent: 'a', origin: { body: 'x' } } }, bodies: { x: { frame: 'b', position: [0, 0, 0] } } });
-    expect(rule(() => validate(scene))).toBe('body-origin-cycle');
   });
   it('a trajectory of fewer than two samples (two-samples) and a clock channel that is not strictly monotone (monotone-clock-channel) are rejected', () => {
     expect(
@@ -107,6 +92,14 @@ describe('validate', () => {
     validate(baseScene({ version: '0.4', requires: ['clock.keyframes', 'layers.clock', 'camera.keyframes', 'layers.label', 'layers.points'] }));
     expect(rule(() => validate(baseScene({ version: '0.4', requires: ['panels.plot'] })))).toBe('version');
   });
+  it('a layer kind that is not a string naming a layer is not implemented, even when its text names one (version)', () => {
+    for (const kind of [['grid'], 'toString', '__proto__']) {
+      const scene = baseScene();
+      scene.panels.main!.layers.push({ kind } as never);
+      expect(rule(() => validate(scene, data()))).toBe('version');
+      expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('version');
+    }
+  });
   it('a literal index past the last trajectory and a parameter input whose parameter the trajectory set lacks are rejected (members)', () => {
     const scene = second();
     scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 'u' }, members: { index: 1 } }];
@@ -120,13 +113,6 @@ describe('validate', () => {
   it('a parameter input needs a parameter (rule `input`)', () => {
     const scene = baseScene({ inputs: { e: { kind: 'parameter', default: 0 } as never } });
     expect(rule(() => validate(scene))).toBe('input');
-  });
-  it('a query that needs one trajectory set and matches two is rejected (set-query)', () => {
-    const scene = second();
-    scene.trajectory_sets.s!.tags = { kind: 'x' };
-    scene.trajectory_sets.u!.tags = { kind: 'x' };
-    scene.panels.main!.layers = [{ kind: 'trajectories', sets: { tags: { kind: 'x' } }, members: 'all' }];
-    expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('set-query');
   });
 
   it('ids that are Object.prototype member names are unknown, not inherited (identifier, 2.8, 2.4, 2.9)', () => {

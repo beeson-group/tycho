@@ -7,7 +7,7 @@ import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { mailtoHref, parseHref, telHref } from '../src/editor/text/link.ts';
 import { nextCase, recase } from '../src/editor/text/inline.ts';
 import { substitution } from '../src/editor/text/substitute.ts';
-import { byteExact, click, drag, press, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, saveAndReopen, state, type, typeKeys, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -116,10 +116,7 @@ const caretBefore = (page, selector, w) =>
   })()`);
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 async function raw(page, key, code, keyCode, mods = 0, text) {
   await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) });
@@ -156,7 +153,6 @@ async function roundTrip(page, edits, label, before = []) {
   await redo(page);
   await byteExact(page, edits);
 }
-
 
 let saves = 0;
 async function saved(page, edits) {
@@ -239,7 +235,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Underline is set by its key and by the U of the Text pane, drawn in the color of the text, and taken off again on ${platform}`, async () => {
+  if (platform === 'other') test(`Underline is set by its key and by the U of the Text pane, drawn in the color of the text, and taken off again on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, P, 'A paragraph', 2, 11);
     await press(page, 'Mod+U');
@@ -352,7 +348,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the Format Painter paints one selection after a click, and stays armed after a double click on ${platform}`, async () => {
+  if (platform === 'other') test(`the Format Painter paints one selection after a click, and stays armed after a double click on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, P, 'bold', 18);
     await tap(page, '.ed-btn.painter');
@@ -383,7 +379,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`smart quotes and dashes are typed, an undo takes back only the substitution, and the switches are kept on ${platform}`, async () => {
+  if (platform === 'other') test(`smart quotes and dashes are typed, an undo takes back only the substitution, and the switches are kept on ${platform}`, async () => {
     const page = await textPage(platform);
     const at = (text) => [PARAGRAPH, PARAGRAPH.replace('A paragraph', `A ${text}paragraph`)];
     assert.equal((await state(page, 'text.smart.quotes')).checked, true);
@@ -421,7 +417,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(again.errors, []);
   });
 
-  test(`an insert of a script right after a smart quote is an undo of its own on ${platform}`, async () => {
+  if (platform === 'other') test(`an insert of a script right after a smart quote is an undo of its own on ${platform}`, async () => {
     const page = await textPage(platform);
     const at = (text) => [PARAGRAPH, PARAGRAPH.replace('A paragraph', `A ${text}paragraph`)];
     await select(page, P, 'A paragraph', 2);

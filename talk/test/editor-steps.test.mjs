@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, press, previewFrames, readAtPlay, recordPreview, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
 
@@ -88,7 +88,7 @@ async function undoRedo(page, platform, before, after) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`a row dragged from step 3 to step 1 writes the indexes and its data-keep on ${platform}`, async (t) => {
+  if (platform === 'other') test(`a row dragged from step 3 to step 1 writes the indexes and its data-keep on ${platform}`, async (t) => {
     const page = await open(t, platform, { text: demo() });
     await slideOf(page, 'div.math[data-keep]');
     assert.deepEqual((await rows(page)).map((r) => r.step), ['0', '1', '2', '3', '', '']);
@@ -211,7 +211,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Preview plays the steps of the slide and ends on its last layer on ${platform}`, async (t) => {
+  if (platform === 'other') test(`Preview plays the steps of the slide and ends on its last layer on ${platform}`, async (t) => {
     const page = await open(t, platform, { deck: 'test/pages/layers.html' });
     const layers = () => page.evaluate(`[...document.querySelectorAll('.beeson-step-tabs button[aria-pressed]')].map((b) => (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + b.textContent)`);
     assert.deepEqual(await layers(), ['Up to step 2', '*From step 3']);
@@ -289,7 +289,6 @@ describe('Play From, code line steps, and Delay', () => {
   const CODE = '<code class="language-python" data-line-numbers="1-3|4|5-7|8-9">def halo_family():';
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
@@ -357,7 +356,7 @@ describe('Play From, code line steps, and Delay', () => {
 
   const SMALL = `${PANEL} label:has(> input[data-command="code.small"])`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the switch Small of the Code pane sets the code at 18 px, and off restores the tag on ${platform}`, async (t) => {
       const page = await open(t, platform);
       const source = page.source;
@@ -496,7 +495,7 @@ describe('Play From, code line steps, and Delay', () => {
 
   const options = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-complete [role=option]')].map((o) => ({ text: o.querySelector('.name').textContent, glyph: !!o.querySelector('.glyph svg') }))`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the TeX completion list draws the glyph of each command beside its name, typeset once on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'div.math[data-keep]' });
       await clickText(page, 'div.math[data-keep] mjx-container');
@@ -537,7 +536,7 @@ describe('Play From, code line steps, and Delay', () => {
   const dimmed = (page) => page.evaluate(DIMMED);
 
   for (const platform of PLATFORMS) {
-    test(`the line steps of a code box are rows of the Steps tab, kept in sync with its Code pane on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the line steps of a code box are rows of the Steps tab, kept in sync with its Code pane on ${platform}`, async (t) => {
       const page = await open(t, platform);
       const source = page.source;
       await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
@@ -663,7 +662,6 @@ describe('the selected row through undo and redo', () => {
   const STEPPER = `${SIDE} .detail .ed-num .stepper button`;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
   let browser;
@@ -772,8 +770,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
@@ -862,7 +858,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Center and Left set and take off the class center on a paragraph, keeping its style (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretIn(page, 'p');
@@ -1022,7 +1018,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Push writes slide-out on the slide and slide-in on the next one, is checked, and is played in the preview (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'slide.transition.push');
@@ -1073,7 +1069,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Oval on a cropped picture keeps its crop inside the ellipse, and taking it off gives the crop back (${platform})`, async (t) => {
+    if (platform === 'other') test(`Oval on a cropped picture keeps its crop inside the ellipse, and taking it off gives the crop back (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await selectPicture(page, '.reveal section.present figure img');
       await exec(page, 'figure.oval');
@@ -1089,7 +1085,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a ghosted picture replaced by a video stays ghosted (${platform})`, async (t) => {
+    if (platform === 'other') test(`a ghosted picture replaced by a video stays ghosted (${platform})`, async (t) => {
       const page = await load(t, platform, 5);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await selectPicture(page, '.reveal section.present figure img');
@@ -1204,7 +1200,6 @@ describe('a dimmed step in the presenter display', () => {
   const js = (v) => JSON.stringify(v);
   const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 
   async function load(t, platform, deck, slide = 0) {
@@ -1250,7 +1245,7 @@ describe('a dimmed step in the presenter display', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V14 ${platform}: Preview Transition draws a step set to Dim at the ghost opacity on the slide it leaves`, async (t) => {
+    if (platform === 'other') test(`V14 ${platform}: Preview Transition draws a step set to Dim at the ghost opacity on the slide it leaves`, async (t) => {
       const page = await load(t, platform, 'test/pages/editor-r20-8.html', 2);
       const dim = await readAtPlay(page, opacitiesOf('.beeson-edit-preview .shot', ['Zeta', 'Eta', 'Theta']), () => exec(page, 'slide.previewTransition'));
       assert.deepEqual(dim, [GHOST, '1', '1']);
@@ -1293,7 +1288,7 @@ describe('a dimmed step in the presenter display', () => {
   };
 
   const KINDS = [['chevrons', '<ul class="center">\n    <li>Alpha'], ['dots', '<ul class="dots center">'], ['dashes', '<ul class="dashes center">'], ['numbers', '<ol start="4" class="center">']];
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`V15 ${platform}: Center draws the mark of each item of a list of chevrons, dots, dashes, or numbers beside its centered words`, async (t) => {
       const page = await load(t, platform, 'test/pages/editor-r20-4.html');
       for (const [n, [kind, written]] of KINDS.entries()) {

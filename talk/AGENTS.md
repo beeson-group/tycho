@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository is either slides or a talk made from it. slides is the Beeson group's template for talks as HTML slides on reveal.js. Talks are made from it with the GitHub button "Use this template". The deck is `index.html`: the demo deck in the template, and the talk in a talk. It is drawn by the theme in `theme/`. It is edited in the browser with the editor, which is opened with the URL parameter `edit`.
+This folder is the source of Tycho Talk, the Beeson group's tool for talks as HTML slides on reveal.js. Talks are made from the template in beeson-group/tycho-talk with the GitHub button "Use this template". The launcher of a talk downloads the theme from a release of this repository. The deck is `index.html`: the demo deck in this folder and in the template, and the talk in a talk. It is drawn by the theme in `theme/`. It is edited in the browser with the editor, which is opened with the URL parameter `edit`.
 
 <!-- shared:begin -->
 ## Hard invariants
@@ -11,7 +11,7 @@ Hard invariants are never traded away for other goals. When a change would break
 2. Great performance on slow machines is always an objective.
 3. The best part is no part. Complexity is never favored when a simpler solution exists.
 <!-- shared:end -->
-4. Talks work without a toolchain. The bundles of `theme/`, from `npm run build`, are committed.
+4. Talks work without a toolchain. To be edited and shown, a talk needs only Node.js 20 or later. Its launcher downloads the theme of the version named in `project.json` from a release of TyCHO into `theme/`, which is not committed.
 5. Decks do not fetch anything at show time. Everything they load is vendored under `theme/vendor/` with its license.
 6. Editor saves keep every byte of `index.html` outside the edited text elements.
 7. Nothing in this repository is derived from DyLAN code.
@@ -38,7 +38,7 @@ Hard invariants are never traded away for other goals. When a change would break
 - `npm run check` fails on speaker notes of more than 40 words, and on a heading off the place of the headings of the other slides of its layout. It fails as well on an element that is copied or moved between two steps of a slide. Mark an exception on a slide only with `data-allow`, described under Tooling in `REFERENCE.md`.
 - Do not write `data-moves-on`. It is set by the theme when the deck is started.
 - Someone may have the deck open in the editor while you change `index.html`. The editor then loads your change. At the next save, the unsaved edits of this person are merged into it.
-- When you copy a newer `theme/` into a talk, convert every class and attribute listed under "Avoid" in `GLOSSARY.md` to its new name. The theme reads only the new names. Copy `scripts/` and `src/` of the same version with it, as listed under Tooling in `REFERENCE.md`, then run `npm run tex`. When the version of TyCHO changes, write each TyCHO scene again, as described under Figures in `REFERENCE.md`.
+- To move a talk made from the template to a newer theme, set `themeVersion` in `project.json` to the new version and run `npm run tex`. The theme of this version is then downloaded with its tooling. Convert every class and attribute listed under "Avoid" in `GLOSSARY.md` to its new name. The theme reads only the new names. When the version of TyCHO changes, write each TyCHO scene again, as described under Figures in `REFERENCE.md`.
 
 ## Commands
 
@@ -60,7 +60,7 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 ## Before you hand work over
 
 - In a talk synced with the web app, run `tycho-talk check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
-- In a standalone local talk folder, run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes, and inspect the last page of each changed slide in `slides.pdf`, since `npm run check` does not fail on elements that overlap each other.
+- In a standalone local talk folder, run `npm run check`, and hand work over only when it passes. Since `npm run check` does not fail on elements that overlap each other, read the steps sheets of each changed slide, `check/steps-dark-NN.png` and `check/steps-light-NN.png`, where NN is the number of the slide. Steps sheets are described under Tooling in `REFERENCE.md`.
 - NEVER assume the failure was there before your change.
 
 ## Terms
@@ -74,13 +74,13 @@ Repository skills are kept in `.agents/skills/`. For Claude Code, `.claude/skill
 - When someone asks you for new slides, a new talk, or the conversion of an older deck, follow `.agents/skills/write-slides/SKILL.md`.
 - When someone asks you to tighten, shorten, clean up, polish, fix, or review existing slides, follow `.agents/skills/refine-slides/SKILL.md`.
 
-## Sibling repository
+## TyCHO
 
-TyCHO (`https://github.com/beeson-group/tycho.git`) is the group's Python package and browser runtime for astrodynamics visualizations. Its viewer can be put on a slide. Read its `AGENTS.md` before you change it.
+TyCHO, in the folders of this repository outside `talk/`, is the group's Python package and browser runtime for astrodynamics visualizations. Its viewer can be put on a slide. Read the `AGENTS.md` at the root of the repository before you change it.
 
-## Changes to the template
+## Changes to Tycho Talk
 
-The sections below, and `src/AGENTS.md`, are for changes to the template in beeson-group/tycho-talk, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
+The sections below, and `src/AGENTS.md`, are for changes to Tycho Talk in `talk/` of beeson-group/tycho, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
 
 ## Web app rules of thumb
 

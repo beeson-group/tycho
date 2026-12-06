@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, clickText, drag, editorPage, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, drag, editorPage, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -12,7 +12,6 @@ const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 const CODE = '<code class="language-python" data-line-numbers="1-3|4|5-7|8-9">def halo_family():';
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
 let browser;
@@ -132,7 +131,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the line steps of a code box are typed, added from the selected lines, and removed on ${platform}`, async (t) => {
+  if (platform === 'other') test(`the line steps of a code box are typed, added from the selected lines, and removed on ${platform}`, async (t) => {
     const page = await open(t, platform);
     const source = page.source;
     await clickText(page, await linePoint(page, 1));

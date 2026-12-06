@@ -129,6 +129,30 @@ const has = (sel: string) => `!!${q(sel)}`;
 const visible = (sel: string) => `(() => { const e = ${q(sel)}; return !!e && e.getClientRects().length > 0; })()`;
 const expandPad = `if (${q('.picker.collapsed')}) ${q('.picker-toggle')}.click();`;
 const openExport = `if (${q('.exportbar')}.hidden) ${q('.disclose')}.click();`;
+const clipboard = (answer: string) =>
+  `Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: () => ${answer} } }); window.ClipboardItem ??= class { constructor(o) { this.o = o; } };`;
+const until = (cond: string) => `for (let t = 0; t < 200 && !(${cond}); t++) await new Promise((r) => setTimeout(r, 50));`;
+const playUntilRate = `await new Promise((done, fail) => {
+  let over = false;
+  const late = setTimeout(() => fail(new Error('the rate of the Playback group did not show in 10 s, i.e. fewer than 3 frames a second were drawn')), 10000);
+  const end = () => {
+    over = true;
+    clearTimeout(late);
+    v.removeEventListener('tycho-fps', shown);
+    done();
+  };
+  function shown(e) {
+    if (e.detail !== null) end();
+  }
+  v.addEventListener('tycho-fps', shown);
+  v.play();
+  (function untilStopped() {
+    if (over) return;
+    if (v.playing) requestAnimationFrame(untilStopped);
+    else end();
+  })();
+});`;
+const copy = `${q('.cap.export [aria-label="Copy image"]')}.click(); ${until(`${q('.copynote')}.textContent !== ''`)}`;
 const memory = `Object.fromEntries(v.geometry.data.names().map((n) => { const a = v.geometry.data.array(n); return [n, { data: a.data.slice(), shape: a.shape }]; }))`;
 
 async function dragColorbar(chrome: Chrome): Promise<void> {
@@ -144,10 +168,10 @@ async function dragColorbar(chrome: Chrome): Promise<void> {
 
 const CHANGES: Change[] = [
   { name: 'play with the button', when: visible('.icon.play'), setup: frame(5), act: `${q('.icon.play')}.click();` },
-  { name: 'pause with the button', when: visible('.icon.play'), setup: `${frame(5)} v.play(); ${wait(1500)}`, act: `${q('.icon.play')}.click();` },
-  { name: 'play for a second and a half, until the rate shows', setup: frame(5), act: `v.play(); ${wait(1500)}` },
+  { name: 'pause with the button', when: visible('.icon.play'), setup: `${frame(5)} ${playUntilRate}`, act: `${q('.icon.play')}.click();` },
+  { name: 'play until the rate shows', setup: frame(5), act: playUntilRate },
   { name: 'play with k', setup: frame(5), act: key('k') },
-  { name: 'pause with k', setup: `${frame(5)} v.play(); ${wait(1500)}`, act: key('k') },
+  { name: 'pause with k', setup: `${frame(5)} ${playUntilRate}`, act: key('k') },
   ...(
     [
       [0, 9],
@@ -278,6 +302,24 @@ const CHANGES: Change[] = [
     when: visible('.disclose:not(:disabled)'),
     setup: `${frame(5)} ${openExport} ${q('.exportbar .btn.primary')}.click(); ${wait(500)}`,
     act: `${q('.exportbar .btn:not(.primary)')}.click(); ${wait(300)}`,
+  },
+  {
+    name: 'copy the image with its button',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')}`,
+    act: copy,
+  },
+  {
+    name: 'copy the image with its button, which the browser refuses',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard(`Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`)}`,
+    act: copy,
+  },
+  {
+    name: 'let the message of a copy disappear',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')} ${copy}`,
+    act: until(`${q('.copynote')}.textContent === ''`),
   },
 ];
 

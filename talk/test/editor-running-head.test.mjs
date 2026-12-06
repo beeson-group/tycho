@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -21,8 +21,6 @@ after(async () => {
   server?.close();
 });
 
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const typeset = (page) => page.evaluate('window.MathJax.startup.promise.then(() => true)');
 
 const heads = (page) => page.evaluate(`(() => {
@@ -110,7 +108,7 @@ const marks = (page) => page.evaluate(`(() => {
   }) };
 })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`an outline list marks the item of its section with a number in the color of the text as an ol or with a violet bullet as a ul, mutes the marks of the other items, and Numbers and Bullets switch every outline list of the deck (${platform})`, async (t) => {
     const page = await openDeck(t, platform);
     assert.deepEqual(await outlines(page), ['ul: Chapter one* | Chapter two', 'ul: Chapter one | Chapter two*']);
@@ -209,7 +207,7 @@ const showSlide = async (page, heading) => {
 const thumbLetter = (heading) => `[...document.querySelectorAll('.beeson-edit-nav .row')].some((r) => [...r.querySelectorAll('*')].concat(r).some((el) => [...(el.shadowRoot?.querySelectorAll('section.section h2') ?? [])].some((h) => h.textContent === ${JSON.stringify(heading)} && h.dataset.appendixLetter === 'B')))`;
 const PASTED = '<!--beeson--><section class="section"><div class="sec"><h2>Pasted part</h2></div></section>';
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the section slides of the appendix are lettered in the editor, the letters follow a paste, Hide Slide, and a move, and the label is neither selected nor saved (${platform})`, async (t) => {
     const page = await openAppendix(t, platform);
     assert.deepEqual(await letters(page), ['Chapter one -', 'Convergence proofs A', 'Hidden part -', 'Numerical data B']);

@@ -114,10 +114,10 @@ The page is attached to each [GitHub Release](https://github.com/beeson-group/ty
 The page holds the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, from Sun–Earth to Saturn–Titan.
 Each orbit is stored as its initial state, period, stability index, and source.
 Families that end early in the catalog are continued with PyDyLAN.
-Every branch is thinned to at most 1000 members, and mirror images such as the southern halo orbits are computed in the page.
+At most 1000 members of every branch are drawn, and mirror images such as the southern halo orbits are computed in the page.
 
 The page is not written by {meth}`Scene.write_html <pytycho.Scene.write_html>`.
-Its `build.py` writes the catalog, the runtime, and a module into one file.
+It is the [catalog tool](https://tycho.observer/catalog/) of the site, saved as HTML, i.e. with the runtime, the module of the tool, and the drawn members in one file.
 The orbits shown are integrated in the page and handed to a `<tycho-viewer>` with `loadArrays`.
 
 ```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
@@ -129,10 +129,45 @@ The orbits shown are integrated in the page and handed to a `<tycho-viewer>` wit
 ```
 
 ```{only} not periodic_orbit_catalog_page
-The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and its [README](https://github.com/beeson-group/tycho/tree/main/examples/periodic-orbit-catalog) describes how to build it.
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and the [README of the site](https://github.com/beeson-group/tycho/blob/main/site/README.md#saving-as-html) describes how it is built.
 ```
 ```{card-footer}
-[`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)
+[`site/build.py`](https://github.com/beeson-group/tycho/blob/main/site/build.py)
+```
+:::
+
+
+:::{grid-item-card} The solar system from 1972 to 2062, from the ephemerides of JPL
+
+The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft over 90 years, from the Horizons system of JPL.
+The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the rotation model of the IAU and lit by the Sun.
+
+- A press of a view button flies the camera from the whole system to a planet and its moons, or to one moon, with a clock slowed for each view.
+  A hold of the button hides or shows its body, and the button is lit while its body is drawn.
+  A planet view is opened with the other planets hidden, and a moon view with the other planets and the other moons of its planet hidden.
+  The camera of a planet view is placed so that, on 1972-01-01, the Sun is behind it and 35 degrees to one side, and the planet is seen on its day side.
+  The path of the planet about the Sun is drawn through its center.
+  The camera looks from the north of the orbit, unless the plane of the moons would then be seen less than 15 degrees from edge-on.
+  A grid in the plane of the orbit of the planet about the Sun shows the tilt of the orbits of the moons against this plane.
+  A spacecraft that flies by the planet is shown with its path about the planet while it is inside the sphere of influence of the planet, and its path is hidden once it leaves.
+- The steps jump to the launches and flybys of the five spacecraft and to the perihelia of Halley's comet.
+- The date is shown in TDB.
+
+Each moon is stored with 3 to 16 samples per revolution in a frame that turns with its mean orbit, and its position is off by at most 0.17 degrees as seen from its planet.
+
+```{only} solar_system_page and solar_system_poster
+<a href="examples/solar-system.html"><img class="tycho-poster" src="examples/solar-system.png" alt="A still of the solar system page"></a>
+```
+
+```{only} solar_system_page
+[Open the solar system page](site:examples/solar-system.html), of {{ solar_system_size }} or {{ solar_system_transfer }} compressed.
+```
+
+```{only} not solar_system_page
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases) after 0.5.0, and its [README](https://github.com/beeson-group/tycho/tree/main/examples/solar-system) describes how to build it.
+```
+```{card-footer}
+[`examples/solar-system/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system/build.py)
 ```
 :::
 

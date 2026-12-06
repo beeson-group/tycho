@@ -6,7 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { hashOf, renderHash, tonesOf } from '../src/pdffigure.ts';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, editorPage } from './helpers/editor.mjs';
+import { click, editorPage, frames, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -28,11 +28,7 @@ after(async () => {
 });
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const slideWith = (text) => readFileSync(LAYOUTS, 'utf8').split('<section').slice(1).findIndex((s) => s.includes(text));
 
 async function load() {

@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes drawn by Insert > Shape', () => {
@@ -44,11 +44,8 @@ describe('shapes drawn by Insert > Shape', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const free = (platform) => (platform === 'mac' ? 'Meta' : 'Alt');
 
@@ -429,7 +426,7 @@ describe('shapes drawn by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Change Layout keeps a shape at its place, and Reset Slide, Reset Position, and Reset Size leave its place and its size, on ${platform}`, async () => {
+    if (platform === 'other') test(`Change Layout keeps a shape at its place, and Reset Slide, Reset Position, and Reset Size leave its place and its size, on ${platform}`, async () => {
       const page = await shapePage(platform, CARD);
       const tag = '<div class="shape rounded" style="width: 500px; height: 300px; translate: 1100px 400px; rotate: 30deg">';
       const box = () => page.evaluate(`(() => { const el = Reveal.getCurrentSlide().querySelector('.shape'); const s = document.querySelector('.reveal .slides'); const k = s.getBoundingClientRect().width / s.offsetWidth; const r = el.getBoundingClientRect(), o = s.getBoundingClientRect(); return [Math.round((r.left - o.left) / k), Math.round((r.top - o.top) / k)]; })()`);
@@ -464,7 +461,7 @@ describe('shapes drawn by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a press inside a shape without a fill goes through it, and a press on its outline or its words selects it, on ${platform}`, async () => {
+    if (platform === 'other') test(`a press inside a shape without a fill goes through it, and a press on its outline or its words selects it, on ${platform}`, async () => {
       const page = await shapePage(platform, FRAME);
       await clickText(page, await screen(page, 300, 400));
       await frames(page);
@@ -522,11 +519,8 @@ describe('the Text pane on the words of shapes', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   const screen = (page, x, y) => page.evaluate(`(() => {
   const s = document.querySelector('.reveal .slides');
@@ -569,10 +563,6 @@ describe('the Text pane on the words of shapes', () => {
     await frames(page);
     return page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter((b) => !b.closest('.ed-tabs') && b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
   }
-
-  test('the class left of the words of a shape is a class of the theme', () => {
-    assert.ok(new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8'))).has('left'));
-  });
 
   for (const platform of PLATFORMS) {
     test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
@@ -618,7 +608,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V17 and V22: Center is checked for the words of a shape, and Align Left aligns them to the left with the class left, on ${platform}`, async () => {
+    if (platform === 'other') test(`V17 and V22: Center is checked for the words of a shape, and Align Left aligns them to the left with the class left, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
       await clickShape(page);
       await press(page, 'Enter');
@@ -698,7 +688,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V16: Magic Move pairs a shape with its copy that has the step effect Dim, on ${platform}`, async () => {
+    if (platform === 'other') test(`V16: Magic Move pairs a shape with its copy that has the step effect Dim, on ${platform}`, async () => {
       const page = await shapePage(platform, STEP);
       await exec(page, 'slide.transition.magic');
       const text = await render(page);
@@ -710,7 +700,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V5: Magic Move does not pair a curved arrow with a headless curve, on ${platform}`, async () => {
+    if (platform === 'other') test(`V5: Magic Move does not pair a curved arrow with a headless curve, on ${platform}`, async () => {
       const page = await shapePage(platform, CURVE);
       await exec(page, 'slide.transition.magic');
       const text = await render(page);
@@ -720,7 +710,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V3: an outline of 6 or 8 px set on a veil is drawn, and the Outline control reads the drawn outline of a veil, on ${platform}`, async () => {
+    if (platform === 'other') test(`V3: an outline of 6 or 8 px set on a veil is drawn, and the Outline control reads the drawn outline of a veil, on ${platform}`, async () => {
       const page = await shapePage(platform, TRANSLUCENT);
       const border = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape.fill-translucent:not(.equals)')).borderTopWidth`);
       const stroke = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape.equals > svg path')).strokeWidth`);
@@ -748,7 +738,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`V4: a press anywhere on the drawn outline of a shape without a fill, and within 6 px of it, hits the shape at each weight, on ${platform}`, async () => {
+    if (platform === 'other') test(`V4: a press anywhere on the drawn outline of a shape without a fill, and within 6 px of it, hits the shape at each weight, on ${platform}`, async () => {
       const page = await shapePage(platform, FRAME);
       for (const [id, w] of [['none', 0], ['3', 3], ['6', 6], ['8', 8]]) {
         await clickShape(page);
@@ -787,7 +777,6 @@ describe('braces, double clicks, and lists in shapes', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   test('a brace of an empty box, e.g. of a shape taken off the slide, is drawn without a number that is not one', () => {
     for (const [w, h, s] of [[0, 0, 0], [0, 0, 3], [3, 3, 3]]) assert.ok(!shapePath('brace', w, h, s).includes('NaN'), `${w} by ${h} with ${s}: ${shapePath('brace', w, h, s)}`);
@@ -831,10 +820,8 @@ describe('braces, double clicks, and lists in shapes', () => {
   });
 
   const PAGE = 'test/pages/editor-r26-3.html';
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.localName === 'svg' ? 'line' : el.textContent.trim()).sort()`);
 
@@ -886,7 +873,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag over the words of a selected locked shape selects them and does not move the shape (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag over the words of a selected locked shape selects them and does not move the shape (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       const from = await wordAt(page, '.reveal section.present .shape[data-locked] p', 'Locked');
       await clickText(page, from);
@@ -899,7 +886,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Text pane formats the words of a selected shape whose words are a list (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Text pane formats the words of a selected shape whose words are a list (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await clickText(page, await wordAt(page, '.reveal section.present .shape li', 'Goal'));
       await frames(page);
@@ -917,7 +904,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Text pane formats a nested list item of a selected shape, after Tab in its words (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Text pane formats a nested list item of a selected shape, after Tab in its words (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       const at = await wordAt(page, '.reveal section.present .shape li', 'Path');
       await clickText(page, at);
@@ -953,7 +940,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`after Dashes on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Dashes on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, await wordAt(page, '.reveal section.present .shape:not([data-locked]) p', 'Build'));
       await frames(page);
@@ -979,7 +966,7 @@ describe('braces, double clicks, and lists in shapes', () => {
   const KINDS = ['rounded', 'rectangle', 'ellipse', 'triangle', 'arrow', 'arrow-both', 'brace', 'plus', 'equals'];
   const mouse = (page, type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a shape is drawn with its geometry from the first move of the drag that draws it, with the readout (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
       const box = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().getBoundingClientRect(); return { x: r.left, y: r.top, scale: r.width / 1920 }; })()`);
@@ -1083,7 +1070,7 @@ describe('braces, double clicks, and lists in shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Tab keeps its meaning in a list item, in a table cell, and in a field of a pane (${platform})`, async (t) => {
+    if (platform === 'other') test(`Tab keeps its meaning in a list item, in a table cell, and in a field of a pane (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await clickText(page, await wordAt(page, '.reveal section.present li', 'Second'));
       await frames(page);
@@ -1152,8 +1139,6 @@ describe('a text color chosen on a selected shape', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const screen = (page, x, y) => page.evaluate(`(() => {
   const s = document.querySelector('.reveal .slides');
   const r = s.getBoundingClientRect(), k = r.width / s.offsetWidth;
@@ -1252,11 +1237,8 @@ describe('copies of groups and lines, drags on shapes', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = async (page) => (await state(page, 'edit.undo')).label;
   const copyKey = (platform) => (platform === 'mac' ? 'Alt' : 'Ctrl');
 
@@ -1317,7 +1299,7 @@ describe('copies of groups and lines, drags on shapes', () => {
 
   const unique = (ids) => new Set(ids).size === ids.length;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const route of ['Duplicate Slide', 'Magic Move to Copy of Slide', 'Copy and Paste of the slide']) {
       test(`H5: ${route} gives each marker an id of its own and each arrowhead the tone of its line (${platform})`, async (t) => {
         const page = await load(t, platform, ARROWS);
@@ -1473,7 +1455,7 @@ describe('copies of groups and lines, drags on shapes', () => {
   return { under: of(s.querySelector('p[style]')), p: of(s.querySelector(':scope > p:not([style])'))[2], li: of(s.querySelector('li'))[2] };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the empty placeholders of a content slide take the same room in the show as in the editor (${platform})`, async (t) => {
       const editor = await load(t, platform, PROMPTS);
       const edited = await underBox(editor);

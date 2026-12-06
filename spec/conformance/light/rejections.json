@@ -1,0 +1,45 @@
+[
+ {
+  "name": "light: the light names a body that is not declared",
+  "rule": "light",
+  "scene": {
+   "light": "gone"
+  }
+ },
+ {
+  "name": "light: the light is not an id",
+  "rule": "light",
+  "scene": {
+   "light": 3
+  }
+ },
+ {
+  "name": "light: the light is a body that can be hidden",
+  "rule": "light",
+  "scene": {
+   "light": "globe",
+   "bodies": {
+    "globe": {
+     "after": "hidden"
+    }
+   }
+  }
+ },
+ {
+  "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+  "rule": "light",
+  "scene": {
+   "light": "lamp",
+   "bodies": {
+    "lamp": {
+     "frame": "planet_fixed",
+     "position": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ }
+]

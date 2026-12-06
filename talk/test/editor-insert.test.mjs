@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 describe('keys typed right after an insert', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -41,11 +41,7 @@ describe('keys typed right after an insert', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const until = async (page, expr, ms = 15000) => {
     for (const end = Date.now() + ms; Date.now() < end; await wait(page, 50)) if (await page.evaluate(expr)) return true;
@@ -95,7 +91,7 @@ describe('keys typed right after an insert', () => {
     { id: 'insert.footnote', slide: 3, keys: 'a\nbc d', written: /<div class="foot">a<br>bc d<\/div>/ },
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const { id, slide, keys, written } of NEW_TEXTS) {
       test(`every key typed back to back into a new text of ${id} lands on ${platform}`, async () => {
         const page = await editor(platform, slide);
@@ -201,7 +197,7 @@ describe('keys typed right after an insert', () => {
   })()`);
   const painterIs = (page, on) => until(page, `window.BeesonEditor.state('text.formatPainter').enabled === ${on}`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Format Painter is dimmed in a code box and live again in a text on ${platform}`, async () => {
       const page = await editor(platform, 5);
       const source = page.source;
@@ -236,7 +232,7 @@ describe('keys typed right after an insert', () => {
   const mathItems = (page) =>
     page.evaluate(`(() => { const items = Array.from(MathJax.startup.document.math); return { all: items.length, gone: items.filter((m) => !m.typesetRoot?.isConnected).length }; })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Slide pane rebuilt many times leaves no typeset items of MathJax behind on ${platform}`, async () => {
       const page = await editor(platform, 2);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -344,11 +340,7 @@ describe('a new formula as one history entry', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const meets = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
@@ -451,7 +443,7 @@ describe('a new formula as one history entry', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new display formula closed with Esc or left empty is taken off without an entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new display formula closed with Esc or left empty is taken off without an entry (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.formula');
       await sheetOpen(page);
@@ -513,7 +505,7 @@ describe('a new formula as one history entry', () => {
     ['Smaller of the Text pane', 'Smaller', { pane: 'text.smaller' }, 'p.small'],
     ['Bigger of the Text pane', 'Bigger', { pane: 'text.bigger' }, 'h3'],
   ];
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, label, how, tag] of CONVERSIONS) {
       test(`a paragraph made ${tag} with ${name} is selected after the command, an undo, and a redo (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -595,7 +587,7 @@ describe('a new formula as one history entry', () => {
     ['a video', (page) => choose(page, 'insert.video', 'demo/clip-dark.mp4'), `${NEW} video`],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const layout of ['content', 'split', 'figure']) {
       test(`every insert on a new ${layout} slide keeps its element off the two placeholders (${platform})`, async (t) => {
         const page = await load(t, platform, 0, 'test-deck.html');

@@ -1,4 +1,4 @@
-import { closeSync, constants, copyFileSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeSync, type FSWatcher, type Stats } from 'node:fs';
+import { closeSync, constants, copyFileSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeSync, type FSWatcher, type Stats } from 'node:fs';
 import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
@@ -70,8 +70,40 @@ export function renameRetriedSync(from: string, to: string, tries = 21): void {
 const O_NOFOLLOW_ANY = 0x20000000;
 export const NO_FOLLOW = process.platform === 'darwin' ? O_NOFOLLOW_ANY : (constants.O_NOFOLLOW ?? 0);
 
+const linked = (file: string) => Object.assign(new Error(`${file} is a symbolic link`), { code: 'ELOOP' });
+
+export function openOwnSync(file: string, flags: number, noFollow = NO_FOLLOW): number {
+  if (noFollow) return openSync(file, flags | noFollow, 0o644);
+  for (let attempt = 0; ; attempt++) {
+    let before;
+    try {
+      before = lstatSync(file, { bigint: true });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || !(flags & constants.O_CREAT)) throw e;
+      try {
+        return openSync(file, flags | constants.O_EXCL, 0o644);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || attempt >= 3) throw e;
+        continue;
+      }
+    }
+    if (before.isSymbolicLink()) throw linked(file);
+    let fd;
+    try {
+      fd = openSync(file, flags & ~constants.O_CREAT, 0o644);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || !(flags & constants.O_CREAT) || attempt >= 3) throw e;
+      continue;
+    }
+    const after = fstatSync(fd, { bigint: true });
+    if (after.ino === before.ino && after.dev === before.dev) return fd;
+    closeSync(fd);
+    if (attempt >= 3) throw linked(file);
+  }
+}
+
 export function readOwnFile(file: string): string {
-  const fd = openSync(file, constants.O_RDONLY | NO_FOLLOW);
+  const fd = openOwnSync(file, constants.O_RDONLY);
   try {
     if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${file} is not a file`), { code: 'EISDIR' });
     return readFileSync(fd, 'utf8');
@@ -81,7 +113,7 @@ export function readOwnFile(file: string): string {
 }
 
 export function appendOwnFile(file: string, data: string): void {
-  const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | NO_FOLLOW, 0o644);
+  const fd = openOwnSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT);
   try {
     writeSync(fd, data);
   } finally {

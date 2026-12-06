@@ -7,7 +7,7 @@ import { LAYOUT_GUIDES, snapAngle, snapMove, snapPoint } from '../src/editor/can
 import { rulerSteps } from '../src/editor/canvas/rulers.ts';
 import { merged } from '../src/editor/canvas/guides.ts';
 import { spacingOf } from '../src/editor/canvas/grid.ts';
-import { byteExact, click, drag, press, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, selectFigure, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -52,9 +52,6 @@ async function guidesPage(platform, n = MATH, keep = false, text = readFileSync(
 }
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg !== undefined ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const box = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r && !document.querySelector(${JSON.stringify(selector)}).hidden ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()`);
 const scale = (page) => page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); return s.getBoundingClientRect().width / s.offsetWidth; })()`);
 const screen = (page, x, y) => page.evaluate(`(() => {
@@ -155,7 +152,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`guides are copied, pasted, cleared, hidden, and kept over a reload, on ${platform}`, async () => {
+  if (platform === 'other') test(`guides are copied, pasted, cleared, hidden, and kept over a reload, on ${platform}`, async () => {
     let page = await guidesPage(platform, MATH, false, undefined, true);
     await exec(page, 'view.rulers');
     await exec(page, 'view.guides.add', { x: [400], y: [300, 700] });

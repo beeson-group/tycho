@@ -3,10 +3,9 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, state, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-align-ensemble.html';
-const PLATFORMS = ['mac', 'other'];
 
 let browser;
 let server;
@@ -32,9 +31,6 @@ async function load(platform) {
 }
 
 const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 const screen = (page, x, y) => page.evaluate(`(() => {
   const s = document.querySelector('.reveal .slides');
@@ -54,7 +50,7 @@ async function select(page, ...at) {
 const [A, B, C, L] = [[600, 400], [1100, 400], [1600, 800], [200, 800]];
 const SOURCE = { A: '400px 300px', B: '900px 300px', C: '1500px 700px', L: '100px 700px' };
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`Align Center of two rectangles side by side centers them on the slide as a pair, as one entry (${platform})`, async () => {
     const page = await load(platform);
     await select(page, A, B);

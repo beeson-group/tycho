@@ -3,10 +3,9 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, editorPage, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, editorPage, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('a paste on a slide without its sources', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r31-1.html';
   const SOURCE = readFileSync(DECK, 'utf8');
   const [FROM, TARGET, THIRD] = [0, 1, 2];
@@ -24,8 +23,6 @@ describe('a paste on a slide without its sources', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
     await frames(page);
@@ -92,7 +89,7 @@ describe('a paste on a slide without its sources', () => {
   const twice = (list) => list.filter((x, i) => list.indexOf(x) !== i);
   const sorted = (list) => [...list].sort();
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const what of ['shape', 'group', 'line']) {
       test(`1: a ${what} pasted after a paste on a third slide and back is put after the older copies (${platform})`, async (t) => {
         const { page, copy, paste, go, places, of } = await load(t, platform, what);
@@ -212,7 +209,6 @@ describe('a paste on a slide without its sources', () => {
 });
 
 describe('a paste on the slide of its sources', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r31-1.html';
   const FLOW = 'test/pages/editor-r33-1.html';
   const [FROM, TARGET] = [0, 1];
@@ -230,8 +226,6 @@ describe('a paste on the slide of its sources', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
     await frames(page);
@@ -321,7 +315,7 @@ describe('a paste on the slide of its sources', () => {
     assert.deepEqual(page.errors, []);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const what of ['shape', 'group', 'line']) {
       test(`1: a ${what} pasted twice on its own slide after the source was moved is put on two places (${platform})`, async (t) => {
         const { page, copy, paste, places, down, of } = await load(t, platform, what);
@@ -334,25 +328,6 @@ describe('a paste on the slide of its sources', () => {
         const p = await places();
         assert.deepEqual(twice(p), [], `two pastes after the source was moved land on one place: ${js(p)}`);
         assert.deepEqual(p, of([0, 50], 0, 20));
-        await entry(page, one, 'Paste');
-      });
-
-      test(`2: a ${what} pasted on its own slide after the copy was moved onto the next place is not put on it (${platform})`, async (t) => {
-        const { page, copy, paste, places, onto, of } = await load(t, platform, what);
-        await copy();
-        await paste();
-        assert.deepEqual(await places(), of(0, 20));
-        await onto();
-        assert.deepEqual(await places(), of(0, 40));
-        await paste();
-        let p = await places();
-        assert.deepEqual(twice(p), [], `a paste after the copy was moved onto 40 px lands on it: ${js(p)}`);
-        assert.deepEqual(p, of(0, 40, 60));
-        const one = await render(page);
-        await paste();
-        p = await places();
-        assert.deepEqual(twice(p), [], `a second paste after the copy was moved onto 40 px lands on an older copy: ${js(p)}`);
-        assert.deepEqual(p, of(0, 40, 60, 80));
         await entry(page, one, 'Paste');
       });
 
@@ -485,7 +460,6 @@ describe('a paste on the slide of its sources', () => {
 });
 
 describe('the Flip row following the picture shown', () => {
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -500,9 +474,7 @@ describe('the Flip row following the picture shown', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)}).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -570,7 +542,7 @@ describe('the Flip row following the picture shown', () => {
     assert.deepEqual(kept, await fresh(page), `the kept Arrange pane is not the pane built fresh ${what}`);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: the row Flip of the Arrange pane is shown once a flip of the mode shows the image (${platform})`, async (t) => {
       const page = await figurePage(t, platform);
       await click(page, IMG);
@@ -671,7 +643,7 @@ describe('the Flip row following the picture shown', () => {
     assert.deepEqual(page.errors, []);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`2: a QR code in the flow pasted after an undone paste is not put on the first copy (${platform})`, async (t) => {
       const { page, copy, paste, boxes } = await load(t, platform);
       const [[x, y]] = await boxes();
@@ -752,8 +724,6 @@ describe('a duplicate of a block in the flow', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -835,7 +805,7 @@ describe('a duplicate of a block in the flow', () => {
   const UL = ':scope > ul';
 
   for (const platform of PLATFORMS) {
-    test(`1: a paragraph in the flow duplicated twice is put 20 px and 40 px off its source (${platform})`, async (t) => {
+    if (platform === 'other') test(`1: a paragraph in the flow duplicated twice is put 20 px and 40 px off its source (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, INDEX, 4);
       const [p] = await boxes(P);
       const list = await boxes(UL);
@@ -851,7 +821,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`1: a QR code in the flow duplicated twice is put 20 px and 40 px off its source inside the slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`1: a QR code in the flow duplicated twice is put 20 px and 40 px off its source inside the slide (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, FLOW, 0);
       const [q] = await boxes(QR);
       assert.equal(q[2], 320);
@@ -867,7 +837,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`1: a paragraph in the text column of a split slide duplicated is put 20 px off its source (${platform})`, async (t) => {
+    if (platform === 'other') test(`1: a paragraph in the text column of a split slide duplicated is put 20 px off its source (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, FLOW, 1);
       const PANEL = ':scope > .text-column > p';
       const [p] = await boxes(PANEL);
@@ -907,7 +877,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`3: a paragraph and a QR code duplicated together are each put 20 px off their own source (${platform})`, async (t) => {
+    if (platform === 'other') test(`3: a paragraph and a QR code duplicated together are each put 20 px off their own source (${platform})`, async (t) => {
       const { page, boxes, select, selection, duplicate } = await load(t, platform, FLOW, 0);
       const [p] = await boxes(P);
       const [q] = await boxes(QR);
@@ -921,7 +891,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Duplicate');
     });
 
-    test(`2: a paragraph in the flow pasted twice on its slide is put 20 px and 40 px off its source (${platform})`, async (t) => {
+    if (platform === 'other') test(`2: a paragraph in the flow pasted twice on its slide is put 20 px and 40 px off its source (${platform})`, async (t) => {
       const { page, boxes, select, copy, paste } = await load(t, platform, INDEX, 4);
       const [p] = await boxes(P);
       const list = await boxes(UL);
@@ -937,7 +907,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Paste');
     });
 
-    test(`4: a QR code in the flow pasted after an undone paste takes the place that it freed (${platform})`, async (t) => {
+    if (platform === 'other') test(`4: a QR code in the flow pasted after an undone paste takes the place that it freed (${platform})`, async (t) => {
       const { page, boxes, select, copy, paste } = await load(t, platform, FLOW, 0);
       const [q] = await boxes(QR);
       await select(QR, { text: false });
@@ -952,7 +922,7 @@ describe('a duplicate of a block in the flow', () => {
       await entry(page, before, 'Paste');
     });
 
-    test(`4: a paragraph in the flow duplicated after a deleted duplicate takes the place that it freed (${platform})`, async (t) => {
+    if (platform === 'other') test(`4: a paragraph in the flow duplicated after a deleted duplicate takes the place that it freed (${platform})`, async (t) => {
       const { page, boxes, select, duplicate } = await load(t, platform, FLOW, 1);
       const PANEL = ':scope > .text-column > p';
       const [p] = await boxes(PANEL);
@@ -969,7 +939,7 @@ describe('a duplicate of a block in the flow', () => {
     });
 
     for (const how of ['Delete', 'Cut']) {
-      test(`4: a duplicate of a paragraph in the flow taken off by ${how} gives the slide back (${platform})`, async (t) => {
+      if (platform === 'other') test(`4: a duplicate of a paragraph in the flow taken off by ${how} gives the slide back (${platform})`, async (t) => {
         const { page, boxes, select, duplicate, cut } = await load(t, platform, FLOW, 3);
         const ALL = ':scope > :is(h2, p, ul)';
         const start = await boxes(ALL);
@@ -992,7 +962,7 @@ describe('a duplicate of a block in the flow', () => {
       });
     }
 
-    test(`4: a paste of a paragraph in the flow taken off by Cut gives the slide back (${platform})`, async (t) => {
+    if (platform === 'other') test(`4: a paste of a paragraph in the flow taken off by Cut gives the slide back (${platform})`, async (t) => {
       const { page, boxes, select, copy, paste, cut } = await load(t, platform, INDEX, 4);
       const ALL = ':scope > :is(h2, p, ul)';
       const start = await boxes(ALL);

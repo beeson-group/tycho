@@ -8,10 +8,6 @@ export function panelIds(node: LayoutNode | null): string[] {
   return node.kind === 'panel' ? [node.id] : [...panelIds(node.a), ...panelIds(node.b)];
 }
 
-export function hasPanel(node: LayoutNode | null, id: string): boolean {
-  return panelIds(node).includes(id);
-}
-
 export function splitAt(node: LayoutNode, targetId: string, newId: string, zone: DropZone): LayoutNode {
   if (node.kind === 'panel') {
     if (node.id !== targetId) return node;

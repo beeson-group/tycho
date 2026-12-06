@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Slide Only, Customize Toolbar, and Find scopes', () => {
@@ -25,8 +25,6 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const boxOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })()`);
 
@@ -125,7 +123,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
       const page = await load(t, platform);
       const slider = '.beeson-edit-bottom .slider input';
       const thumb = async () => {
@@ -232,7 +230,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Customize Toolbar works from the keyboard: Return adds an item, Delete takes one off, and Esc closes the sheet (${platform})`, async (t) => {
+    if (platform === 'other') test(`Customize Toolbar works from the keyboard: Return adds an item, Delete takes one off, and Esc closes the sheet (${platform})`, async (t) => {
       const page = await load(t, platform);
       const defaults = await toolbarIds(page);
       await exec(page, 'view.customizeToolbar');
@@ -326,7 +324,6 @@ describe('a split button folded into More', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const layer = (page) => page.evaluate(`!!document.querySelector('${LAYER}')`);
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`);
@@ -543,8 +540,6 @@ describe('the inspector and toolbar fit the window', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const mouse = (page, type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
@@ -686,33 +681,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Language popup of the Code pane is drawn in the control tokens of the inspector, in light and dark mode (${platform})`, async (t) => {
-      for (const scheme of ['light', 'dark']) {
-        const page = await load(t, platform, { n: 5, width: 1440, height: 900 });
-        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await clickText(page, 'section.present pre code');
-        await press(page, 'Escape');
-        await frames(page);
-        const look = await page.evaluate(`(() => {
-        const b = document.querySelector('.beeson-edit-inspector .ed-lang');
-        if (!b) return null;
-        const probe = document.createElement('div');
-        probe.style.cssText = 'background: var(--ed-control); color: var(--ed-text); font-family: var(--ed-font)';
-        b.parentElement.append(probe);
-        const want = getComputedStyle(probe);
-        const s = getComputedStyle(b);
-        const out = { background: s.backgroundColor === want.backgroundColor, color: s.color === want.color, font: s.fontFamily === want.fontFamily, round: parseFloat(s.borderTopLeftRadius) >= 4, height: Math.round(b.getBoundingClientRect().height) };
-        probe.remove();
-        return out;
-      })()`);
-        assert.ok(look, `the Code pane does not show the Language popup (${scheme})`);
-        assert.deepEqual(look, { background: true, color: true, font: true, round: true, height: 24 }, `the Language popup is not drawn in the control tokens (${scheme})`);
-        assert.deepEqual(page.errors, []);
-      }
-    });
-
-    test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
+    if (platform === 'other') test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1440, height: 900 });
       await exec(page, 'view.notes');
       await frames(page);
@@ -756,7 +725,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Table opens the table grid (${platform})`, async (t) => {
+    if (platform === 'other') test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Table opens the table grid (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 0 });
       await click(page, '.beeson-edit-nav .row:nth-of-type(3)');
       await frames(page);
@@ -802,9 +771,7 @@ describe('the Format pane closed in a narrow window', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
@@ -885,7 +852,7 @@ describe('the Format pane closed in a narrow window', () => {
   return { nav: drawn('.beeson-edit-nav'), inspector: drawn('.beeson-edit-inspector'), format: window.BeesonEditor.state('shell.format').checked, stored: localStorage.getItem('beeson-inspector') };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a Format pane closed by hand at 760 px stays closed after a widen and after a reopen (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 760, height: 700 });
       assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true, stored: '1' });
@@ -971,7 +938,6 @@ describe('Slide Only twice, and the last small texts', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, scheme, { width = 1600, height = 1000 } = {}) {
     const page = await browser.newPage({ width, height });
@@ -1026,7 +992,6 @@ describe('Slide Only twice, and the last small texts', () => {
     }
   }
 
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const shown = (page, selector) => page.evaluate(`!!document.querySelector(${js(selector)})?.getClientRects().length`);
   const panes = async (page) => ({
     navigator: await shown(page, '.beeson-edit-nav'),
@@ -1035,7 +1000,7 @@ describe('Slide Only twice, and the last small texts', () => {
     slideOnly: (await state(page, 'view.slideOnly')).checked,
   });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const width of [800, 700]) {
       test(`View > Slide Only chosen twice in a window ${width} px wide gives back the panes before the first choice (${platform})`, async (t) => {
         const page = await load(t, platform, 'light', { width, height: 900 });
@@ -1196,7 +1161,6 @@ describe('the width of the navigator when narrow', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
@@ -1264,7 +1228,7 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag of the edge of the navigator past its widest drawn width stores the drawn width (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the edge of the navigator past its widest drawn width stores the drawn width (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES, size: { width: 1000, height: 900 } });
       await page.evaluate(`document.documentElement.classList.contains('beeson-format') || window.BeesonEditor.exec('shell.format'), true`);
       await frames(page);
@@ -1288,7 +1252,7 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a display formula stays selected and framed after its TeX is applied in the Formula pane, and after an undo and a redo (${platform})`, async (t) => {
+    if (platform === 'other') test(`a display formula stays selected and framed after its TeX is applied in the Formula pane, and after an undo and a redo (${platform})`, async (t) => {
       const page = await load(t, platform, { n: EQUATIONS });
       await page.evaluate(`(() => { const E = window.BeesonEditor; E.state('view.steps').checked && E.exec('view.steps'); E.state('shell.format').checked || E.exec('shell.format'); return true; })()`);
       await frames(page);

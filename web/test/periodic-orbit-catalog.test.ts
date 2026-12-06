@@ -1,23 +1,26 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as catalogClient from '../src/catalog.js';
+import * as cr3bp from '../src/cr3bp.js';
+import { identifier } from '../src/objects.js';
 import {
   Branch,
   Catalog,
   Slot,
-  TOLERANCE,
   branchName,
   curveDistance,
-  derivative,
-  jacobi,
+  librationPoints,
+  onDrawn,
   orbitCurve,
-  propagate,
   resample,
   splineCurve,
   spread,
   statesCsv,
   tile,
   units,
-} from '../../examples/periodic-orbit-catalog/catalog.js';
+} from '../../site/catalog/catalog.js';
+
+Object.assign(globalThis, { tycho: { ...cr3bp, ...catalogClient, identifier } });
 
 interface Fixture {
   systems: { id: string; mass_ratio: number; lunit: number; tunit: number; L: number[][] }[];
@@ -25,196 +28,51 @@ interface Fixture {
 }
 const fixture = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.fixture.json', import.meta.url), 'utf-8')) as Fixture;
 
-interface Reference {
-  orbits: { system: string; family: string; source: string; mass_ratio: number; state: number[]; period: number; half_state: number[]; full_state: number[] }[];
-}
-const reference = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.pydylan.json', import.meta.url), 'utf-8')) as Reference;
-
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
 
-const MIRRORS: Record<string, { mirror_of: string; mirror: string }> = {
-  'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', mirror: 'z' },
-  'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', mirror: 'y' },
+const MIRRORS: Record<string, { mirror_of: string; negated: string[] }> = {
+  'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', negated: ['z', 'vz'] },
+  'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', negated: ['y', 'vx', 'vz'] },
 };
 
 function catalog(): Catalog {
-  const arrays = new Map<string, { data: Float64Array | Uint8Array }>();
-  const branches = fixture.branches.map((b) => {
-    if (b.key in MIRRORS) return { key: b.key, ...MIRRORS[b.key] };
-    arrays.set(`${b.key}/state`, { data: Float64Array.from(b.rows.flatMap((r) => r.slice(0, 6))) });
-    arrays.set(`${b.key}/period`, { data: Float64Array.from(b.rows.map((r) => r[7]!)) });
-    arrays.set(`${b.key}/stability`, { data: Float64Array.from(b.rows.map((r) => r[8]!)) });
-    arrays.set(`${b.key}/source`, { data: Uint8Array.from(b.rows.map((_, i) => (i === 2 ? 1 : 0))) });
-    return {
-      key: b.key,
-      count: b.rows.length,
-      whole: b.whole,
-      limits: b.limits,
-      mirror_of: null,
-      ends: [null, { reason: 'period', detail: 'the cap of the period' }],
-    };
-  });
+  const branches = fixture.branches.map((b) =>
+    b.key in MIRRORS
+      ? { key: b.key, ...MIRRORS[b.key] }
+      : {
+          key: b.key,
+          count: b.rows.length,
+          whole: b.whole,
+          limits: b.limits,
+          mirror_of: null,
+          pieces: [],
+          bifurcations: [],
+          ends: [null, { reason: 'period', detail: 'the cap of the period' }],
+        },
+  );
   const families = ['lyapunov', 'halo', 'vertical', 'butterfly', 'dro', 'dpo', 'resonant'].map((id) => ({
     id,
     name: id,
     planar: ['lyapunov', 'dro', 'dpo', 'resonant'].includes(id),
   }));
   const meta = { catalog: { title: 'Three-Body Periodic Orbit Catalog', retrieved: '2026-12-01', systems: fixture.systems, families, branches } };
-  return new Catalog({ header: { meta }, has: (name: string) => arrays.has(name), array: (name: string) => arrays.get(name)! });
+  const made = new Catalog({ header: { meta } });
+  for (const { key, rows } of fixture.branches) {
+    const record = made.records.get(key);
+    const state = Float64Array.from(rows.flatMap((r) => r.slice(0, 6)));
+    const source = Uint8Array.from(rows.map((_, i) => (i === 2 ? 1 : 0)));
+    made.loaded.set(
+      key,
+      new Branch(record, made.system(record.system), state, Float64Array.from(rows.map((r) => r[7]!)), Float64Array.from(rows.map((r) => r[8]!)), source),
+    );
+  }
+  return made;
 }
 
 function closure(orbit: { time: Float64Array; states: Float64Array }): number {
   const last = 6 * (orbit.time.length - 1);
   return Math.hypot(orbit.states[last]! - orbit.states[0]!, orbit.states[last + 1]! - orbit.states[1]!, orbit.states[last + 2]! - orbit.states[2]!);
 }
-
-describe('the equations of motion', () => {
-  it('give the Jacobi constant of JPL for every member', () => {
-    for (const b of fixture.branches) for (const row of b.rows) expect(Math.abs(jacobi(row, massRatio(b.key)) - row[6]!), b.key).toBeLessThan(1e-13);
-  });
-
-  it('give a derivative of zero at the five libration points', () => {
-    const out = new Float64Array(6);
-    for (const system of fixture.systems) {
-      for (const point of system.L) {
-        derivative([...point, 0, 0, 0], system.mass_ratio, out);
-        expect(Math.max(...out.map(Math.abs)), `${system.id} at ${point.join(', ')}`).toBeLessThan(1e-9);
-      }
-    }
-  });
-
-  it('read a state from an index of a longer array', () => {
-    const row = fixture.branches[0]!.rows[1]!;
-    const a = new Float64Array(6);
-    const b = new Float64Array(6);
-    derivative(row, 0.0121, a);
-    derivative([9, 9, ...row], 0.0121, b, 2);
-    expect(Array.from(b)).toEqual(Array.from(a));
-    expect(jacobi([9, 9, ...row], 0.0121, 2)).toBe(jacobi(row, 0.0121));
-  });
-});
-
-describe('the integrator', () => {
-  it('closes JPL members of every family of the fixture within 1e-7 DU after one period, and keeps their Jacobi constant within 1e-9', () => {
-    expect(TOLERANCE).toBe(1e-12);
-    for (const b of fixture.branches) {
-      const mu = massRatio(b.key);
-      for (const row of b.rows) {
-        const orbit = propagate(row, mu, row[7]!);
-        expect(orbit.time.length, b.key).toBe(orbit.steps + 1);
-        expect(closure(orbit), b.key).toBeLessThan(1e-7);
-        let drift = 0;
-        for (let r = 0; r < orbit.time.length; r++) drift = Math.max(drift, Math.abs(jacobi(orbit.states, mu, 6 * r) - row[6]!));
-        expect(drift, b.key).toBeLessThan(1e-9);
-      }
-    }
-  });
-
-  it('gives the state of a tighter tolerance within the looser one', () => {
-    const b = fixture.branches.find((x) => x.key === 'earth-moon/dro')!;
-    const row = b.rows[1]!;
-    const tight = propagate(row, massRatio(b.key), row[7]!, { rtol: 1e-13, atol: 1e-13 });
-    const loose = propagate(row, massRatio(b.key), row[7]!, { rtol: 1e-8, atol: 1e-8 });
-    const end = (o: { states: Float64Array }) => Array.from(o.states.subarray(o.states.length - 6));
-    const far = Math.max(...end(tight).map((v, i) => Math.abs(v - end(loose)[i]!)));
-    expect(loose.steps).toBeLessThan(tight.steps / 4);
-    expect(far).toBeGreaterThan(1e-12);
-    expect(far).toBeLessThan(1e-5);
-  });
-
-  it('stores the time of every sample, from 0 to the duration and increasing', () => {
-    const b = fixture.branches.find((x) => x.key === 'earth-moon/halo/L1/N')!;
-    for (const options of [{}, { maxSamples: 64 }, { rtol: 1e-6, atol: 1e-6, minSamples: 400 }]) {
-      const orbit = propagate(b.rows[0]!, massRatio(b.key), b.rows[0]![7]!, options);
-      expect(orbit.states.length).toBe(6 * orbit.time.length);
-      expect(orbit.time[0]).toBe(0);
-      expect(orbit.time.at(-1)).toBe(b.rows[0]![7]);
-      expect(Array.from(orbit.states.subarray(0, 6))).toEqual(b.rows[0]!.slice(0, 6));
-      for (let r = 1; r < orbit.time.length; r++) expect(orbit.time[r]!).toBeGreaterThan(orbit.time[r - 1]!);
-    }
-  });
-
-  it('bounds the number of samples from both sides, and places them evenly in the count of steps', () => {
-    const b = fixture.branches.find((x) => x.key === 'earth-moon/halo/L1/N')!;
-    const [row, mu] = [b.rows[2]!, massRatio(b.key)];
-    const whole = propagate(row, mu, row[7]!);
-    expect(whole.steps).toBeGreaterThan(200);
-    const free = propagate(row, mu, row[7]!, { minSamples: 10, maxSamples: 100000 });
-    expect(Array.from(free.time)).toEqual(Array.from(whole.time));
-    expect(Array.from(free.states)).toEqual(Array.from(whole.states));
-
-    const capped = propagate(row, mu, row[7]!, { minSamples: 30, maxSamples: 60 });
-    expect(capped.time.length).toBe(60);
-    expect(closure(capped)).toBe(closure(whole));
-    for (let j = 0; j < 59; j++) {
-      const position = (j * whole.steps) / 59;
-      const step = Math.floor(position);
-      expect(capped.time[j]).toBeCloseTo(whole.time[step]! + (position - step) * (whole.time[step + 1]! - whole.time[step]!), 12);
-    }
-
-    const coarse = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7 });
-    const refined = propagate(row, mu, row[7]!, { rtol: 1e-7, atol: 1e-7, minSamples: 4 * coarse.steps + 1, maxSamples: 100000 });
-    expect(refined.time.length).toBe(4 * coarse.steps + 1);
-    for (let r = 0; r < coarse.time.length; r++) expect(refined.time[4 * r]).toBe(coarse.time[r]);
-
-    const counts = new Set<string>();
-    for (const branch of fixture.branches) {
-      for (const member of branch.rows) {
-        const orbit = propagate(member, massRatio(branch.key), member[7]!, { rtol: 1e-9, atol: 1e-9, minSamples: 96, maxSamples: 160 });
-        expect(orbit.time.length, branch.key).toBe(Math.min(Math.max(orbit.steps + 1, 96), 160));
-        counts.add(orbit.steps + 1 < 96 ? 'few' : orbit.steps + 1 > 160 ? 'many' : 'between');
-      }
-    }
-    expect([...counts].sort()).toEqual(['between', 'few', 'many']);
-  });
-
-  it('samples inside a step by the dense output, near the error of the step', () => {
-    for (const [key, member] of [
-      ['earth-moon/dro', 1],
-      ['earth-moon/halo/L1/N', 0],
-    ] as const) {
-      const row = fixture.branches.find((x) => x.key === key)!.rows[member]!;
-      const mu = massRatio(key);
-      const coarse = propagate(row, mu, row[7]!, { rtol: 1e-8, atol: 1e-8 });
-      const dense = propagate(row, mu, row[7]!, { rtol: 1e-8, atol: 1e-8, minSamples: 2 * coarse.steps + 1, maxSamples: 100000 });
-      const far = [0, 0];
-      for (let step = 0; step < coarse.steps; step++) {
-        const start = coarse.states.subarray(6 * step, 6 * step + 6);
-        for (const part of [1, 2]) {
-          const r = 2 * step + part;
-          const exact = propagate(start, mu, dense.time[r]! - coarse.time[step]!);
-          const last = 6 * (exact.time.length - 1);
-          for (let i = 0; i < 6; i++) far[part - 1] = Math.max(far[part - 1]!, Math.abs(dense.states[6 * r + i]! - exact.states[last + i]!));
-        }
-      }
-      const [inside, ends] = far as [number, number];
-      expect(ends, key).toBeGreaterThan(1e-10);
-      expect(ends, key).toBeLessThan(1e-7);
-      expect(inside, key).toBeLessThan(30 * ends);
-    }
-  });
-
-  it('gives the states of PyDyLAN after half a period and after a period within 1e-9, for JPL members and for members that PyDyLAN added', () => {
-    expect(reference.orbits.filter((o) => o.source === 'jpl').length).toBeGreaterThan(20);
-    expect(reference.orbits.filter((o) => o.source === 'pydylan').length).toBeGreaterThan(10);
-    expect(new Set(reference.orbits.map((o) => o.system)).size).toBe(7);
-    for (const o of reference.orbits) {
-      const name = `${o.system}/${o.family}, period ${o.period}`;
-      for (const [duration, state] of [
-        [o.period / 2, o.half_state],
-        [o.period, o.full_state],
-      ] as const) {
-        const orbit = propagate(o.state, o.mass_ratio, duration);
-        const last = orbit.states.subarray(orbit.states.length - 6);
-        for (let i = 0; i < 6; i++) expect(Math.abs(last[i]! - state[i]!), name).toBeLessThan(1e-9);
-      }
-    }
-  });
-
-  it('throws for a state at a body, where the equations of motion are singular', () => {
-    expect(() => propagate([1 - 0.0121, 0, 0, 0, 0, 0], 0.0121, 10)).toThrow(/the step of the integrator/);
-  });
-});
 
 describe('an orbit repeated over the period of another', () => {
   const circular = (period: number, samples: number) => {
@@ -266,8 +124,40 @@ describe('an orbit repeated over the period of another', () => {
   });
 });
 
+describe('the pieces and the bifurcations of a branch among its drawn members', () => {
+  const drawn = Uint32Array.of(0, 4, 9, 10, 15, 19);
+  const at = (record: object) => onDrawn({ pieces: [], bifurcations: [], ...record }, drawn);
+
+  it('begins each piece at the first drawn member at or after its first row, and drops a piece without a drawn member after the first', () => {
+    expect(at({ pieces: [5, 10] }).pieces).toEqual([2, 3]);
+    expect(at({ pieces: [11, 12] }).pieces).toEqual([4]);
+    expect(at({ pieces: [16, 20] }).pieces).toEqual([5]);
+  });
+
+  it('places a bifurcation between the drawn members before and after it, in proportion to its row', () => {
+    const found = at({
+      bifurcations: [
+        { at: 2, type: 'fold', into: [] },
+        { at: 9, type: 'fold', into: [] },
+        { at: 12.5, type: 'doubling', into: ['a'] },
+      ],
+    });
+    expect(found.bifurcations).toEqual([
+      { at: 0.5, type: 'fold', into: [] },
+      { at: 2, type: 'fold', into: [] },
+      { at: 3.5, type: 'doubling', into: ['a'] },
+    ]);
+  });
+
+  it('keeps a bifurcation within its piece, at the drawn member of the piece nearest to it, and drops it in a piece without a drawn member', () => {
+    const found = at({ pieces: [6, 11, 15], bifurcations: [7, 12, 13, 18].map((row) => ({ at: row, type: 'fold', into: [] })) });
+    expect(found.pieces).toEqual([2, 4]);
+    expect(found.bifurcations.map((b: { at: number }) => b.at)).toEqual([2, 4.75]);
+  });
+});
+
 describe('the catalog', () => {
-  it('computes a mirror image in the xy plane and one in the xz plane with the time reversed, which are JPL members', () => {
+  it('gives a mirror image in the xy plane and one in the xz plane the record of its partner, and both are JPL members', () => {
     const c = catalog();
     for (const key of Object.keys(MIRRORS)) {
       const branch = c.branch(key);
@@ -432,7 +322,7 @@ describe('a sketch compared with the members', () => {
 
   const radii = Array.from({ length: 41 }, (_, i) => 0.3 + 0.01 * i);
   const circles = new Branch(
-    { key: 'test/circles' },
+    { key: 'test/circles', pieces: [], bifurcations: [] },
     { id: 'test', mass_ratio: 0 },
     Float64Array.from(radii.flatMap((r) => [r, 0, 0, 0, r ** -0.5 - r, 0])),
     Float64Array.from(radii.map((r) => (2 * Math.PI) / (r ** -1.5 - 1))),
@@ -521,7 +411,14 @@ describe('a sketch compared with the members', () => {
   it('gives infinite distances for a branch whose members cannot be propagated', () => {
     const mu = 0.0121;
     const system = { id: 'test', mass_ratio: mu };
-    const stuck = new Branch({ key: 'test/stuck' }, system, Float64Array.of(-mu, 0, 0, 0, 0, 0), Float64Array.of(1), Float64Array.of(1), new Uint8Array(1));
+    const stuck = new Branch(
+      { key: 'test/stuck', pieces: [], bifurcations: [] },
+      system,
+      Float64Array.of(-mu, 0, 0, 0, 0, 0),
+      Float64Array.of(1),
+      Float64Array.of(1),
+      new Uint8Array(1),
+    );
     expect(stuck.nearest(circle(1, 64))).toEqual({ index: 0, mean: Infinity, largest: Infinity });
   });
 
@@ -529,5 +426,72 @@ describe('a sketch compared with the members', () => {
     expect(curveDistance([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], [0, 0, 2, 0, 1, 1, 2, 2, 0, 2])).toEqual({ mean: 0, largest: 0 });
     const dense = curveDistance(resample([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], 400), resample([0, 0, 2, 0, 1, 1, 2, 2, 0, 2], 400));
     expect(dense.largest).toBeCloseTo(Math.SQRT1_2, 2);
+  });
+
+  it('compares two orbits in three dimensions, so that a halo member and its mirror image are apart', () => {
+    const made = catalog();
+    const north = orbitCurve(made.branch('earth-moon/halo/L1/N').orbit(1), 3);
+    const south = orbitCurve(made.branch('earth-moon/halo/L1/S').orbit(1), 3);
+    expect(north.length).toBeGreaterThan(300);
+    const apart = curveDistance(north, south, 3);
+    expect(apart.mean).toBeGreaterThan(0.01);
+    expect(apart.largest).toBeGreaterThan(0.05);
+
+    const n = north.length / 3;
+    const turned = Float64Array.from({ length: 3 * n }, (_, k) => north[3 * ((n + 7 - Math.floor(k / 3)) % n) + (k % 3)]!);
+    for (const other of [north, turned]) {
+      const same = curveDistance(north, other, 3);
+      expect(same.mean).toBeLessThan(1e-12);
+      expect(same.largest).toBeLessThan(1e-12);
+    }
+  });
+});
+
+describe('a catalog over a release', () => {
+  const root = new URL('../../spec/catalog/fixture/', import.meta.url);
+  const fetched: string[] = [];
+  beforeAll(() =>
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      fetched.push(String(input));
+      try {
+        return new Response(new Uint8Array(readFileSync(new URL(String(input)))));
+      } catch {
+        return new Response('', { status: 404 });
+      }
+    }),
+  );
+  afterAll(() => vi.unstubAllGlobals());
+
+  it('names the systems, the families, and the branches of the manifest, and fetches no blob before a branch is loaded', async () => {
+    const made = await Catalog.open(root.href);
+    expect(made.release.name).toBe('2026.12');
+    expect(made.systems.map((s: { id: string; name: string }) => [s.id, s.name])).toEqual([['earth-moon', 'Earth-Moon']]);
+    expect(made.families.map((f: { name: string }) => f.name)).toContain('Halo');
+    expect(made.records.get('earth-moon/halo/L1/S')).toMatchObject({ family: 'halo', libr: 1, branch: 'S', mirror_of: 'earth-moon/halo/L1/N' });
+    expect(() => made.branch('earth-moon/halo/L1/N')).toThrow(/not loaded/);
+    expect(fetched.filter((url) => url.includes('/blob/'))).toEqual([]);
+  });
+
+  it('loads a branch with its Jacobi constants and the counts of its sources, and links each member to its object', async () => {
+    const made = await Catalog.open(root.href);
+    await made.load('earth-moon/halo/L1/S');
+    const slot = new Slot(made, { system: 'earth-moon', family: 'halo', libr: 1, branch: 'S' });
+    const columns = await catalogClient.members('earth-moon/halo/L1/S', { catalog: root.href, drawn: true });
+    expect(slot.branch.count).toBe(columns.count);
+    expect(slot.branch.jacobi).toBe(columns.jacobi);
+    expect(slot.record.jpl + slot.record.added).toBe(columns.count);
+    const address = made.address(slot.record.key, slot.member)!;
+    expect(address).toMatch(/^[0-9a-z]{32}@2026\.12\/earth-moon\/halo\/L1\/S$/);
+    const object = await catalogClient.get(address, { catalog: root.href });
+    expect(identifier(object)).toBe(address.slice(0, 32));
+    expect(object.recipe.state).toEqual(slot.branch.member(slot.member).state);
+  });
+
+  it('puts the libration points where the catalog of JPL puts them', () => {
+    for (const system of fixture.systems) {
+      librationPoints(system.mass_ratio).forEach((point: number[], k: number) =>
+        point.forEach((v, j) => expect(Math.abs(v - system.L[k]![j]!), `L${k + 1}`).toBeLessThan(1e-9)),
+      );
+    }
   });
 });

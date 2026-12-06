@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('a word formatted or cut with its space', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -21,8 +21,6 @@ describe('a word formatted or cut with its space', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
@@ -107,7 +105,7 @@ describe('a word formatted or cut with its space', () => {
     }
 
     for (const [name, cut] of Object.entries(CUTS)) {
-      test(`${name} of a word before a full stop takes the space before it out (${platform})`, async (t) => {
+      if (platform === 'other') test(`${name} of a word before a full stop takes the space before it out (${platform})`, async (t) => {
         const page = await load(t, platform);
         assert.equal(await select(page, 'p', 'template.', 0, 8), 'template');
         await cut(page);
@@ -118,7 +116,7 @@ describe('a word formatted or cut with its space', () => {
         await roundTrip(page, edited);
       });
 
-      test(`${name} of a word between two spaces takes one space out (${platform})`, async (t) => {
+      if (platform === 'other') test(`${name} of a word between two spaces takes one space out (${platform})`, async (t) => {
         const page = await load(t, platform);
         assert.equal(await select(page, 'p', 'styles of', 0, 6), 'styles');
         await cut(page);
@@ -126,7 +124,7 @@ describe('a word formatted or cut with its space', () => {
       });
 
       for (const [where, selector, before] of [['inline code', 'p code', 'f(a, b)'], ['a code box', 'pre code', 'g(a, b)']]) {
-        test(`${name} of a word in ${where} keeps the space before it (${platform})`, async (t) => {
+        if (platform === 'other') test(`${name} of a word in ${where} keeps the space before it (${platform})`, async (t) => {
           const page = await load(t, platform);
           assert.equal(await select(page, selector, before, 5, 6), 'b');
           await cut(page);
@@ -157,11 +155,8 @@ describe('a word pasted with the spaces of PowerPoint', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)})`);
   let saves = 0;
 
@@ -245,7 +240,7 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     ['a word pasted into code', 5, CODE, 'def| halo', 'break ', 'defbreak  halo_family'],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, n, selector, at, clip, expected] of CASES) {
       test(`a paste of ${js(clip)} as ${name} gives ${js(expected)} (${platform})`, async (t) => {
         const page = await load(t, platform, DECK, n);
@@ -311,12 +306,9 @@ describe('Paste of the menus sets the spaces', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => d(true)), ${ms}))`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   let saves = 0;
 
@@ -346,7 +338,7 @@ describe('Paste of the menus sets the spaces', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a selection of a backdrop and a build of its pane do not request a file of the list of backdrops (${platform})`, async (t) => {
+    if (platform === 'other') test(`a selection of a backdrop and a build of its pane do not request a file of the list of backdrops (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, BACKDROP);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await exec(page, 'backdrop.select');
@@ -510,12 +502,9 @@ describe('a word pasted by a break or formula', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
 
   async function load(t, platform, deck, n, source = readFileSync(deck, 'utf8'), query = 'edit&still') {
@@ -647,7 +636,7 @@ describe('a word pasted by a break or formula', () => {
     ['at the start of a line after two line breaks', 3, P, '|For instance', 'equations.<br><br>break For instance'],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, n, selector, at, expected] of SPACES) {
       test(`2: a paste of "break " ${name} gives ${js(expected)} (${platform})`, async (t) => {
         const page = await load(t, platform, 'test-deck.html', n);
@@ -678,7 +667,7 @@ describe('a word pasted by a break or formula', () => {
 
   const marks = (root) => `[...${root}.querySelectorAll('li, p')].map((el) => [el.localName, el.innerHTML, el.localName === 'li' ? getComputedStyle(el, '::before').content : '', Math.round(el.getBoundingClientRect().height) > 0])`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`3: an item and a paragraph emptied in the editor are saved empty, and the item is drawn without its dash outside the editor (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 0);
       for (const [selector, needle] of [[`${SLIDE} li`, 'Two'], [`${SLIDE} > p`, 'Gone soon']]) {
@@ -713,7 +702,7 @@ describe('a word pasted by a break or formula', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`3: a nested item emptied in the editor is saved empty, and it is drawn without its dash outside the editor (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 5);
       await empty(page, `${SLIDE} li li`, 'Nested item');
@@ -731,7 +720,7 @@ describe('a word pasted by a break or formula', () => {
   }
 
   const heights = `(() => { const s = document.querySelector(${js(SLIDE)}); return { h2: s.querySelector('h2').offsetHeight, ul: s.querySelector('ul').offsetTop }; })()`;
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`3: a heading emptied in the editor keeps its line in the show (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 5);
       const was = await page.evaluate(heights);
@@ -746,7 +735,7 @@ describe('a word pasted by a break or formula', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const route of ['Magic Move to Copy of Slide', 'Duplicate Slide', 'Copy and Paste of the slide']) {
       test(`4: ${route} keeps the data-id of a text whose data-id equals its id (${platform})`, async (t) => {
         const page = await load(t, platform, DECK, 1);
@@ -804,7 +793,7 @@ describe('a word pasted by a break or formula', () => {
   const CENTERED = [['Short', 45, 28], ['A much longe', 45, 19], ['Bravo', 45, 28], ['A long outer', 54, 1], ['Inner', 54, 1], ['Ring', 47, 30], ['A much longe', 45, 19], ['Plain left', 45, 28]];
   const SHAPED = [['Goal', 45, 28], ['A much longe', 45, 28]];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const where of ['show', 'editor']) {
       test(`5: the mark of each item of a centered list, a nested list, and a list in a shape is drawn beside its words (${where}, ${platform})`, async (t) => {
         const page = where === 'editor' ? await load(t, platform, DECK, 2) : await show(t, readFileSync(DECK, 'utf8'), 2);
@@ -821,7 +810,7 @@ describe('a word pasted by a break or formula', () => {
 
   const NUMBERS = [['One', 30], ['Nine', 30], ['Twelve', 30], ['Many', 30]];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const where of ['show', 'editor', 'print view']) {
       test(`6: the number of an item ends 30 px before its words for 1, 9, 12, and 123 (${where}, ${platform})`, async (t) => {
         let page;

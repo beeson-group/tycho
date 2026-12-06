@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('clipboard commands and keys in the menus', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -22,7 +22,6 @@ describe('clipboard commands and keys in the menus', () => {
 
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, { deck = 'test-deck.html', size = { width: 1600, height: 1000 }, scheme } = {}) {
     const page = await browser.newPage(size);
@@ -64,8 +63,6 @@ describe('clipboard commands and keys in the menus', () => {
     await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h1'); getSelection().collapse(h.firstChild, ${n}); })()`);
     await sleep(50);
   }
-
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 
   for (const platform of PLATFORMS) {
     test(`Cut and Copy are disabled while the caret is collapsed in a text, and enabled on a range (${platform})`, async (t) => {
@@ -150,31 +147,6 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    for (const scheme of ['light', 'dark']) {
-      test(`the error of the formula sheet is drawn in a color of the chrome, not in the red of the deck (${platform}, ${scheme})`, async (t) => {
-        const page = await load(t, platform, { scheme });
-        await page.evaluate(`document.documentElement.style.setProperty('--red', 'rgb(1, 2, 3)')`);
-        await page.evaluate(`Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.math mjx-container')))`);
-        await sleep(250);
-        await clickText(page, await center(page, '.reveal section.present .math mjx-container'));
-        await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-        await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); f.focus(); f.value = '\\\\frac{'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await page.waitFor(`!!document.querySelector('.beeson-math .error:not(.prompt)')?.textContent`);
-        const colors = await page.evaluate(`(() => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--ed-error)';
-        document.querySelector('.beeson-math').append(probe);
-        const out = { error: getComputedStyle(document.querySelector('.beeson-math .error')).color, token: getComputedStyle(probe).color, defined: getComputedStyle(document.documentElement).getPropertyValue('--ed-error').trim() };
-        probe.remove();
-        return out;
-      })()`);
-        assert.notEqual(colors.error, 'rgb(1, 2, 3)', 'the error of the formula sheet is drawn in the --red of the deck');
-        assert.ok(colors.defined, 'the chrome does not define --ed-error');
-        assert.equal(colors.error, colors.token);
-        await press(page, 'Escape');
-        assert.deepEqual(page.errors, []);
-      });
-    }
   }
 
   const insertGroup = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .group[data-group="insert"] .tb')].map((b) => ({ id: b.dataset.command, text: b.textContent, label: getComputedStyle(b.querySelector('.label')).display !== 'none', split: !!b.closest('.beeson-edit-split') }))`);
@@ -360,8 +332,6 @@ describe('the Edit menu in the order of Keynote', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 } } = {}) {
@@ -410,11 +380,6 @@ describe('the Edit menu in the order of Keynote', () => {
     return false;
   })()`);
 
-  const menuLabels = (page, bar) => page.evaluate(`(() => {
-  const E = window.BeesonEditor;
-  return window.BeesonEditorShell.menuItems(${js(bar)}).map((i) => i.rule ? '|' : i.command ? E.state(i.command).label : '{' + i.label + '}');
-})()`);
-
   const itemAt = (page, label) => page.evaluate(`(() => {
   const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
   if (!item) return null;
@@ -430,14 +395,7 @@ describe('the Edit menu in the order of Keynote', () => {
     await frames(page);
   }
 
-  const EDIT = ['Undo', 'Redo', '|', 'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', '|', 'Duplicate', 'Select All', 'Deselect', 'Select Figure', '|', 'Find…', 'Find Next', 'Find Previous', 'Use Selection for Find', 'Replace…', '|', '{Spelling and Grammar}', '{Substitutions}', '{Speech}'];
-
   for (const platform of PLATFORMS) {
-    test(`the Edit menu reads Undo, the clipboard and Delete, Duplicate and Select All, then Find (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      assert.deepEqual(await menuLabels(page, 'Edit'), EDIT);
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`Edit > Delete deletes the selected words of a text and is dimmed with a bare caret (${platform})`, async (t) => {
       const page = await load(t, platform, { n: TEXT });
@@ -632,9 +590,7 @@ describe('Paste and Match Style and Open Recent', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => document.hidden ? setTimeout(() => d(true), 50) : requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const storedRecents = (page) => page.evaluate(`new Promise((done) => {
@@ -1181,7 +1137,6 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
   const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`);

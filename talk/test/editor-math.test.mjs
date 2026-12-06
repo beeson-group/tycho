@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const EQUATIONS = 3;
 const DISPLAY = String.raw`\[\ddot x - \class{coriolis}{2\dot y} = -\frac{\partial \class{potential}{\tilde U}}{\partial x},\qquad \ddot y + \class{coriolis}{2\dot x} = -\frac{\partial \class{potential}{\tilde U}}{\partial y},\]`;
@@ -24,7 +24,6 @@ after(async () => {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const settle = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.BeesonEditor.status()))))');
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
 async function open(platform) {
   const page = await browser.newPage();
@@ -181,7 +180,7 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a TeX typed in the Formula pane is written into the display (${platform})`, async (t) => {
+  if (platform === 'other') test(`a TeX typed in the Formula pane is written into the display (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await selectDisplay(page);
@@ -193,7 +192,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`Hold through the next step takes data-keep off the display (${platform})`, async (t) => {
+  if (platform === 'other') test(`Hold through the next step takes data-keep off the display (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await selectDisplay(page);

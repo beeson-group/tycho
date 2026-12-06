@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
@@ -10,6 +10,9 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const MTIME = 0;
 const GZIP_OS_BYTE = 9;
 const GZIP_OS_UNIX = 3;
+const COMMANDS = ['check', 'export-pdf', 'export-pptx', 'tex'];
+const RELATIVE_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?'(\.[^']+)'|\bimport\(\s*'(\.[^']+)'\s*\)/gm;
+const SOURCES = /\bsources\(\[([^\]]*)\]\)/g;
 
 function fail(message) {
   console.error(`bundle: ${message}`);
@@ -33,7 +36,23 @@ add('theme', 'theme');
 add('brand', 'brand');
 add('styles', 'styles');
 files.set('theme/REFERENCE.md', 'REFERENCE.md');
+for (const path of tooling()) files.set(`theme/${path}`, path);
 for (const license of ['LICENSE', 'NOTICE', 'AUTHORS']) if (!files.has(`theme/${license}`)) files.set(`theme/${license}`, license);
+
+function tooling() {
+  const found = new Set(['src/package.json']);
+  const queue = COMMANDS.map((name) => `scripts/${name}.mjs`);
+  while (queue.length) {
+    const path = queue.pop();
+    if (found.has(path)) continue;
+    found.add(path);
+    const text = readFileSync(join(root, path), 'utf8');
+    for (const [, from, loaded] of text.matchAll(RELATIVE_IMPORT)) queue.push(posix.join(posix.dirname(path), from ?? loaded));
+    for (const [, names] of text.matchAll(SOURCES)) for (const [, name] of names.matchAll(/'([\w-]+)'/g)) queue.push(`src/${name}.ts`);
+  }
+  for (const path of found) if (!/^(scripts|src)\/[^/]+$/.test(path)) fail(`${path}, which the commands load, is outside scripts/ and src/`);
+  return [...found];
+}
 
 const entries = new Map();
 for (const [path, source] of files) {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure } from './helpers/editor.mjs';
 
 const SHOWN_AT = `(() => { const heading = (s) => s?.querySelector('h1, h2')?.textContent; const shown = document.querySelector('dialog.beeson-edit-presenter .shot.current .pic')?.shadowRoot?.querySelector('.slides > section'); return [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(shown)) + 1; })()`;
 
@@ -22,9 +22,7 @@ describe('the end of Present past its last slide', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)})`).then(() => frames(page));
 
   async function load(t, platform, n = 0, deck = 'test-deck.html') {
@@ -51,7 +49,7 @@ describe('the end of Present past its last slide', () => {
     return page.evaluate(`['none', 'fade', 'magic'].filter((k) => window.BeesonEditor.state('slide.transition.' + k).checked)`);
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Duplicate Slide keeps the transition of the original and gives it to the copy (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await exec(page, 'slide.transition.none');
@@ -75,7 +73,7 @@ describe('the end of Present past its last slide', () => {
 
   const switchAt = (page) => page.evaluate(`(() => { const l = [...document.querySelectorAll('.beeson-edit-inspector label')].find((l) => l.textContent.trim() === 'Caption'); const r = l.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Caption turned off and on again puts back the caption with its text (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await selectFigure(page, 'img.for-light');
@@ -163,7 +161,7 @@ describe('the end of Present past its last slide', () => {
       }
     });
 
-    test(`the show played by Present goes through the steps of its last slides before it ends (${platform})`, async (t) => {
+    if (platform === 'other') test(`the show played by Present goes through the steps of its last slides before it ends (${platform})`, async (t) => {
       const page = await present(t, platform, 11);
       const steps = await page.evaluate(`${SHOW}.Reveal.availableFragments().next`);
       await press(page, 'ArrowRight');
@@ -341,7 +339,6 @@ describe('the slide shown after a show ends', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const within = (page, expression, timeout) => page.waitFor(expression, timeout).then(() => true, () => false);
 

@@ -1,10 +1,9 @@
-import { mutationGeneric, queryGeneric, type GenericDatabaseReader, type GenericDatabaseWriter, type MutationBuilder, type QueryBuilder } from 'convex/server';
+import { mutationGeneric, queryGeneric, type GenericDatabaseReader, type MutationBuilder, type QueryBuilder } from 'convex/server';
 import type { DataModelFromSchemaDefinition } from 'convex/server';
 import type schema from './schema.ts';
 
 export type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type DbReader = GenericDatabaseReader<DataModel>;
-export type DbWriter = GenericDatabaseWriter<DataModel>;
 export const query = queryGeneric as QueryBuilder<DataModel, 'public'>;
 export const mutation = mutationGeneric as MutationBuilder<DataModel, 'public'>;
 

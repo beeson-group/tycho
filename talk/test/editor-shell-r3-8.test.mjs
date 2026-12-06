@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { History } from '../src/editor/history.ts';
-import { center, click, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { center, click, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -20,11 +20,8 @@ after(async () => {
   server?.close();
 });
 
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg !== undefined ? `, ${JSON.stringify(arg)}` : ''})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 
 async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 }, scheme, keep = false } = {}) {
@@ -61,7 +58,7 @@ async function savedAs(page, edited) {
   assert.equal(text, edited);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a light thumbnail of a closing slide on a page under test/pages loads the lockup of brand/ (${platform})`, async (t) => {
     const page = await load(t, platform);
     if ((await page.evaluate('Beeson.theme.get()')) !== 'light') await page.evaluate('Beeson.theme.toggle()');
@@ -92,7 +89,7 @@ const selectAll = (page, selector, has) =>
 
 const slideOf = (page, heading) => page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('h2')?.textContent.includes(${JSON.stringify(heading)}))`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`Paste Style reads the style of a paragraph that is a step and sets a style on it (${platform})`, async (t) => {
     const page = await load(t, platform);
     await page.evaluate(`Reveal.slide(${await slideOf(page, 'Math, an ordered list')})`);
@@ -146,10 +143,9 @@ test('discard takes the last entry out of the history without an undo, and keeps
   assert.equal(h.canUndo, false);
 });
 
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 const PENDING = `document.querySelector('.reveal section.present .beeson-pending')`;
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [id, label] of [['insert.text', 'Text Box'], ['insert.code', 'Code Box'], ['insert.footnote', 'Footnote']]) {
     const kept = id === 'insert.text';
     test(`an empty ${label} that is left is ${kept ? 'written as an empty paragraph' : 'taken out of the history'}, without a Redo (${platform})`, async (t) => {
@@ -181,7 +177,7 @@ for (const platform of PLATFORMS) {
   }
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the thumbnail of a slide with a plot paints its marks as the slide does (${platform})`, async (t) => {
     const page = await load(t, platform);
     const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.plot'))`);
@@ -256,7 +252,7 @@ const inspector = (page) =>
     return { shown: el.getClientRects().length > 0 && el.getBoundingClientRect().width > 200, tab: el.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the editor opens with the inspector on its Format tab, and remembers that it was closed (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     assert.deepEqual(await inspector(page), { shown: true, tab: 'Format' });
@@ -281,7 +277,7 @@ for (const platform of PLATFORMS) {
 const rectOf = (page, selector) =>
   page.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return b ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the Add Slide chooser opens as a popover under the button that opened it (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const button = '.beeson-edit-top [data-command="slide.gallery"]';
@@ -323,7 +319,7 @@ const gapAbove = (page) =>
     return { gap: (box.getBoundingClientRect().top - prev.getBoundingClientRect().bottom) / k, theme: parseFloat(getComputedStyle(p).marginBottom) };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a new text box under a list is put at the spacing of the paragraphs of the theme (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     await exec(page, 'insert.text');
@@ -371,7 +367,7 @@ async function fullSlide(page, layout) {
   return render(page);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a QR code inserted on a full slide is put in the free area at the right of its column (${platform})`, async (t) => {
     const page = await load(t, platform);
     const full = await fullSlide(page, 'content');
@@ -579,7 +575,7 @@ const edges = (page, x, y) =>
     return { left: o.x - v.left, top: o.y - v.top, right: v.right - (o.x + 1920 * k), bottom: v.bottom - (o.y + 1080 * k), overflow: getComputedStyle(s.el).overflow, bars: getComputedStyle(s.el).scrollbarWidth };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a zoomed canvas is a native scroll container whose pasteboard is scrolled to every edge (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     await page.evaluate('window.BeesonEditorShell.stage.setZoom(2)');

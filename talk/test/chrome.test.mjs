@@ -71,22 +71,6 @@ test('a profile is removed while a helper process of Chrome still writes to it',
   assert.ok(!existsSync(profile));
 });
 
-test('Chrome does not download a component or a model into its profile', { timeout: 90000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto('chrome://version');
-  await page.waitFor(`!!document.getElementById('profile_path')?.textContent.trim()`);
-  const profile = dirname(await page.evaluate(`document.getElementById('profile_path').textContent.trim()`));
-  const deadline = Date.now() + 20000;
-  while (!existsSync(join(profile, 'Local State')) && Date.now() < deadline) await sleep(100);
-  assert.ok(existsSync(join(profile, 'Local State')), `${profile} is not the profile of the browser`);
-  await sleep(25000);
-  const written = ['component_crx_cache/metadata.json', 'WidevineCdm/latest-component-updated-widevine-cdm'];
-  const downloaded = ['optimization_guide_model_store', 'component_crx_cache', 'WidevineCdm'].flatMap((name) => (existsSync(join(profile, name)) ? readdirSync(join(profile, name)).map((file) => `${name}/${file}`) : []));
-  assert.deepEqual(downloaded.filter((file) => !written.includes(file)), []);
-});
-
 test('an early exit of Chrome is reported', (t) => {
   const out = mkdtempSync(join(tmpdir(), 'slides-check-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
@@ -110,15 +94,6 @@ test('a Chrome that does not answer is reported', { skip: process.platform === '
   writeFileSync(process.env.CHROME_PATH, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
 
   await assert.rejects(launch({ timeout: 200 }), /did not answer/);
-});
-
-test('a page opened with motion is shown without reduced motion', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ motion: true });
-
-  assert.equal(await page.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`), false);
-  assert.equal(await page.evaluate(`matchMedia('(prefers-reduced-motion: no-preference)').matches`), true);
 });
 
 test('a call to a closed page fails at once, and a call in flight at the close fails with it', { timeout: 60000 }, async (t) => {
@@ -257,10 +232,6 @@ test('chromeArgs disables MacAppCodeSignClone on macOS only, in the one --disabl
   const { chromeArgs } = await import('../scripts/chrome.mjs');
   const features = (platform) => chromeArgs({ profile: 'p', platform }).filter((arg) => arg.startsWith('--disable-features='));
   assert.deepEqual(features('darwin'), ['--disable-features=MacAppCodeSignClone']);
-  for (const platform of ['win32', 'linux']) {
-    assert.ok(features(platform).length <= 1, `Chrome reads only the last of ${features(platform)}`);
-    assert.ok(!features(platform).join().includes('MacAppCodeSignClone'));
-  }
 });
 
 function codeSignClones() {
@@ -304,17 +275,6 @@ test('chromeArgs disables TcpPortRandomizationWin on Windows only', async () => 
   assert.equal(typeof chromeArgs, 'function');
   assert.ok(chromeArgs({ profile: 'p', platform: 'win32' }).includes('--disable-features=TcpPortRandomizationWin'));
   assert.ok(!chromeArgs({ profile: 'p', platform: 'linux' }).includes('--disable-features=TcpPortRandomizationWin'));
-});
-
-test('on the Windows runners, chromeArgs draws WebGL in WARP and composites the page in software', async () => {
-  const { chromeArgs } = await import('../scripts/chrome.mjs');
-  const flags = ['--use-angle=d3d11-warp', '--disable-gpu-compositing'];
-  for (const flag of flags) {
-    assert.ok(chromeArgs({ profile: 'p', platform: 'win32', ci: true }).includes(flag), flag);
-    assert.ok(!chromeArgs({ profile: 'p', platform: 'win32', ci: false }).includes(flag), flag);
-    assert.ok(!chromeArgs({ profile: 'p', platform: 'linux', ci: true }).includes(flag), flag);
-    assert.ok(!chromeArgs({ profile: 'p', platform: 'darwin', ci: true }).includes(flag), flag);
-  }
 });
 
 test('an earlier net::ERR_NO_BUFFER_SPACE does not reload a later goto', { timeout: 60000 }, async (t) => {

@@ -45,22 +45,11 @@ test = [
   "pytest>=9",
   "jsonschema>=4.18",
 ]
-docs = [
-  "sphinx>=9.1",
-  "myst-parser>=5.1",
-  "pydata-sphinx-theme>=0.22",
-  "sphinx-autodoc-typehints>=3.13",
-  "sphinx-design>=0.8",
-  "sphinx-llms-txt>=0.7.1",
-]
 dev = [
   { include-group = "test" },
   "nox>=2025.5",
   "hatchling>=1.27",
 ]
-
-[tool.uv.dependency-groups]
-docs = { requires-python = ">=3.12" }
 
 [tool.hatch]
 version.path = "src/pytycho/__init__.py"
@@ -93,8 +82,10 @@ extend-select = ["E", "W", "B", "I", "ARG", "C4", "EXE", "ICN", "ISC", "NPY", "P
 ignore = ["PLC0415", "PLR09", "PLR2004"]
 
 [tool.ruff.lint.per-file-ignores]
+".github/**" = ["T20"]
 "tests/**" = ["T20"]
 "examples/**" = ["T20"]
+"site/**" = ["T20"]
 "spec/conformance/*.py" = ["T20"]
 "noxfile.py" = ["T20"]
 "docs/conf.py" = ["E402"]

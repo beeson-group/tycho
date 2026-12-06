@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, press, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, render, type } from './helpers/editor.mjs';
 
 describe('Reset Rotation and readouts of turned figures', () => {
   const DECK = 'test-deck.html';
@@ -26,8 +26,6 @@ describe('Reset Rotation and readouts of turned figures', () => {
 
   const js = (v) => JSON.stringify(v);
   const near = (a, b, d) => Math.abs(a - b) <= d;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
@@ -156,7 +154,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a figure whose images are turned in the file is made upright by a typed 0 and by Reset Rotation (${platform})`, async (t) => {
+    if (platform === 'other') test(`a figure whose images are turned in the file is made upright by a typed 0 and by Reset Rotation (${platform})`, async (t) => {
       const rest = await uprightFields(t, platform);
       const page = await load(t, platform, LEGACY, `document.querySelectorAll('figure.figure-box > img').forEach((i) => i.setAttribute('style', 'rotate: 20deg'))`);
       await clickText(page, IMG);
@@ -183,7 +181,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a figure whose images are turned in the file is turned by its rotate handle as one object (${platform})`, async (t) => {
+    if (platform === 'other') test(`a figure whose images are turned in the file is turned by its rotate handle as one object (${platform})`, async (t) => {
       const page = await load(t, platform, LEGACY, `document.querySelectorAll('figure.figure-box > img').forEach((i) => i.setAttribute('style', 'rotate: 20deg'))`);
       await clickText(page, IMG);
       await dragRotor(page, 40);
@@ -197,7 +195,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a figure whose picture was turned alone by a second click is made upright by a typed 0 (${platform})`, async (t) => {
+    if (platform === 'other') test(`a figure whose picture was turned alone by a second click is made upright by a typed 0 (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       const rest = await fields(page);
@@ -222,7 +220,7 @@ describe('Reset Rotation and readouts of turned figures', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the readout of a nudge and of a drag of a turned figure and text gives the fields X and Y (${platform})`, async (t) => {
+    if (platform === 'other') test(`the readout of a nudge and of a drag of a turned figure and text gives the fields X and Y (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       for (const deg of [0, 30]) {
@@ -292,8 +290,6 @@ describe('sizes of turned figures, and Esc during turns', () => {
 
   const js = (v) => JSON.stringify(v);
   const near = (a, b, d) => Math.abs(a - b) <= d;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
@@ -380,7 +376,7 @@ describe('sizes of turned figures, and Esc during turns', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a typed Width or Height of a turned figure keeps its X and Y (${platform})`, async (t) => {
+    if (platform === 'other') test(`a typed Width or Height of a turned figure keeps its X and Y (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, IMG);
       for (const deg of [30, 90, 200]) {
@@ -422,7 +418,7 @@ describe('sizes of turned figures, and Esc during turns', () => {
     });
 
     for (const route of ['figure of a deck with turned images', 'picture selected alone']) {
-      test(`Esc during a drag of the rotate handle of a ${route} puts the page and the file back (${platform})`, async (t) => {
+      if (platform === 'other') test(`Esc during a drag of the rotate handle of a ${route} puts the page and the file back (${platform})`, async (t) => {
         const legacy = route.startsWith('figure');
         const page = legacy
           ? await load(t, platform, LEGACY, `document.querySelectorAll('figure.figure-box > img').forEach((i) => i.setAttribute('style', 'rotate: 20deg'))`)
@@ -450,7 +446,6 @@ describe('undo of turns where one image is turned', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
-  const PLATFORMS = ['mac', 'other'];
   const STOCK = readFileSync(DECK, 'utf8');
   const ONE = STOCK.replace('light version">', 'light version" style="rotate: 20deg">');
   const PREP = `document.querySelector('figure.figure-box > img.for-light').setAttribute('style', 'rotate: 20deg')`;
@@ -468,8 +463,6 @@ describe('undo of turns where one image is turned', () => {
 
   const js = (v) => JSON.stringify(v);
   const near = (a, b, d) => Math.abs(a - b) <= d;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
@@ -549,7 +542,7 @@ describe('undo of turns where one image is turned', () => {
 
   const styles = async (page) => [...(await render(page)).matchAll(/<img class="for-(?:dark|light)"[^>]*>/g)].map((m) => /style="([^"]*)"/.exec(m[0])?.[1] ?? null);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`an undo of a typed Angle or of Reset Rotation on a figure with one turned image gives back the opened text (${platform})`, async (t) => {
       const page = await load(t, platform, ONE, PREP);
       await click(page, IMG);

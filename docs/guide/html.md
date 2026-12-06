@@ -33,10 +33,9 @@ What the viewer changes is stored per browser in local storage, under a hash of 
 
 ## Using the page
 
-The top bar holds the title, the controls of the shared inputs, and one panel handle for each declared panel.
-A click on a panel handle, or Enter or Space, adds the panel by splitting the largest one.
-A drag of a panel handle onto a panel splits it on the side that the drop marker shows, or replaces it on a drop at its center.
-When the panel handles do not fit on one line, one Add panel button takes their place.
+The top bar holds the title, the controls of the shared inputs, and the Add panel button.
+A press of the Add panel button opens a menu with one item for each declared panel.
+A press of an item adds its panel by splitting the largest one.
 A page holds at most eight panels.
 
 On a phone in landscape, at most 500 px high, the panels take the whole height.
@@ -157,3 +156,11 @@ The frames are encoded as H.264 by the WebCodecs API of the browser and muxed in
 Without a WebCodecs H.264 encoder, the button is disabled, with the reason beside it.
 The export does not fall back to VP9, since QuickTime rejects VP9 in an MP4.
 Scripts export with [`exportVideo`](../api/javascript.md#video-export).
+
+## The image copy
+
+With the Copy image button, beside Export video in the footer, a PNG of the viewer is copied to the clipboard, e.g. to be pasted into a message or a slide.
+The PNG is drawn as a frame of the video is, at the pixel ratio of the screen from 1 to 2, and its margins in which only the background is drawn are cut down to 8 CSS pixels.
+A message above the footer is shown for four seconds, with the size of the copied image, or with the reason why the browser did not copy it.
+A viewer with the attribute `noexport` or `minimal` does not show the button.
+Scripts copy with [`copyImage`](../api/javascript.md#image-export).

@@ -1,0 +1,230 @@
+[
+ {
+  "name": "views-control, inner view moon, frame 0: the panel of an inner view is drawn as any declared panel",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "moon"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "moon_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        -0.1,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.1,
+        -0.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control, inner view moon, frame 12: the panel of an inner view is drawn as any declared panel",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "moon"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 12,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "moon_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        -0.1,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.6071067811865475,
+        -0.7071067811865476,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control, inner view moon2, frame 0: the panel of an inner view is drawn as any declared panel",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "moon2"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "moon2_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon2",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        -0.0,
+        -0.2,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.0,
+        -0.2,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control, inner view moon2, frame 12: the panel of an inner view is drawn as any declared panel",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "moon2"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 12,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "moon2_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon2",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        -0.0,
+        -0.2,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.7071067811865475,
+        -0.9071067811865476,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+]

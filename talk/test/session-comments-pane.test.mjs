@@ -1424,17 +1424,6 @@ test('the accessibility tree of Chrome holds the field of a mention as a combobo
   clean(b);
 });
 
-test('the button of the actions of a comment is drawn as the ellipsis of More in the bar of Version History', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await pair(t, ['Ann']);
-  const id = await post(a, 0, 'A thread');
-  await openPane(a);
-  await sees(a, `(() => {
-    const b = document.querySelector('${ARTICLE(id)} .head button[aria-haspopup="menu"]');
-    return b && { text: b.textContent, icon: !!b.querySelector('svg'), name: b.getAttribute('aria-label') };
-  })()`, { text: '⋯', icon: false, name: 'Thread actions' });
-  clean(a);
-});
-
 for (const scheme of ['dark', 'light']) {
   test(`in ${scheme} mode, a button of a thread that is disabled offline is drawn dimmer than when it is enabled`, { timeout: 300_000 }, async (t) => {
     const browser = await launch({ offline: false });

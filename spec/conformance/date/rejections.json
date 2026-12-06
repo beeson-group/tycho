@@ -1,0 +1,239 @@
+[
+ {
+  "name": "date: the epoch '2001-02-29' is a day that 2001 does not have",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2001-02-29"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: the epoch '0000-12-31' is before the year 0001",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "0000-12-31"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: the epoch '2000-01-01T24:00' is an hour that a day does not have",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01T24:00"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: the epoch '2000-01-01T00:00Z' is written with a time zone",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01T00:00Z"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: the epoch '2000-01-01T00:00:00.5' is written with a fraction of a second",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01T00:00:00.5"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: the epoch '1 January 2000' is not written as YYYY-MM-DD",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "1 January 2000"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a date is to the second",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01",
+        "to": "second"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a date is a string",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": "2000-01-01"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a date has an unknown key",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01",
+        "zone": "UTC"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a part has a date and decimals",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01"
+       },
+       "decimals": 1
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a part has a date and a width",
+  "rule": "date",
+  "scene": {
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "clock": "value",
+       "date": {
+        "epoch": "2000-01-01"
+       },
+       "width": 12
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "date: a date is given to a toggle",
+  "rule": "date",
+  "scene": {
+   "inputs": {
+    "on": {
+     "kind": "toggle",
+     "default": true,
+     "scope": "shared"
+    }
+   },
+   "readouts": [
+    {
+     "place": "caption",
+     "parts": [
+      {
+       "input": "on",
+       "date": {
+        "epoch": "2000-01-01"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

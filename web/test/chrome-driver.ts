@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromeArgs, closeChrome } from '../scripts/chrome.mjs';
@@ -14,6 +14,39 @@ const CANDIDATES = [
 
 export function findChrome(): string | null {
   return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
+}
+
+const PROFILE_PREFIX = 'tycho-chrome-';
+
+export function sweepProfiles(folder = tmpdir(), maxAge = 3600_000): void {
+  for (const name of readdirSync(folder)) {
+    if (!name.startsWith(PROFILE_PREFIX)) continue;
+    const path = join(folder, name);
+    try {
+      if (Date.now() - statSync(path).mtimeMs > maxAge) rmSync(path, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+const GUARDIAN = `
+const [owner, chrome, profile] = process.argv.slice(1).map((a, i) => (i < 2 ? Number(a) : a));
+const fs = require('node:fs');
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const removeWhenGone = () => (alive(chrome) ? setTimeout(removeWhenGone, 50) : fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }));
+const watch = () => {
+  if (!alive(chrome)) return removeWhenGone();
+  if (alive(owner)) {
+    try { const now = new Date(); fs.utimesSync(profile, now, now); } catch {}
+    return setTimeout(watch, 250);
+  }
+  process.kill(chrome, 'SIGKILL');
+  removeWhenGone();
+};
+watch();
+`;
+
+export function guard(chrome: ChildProcess, profile: string, owner = process.pid): void {
+  spawn(process.execPath, ['-e', GUARDIAN, String(owner), String(chrome.pid), profile], { detached: true, stdio: 'ignore' }).unref();
 }
 
 export class Chrome {
@@ -31,10 +64,12 @@ export class Chrome {
 
   private next = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private readonly listeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   session = '';
 
   static async launch(path: string, extra: string[] = []): Promise<Chrome> {
-    const profile = mkdtempSync(join(tmpdir(), 'tycho-chrome-'));
+    sweepProfiles();
+    const profile = mkdtempSync(join(tmpdir(), PROFILE_PREFIX));
     const proc = spawn(
       path,
       [
@@ -48,6 +83,7 @@ export class Chrome {
       ],
       { stdio: ['ignore', 'ignore', 'pipe'] },
     );
+    guard(proc, profile);
     const url = await new Promise<string>((resolve, reject) => {
       let err = '';
       proc.stderr!.on('data', (d: Buffer) => {
@@ -64,8 +100,17 @@ export class Chrome {
     });
     const chrome = new Chrome(proc, ws, profile, Number(new URL(url).port));
     ws.onmessage = (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message: string } };
-      if (msg.id === undefined) return;
+      const msg = JSON.parse(String(ev.data)) as {
+        id?: number;
+        method?: string;
+        params?: Record<string, unknown>;
+        result?: unknown;
+        error?: { message: string };
+      };
+      if (msg.id === undefined) {
+        for (const listener of chrome.listeners.get(msg.method ?? '') ?? []) listener(msg.params ?? {});
+        return;
+      }
       const p = chrome.pending.get(msg.id);
       chrome.pending.delete(msg.id);
       if (msg.error !== undefined) p?.reject(new Error(msg.error.message));
@@ -81,6 +126,13 @@ export class Chrome {
     const id = this.next++;
     this.ws.send(JSON.stringify({ id, method, params, ...(session === '' ? {} : { sessionId: session }) }));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  on(method: string, listener: (params: Record<string, unknown>) => void): () => void {
+    const listeners = this.listeners.get(method) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(method, listeners);
+    return () => listeners.delete(listener);
   }
 
   async evaluate<T>(expression: string): Promise<T> {

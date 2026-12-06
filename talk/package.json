@@ -1,6 +1,6 @@
 {
   "name": "beeson-slides",
-  "version": "0.9.0-beta.3",
+  "version": "0.9.0-beta.4",
   "description": "HTML slides on beeson, the reveal.js theme of the Beeson group, with the tooling of talk/ in beeson-group/tycho",
   "scripts": {
     "test": "node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs",
@@ -23,7 +23,7 @@
     "@fontsource/stix-two-text": "^5.3.0",
     "@mathjax/mathjax-mhchem-font-extension": "^4.1.3",
     "@mathjax/mathjax-tex-font": "^4.1.3",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
     "highlight.js": "11.12.0",

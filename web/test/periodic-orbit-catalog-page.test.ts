@@ -101,21 +101,46 @@ function lines(tips: string[]): string[] {
     });
 }
 
+const WITH_EVERY_MEMBER_DRAWN = `
+import hashlib, importlib.util, json, sys
+from pathlib import Path
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+out = Path(sys.argv[1])
+site = load("site_build", Path("site/build.py"))
+folder = out / "catalog"
+listed = json.loads((folder / "releases.json").read_text())
+release = listed["releases"][-1]
+manifest = json.loads((folder / release["release"] / "manifest.json").read_text())
+for branch in manifest["branches"]:
+    branch["drawn"] = {"blob": branch["blob"], "count": branch["count"]}
+text = json.dumps(manifest).encode()
+(folder / release["release"] / "manifest.json").write_bytes(text)
+release["manifest"] = hashlib.sha256(text).hexdigest()
+(folder / "releases.json").write_text(json.dumps(listed))
+site.save_as_html(out, "catalog", "periodic-orbit-catalog.html", site.catalog_data(folder))
+`;
+
 const DEVICES = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
 
-describe.skipIf(chromePath === null || !buildable)('the page of the periodic orbit catalog', () => {
+describe.skipIf(chromePath === null || !buildable)('the page of the periodic orbit catalog', { timeout: 60_000 }, () => {
   let chrome: Chrome;
   let dir: string;
   let page: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
-    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir], { cwd: root, stdio: 'pipe' });
-    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir, '--preview'], { cwd: root, stdio: 'pipe' });
-    page = `file://${join(dir, 'periodic-orbit-catalog.html')}`;
+    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', '-c', WITH_EVERY_MEMBER_DRAWN, dir], { cwd: root, stdio: 'pipe' });
+    page = `file://${join(dir, 'catalog', 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
@@ -297,18 +322,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains only from info icons, of which the first screen has two, and keeps its sentences for the credits', async () => {
+      it('explains only from info icons, of which the first screen has four, and keeps its sentences for the credits', async () => {
         const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
           const infos = [...document.querySelectorAll('.info')];
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings], [name=home], [name=play])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .site *), [title]:not([name=settings], [name=home], [name=play])').length,
             first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
-        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
+        expect(text).toEqual({
+          sentences: [],
+          untold: [],
+          elsewhere: 0,
+          first: ['About sending', 'About C', 'About source', 'About object'],
+          icons: 0,
+          lu: [],
+        });
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -554,37 +586,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀']);
       });
 
-      it('draws each body in its own color, after the theme', async () => {
-        const seen = await run<{ shown: string[]; table: Record<string, string[]> }>(`
-          const v = document.querySelector('tycho-viewer');
-          const names = ['Sun', 'Earth', 'Moon', 'Mars', 'Phobos', 'Jupiter', 'Europa', 'Saturn', 'Enceladus', 'Titan'];
-          return {
-            shown: [v.scene.bodies.primary.color, v.scene.bodies.secondary.color],
-            table: Object.fromEntries(names.map((n) => [n, ['dark', 'light'].map((t) => catalogPage.bodyColor(n, t))])),
-          };`);
-        expect(await errors()).toEqual([]);
-        expect(seen.shown).toEqual(['#56b4e9', '#999999']);
-        expect(seen.table.Earth).toEqual(['#56b4e9', '#56b4e9']);
-        expect(seen.table.Moon).toEqual(['#999999', '#999999']);
-        expect(seen.table.Mars).toEqual(['#e27b58', '#663926']);
-        expect(seen.table.Sun).toEqual(['#ffcc33', '#fc9601']);
-        for (const [name, [dark, light]] of Object.entries(seen.table)) {
-          expect(dark, name).toMatch(/^#[0-9a-f]{6}$/);
-          expect(light, name).toMatch(/^#[0-9a-f]{6}$/);
-        }
-      });
-
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {
         const seen = await run<{ tips: string[]; stored: string[]; marked: number; fold: string; off: number[]; x: number; y: number; tip: string }>(`
           const { ui, slot } = catalogPage;
           await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const fold = [...document.querySelectorAll('#chart .mark:not(.covered)')].flatMap((m) => m.dataset.tip.split('\\n')).find((tip) => tip.startsWith('Simple fold'));
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('chart-x'), 'jacobi');
           ui.chart.scrollIntoView({ block: 'center' });
           await settle();
@@ -667,8 +679,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               };
             });
           const out = { off: read(), ghosts: [] };
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
           const tripling = control('tripling');
@@ -680,11 +692,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.ghosts.push([...ui.ghosts]);
           tripling.click();
           await settle();
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
           out.matched = read().flatMap((m) => (m.tip ?? '').split('\\n')).find((tip) => tip.includes('Vertical L4'));
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('chart-x'), axes[0]);
@@ -734,8 +746,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
@@ -751,7 +763,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const shape = getComputedStyle(cross, '::before');
           out.cross = { size: cross.getBoundingClientRect().width, border: shape.borderLeftWidth, turned: shape.transform !== 'none', image: shape.backgroundImage };
           out.diamond = marks.find((m) => !m.classList.contains('collision')).getBoundingClientRect().width;
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('chart-x'), axes[0]);
@@ -787,9 +799,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-x'), 'jacobi');
           const before = document.querySelectorAll('#chart .mark').length;
-          const stored = slot.record.bifurcations;
+          const stored = slot.branch.bifurcations;
           const bifurcation = stored.find((b) => b.type === 'fold' || b.type === 'doubling' || b.type === 'tangent');
-          slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
+          slot.branch.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
           await set(control('chart-x'), 'jacobi');
           const marks = [...document.querySelectorAll('#chart .mark')];
           const cross = marks.find((m) => m.classList.contains('collision'));
@@ -801,7 +813,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return [r.x + r.width / 2, r.y + r.height / 2];
           };
           const [x, y] = center(marker);
-          window.restoreMarks = () => (slot.record.bifurcations = stored);
+          window.restoreMarks = () => (slot.branch.bifurcations = stored);
           return {
             before,
             after: marks.length,
@@ -924,12 +936,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           await set(control('chart-x'), 'jacobi');
           const out = { ghosts: [...ui.ghosts], dashed, texts };
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [];
           texts = [];
           await set(control('chart-x'), 'jacobi');
           out.bare = texts;
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           [g.setLineDash, g.fillText] = [dash, fill];
           await set(control('chart-x'), 'jacobi');
           await set(control('family'), 'halo');
@@ -1201,7 +1213,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ui.chart.scrollIntoView({ block: 'center' });
           await settle();
           const all = slot.members;
-          const pieces = slot.record.pieces;
+          const pieces = slot.branch.pieces;
           const spot = (i) => {
             const k = ui.hits.members.indexOf(i);
             return [ui.hits.px[k], ui.hits.py[k]];
@@ -1212,7 +1224,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const far = (k) => Math.hypot(middle(all[k], all[k + 1])[0] - (p.left + p.right) / 2, middle(all[k], all[k + 1])[1] - (p.top + p.bottom) / 2);
           let k = 1;
           for (let n = 2; n < all.length - 3; n++) if (far(n) < far(k)) k = n;
-          slot.record.pieces = [all[k]];
+          slot.branch.pieces = [all[k]];
           slot.members = all.filter((i) => i !== all[k + 2]);
           await set(control('chart-x'), 'x');
           const wheel = async (x, y) => {
@@ -1241,7 +1253,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             gap: painted(...looked[1]),
             filtered: painted(...looked[2]),
           };
-          slot.record.pieces = pieces;
+          slot.branch.pieces = pieces;
           slot.members = all;
           ui.home.click();
           await set(control('chart-x'), 'x');
@@ -1595,10 +1607,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const seen = await run<{
           checked: boolean[];
           trueSize: string[][];
-          spheres: number[];
+          spheres: number[][];
           moved: string[][];
           label: string;
           maps: string[];
+          textures: string[];
           primary: (string | number)[];
           secondary: (string | number)[];
           fixed: { parent: string; origin: number[]; rotation: { axis: string; angle: number } };
@@ -1613,8 +1626,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const trueSize = () => v.scene.panels.rotating.layers.filter((l) => l.true_size).map((l) => l.body);
           const spheres = async () => {
             const draws = [...v.renderer.panels.values()].flatMap((p) => [...p.draws.values()].filter((d) => d.trueSize));
-            await Promise.all(draws.map((d) => d.ready));
-            return draws.filter((d) => d.sphere.uniforms.textured.value === 1).length;
+            await Promise.all(draws.map((d) => d.ready.then(() => d.mapsReady())));
+            return [draws.length, draws.filter((d) => d.sphere.sphere.visible && d.sphere.uniforms.map.value === null).length];
           };
           const before = places();
           const out = { checked: [bodies.checked], trueSize: [trueSize()], spheres: [await spheres()], moved: [] };
@@ -1627,7 +1640,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             out.moved.push(moved(before));
           }
           out.label = row.textContent;
-          out.maps = Object.keys(__calls.filter((c) => c.name === 'loadArrays').at(-1).arrays).filter((n) => n.startsWith('maps/')).sort();
+          out.maps = Object.keys(__calls.filter((c) => c.name === 'loadArrays').at(-1).arrays).filter((n) => /^[0-9a-f]{64}$/.test(n));
+          out.textures = ['Earth', 'Moon'].map((name) => catalogPage.catalog.meta.bodies[name].texture);
           const { primary, secondary } = v.scene.bodies;
           out.primary = [primary.frame, primary.texture, primary.portrait.longitude];
           out.secondary = [secondary.frame, secondary.texture, ...secondary.position];
@@ -1640,12 +1654,16 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.checked).toEqual([true, false, true]);
         expect(seen.trueSize).toEqual([['primary', 'secondary'], [], ['primary', 'secondary']]);
-        expect(seen.spheres).toEqual([2, 0, 2]);
+        expect(seen.spheres).toEqual([
+          [2, 0],
+          [0, 0],
+          [2, 0],
+        ]);
         expect(seen.moved).toEqual([[], []]);
         expect(seen.label).toBe('Show bodies');
-        expect(seen.maps).toEqual(['maps/earth', 'maps/moon']);
-        expect(seen.primary).toEqual(['rotating', 'maps/earth', -Math.PI / 2]);
-        expect(seen.secondary).toEqual(['secondary-fixed', 'maps/moon', 0, 0, 0]);
+        expect(seen.maps).toEqual(seen.textures);
+        expect(seen.primary).toEqual(['rotating', seen.textures[0], -Math.PI / 2]);
+        expect(seen.secondary).toEqual(['secondary-fixed', seen.textures[1], 0, 0, 0]);
         const mu = seen.radii[2]!;
         expect(seen.fixed.parent).toBe('rotating');
         expect(seen.fixed.origin[0]).toBeCloseTo(1 - mu, 12);
@@ -1834,7 +1852,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
         const added = seen.credits[1]!.endsWith(continued);
         expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
-          /^The data of JPL are changed in this page\. Each branch of a family is thinned to at most \d+ members\.$/,
+          /^The data of JPL are changed in this page\. The members are those of release \d{4}\.\d{2} of the catalog of TyCHO, in which the members that do not close are left out\.$/,
         );
         expect(seen.credits[2]).toBe(
           'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the third-party notices of TyCHO.',
@@ -1847,7 +1865,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ]);
       });
 
-      it('writes C, T, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
+      it('writes C, T, the stability index, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
         const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
           const { slot } = catalogPage;
           await set(control('family'), 'halo');
@@ -1862,7 +1880,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: document.querySelector('#table thead').textContent,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms).toEqual(['C', 'T', 'source', 'μ']);
+        expect(seen.terms).toEqual(['C', 'T', 'Stability index', 'source', 'μ', 'object']);
         expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
         expect(seen.about).not.toContain('mass ratio');
         expect(seen.about).toContain('L1 (x, y)');
@@ -1938,7 +1956,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('thinning');
+          expect((await tip()).text).toContain('draws');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });
@@ -1959,7 +1977,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.small).toEqual([]);
         });
       else
-        it('holds the viewer on the left, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+        it('holds the viewer on the left under the header of the site, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
           await open(width, height, phone);
           const at = await run<{
             outside: string[];
@@ -1967,6 +1985,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             left: Record<string, number>;
             top: Record<string, number>;
             viewer: number[];
+            site: number;
             overflow: number;
           }>(`
             const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -1977,6 +1996,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
               top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
               viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
+              site: r('.site').bottom,
               overflow: document.documentElement.scrollWidth - innerWidth,
             };`);
           expect(await errors()).toEqual([]);
@@ -1984,7 +2004,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.table).toBeGreaterThanOrEqual(height);
           expect(at.overflow).toBeLessThanOrEqual(0);
           expect(at.viewer[0]).toBeGreaterThan(900);
-          expect(at.viewer[2]).toBe(0);
+          expect(at.viewer[2]).toBe(at.site);
           expect(at.viewer[3]).toBe(height);
           const { left, top } = at;
           expect(left['#stage']).toBe(0);
@@ -2300,11 +2320,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     });
   }
 
-  it('shows the preview in the dark theme on a system set to light, and the page in the light theme', async () => {
+  it('shows the page and its preview in the dark theme on a system set to light', async () => {
     await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     const themes: string[] = [];
     try {
-      for (const url of [page.replace('.html', '-preview.html'), page]) {
+      for (const url of [`${page}?preview`, page]) {
         await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         await chrome.send('Page.navigate', { url });
         await chrome.evaluate(READY);
@@ -2313,7 +2333,19 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     } finally {
       await chrome.send('Emulation.setEmulatedMedia', { features: [] });
     }
-    expect(themes).toEqual(['dark dark', 'light light']);
+    expect(themes).toEqual(['dark dark', 'dark dark']);
+    expect(await errors()).toEqual([]);
+  }, 60_000);
+
+  it('sends a planar member to the access page of each DyLAN-licensed tool on tycho.observer, through the base of the saved page', async () => {
+    await open(1440, 900, false);
+    const items = await run<[string, string, string | null][]>(`
+      await set(control('family'), 'lyapunov');
+      return [...document.querySelectorAll('#send-menu a')].map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.getAttribute('aria-disabled')]);`);
+    expect(items).toEqual([
+      ['Astrodynamics slingshot', 'https://tycho.observer/access/?for=slingshot#tyo=', null],
+      ['Periodic orbit sketch', 'https://tycho.observer/access/?for=orbit#tyo=', null],
+    ]);
     expect(await errors()).toEqual([]);
   }, 60_000);
 });

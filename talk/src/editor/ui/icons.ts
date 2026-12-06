@@ -50,8 +50,6 @@ const PATHS: Record<string, string[]> = {
   comment: ['M4.5 4h11a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H9.5L6 16.5v-3H4.5A1.5 1.5 0 0 1 3 12V5.5A1.5 1.5 0 0 1 4.5 4z'],
 };
 
-export const iconNames = (): string[] => Object.keys(PATHS);
-
 const SHAPE_BOXES: Record<string, [number, number]> = {
   rounded: [16, 12], rectangle: [16, 12], ellipse: [16, 12], triangle: [16, 14], arrow: [16, 12],
   'arrow-both': [17, 11], brace: [7, 16], plus: [15, 15], equals: [15, 13],

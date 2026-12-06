@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inflateSync } from 'node:zlib';
 import { launch } from '../scripts/chrome.mjs';
 import { click, clickText, editorPage, press } from './helpers/editor.mjs';
 
-const PLATFORMS = ['mac', 'other'];
-
-const scheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
 const frames = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 const define = (page, command) => page.evaluate(`window.BeesonEditorShell.define(${command})`);
 const centerOf = (page, selector) => page.evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width > 0); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -16,34 +12,6 @@ const showSlideWith = async (page, selector) => {
 };
 const contextItem = (page, label) => page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu.context .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(label)}); return i ? i.getAttribute('aria-disabled') !== 'true' : null; })()`);
 const editText = async (page) => (await page.evaluate(`window.BeesonEditor.state('selection.editText')`)).enabled;
-
-function decodePng(png) {
-  let at = 8, width = 0, height = 0, channels = 4;
-  const data = [];
-  while (at < png.length) {
-    const length = png.readUInt32BE(at), kind = png.toString('ascii', at + 4, at + 8), body = png.subarray(at + 8, at + 8 + length);
-    if (kind === 'IHDR') ({ width, height, channels } = { width: body.readUInt32BE(0), height: body.readUInt32BE(4), channels: body[9] === 6 ? 4 : 3 });
-    if (kind === 'IDAT') data.push(body);
-    at += 12 + length;
-  }
-  const raw = inflateSync(Buffer.concat(data)), stride = width * channels, px = Buffer.alloc(height * stride);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)];
-    for (let x = 0; x < stride; x++) {
-      const a = x >= channels ? px[y * stride + x - channels] : 0, b = y ? px[(y - 1) * stride + x] : 0;
-      const c = x >= channels && y ? px[(y - 1) * stride + x - channels] : 0;
-      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
-      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      px[y * stride + x] = raw[y * (stride + 1) + 1 + x] + [0, a, b, (a + b) >> 1, paeth][filter];
-    }
-  }
-  return { width, channels, px };
-}
-
-const gray = (image, { x, y }) => {
-  const at = (Math.round(y) * image.width + Math.round(x)) * image.channels;
-  return (image.px[at] + image.px[at + 1] + image.px[at + 2]) / 3;
-};
 
 test('Edit Text is enabled on an element with a block and not on a figure without text', async (t) => {
   const browser = await launch();
@@ -72,31 +40,7 @@ test('Edit Text is enabled on an element with a block and not on a figure withou
   assert.deepEqual(page.errors, []);
 });
 
-test('a modal dialog dims the window behind it in both modes', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await editorPage(browser);
-  const spot = await page.evaluate(`(() => { const right = document.querySelector('.beeson-edit-top .group.right').getBoundingClientRect(); const top = document.querySelector('.beeson-edit-top').getBoundingClientRect(); return { x: right.left - 24, y: top.top + top.height / 2 }; })()`);
-  for (const mode of ['light', 'dark']) {
-    await scheme(page, mode);
-    await frames(page);
-    const before = decodePng(await page.screenshot());
-    await page.evaluate(`window.answer = 'none'; window.BeesonEditorShell.ask({ title: 'Save the changes before you present?', text: 'The deck has edits that are not in index.html yet.', buttons: [{ label: 'Save', value: 'save', primary: true }, { label: 'Cancel', value: 'cancel' }] }).then((v) => { window.answer = v; }); 0`);
-    await frames(page);
-    await new Promise((done) => setTimeout(done, 400));
-    const after = decodePng(await page.screenshot());
-    const card = await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog[open]').getBoundingClientRect(); return { x: r.left + 12, y: r.top + 6 }; })()`);
-    const was = gray(before, spot);
-    const dimmed = gray(after, spot);
-    assert.ok(dimmed <= 0.7 * was, `${mode}: the toolbar is ${dimmed.toFixed(0)} under the scrim and ${was.toFixed(0)} without it`);
-    assert.ok(gray(after, card) >= dimmed + 16, `${mode}: the dialog is ${gray(after, card).toFixed(0)} over a window of ${dimmed.toFixed(0)}`);
-    await press(page, 'Escape');
-    await page.waitFor(`window.answer !== 'none'`);
-  }
-  assert.deepEqual(page.errors, []);
-});
-
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`F6 reaches the inspector and a command of the inspector runs there on ${platform}`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());

@@ -11,7 +11,7 @@ Hard invariants are never traded away for other goals. When a change would break
 2. Great performance on slow machines is always an objective.
 3. The best part is no part. Complexity is never favored when a simpler solution exists.
 <!-- shared:end -->
-4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a page is viewed.
+4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a Page is viewed. A tool of the site is not a Page: the runtime and the catalog are fetched from the site.
 5. Dependencies are not added to the runtime beyond three.js and mp4-muxer.
 6. Every feature is supported in all browsers. Pages can be viewed and presented, and every control can be used, in current Chrome, Firefox, and Safari, on desktops and phones. Extras such as the video export may be missing in one browser. The user is then told so in a message.
 7. Parts of the viewer and of a page stay in place. When a control is used, when the clock is played or paused, or when the data or the units are changed, the other parts are not moved. Parts may be moved only when something is shown or hidden on purpose, e.g. when a menu or a section that is closed at first is opened. Each control whose text, width, or presence can change is covered by a test in which the places of the other parts are compared before and after the change.
@@ -128,6 +128,6 @@ Follow these rules on every page that is built around the viewer, i.e. on the pa
 
 To release, follow the skill in `.agents/skills/release/SKILL.md`.
 
-## Sibling repository
+## Tycho Talk
 
-slides (`https://github.com/beeson-group/slides.git`) is the group's template for talks as HTML slides. A TyCHO viewer can be put on one of its slides. Read its `AGENTS.md` before you change it.
+Tycho Talk, in `talk/`, is the group's tool for talks as HTML slides. A TyCHO viewer can be put on one of its slides. Tycho Talk is a second work with a license of its own, as described in `LICENSING.md`. Read `talk/AGENTS.md` before you change a file in `talk/`. Talks are made from the template in `https://github.com/beeson-group/tycho-talk.git`.

@@ -68,16 +68,14 @@ test('the check fails on an element moved at a step without a move in its markup
 
 test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps', { timeout: 300000 }, async (t) => {
   const run = await check(t, 'check-moves.html');
-  const size = (name) => {
+  const cells = (name) => {
     const png = readFileSync(join(run.out, name));
-    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+    return Math.round((png.readUInt32BE(16) - 8) / 968) * Math.round((png.readUInt32BE(20) - 8) / 548);
   };
   for (const theme of ['dark', 'light']) {
     for (const n of ['01', '02', '03']) assert.ok(existsSync(join(run.out, `steps-${theme}-${n}.png`)), `steps-${theme}-${n}.png`);
     assert.match(run.stdout, new RegExp(`^${theme}: 3 sheets of steps saved to .*steps-${theme}-\\*\\.png$`, 'm'));
-    const kept = size(`steps-${theme}-02.png`);
-    const moved = size(`steps-${theme}-01.png`);
-    assert.ok(kept.width * kept.height > 2 * moved.width * moved.height, `the sheet of the slide with fades is ${kept.width} by ${kept.height} px, the one of 2 steps ${moved.width} by ${moved.height} px`);
+    assert.ok(cells(`steps-${theme}-02.png`) >= 9, `the sheet of slide 2 has ${cells(`steps-${theme}-02.png`)} cells, fewer than its 5 steps and the 4 fades between them`);
   }
 });
 

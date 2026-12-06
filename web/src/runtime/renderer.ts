@@ -2322,12 +2322,13 @@ export class BodyDraw implements Draw {
     const ry = px(up);
     const seen = c.z > -1 && c.z < 1 && rx > 0 && ry > 0;
     const view = center.clone().applyMatrix4(camera.matrixWorldInverse).toArray();
+    const away = Math.hypot(...view);
+    const perspective = camera instanceof THREE.PerspectiveCamera;
+    const reachesIn = perspective && r > 0 && view[2] >= -camera.near && view[2] - r < -camera.near;
     const lens =
-      seen && camera instanceof THREE.PerspectiveCamera && Math.hypot(...view) > r
-        ? { center: view, radius: r, focal: (camera.projectionMatrix.elements[5]! * rect.h) / 2 }
-        : null;
+      (seen || reachesIn) && perspective && away > r ? { center: view, radius: r, focal: (camera.projectionMatrix.elements[5]! * rect.h) / 2 } : null;
     const outline = lens === null ? null : sphereOutline(view, r, lens.focal);
-    const flat = seen ? Math.sqrt(rx * ry) : 0;
+    const flat = seen ? Math.sqrt(rx * ry) : lens === null ? 0 : (lens.focal * r) / Math.sqrt(away * away - r * r);
     const rs = outline === null ? flat : Math.sqrt(outline.long * outline.short);
     const [x, y] = [outline?.x ?? (c.x * rect.w) / 2, outline?.y ?? (c.y * rect.h) / 2];
     if (rs > 0) this.disc = { x, y, radius: rs, depth: c.z, sphere: lens };

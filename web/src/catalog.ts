@@ -33,7 +33,8 @@ export interface Query {
 
 /**
  * The members of one branch as columns, in the order of the family. `state` has 6 numbers per member, one member after another, and `source` has the code
- * of the source of each member, i.e. an index into `sources`. The columns of a mirrored branch are computed from those of its partner.
+ * of the source of each member, i.e. an index into `sources`. `row` has the row of each member among all members of the branch. The columns of a mirrored
+ * branch are computed from those of its partner.
  */
 export interface Members {
   path: string;
@@ -44,6 +45,7 @@ export interface Members {
   jacobi: Float64Array;
   stability: Float64Array;
   source: Uint8Array;
+  row: Uint32Array;
   sources: string[];
   massRatio: number;
   system: ObjectSystem;
@@ -72,7 +74,9 @@ export interface CatalogSystem {
 
 /**
  * A branch of a release, as its manifest lists it. `period`, `jacobi`, and `stability` are the least and the largest values of its members, and `mirror` is
- * given only on a mirrored branch.
+ * given only on a mirrored branch. `drawn` names the blob of the members that the catalog tool draws. `pieces` has the row of the first member of each piece
+ * after the first, `ends` the reason why the family ends at its first and at its last member, and `bifurcations` the bifurcations of the family, at
+ * fractional rows, each with the paths of the branches that are born there.
  */
 export interface CatalogBranch {
   path: string;
@@ -83,6 +87,16 @@ export interface CatalogBranch {
   jacobi: [number, number];
   stability: [number, number];
   mirror?: { of: string; negate: number[] };
+  drawn: { blob: string; count: number };
+  pieces: number[];
+  ends: [CatalogEnd | null, CatalogEnd | null];
+  bifurcations: { at: number; type: string; into: string[] }[];
+}
+
+/** The reason why a family ends at one of its two end members, e.g. `'natural: surface of the secondary'`, with a sentence that details it. */
+export interface CatalogEnd {
+  reason: string;
+  detail: string;
 }
 
 /**
@@ -90,7 +104,7 @@ export interface CatalogBranch {
  * which the release was built. `excluded` lists the members of the input that were left out of the release, and `corrected` those whose state was moved
  * onto the nearest periodic orbit. `input`, `locator`, and `objects` are the SHA-256 of the input of the build, of all the locator files, and of all the
  * object files of the release. They pin the release as a whole, and {@link get}, {@link query}, and {@link members} do not check them, since each reads
- * only a few files of the release.
+ * only a few files of the release. `bodies` gives the map of each body of the systems as `texture`, the SHA-256 of the WebP image at `map/<sha256>.webp`.
  */
 export interface Manifest {
   format: 'tycho-catalog';
@@ -103,6 +117,7 @@ export interface Manifest {
   branches: CatalogBranch[];
   excluded: { path: string; row: number; reason: string }[];
   corrected: { path: string; row: number; moved: number }[];
+  bodies: Record<string, { texture: string; portrait?: { longitude: number; latitude: number }; rings?: { inner: number; outer: number; texture: string } }>;
   locator: string;
   objects: string;
 }
@@ -113,6 +128,7 @@ interface Columns {
   jacobi: Float64Array;
   stability: Float64Array;
   source: Uint8Array;
+  row: Uint32Array | null;
 }
 
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
@@ -215,12 +231,14 @@ function columns(root: string, blob: string): Promise<Columns> {
       if (typeof array !== 'string' || !container.has(array)) fail('catalog-file', `${url} lacks the column ${name}`);
       return container.array(array).data;
     };
+    const row = 'row' in named ? (column('row') as Uint32Array) : null;
     return {
       state: column('state') as Float64Array,
       period: column('period') as Float64Array,
       jacobi: column('jacobi') as Float64Array,
       stability: column('stability') as Float64Array,
       source: column('source') as Uint8Array,
+      row,
     };
   });
 }
@@ -311,7 +329,7 @@ function parseAddress(address: string, option: string | undefined): { id?: strin
 /**
  * The object of `address` in the catalog. An address is an identifier, optionally followed by `@` and a release, and then optionally by `/` and the path
  * of a branch, e.g. `egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N`. A name, i.e. the path of a branch or the name of a system, optionally
- * followed by `@` and a release, gives the family object of the branch or the system object. A link to the page of an object is read as the address in its
+ * followed by `@` and a release, gives the family object of the branch or the system object. A link to the Single object tool is read as the address in its
  * fragment. Without a release, an identifier is looked for from the latest release to the oldest, and a name is taken from the latest release. The
  * identifier of the object is checked, and so is the SHA-256 of each file against its pin. Every error is a TychoError whose `rule` begins with `catalog-`.
  */
@@ -408,15 +426,17 @@ export async function manifest(options?: CatalogOptions): Promise<Manifest> {
 
 /**
  * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that draw a whole family without one
- * object being built per member. The state of a mirrored branch is computed from the blob of its partner.
+ * object being built per member. The state of a mirrored branch is computed from the blob of its partner. With the option `drawn`, only the members that
+ * the catalog tool draws, which the release chooses, are given, and `row` tells where each is among all members.
  */
-export async function members(path: string, options?: CatalogOptions): Promise<Members> {
+export async function members(path: string, options?: CatalogOptions & { drawn?: boolean }): Promise<Members> {
   const root = rootOf(options);
   const [release] = await releasesToTry(root, options?.release);
   const found = await manifestOf(root, release!);
   const branch = found.branches.find((b) => b.path === path);
   if (!branch) fail('catalog-name', `release ${release!.release} of the catalog does not have a branch ${JSON.stringify(path)}`);
-  const stored = await columns(root, branch.blob);
+  const chosen = options?.drawn ? branch.drawn : branch;
+  const stored = await columns(root, chosen.blob);
   let state = stored.state;
   if (branch.mirror) {
     state = state.slice();
@@ -426,12 +446,13 @@ export async function members(path: string, options?: CatalogOptions): Promise<M
   return {
     path,
     release: release!.release,
-    count: branch.count,
+    count: chosen.count,
     state,
     period: stored.period,
     jacobi: stored.jacobi,
     stability: stored.stability,
     source: stored.source,
+    row: stored.row ?? Uint32Array.from({ length: chosen.count }, (_, i) => i),
     sources: [...found.sources],
     massRatio: system.mass_ratio,
     system: { ...system.system },

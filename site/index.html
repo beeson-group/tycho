@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070a">
 <title>TyCHO</title>
-<meta name="description" content="With TyCHO, trajectories computed by any library become interactive pages that work offline and on a phone.">
+<meta name="description" content="Rethink astrodynamics. TyCHO is your visual-interface companion for natural dynamics exploration, periodic orbit discovery, rigorous stability analysis, and optimal trajectory design.">
 <link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon-180x180.png">
@@ -14,17 +14,11 @@
 <script src="tycho.js" defer></script>
 </head>
 <body>
-<header class="bar">
-  <a class="mark" href="./">TyCHO</a>
-  <nav aria-label="Elsewhere">
-    <a href="https://pytycho.readthedocs.io/">Docs</a>
-    <a href="https://github.com/beeson-group/tycho">GitHub</a>
-  </nav>
-</header>
+<header class="site"></header>
 
 <main>
 <section class="hero" aria-labelledby="claim">
-  <tycho-viewer class="stage" scene="hero/wide.tys" data="hero/data.tyd" kiosk theme="dark" noexport aria-describedby="caption"></tycho-viewer>
+  <tycho-viewer class="stage" scene="hero/wide.tys" data="hero/data.tyd" kiosk theme="dark" noexport></tycho-viewer>
   <script>
     const showSceneOfTheWindow = () => {
       const shown = document.querySelector('.stage');
@@ -39,45 +33,52 @@
     matchMedia('(pointer: coarse)').addEventListener('change', showSceneOfTheWindow);
   </script>
   <div class="hero-text">
-    <div class="claim">
-      <h1 id="claim">Trajectories, as pages you can turn.</h1>
-      <p>With TyCHO, trajectories computed by any library become animated pages. Each page is one HTML file that works offline and on a phone.</p>
-    </div>
-    <p class="caption" id="caption"><span class="ramp"></span>The Earth–Moon L1 halo family in the rotating frame, with the members of JPL’s catalog colored by their Jacobi constant. The bold orbit is also drawn in the inertial frame of the Earth, in which it closes after 5 revolutions, i.e. after 2 months. Drag to turn it.</p>
+    <h1 id="claim">Rethink astrodynamics.</h1>
+    <p class="lead">TyCHO is your visual-interface companion<br class="narrow"> for <span class="phrase" aria-hidden="true"><span class="typed">natural dynamics exploration</span><span class="caret"></span></span><span class="sr">natural dynamics exploration, periodic orbit discovery, rigorous stability analysis, and optimal trajectory design.</span></p>
   </div>
+  <script>
+    {
+      const phrases = ['natural dynamics exploration', 'periodic orbit discovery', 'rigorous stability analysis', 'optimal trajectory design'];
+      const typed = document.querySelector('.typed');
+      const still = matchMedia('(prefers-reduced-motion: reduce)');
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      (async () => {
+        for (let k = 0; ; k = (k + 1) % phrases.length) {
+          const [phrase, next] = [phrases[k], phrases[(k + 1) % phrases.length]];
+          await wait(2000);
+          if (still.matches) {
+            await wait(phrase.length * 30 + next.length * 50);
+            typed.textContent = next;
+            continue;
+          }
+          for (let n = phrase.length - 1; n >= 0; n--) {
+            typed.textContent = phrase.slice(0, n);
+            await wait(30);
+          }
+          for (let n = 1; n <= next.length; n++) {
+            typed.textContent = next.slice(0, n);
+            await wait(50);
+          }
+        }
+      })();
+    }
+  </script>
 </section>
 
-<section class="how" aria-labelledby="how">
-  <h2 id="how">How it works</h2>
-  <div class="how-text">
-    <p>You compute the trajectories with the library of your choice and hand them to pytycho as NumPy arrays. pytycho writes them into one HTML file, together with the runtime that draws them.</p>
-    <p>The file opens from disk, without a server or a network. It can be turned, played, and paused in Chrome, Firefox, and Safari, on a desktop or a phone, and put on a slide of a talk.</p>
-  </div>
-  <div class="how-code">
-    <pre class="shell"><code>pip install pytycho</code></pre>
-    <pre class="python"><code>import numpy as np
-import pytycho as ty
+<ul class="tiles" aria-label="Tools"></ul>
 
-scene = ty.Scene(title="an orbit")
-rotating = scene.frame("rotating", axes=("x", "y", "z"))
-orbit = scene.trajectory_set("orbit", frame=rotating, periodic=True)
-t = np.linspace(0.0, 2.0 * np.pi, 400)
-orbit.add(np.column_stack([np.cos(t), 0.5 * np.sin(t)]))
-scene.clock(channels=["@index"], frame_count=200)
-scene.panel("main", frame=rotating, reference=ty.reference(orbit, 0),
-            layers=[ty.trajectories(orbit, 0, trail=0.3, head=True)])
-scene.write_html("orbit.html")</code></pre>
-  </div>
-</section>
-
-<section class="tools" aria-labelledby="tools">
-  <h2 id="tools">Tools</h2>
-  <ul>
-    <li data-folder="catalog"><a href="catalog/">Periodic orbit catalog</a><p>Families of periodic orbits of the circular restricted three-body problem, filtered by period, Jacobi constant, and stability.</p></li>
-    <li data-folder="o"><a href="o/">Page of an object</a><p>One orbit of the catalog, read from its link, drawn, and offered as a download.</p></li>
-    <li><a href="https://pytycho.readthedocs.io/">Documentation</a><p>The quickstart, the guide to pages, the scene format, and the reference of pytycho and of the runtime.</p></li>
-    <li><a href="https://github.com/beeson-group/tycho">Source on GitHub</a><p>pytycho, the runtime, the examples, and this site, with the issues and the releases.</p></li>
-  </ul>
+<section class="install" aria-label="pytycho">
+  <div class="pip"><code>pip install pytycho</code><button type="button" class="copy" data-copy="pip install pytycho" aria-label="Copy"><span class="site-icon" data-site-icon="copy"></span></button></div>
+  <p><span>Using your favorite trajectory optimization software.</span><button type="button" class="site-info" data-tip="Hand your trajectories to pytycho as NumPy arrays. They are written into one HTML file together with the runtime renderer, and the file can be opened offline on any device with a browser." aria-label="About pytycho"><span class="site-icon" data-site-icon="info"></span></button></p>
+  <script>
+    for (const button of document.querySelectorAll('.copy')) {
+      button.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.classList.add('copied');
+        setTimeout(() => button.classList.remove('copied'), 1500);
+      });
+    }
+  </script>
 </section>
 </main>
 

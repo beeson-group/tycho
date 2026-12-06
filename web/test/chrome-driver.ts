@@ -64,6 +64,7 @@ export class Chrome {
 
   private next = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private readonly listeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   session = '';
 
   static async launch(path: string, extra: string[] = []): Promise<Chrome> {
@@ -99,8 +100,17 @@ export class Chrome {
     });
     const chrome = new Chrome(proc, ws, profile, Number(new URL(url).port));
     ws.onmessage = (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message: string } };
-      if (msg.id === undefined) return;
+      const msg = JSON.parse(String(ev.data)) as {
+        id?: number;
+        method?: string;
+        params?: Record<string, unknown>;
+        result?: unknown;
+        error?: { message: string };
+      };
+      if (msg.id === undefined) {
+        for (const listener of chrome.listeners.get(msg.method ?? '') ?? []) listener(msg.params ?? {});
+        return;
+      }
       const p = chrome.pending.get(msg.id);
       chrome.pending.delete(msg.id);
       if (msg.error !== undefined) p?.reject(new Error(msg.error.message));
@@ -116,6 +126,13 @@ export class Chrome {
     const id = this.next++;
     this.ws.send(JSON.stringify({ id, method, params, ...(session === '' ? {} : { sessionId: session }) }));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  on(method: string, listener: (params: Record<string, unknown>) => void): () => void {
+    const listeners = this.listeners.get(method) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(method, listeners);
+    return () => listeners.delete(listener);
   }
 
   async evaluate<T>(expression: string): Promise<T> {

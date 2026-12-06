@@ -1,4 +1,4 @@
-import { Catalog, Slot, STATE, FLIPPED, units, branchName, spread, statesCsv } from './catalog.js';
+import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -32,20 +32,13 @@ const TIP = {
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
   members: 'The initial conditions of the selected members, or of every member in the table when none is selected.',
   states: 'The states along one period of the orbit of the current member, the member on the slider.',
-  kept: 'The members of the branch in this page, after the thinning.',
-  jpl: "The members of the branch in JPL's catalog, before the thinning.",
-  added: "The members computed with pydylan past the ends of JPL's family, before the thinning.",
-  released: 'The members of the branch in this release of the catalog.',
-  releasedJpl: "The members of the branch from JPL's catalog.",
-  releasedAdded: "The members computed with pydylan past the ends of JPL's family.",
-  object: 'The page of the orbit, with its identifier and its download.',
+  drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
+  jpl: "The members that this page draws from JPL's catalog.",
+  added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
+  object: 'The orbit in the Single object tool, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
-  send: 'The member is opened in a new tab, in the page of the Beeson group that is chosen in the menu. Pages that take only planar orbits are disabled for the members of families that leave the plane z = 0.',
+  send: 'The member is opened in a new tab, in the tool that is chosen in the menu. The tools take planar orbits only, and Send is disabled for the members of families that leave the plane z = 0.',
 };
-const SENDS = [
-  { file: 'astrodynamics-slingshot.html', title: 'Astrodynamics slingshot', planar: true },
-  { file: 'periodic-orbit-sketch.html', title: 'Periodic orbit sketch', planar: true },
-];
 const LINK_LIMIT = 1800;
 const CHART =
   'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
@@ -150,24 +143,7 @@ function bifurcationTip(bifurcation) {
   return `${name}${names.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
 }
 
-async function privatePagesReachable(address) {
-  if (!address) return false;
-  try {
-    await fetch(address, { mode: 'no-cors', cache: 'no-store' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const privatePages = document.documentElement.dataset.privatePages;
-const reachable = privatePagesReachable(privatePages);
-const embedded = document.getElementById('catalog-data');
-const catalog = embedded
-  ? new Catalog(await tycho.Container.parse(tycho.decodeEmbedded(embedded.textContent)))
-  : await Catalog.open(new URL(document.documentElement.dataset.catalog, location.href).href);
-const container = catalog.container;
-const released = catalog.release !== undefined;
+const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
 const phone = matchMedia(PHONE);
 const preview = document.documentElement.hasAttribute('data-preview');
 const pinnedTheme = document.documentElement.dataset.theme;
@@ -286,14 +262,12 @@ function orbitArrays(length) {
 }
 
 function sphere(name, radius) {
-  const { rings, ...rest } = catalog.meta.bodies?.[name] ?? {};
+  const { rings, ...rest } = catalog.meta.bodies[name];
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
 }
 
 function mapArrays() {
-  const { primary, secondary } = system();
-  const names = [primary, secondary].flatMap((name) => [catalog.meta.bodies?.[name].texture, catalog.meta.bodies?.[name].rings?.texture]);
-  return Object.fromEntries(names.filter(Boolean).map((name) => [name, container.array(name).data]));
+  return Object.fromEntries(catalog.textures(slot.record.system).map((texture) => [texture, catalog.maps.get(texture)]));
 }
 
 function allArrays() {
@@ -637,7 +611,7 @@ function buildSettings() {
     type: 'checkbox',
     name: 'tripling',
     checked: view.tripling,
-    disabled: ![...catalog.records.values()].some((r) => r.bifurcations?.length > 0),
+    disabled: ![...catalog.records.values()].some((r) => r.bifurcations.length > 0),
     onchange: () => {
       view.tripling = tripling.checked;
       drawChart();
@@ -695,7 +669,70 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildSend(), toggle, panel);
+}
+
+function buildSend() {
+  ui.sends = [...document.querySelectorAll('header.site [data-licensed]')].map((entry) => ({
+    href: entry.querySelector('a').href,
+    item: el(
+      'a',
+      { role: 'menuitem', target: '_blank', rel: 'noopener' },
+      el('span', { text: entry.dataset.licensed }),
+      entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
+    ),
+  }));
+  const items = ui.sends.map(({ item }) => item);
+  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, items);
+  ui.sendButton = el(
+    'button',
+    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    tycho.icon('send'),
+    el('span', { text: 'Send' }),
+  );
+  const usable = () => items.filter((item) => item.hasAttribute('href'));
+  ui.openSend = popup(ui.sendButton, menu, () => {
+    menu.style.left = '0';
+    menu.style.right = '';
+    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+      menu.style.left = 'auto';
+      menu.style.right = '0';
+    }
+    usable()[0]?.focus();
+  });
+  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return ui.openSend(false);
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const shown = usable();
+    if (by === undefined || shown.length === 0) return;
+    event.preventDefault();
+    shown[(shown.indexOf(document.activeElement) + by + shown.length) % shown.length].focus();
+  });
+  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
+}
+
+let sends = 0;
+let sent = Promise.resolve();
+
+function syncSend() {
+  const ticket = ++sends;
+  const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
+  for (const { item } of ui.sends) item.removeAttribute('href');
+  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null);
+  sent = fragment.then((encoded) => {
+    if (ticket !== sends) return;
+    for (const { href, item } of ui.sends) {
+      const link = href + (encoded ?? '');
+      if (encoded !== null && link.length <= LINK_LIMIT) {
+        item.href = link;
+        item.removeAttribute('aria-disabled');
+      } else item.setAttribute('aria-disabled', 'true');
+    }
+    const none = ui.sends.every(({ item }) => item.hasAttribute('aria-disabled'));
+    if (none) ui.openSend(false);
+    ui.sendButton.disabled = none;
+  });
 }
 
 let openPopup = null;
@@ -875,7 +912,7 @@ function buildMember() {
     ['stability', PARAMETER.stability.long],
     ['source', 'source', TIP.source],
     ['mu', 'μ'],
-    ...(released ? [['object', 'object', TIP.object]] : []),
+    ['object', 'object', TIP.object],
   ].map(([id, term, tip]) => {
     const made = pair(term, tip);
     made.node.dataset.value = id;
@@ -896,68 +933,13 @@ function buildMember() {
   );
 }
 
-function buildSend() {
-  ui.sendItems = SENDS.map(({ title }) => el('a', { role: 'menuitem', target: '_blank', rel: 'noopener', text: title }));
-  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, ui.sendItems);
-  ui.sendButton = el(
-    'button',
-    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
-    tycho.icon('send'),
-    el('span', { text: 'Send' }),
-  );
-  const usable = () => ui.sendItems.filter((item) => item.hasAttribute('href'));
-  ui.openSend = popup(ui.sendButton, menu, () => {
-    menu.style.left = '0';
-    menu.style.right = '';
-    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
-      menu.style.left = 'auto';
-      menu.style.right = '0';
-    }
-    usable()[0]?.focus();
-  });
-  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
-  menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') return ui.openSend(false);
-    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const items = usable();
-    if (by === undefined || items.length === 0) return;
-    event.preventDefault();
-    items[(items.indexOf(document.activeElement) + by + items.length) % items.length].focus();
-  });
-  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
-}
-
-let sent = Promise.resolve();
-let sends = 0;
-
-function syncSend() {
-  if (ui.sendItems === undefined) return;
-  const ticket = ++sends;
-  const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
-  const applies = SENDS.map((page) => planar || !page.planar);
-  for (const item of ui.sendItems) item.removeAttribute('href');
-  sent = (applies.some(Boolean) ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve('')).then((fragment) => {
-    if (ticket !== sends) return;
-    ui.sendItems.forEach((item, k) => {
-      const href = new URL(SENDS[k].file, privatePages).href + fragment;
-      if (applies[k] && href.length <= LINK_LIMIT) {
-        item.href = href;
-        item.removeAttribute('aria-disabled');
-      } else item.setAttribute('aria-disabled', 'true');
-    });
-    const none = ui.sendItems.every((item) => item.hasAttribute('aria-disabled'));
-    if (none) ui.openSend(false);
-    ui.sendButton.disabled = none;
-  });
-}
-
 let moving = 0;
 let loading = Promise.resolve();
 
 async function moved(wish) {
   const ticket = ++moving;
   const key = catalog.find({ ...slot.record, ...wish }).key;
-  if (released && !catalog.loaded.has(key)) {
+  if (!catalog.ready(key)) {
     say('Loading the branch…');
     const load = catalog.load(key);
     loading = load.catch(() => {});
@@ -1116,10 +1098,8 @@ function syncMember() {
   ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
   ui.values.stability.textContent = fixed(m.stability, 6);
   ui.values.mu.textContent = fixed(system().mass_ratio, 8);
-  if (released) {
-    const address = catalog.address(slot.record.key, slot.member);
-    ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
-  }
+  const address = catalog.address(slot.record.key, slot.member);
+  ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
   syncSend();
 }
 
@@ -1339,9 +1319,9 @@ function drawChart() {
   g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
   g.clip();
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
-  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
+  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
   const into = new Set(bifurcations.flatMap((b) => b.into));
-  const same = ({ mirror_of, mirror }) => into.has(mirror_of) && ![ax, ay].some((a) => FLIPPED[mirror].includes(a.parameter));
+  const same = ({ mirror_of, negated }) => into.has(mirror_of) && ![ax, ay].some((a) => negated.includes(a.parameter));
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
   if (ui.ghosts.length > 0) {
     g.strokeStyle = dim;
@@ -1349,7 +1329,7 @@ function drawChart() {
     g.setLineDash([4, 3]);
     for (const key of ui.ghosts) {
       const other = catalog.branch(key);
-      const breaks = new Set(other.record.pieces ?? []);
+      const breaks = new Set(other.pieces);
       g.beginPath();
       for (let i = 0; i < other.count; i++) {
         const [x, y] = [px(other.value(ax.parameter, i) * ax.factor), py(other.value(ay.parameter, i) * ay.factor)];
@@ -1360,7 +1340,7 @@ function drawChart() {
     }
     g.setLineDash([]);
   }
-  const breaks = new Set(slot.record.pieces ?? []);
+  const breaks = new Set(branch.pieces);
   g.lineWidth = 1.5;
   g.lineJoin = 'round';
   if (slot.members.length < branch.count) {
@@ -1676,19 +1656,16 @@ function readouts(rows) {
 
 function buildAbout() {
   const meta = catalog.meta;
-  const added = meta.added_by || [...catalog.records.values()].some((r) => r.added > 0);
-  const thinning = released
-    ? `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.`
-    : meta.thinning
-      ? `Each branch of a family is thinned to at most ${meta.thinning.members} members.`
-      : 'The families are thinned.';
+  const added = [...catalog.records.values()].some((r) => r.added > 0);
+  const chosen = [...catalog.records.values()].some((r) => r.count < r.released) ? ' A branch with many members is drawn with some of them, at equal steps of arc length.' : '';
+  const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
   ui.systemName = el('h2');
   ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
   ui.familyName = el('h2');
   ui.aboutFamily = readouts([
-    ['members', released ? TIP.released : TIP.kept],
-    ['JPL', released ? TIP.releasedJpl : TIP.jpl],
-    ['DyLAN', released ? TIP.releasedAdded : TIP.added],
+    ['members', TIP.drawn],
+    ['JPL', TIP.jpl],
+    ['DyLAN', TIP.added],
     ['mirror of'],
     ['pieces', TIP.pieces],
     ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].long]),
@@ -1713,15 +1690,13 @@ function buildAbout() {
           ? [' Some families were continued beyond the limits of the JPL database using ', el('a', { href: PYDYLAN, rel: 'noopener', text: 'pydylan' }), '.']
           : [],
       ),
-      meta.bodies
-        ? el(
-            'p',
-            {},
-            'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
-            el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
-            '.',
-          )
-        : null,
+      el(
+        'p',
+        {},
+        'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
+        el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
+        '.',
+      ),
       el('p', { text: 'NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
@@ -1751,8 +1726,8 @@ function syncAbout() {
     return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ''}`;
   };
   const end = (k) => {
-    const given = r.ends?.[k];
-    if (given === null || given === undefined) return ['–'];
+    const given = r.ends[k];
+    if (given === null) return ['–'];
     return [String(given.reason ?? '').replace(/^natural: /, '') || '–', given.detail || undefined];
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
@@ -1762,7 +1737,7 @@ function syncAbout() {
     r.jpl === undefined ? '–' : String(r.jpl),
     String(r.added ?? 0),
     mirrored ? nameOf(mirrored) : '–',
-    r.pieces === undefined ? '–' : String(r.pieces.length + 1),
+    String(r.pieces.length + 1),
     range('period'),
     range('jacobi'),
     range('stability'),
@@ -1816,11 +1791,6 @@ document.body.append(
   ui.tip,
 );
 placeView();
-reachable.then((reached) => {
-  if (!reached) return;
-  document.querySelector('#title button[name=settings]').before(buildSend());
-  syncSend();
-});
 syncChoice();
 syncTable(true);
 syncAbout();

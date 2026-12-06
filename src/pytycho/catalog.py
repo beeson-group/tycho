@@ -182,7 +182,7 @@ def get(address: str, *, release: str | None = None, catalog: str | os.PathLike[
     An address is an identifier, optionally followed by ``@`` and a release, and then by ``/`` and the path of a branch, e.g.
     ``egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N``. A name is the path of a branch, e.g. ``earth-moon/halo/L1/N``,
     or the name of a system, e.g. ``earth-moon``, optionally followed by ``@`` and a release. A name gives the family object of the
-    branch or the system object. A link to the page of an object, whose fragment is an address, is read as this address.
+    branch or the system object. A link to the Single object tool, whose fragment is an address, is read as this address.
 
     A periodic orbit is found through the locator of the release, and its identifier is checked. When a release is given neither
     in the address nor in ``release``, an identifier is looked for from the latest release to the oldest, and a name is taken

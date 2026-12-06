@@ -27,7 +27,7 @@ export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';
 export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
-export type { CatalogBranch, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
+export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
 export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';

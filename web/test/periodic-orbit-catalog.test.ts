@@ -10,6 +10,7 @@ import {
   branchName,
   curveDistance,
   librationPoints,
+  onDrawn,
   orbitCurve,
   resample,
   splineCurve,
@@ -17,7 +18,7 @@ import {
   statesCsv,
   tile,
   units,
-} from '../../examples/periodic-orbit-catalog/catalog.js';
+} from '../../site/catalog/catalog.js';
 
 Object.assign(globalThis, { tycho: { ...cr3bp, ...catalogClient, identifier } });
 
@@ -29,35 +30,43 @@ const fixture = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.fixtur
 
 const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
 
-const MIRRORS: Record<string, { mirror_of: string; mirror: string }> = {
-  'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', mirror: 'z' },
-  'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', mirror: 'y' },
+const MIRRORS: Record<string, { mirror_of: string; negated: string[] }> = {
+  'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', negated: ['z', 'vz'] },
+  'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', negated: ['y', 'vx', 'vz'] },
 };
 
 function catalog(): Catalog {
-  const arrays = new Map<string, { data: Float64Array | Uint8Array }>();
-  const branches = fixture.branches.map((b) => {
-    if (b.key in MIRRORS) return { key: b.key, ...MIRRORS[b.key] };
-    arrays.set(`${b.key}/state`, { data: Float64Array.from(b.rows.flatMap((r) => r.slice(0, 6))) });
-    arrays.set(`${b.key}/period`, { data: Float64Array.from(b.rows.map((r) => r[7]!)) });
-    arrays.set(`${b.key}/stability`, { data: Float64Array.from(b.rows.map((r) => r[8]!)) });
-    arrays.set(`${b.key}/source`, { data: Uint8Array.from(b.rows.map((_, i) => (i === 2 ? 1 : 0))) });
-    return {
-      key: b.key,
-      count: b.rows.length,
-      whole: b.whole,
-      limits: b.limits,
-      mirror_of: null,
-      ends: [null, { reason: 'period', detail: 'the cap of the period' }],
-    };
-  });
+  const branches = fixture.branches.map((b) =>
+    b.key in MIRRORS
+      ? { key: b.key, ...MIRRORS[b.key] }
+      : {
+          key: b.key,
+          count: b.rows.length,
+          whole: b.whole,
+          limits: b.limits,
+          mirror_of: null,
+          pieces: [],
+          bifurcations: [],
+          ends: [null, { reason: 'period', detail: 'the cap of the period' }],
+        },
+  );
   const families = ['lyapunov', 'halo', 'vertical', 'butterfly', 'dro', 'dpo', 'resonant'].map((id) => ({
     id,
     name: id,
     planar: ['lyapunov', 'dro', 'dpo', 'resonant'].includes(id),
   }));
   const meta = { catalog: { title: 'Three-Body Periodic Orbit Catalog', retrieved: '2026-12-01', systems: fixture.systems, families, branches } };
-  return new Catalog({ header: { meta }, has: (name: string) => arrays.has(name), array: (name: string) => arrays.get(name)! });
+  const made = new Catalog({ header: { meta } });
+  for (const { key, rows } of fixture.branches) {
+    const record = made.records.get(key);
+    const state = Float64Array.from(rows.flatMap((r) => r.slice(0, 6)));
+    const source = Uint8Array.from(rows.map((_, i) => (i === 2 ? 1 : 0)));
+    made.loaded.set(
+      key,
+      new Branch(record, made.system(record.system), state, Float64Array.from(rows.map((r) => r[7]!)), Float64Array.from(rows.map((r) => r[8]!)), source),
+    );
+  }
+  return made;
 }
 
 function closure(orbit: { time: Float64Array; states: Float64Array }): number {
@@ -115,8 +124,40 @@ describe('an orbit repeated over the period of another', () => {
   });
 });
 
+describe('the pieces and the bifurcations of a branch among its drawn members', () => {
+  const drawn = Uint32Array.of(0, 4, 9, 10, 15, 19);
+  const at = (record: object) => onDrawn({ pieces: [], bifurcations: [], ...record }, drawn);
+
+  it('begins each piece at the first drawn member at or after its first row, and drops a piece without a drawn member after the first', () => {
+    expect(at({ pieces: [5, 10] }).pieces).toEqual([2, 3]);
+    expect(at({ pieces: [11, 12] }).pieces).toEqual([4]);
+    expect(at({ pieces: [16, 20] }).pieces).toEqual([5]);
+  });
+
+  it('places a bifurcation between the drawn members before and after it, in proportion to its row', () => {
+    const found = at({
+      bifurcations: [
+        { at: 2, type: 'fold', into: [] },
+        { at: 9, type: 'fold', into: [] },
+        { at: 12.5, type: 'doubling', into: ['a'] },
+      ],
+    });
+    expect(found.bifurcations).toEqual([
+      { at: 0.5, type: 'fold', into: [] },
+      { at: 2, type: 'fold', into: [] },
+      { at: 3.5, type: 'doubling', into: ['a'] },
+    ]);
+  });
+
+  it('keeps a bifurcation within its piece, at the drawn member of the piece nearest to it, and drops it in a piece without a drawn member', () => {
+    const found = at({ pieces: [6, 11, 15], bifurcations: [7, 12, 13, 18].map((row) => ({ at: row, type: 'fold', into: [] })) });
+    expect(found.pieces).toEqual([2, 4]);
+    expect(found.bifurcations.map((b: { at: number }) => b.at)).toEqual([2, 4.75]);
+  });
+});
+
 describe('the catalog', () => {
-  it('computes a mirror image in the xy plane and one in the xz plane with the time reversed, which are JPL members', () => {
+  it('gives a mirror image in the xy plane and one in the xz plane the record of its partner, and both are JPL members', () => {
     const c = catalog();
     for (const key of Object.keys(MIRRORS)) {
       const branch = c.branch(key);
@@ -281,7 +322,7 @@ describe('a sketch compared with the members', () => {
 
   const radii = Array.from({ length: 41 }, (_, i) => 0.3 + 0.01 * i);
   const circles = new Branch(
-    { key: 'test/circles' },
+    { key: 'test/circles', pieces: [], bifurcations: [] },
     { id: 'test', mass_ratio: 0 },
     Float64Array.from(radii.flatMap((r) => [r, 0, 0, 0, r ** -0.5 - r, 0])),
     Float64Array.from(radii.map((r) => (2 * Math.PI) / (r ** -1.5 - 1))),
@@ -370,7 +411,14 @@ describe('a sketch compared with the members', () => {
   it('gives infinite distances for a branch whose members cannot be propagated', () => {
     const mu = 0.0121;
     const system = { id: 'test', mass_ratio: mu };
-    const stuck = new Branch({ key: 'test/stuck' }, system, Float64Array.of(-mu, 0, 0, 0, 0, 0), Float64Array.of(1), Float64Array.of(1), new Uint8Array(1));
+    const stuck = new Branch(
+      { key: 'test/stuck', pieces: [], bifurcations: [] },
+      system,
+      Float64Array.of(-mu, 0, 0, 0, 0, 0),
+      Float64Array.of(1),
+      Float64Array.of(1),
+      new Uint8Array(1),
+    );
     expect(stuck.nearest(circle(1, 64))).toEqual({ index: 0, mean: Infinity, largest: Infinity });
   });
 
@@ -428,7 +476,7 @@ describe('a catalog over a release', () => {
     const made = await Catalog.open(root.href);
     await made.load('earth-moon/halo/L1/S');
     const slot = new Slot(made, { system: 'earth-moon', family: 'halo', libr: 1, branch: 'S' });
-    const columns = await catalogClient.members('earth-moon/halo/L1/S', { catalog: root.href });
+    const columns = await catalogClient.members('earth-moon/halo/L1/S', { catalog: root.href, drawn: true });
     expect(slot.branch.count).toBe(columns.count);
     expect(slot.branch.jacobi).toBe(columns.jacobi);
     expect(slot.record.jpl + slot.record.added).toBe(columns.count);

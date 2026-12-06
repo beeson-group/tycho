@@ -70,7 +70,7 @@ const SETTLED = `(async () => {
 })()`;
 
 const PLACES = `(() => {
-  const parts = [...document.querySelectorAll('.bar, .stage, .side h1, .pick, .facts > div, .facts dt, .facts .small, .actions button, .open, .open input, .example, .status, .foot')];
+  const parts = [...document.querySelectorAll('.site, .stage, .side h1, .pick, .facts > div, .facts dt, .facts .small, .actions button, .open, .open input, .example, .status, .foot')];
   return parts.map((p) => { const r = p.getBoundingClientRect(); return [p.className || p.tagName, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); });
 })()`;
 

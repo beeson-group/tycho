@@ -172,7 +172,7 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
 
   const cleanCheck = await checkProjectCommand({ slides: [2] }, localDir, env);
   assert.deepEqual(cleanCheck.problems, []);
-  assert.deepEqual(cleanCheck.savedImages.map((f) => f.split('/').pop()).sort(), ['slide-02-dark.png', 'slide-02-light.png']);
+  assert.deepEqual(cleanCheck.savedImages.map((f) => f.split('/').pop()).sort(), ['slide-02-dark.png', 'slide-02-light.png', 'steps-dark-02.png', 'steps-light-02.png']);
 
   const all = await checkProjectCommand({ all: true }, localDir, env);
   assert.equal(all.slidesChecked.length, all.totalSlides);
@@ -400,6 +400,26 @@ test('the verifier numbers the slides of a vertical stack as Reveal does, and re
   const started = Date.now();
   await ending.close();
   assert.ok(Date.now() - started < 2000, 'close() goes on as soon as the last check ends');
+});
+
+test('the verifier sends a sheet of the steps of each checked slide in each mode, with a frame halfway through each fade', async (t) => {
+  const deck = (slides) => blankDeckHtml('Verify').replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`);
+  const fragments = [1, 2, 3].map((n) => `<p class="fragment">Step ${n}</p>`).join('');
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-sheet-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
+  const session = { root: mkdtempSync(join(root, 'verify-sheet-')), authority: { text: deck(`<section><h2>One</h2><p>A</p></section><section><h2>Steps</h2>${fragments}</section>`), version: 'v1' } };
+  writeFileSync(join(session.root, 'tex.js'), '');
+  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) });
+  t.after(() => verifier.close());
+  const result = await verifier.check({ projectId: 'verify-sheet', projectSlug: 'verify-sheet', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: true });
+  const size = (image) => {
+    const png = Buffer.from(image.base64, 'base64');
+    return png.readUInt32BE(16) * png.readUInt32BE(20);
+  };
+  for (const mode of ['dark', 'light']) {
+    const sheets = result.images.filter((image) => image.mode === mode && image.kind === 'steps');
+    assert.deepEqual(sheets.map((image) => image.slide), [1, 2], mode);
+    assert.ok(size(sheets[1]) > 5 * size(sheets[0]), `${mode}: the sheet of 4 steps is not 5 times larger than the sheet of one step, hence it lacks the frames halfway through the fades`);
+  }
 });
 
 test('a talk folder zip leaves out the live-show script', async () => {

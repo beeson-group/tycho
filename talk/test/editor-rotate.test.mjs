@@ -270,7 +270,7 @@ describe('the rotate handle drawn above the frame', () => {
   return true;
 })()`;
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`a thumbnail of the navigator is drawn only from typeset formulas (${platform})`, async (t) => {
       const page = await load(t, platform, { mode: 'light', watch: true });
       await sleep(150);
@@ -759,7 +759,7 @@ describe('groups with a turned member, and cancelled turns', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
+    test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
       const page = await load(t, platform);
       const THUMB = '.beeson-edit-nav .rows .row';
       const n = await page.evaluate(`document.querySelectorAll(${js(THUMB)}).length`);

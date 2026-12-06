@@ -56,7 +56,7 @@ describe('ends of Present from the speaker view', () => {
   const keyIn = (w, key, keyCode) => `(() => { const w = ${w}; w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: ${js(key)}, keyCode: ${keyCode}, bubbles: true, cancelable: true })); return true; })()`;
   const KEYS = [['Escape', 27], ['e', 69]];
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`Esc or E in the frame of the upcoming slide of the speaker view ends Present on the slide shown (${platform})`, async (t) => {
       for (const [key, keyCode] of KEYS) {
         const page = await load(t, platform, 4);

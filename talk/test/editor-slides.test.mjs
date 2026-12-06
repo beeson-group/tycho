@@ -157,7 +157,7 @@ test('the preview of a row is not shown when its slide is deleted before the pre
 for (const platform of ['mac', 'other']) {
   const mod = platform === 'mac' ? 'Meta' : 'Ctrl';
 
-  if (platform === 'other') test(`Return in the navigator adds a content slide after the current one, with the caret in its heading (${platform})`, async (t) => {
+  test(`Return in the navigator adds a content slide after the current one, with the caret in its heading (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await click(page, await row(page, 2));
@@ -222,7 +222,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`Backspace deletes a slide (${platform})`, async (t) => {
+  test(`Backspace deletes a slide (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await click(page, await row(page, 2));

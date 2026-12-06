@@ -731,7 +731,7 @@ describe('Present in place over the editor', () => {
   const within = (page, expression, timeout) => page.waitFor(expression, timeout).then(() => true, () => false);
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`e in the speaker view of a deck opened by itself opens the editor in the window of the show at the slide shown, and closes the speaker view (${platform})`, async (t) => {
+    test(`e in the speaker view of a deck opened by itself opens the editor in the window of the show at the slide shown, and closes the speaker view (${platform})`, async (t) => {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       await page.goto(`${server.origin}/test-deck.html?still&edit-platform=${platform}#/2`);
@@ -748,7 +748,7 @@ describe('Present in place over the editor', () => {
       assert.equal(left, false, 'the speaker view is left open after e opens the editor');
     });
 
-    if (platform === 'other') test(`e and Esc in the speaker view of the show in place end the show and return to the editor at the slide shown (${platform})`, async (t) => {
+    test(`e and Esc in the speaker view of the show in place end the show and return to the editor at the slide shown (${platform})`, async (t) => {
       for (const [name, keyCode] of [['e', 69], ['Esc', 27]]) {
         const page = await present(t, platform);
         await page.evaluate(`${SHOW}.Reveal.slide(3)`);
@@ -782,6 +782,7 @@ describe('Present in place over the editor', () => {
 });
 
 describe('Preview Transition and Use Rehearsed Timings', () => {
+  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -884,7 +885,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
   };
   const idle = (page) => page.evaluate(`({ h: Reveal.getIndices().h, undo: window.BeesonEditor.state('edit.undo').enabled })`);
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`Preview plays the fade into the slide from the slide before and leaves the slide as it was on ${platform}`, async () => {
       const page = await editor(platform, { index: 3 });
       const before = await idle(page);
@@ -941,7 +942,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
 
   const TIMED = () => readFileSync('test-deck.html', 'utf8').replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {
       const file = `.timed-${process.pid}-${platform}.html`;
       const text = TIMED();

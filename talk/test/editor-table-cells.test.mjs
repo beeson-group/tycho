@@ -211,7 +211,7 @@ describe('popovers, the fill handle, and cell frames', () => {
     });
   }
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`Use Rehearsed Timings is checked and enabled only when the deck has timings (${platform})`, async (t) => {
       const page = await load(t, platform);
       assert.equal(await page.evaluate(`document.querySelectorAll('.reveal .slides section[data-timing]').length`), 0);
@@ -572,7 +572,7 @@ describe('Cut, Copy, and Delete on a range', () => {
       await byteExact(page, CLEARED);
     });
 
-    if (platform === 'other') test(`Duplicate is dimmed on a range of cells, and its key does not copy the table (${platform})`, async (t) => {
+    test(`Duplicate is dimmed on a range of cells, and its key does not copy the table (${platform})`, async (t) => {
       const page = await load(t, platform);
       await range(page, 'Moon', '2.53e-5');
       assert.equal((await state(page, 'edit.duplicate')).enabled, false);
@@ -1059,7 +1059,7 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
   const SOURCE = ['Family Period Jacobi', 'Halo 14.8 3.05', '6.6 3.04', 'Lyapunov 2.69 3.10'];
   const MOVED = ['Family Period Jacobi', 'Lyapunov 2.69 3.10', 'Halo 14.8 3.05', '6.6 3.04'];
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`Move Row Up and Down of a row next to a merged block move it past the whole block, as a drag does (${platform})`, async (t) => {
       const page = await load(t, platform, BARS, 3);
       assert.deepEqual(await rowsOf(page), SOURCE);

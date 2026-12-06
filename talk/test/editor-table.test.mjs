@@ -987,7 +987,7 @@ for (const platform of ['other']) {
   });
 }
 
-for (const platform of ['other']) {
+for (const platform of ['mac', 'other']) {
   const autoAlign = (page) => (platform === 'mac' ? press(page, 'Alt+Mod+U') : page.evaluate(`window.BeesonEditor.exec('table.autoAlign')`));
 
   test(`Auto-Align sets a column of numbers at the right in the style of its cells (${platform})`, async (t) => {

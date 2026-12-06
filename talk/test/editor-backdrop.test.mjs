@@ -1522,7 +1522,7 @@ describe('the window kept at a change of drawing', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
+    test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Broucke Families', page.source);
@@ -1542,7 +1542,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    if (platform === 'other') test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async (t) => {
+    test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Beeson Logo', page.source);
@@ -1561,7 +1561,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    if (platform === 'other') test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async (t) => {
+    test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Cislunar Manifolds', page.source);
@@ -1612,7 +1612,7 @@ describe('the window kept at a change of drawing', () => {
       assert.equal(await render(page), page.source);
     });
 
-    if (platform === 'other') test(`between two named scenes the Drawing popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
+    test(`between two named scenes the Drawing popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Earth Manifolds', page.source);

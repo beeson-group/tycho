@@ -238,7 +238,7 @@ describe('the end of Present past its last slide', () => {
   const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const rotorShown = (page) => page.evaluate(`(() => { const g = document.querySelector('.beeson-rotor'); return !!g && getComputedStyle(g).display !== 'none' && g.getBoundingClientRect().width > 0; })()`);
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`a group in a selection of several elements is turned as one object about its center (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await selectFigure(page, 'img.for-light');
@@ -421,7 +421,7 @@ describe('the slide shown after a show ends', () => {
     });
   }
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`Present ended by two quick keys or clicks in the speaker view leaves the editor on the slide that the speaker view showed last (${platform})`, async (t) => {
       for (const how of ['key', 'click']) {
         const page = await present(t, platform, LAST - 1);

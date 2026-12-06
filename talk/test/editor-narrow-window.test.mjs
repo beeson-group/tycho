@@ -968,7 +968,7 @@ describe('Slide Only twice, and the last small texts', () => {
   return e && e.getClientRects().length ? { what: e.textContent.trim().slice(0, 30), fg: ${INK}(e), bg: ${GROUND}(e) } : { what: ${js(selector)} + ' is not shown', fg: 'rgb(0, 0, 0)', bg: 'rgb(0, 0, 0)' };
 })()`);
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     for (const scheme of SCHEMES) {
       test(`the last small texts of the chrome have a contrast of 4.5:1 on their ground (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
@@ -1153,6 +1153,7 @@ describe('the width of the navigator when narrow', () => {
   const DECK = 'test-deck.html';
   const EQUATIONS = 3;
   const FIGURES = 4;
+  const PLATFORMS = ['mac', 'other'];
   const FORMAT = '#beeson-edit-panel-format';
 
   let browser;
@@ -1214,7 +1215,7 @@ describe('the width of the navigator when narrow', () => {
     return edited;
   }
 
-  for (const platform of ['other']) {
+  for (const platform of PLATFORMS) {
     test(`a new table on a slide without a free place of its size is put at the middle of the slide off the figure, and a second table off the first (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       const before = await render(page);
@@ -1237,7 +1238,7 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag of the edge of the navigator past its widest drawn width stores the drawn width (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the edge of the navigator past its widest drawn width stores the drawn width (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES, size: { width: 1000, height: 900 } });
       await page.evaluate(`document.documentElement.classList.contains('beeson-format') || window.BeesonEditor.exec('shell.format'), true`);
       await frames(page);
@@ -1261,7 +1262,7 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a display formula stays selected and framed after its TeX is applied in the Formula pane, and after an undo and a redo (${platform})`, async (t) => {
+    if (platform === 'other') test(`a display formula stays selected and framed after its TeX is applied in the Formula pane, and after an undo and a redo (${platform})`, async (t) => {
       const page = await load(t, platform, { n: EQUATIONS });
       await page.evaluate(`(() => { const E = window.BeesonEditor; E.state('view.steps').checked && E.exec('view.steps'); E.state('shell.format').checked || E.exec('shell.format'); return true; })()`);
       await frames(page);

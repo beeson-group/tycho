@@ -208,10 +208,13 @@ async function steps(options, log) {
 
   const nodeBin = serverArgs[0] ?? process.execPath;
   const convexBin = programArgs(installed[CONVEX])[0];
-  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, ...(convexBin ? { convexBin } : {}) });
-  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`]]));
+  const convex = !!env.TYCHO_TALK_CONVEX_URL?.trim();
+  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, convex, ...(convexBin ? { convexBin } : {}) });
+  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`] ?? null]));
   const changed = LABELS.filter((label) => installed[label] !== plists[label]);
-  log(changed.length ? `Writing the LaunchAgents ${changed.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
+  const written = changed.filter((label) => plists[label] !== null);
+  log(written.length ? `Writing the LaunchAgents ${written.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
+  if (changed.includes(CONVEX) && !convex) log(`Removing the LaunchAgent ${CONVEX} from ${agentsDir}, since TYCHO_TALK_CONVEX_URL is not set in ${envFile}`);
   const write = (contents) => {
     mkdirSync(agentsDir, { recursive: true });
     for (const label of changed) {
@@ -226,13 +229,14 @@ async function steps(options, log) {
   const loaded = LABELS.filter((label) => run(launchctl, ['print', `${domain}/${label}`], { quiet: true }) === 0);
   const reloaded = loaded.filter((label) => label === SERVER || changed.includes(label));
   for (const label of LABELS) {
-    if (reloaded.includes(label)) log(`  ${label}: bootout and bootstrap`);
+    if (reloaded.includes(label)) log(plists[label] === null ? `  ${label}: bootout` : `  ${label}: bootout and bootstrap`);
     else if (loaded.includes(label)) log(`  ${label}: unchanged, left running`);
     else log(`  ${label}: not loaded, left alone`);
   }
-  const reload = async () => {
+  const reload = async (contents) => {
     for (const label of reloaded) {
       run(launchctl, ['bootout', `${domain}/${label}`]);
+      if (contents[label] === null) continue;
       let status = 1;
       for (let attempt = 0; attempt < 10 && status !== 0; attempt++) {
         if (attempt) await sleep(1000);
@@ -243,7 +247,7 @@ async function steps(options, log) {
     return null;
   };
 
-  const failed = dryRun ? null : await reload();
+  const failed = dryRun ? null : await reload(plists);
 
   if (!loaded.includes(SERVER)) log(`${SERVER} is not loaded, hence ${healthUrl} is not requested`);
   else log(`Requesting ${healthUrl} until it answers with theme version ${version}, for at most ${Math.round(healthTimeoutMs / 1000)} s`);
@@ -261,7 +265,7 @@ async function steps(options, log) {
     }
     if (!health.ok) {
       write(installed);
-      await reload();
+      await reload(installed);
       log(
         `The server did not answer with theme version ${version} (${health.last}), hence the LaunchAgents of the previous checkout ${previous} were written back and reloaded.`,
       );

@@ -12,6 +12,7 @@ import { migrateTalkFolder, templateBlobHashes } from '../ops/migrate-talks.mjs'
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKUP_CLI = fileURLToPath(new URL('../ops/backup.mjs', import.meta.url));
 const MIGRATE_CLI = fileURLToPath(new URL('../ops/migrate-talks.mjs', import.meta.url));
+const AGENTS_CLI = fileURLToPath(new URL('../ops/install-launchagents.mjs', import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'Test Author',
   GIT_AUTHOR_EMAIL: 'author@example.com',
@@ -67,6 +68,7 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
     nodeBin: '/opt/homebrew/bin/node',
     convexBin: '/opt/homebrew/bin/convex-local-backend',
     logDir: '/srv/logs',
+    convex: true,
   });
   assert.deepEqual(Object.keys(plists).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-convex.plist', 'org.beeson.tycho-talk-server.plist']);
   const args = (xml) => [...xml.split('<key>ProgramArguments</key>')[1].split('</array>')[0].matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
@@ -80,6 +82,27 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
     assert.doesNotMatch(xml, /lab-host\.example\.ts\.net/);
   }
   assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
+});
+
+test('the LaunchAgent of Convex is written only for a settings file that sets TYCHO_TALK_CONVEX_URL', (t) => {
+  const withoutConvex = renderLaunchAgents({ repoRoot: '/srv/slides', dataDir: '/srv/tycho-talk-data', envFile: '/srv/config/server.env' });
+  assert.deepEqual(Object.keys(withoutConvex).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist']);
+
+  const root = scratch(t, 'agents');
+  const envFile = join(root, 'server.env');
+  const install = (name) => {
+    const dataDir = join(root, name, 'data');
+    const outDir = join(root, name, 'LaunchAgents');
+    execFileSync(process.execPath, [AGENTS_CLI, '--data-dir', dataDir, '--env-file', envFile, '--out-dir', outDir, '--write'], { encoding: 'utf8' });
+    return { written: readdirSync(outDir).sort(), storage: existsSync(join(dataDir, 'convex', 'storage')) };
+  };
+  writeFileSync(envFile, 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\nTYCHO_TALK_CONVEX_URL=\n');
+  assert.deepEqual(install('file-store'), { written: ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist'], storage: false });
+  writeFileSync(envFile, 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\nTYCHO_TALK_CONVEX_URL=http://127.0.0.1:3210\n');
+  assert.deepEqual(install('convex'), {
+    written: ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-convex.plist', 'org.beeson.tycho-talk-server.plist'],
+    storage: true,
+  });
 });
 
 test('the data folder of the LaunchAgents wins over the one in the env file', (t) => {

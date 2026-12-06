@@ -23,7 +23,7 @@ Open `http://127.0.0.1:8787` to sign in and create a project. Every deployment s
 bash app/ops/install-tinytex.sh
 ```
 
-3. Install `convex-local-backend` (e.g. with Homebrew or the Convex release binary under `/opt/homebrew/bin/convex-local-backend`) and start it against `--local-storage /path/to/tycho-talk-data/convex/storage /path/to/tycho-talk-data/convex/db.sqlite3` on port `3210`, or let the LaunchAgent start it in step 6.
+3. Without `TYCHO_TALK_CONVEX_URL` in the settings file of step 4, the accounts and the projects are kept in `store.json` of the data folder, and this step is skipped. To keep them in Convex instead, install `convex-local-backend` (e.g. with Homebrew or the Convex release binary under `/opt/homebrew/bin/convex-local-backend`) and start it against `--local-storage /path/to/tycho-talk-data/convex/storage /path/to/tycho-talk-data/convex/db.sqlite3` on port `3210`, or let the LaunchAgent start it in step 6.
 4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `TYCHO_TALK_DATA_DIR`, `TYCHO_TALK_PUBLIC_URL`, `TYCHO_TALK_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`TYCHO_TALK_RESTIC_REPOSITORY`, `TYCHO_TALK_BACKUP_SSH_TARGET`, `TYCHO_TALK_BACKUP_GITHUB_REPO`), as described under Backup and restore. Name the admins in `TYCHO_TALK_ADMIN_EXTERNAL_IDS` as `github:<numeric id>`, the `id` of `https://api.github.com/users/<login>`, rather than in `TYCHO_TALK_ADMIN_LOGINS`. A login can be renamed and then taken by someone else, and the numeric id cannot.
 5. Isolate served decks on a second origin by setting `TYCHO_TALK_DECK_PORT` and `TYCHO_TALK_DECK_ORIGIN`, and public show links on a third by setting `TYCHO_TALK_SHOW_PORT` and `TYCHO_TALK_SHOW_ORIGIN`. Every project shares the deck origin, hence a project cookie lasts 1 h, and an editor open in the app is given a new one when its cookie has expired. The deck origin refuses show links once a show origin is set. Without a show origin, show links are served from the deck origin. With Tailscale Funnel, the dashboard is on `:8443`, the decks on `:10000`, and the show links on `:443`. When only a single hostname and port can be exposed, set `TYCHO_TALK_ALLOW_SHARED_DECK_ORIGIN=1` explicitly, though opened decks then share an origin with the dashboard and with each other.
 
@@ -32,18 +32,26 @@ tailscale funnel --bg --https=8443 http://127.0.0.1:8787
 tailscale funnel --bg --https=10000 http://127.0.0.1:8788
 tailscale funnel --bg --https=443 http://127.0.0.1:8789
 ```
-6. Generate the LaunchAgents for the local Convex backend, the Node server, and the nightly backup job, load them with `launchctl`, set `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` to deploy the Convex functions and `TYCHO_TALK_INTERNAL_SECRET`, and check `/api/health`.
+6. Generate the LaunchAgents for the Node server and the nightly backup job with the first command below. When `TYCHO_TALK_CONVEX_URL` is set in the settings file, a LaunchAgent for the local Convex backend is generated as well. Load this LaunchAgent first, with the second block, in which `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` are set to deploy the Convex functions and `TYCHO_TALK_INTERNAL_SECRET`. Then load the other two with `launchctl`, and check `/api/health`.
 
 ```sh
 node app/ops/install-launchagents.mjs --data-dir /path/to/tycho-talk-data --env-file /path/to/server.env --write
+```
+
+```sh
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.tycho-talk-convex.plist
 (cd app && export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210 CONVEX_SELF_HOSTED_ADMIN_KEY=YOUR_CONVEX_ADMIN_KEY && npx convex deploy --yes && npx convex env set TYCHO_TALK_INTERNAL_SECRET YOUR_INTERNAL_SECRET)
+```
+
+```sh
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.tycho-talk-server.plist
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/org.beeson.tycho-talk-backup.plist
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
 To update the server, pull the clone and run `node app/ops/deploy.mjs` in its `talk/` folder, or `node app/ops/deploy.mjs --dry-run` to print the steps without a change. The clone is then built, its LaunchAgents are written, and those already loaded are reloaded. The data folder and the settings file are read from the installed LaunchAgent of the server, and the deploy stops when `--data-dir` or `--env-file` names another path. When `/api/health` does not answer with the theme version of the clone within 60 s after a move from another clone, the LaunchAgents of the other clone are written back and reloaded. After an update in place, there is no other clone to go back to, hence the failure is only reported. The theme of the version served until then is kept as a release in `TYCHO_TALK_THEMES_DIR`, by default `themes/` in the data folder, for the projects pinned to it. To move the server from another clone, run the same command in the new clone, and the clone named in the installed LaunchAgent of the server is taken as the previous one.
+
+A LaunchAgent of Convex that is left on a server without `TYCHO_TALK_CONVEX_URL` is booted out and removed at a deploy.
 
 ## Backup and restore
 

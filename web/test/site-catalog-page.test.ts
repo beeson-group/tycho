@@ -114,25 +114,31 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         await chrome.evaluate(READY);
       }, 60_000);
 
-      it('draws the first branch from its one blob, without an error, a failed request, a sideways scroll, or a request to another origin', async () => {
-        const seen = await run<{ drawn: boolean; wide: number; requests: string[]; failed: string[]; blobs: string[]; box: number[] }>(`
+      it('draws the first branch from the blobs of its drawn members and of the branches that it bifurcates into, without an error, a failed request, a sideways scroll, or a request to another origin', async () => {
+        const seen = await run<{ drawn: boolean; wide: number; requests: string[]; failed: string[]; blobs: string[]; needed: string[]; box: number[] }>(`
           const v = document.querySelector('tycho-viewer');
           const box = v.getBoundingClientRect();
           const fetched = performance.getEntriesByType('resource');
+          const { catalog, slot } = catalogPage;
+          const manifest = await (await fetch(catalog.release.name + '/manifest.json')).json();
+          const needed = new Set(catalog.drawnWith(slot.record.key).map((key) => manifest.branches.find((b) => b.path === key).drawn.blob + '.tyd'));
           return {
             drawn: v.state !== undefined && catalogPage.drawn.positions.length > 0,
             box: [box.width, box.height],
             wide: document.documentElement.scrollWidth - innerWidth,
             requests: [location.href, ...fetched.map((e) => e.name)],
             failed: fetched.filter((e) => e.responseStatus >= 400).map((e) => e.name),
-            blobs: blobs(),
+            blobs: blobs()
+              .map((url) => url.split('/').pop())
+              .sort(),
+            needed: [...needed].sort(),
           };`);
         expect(await errors()).toEqual([]);
         expect(seen.drawn).toBe(true);
         expect(Math.min(...seen.box)).toBeGreaterThan(200);
         expect(seen.wide).toBeLessThanOrEqual(0);
         expect(seen.failed).toEqual([]);
-        expect(seen.blobs.length).toBe(1);
+        expect(seen.blobs).toEqual(seen.needed);
         expect(seen.requests.filter((url) => !url.startsWith(`${origin}${PREFIX}`) && !url.startsWith('data:'))).toEqual([]);
       });
 
@@ -180,7 +186,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             missing: [...needed].filter((name) => !before.has(name)).length,
             key: slot.record.key,
             count: slot.branch.count,
-            fetched: blobs().slice(first),
+            fetched: blobs(),
             drawn: drawn(slot.record.key),
           };`);
         expect(await errors()).toEqual([]);

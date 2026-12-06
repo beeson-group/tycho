@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { deckSettled, deckUrl, launch } from './chrome.mjs';
 import { figureProblems } from './figures.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
-import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepWatch } from './slide-problems.mjs';
+import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from './slide-problems.mjs';
 import { deckTex } from './tex.mjs';
 import { launch as launchWebDriver, serve } from './webdriver.mjs';
 
@@ -53,40 +53,6 @@ const texAsWritten = (text) => `(() => {
 
 const videosWithoutPoster =`[...document.querySelectorAll('video:not([poster])')]
   .map((video) => video.getAttribute('src') ?? video.querySelector('source')?.getAttribute('src'))`;
-
-const sheetOf = (frames) => `(async () => {
-  const frames = ${JSON.stringify(frames)};
-  const pictures = await Promise.all(frames.map(({ shot }) => new Promise((done, fail) => {
-    const picture = new Image();
-    picture.onload = () => done(picture);
-    picture.onerror = fail;
-    picture.src = 'data:image/' + (shot.startsWith('/9j/') ? 'jpeg' : 'png') + ';base64,' + shot;
-  })));
-  const width = 960;
-  const height = Math.round(width * pictures[0].naturalHeight / pictures[0].naturalWidth);
-  const gap = 8;
-  const columns = Math.min(frames.length, Math.max(2, Math.ceil(Math.sqrt(9 * frames.length / 16))));
-  const rows = Math.ceil(frames.length / columns);
-  const canvas = document.createElement('canvas');
-  canvas.width = columns * width + (columns + 1) * gap;
-  canvas.height = rows * height + (rows + 1) * gap;
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#808080';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.font = 'bold 28px sans-serif';
-  context.textBaseline = 'top';
-  pictures.forEach((picture, i) => {
-    const x = gap + (i % columns) * (width + gap);
-    const y = gap + Math.floor(i / columns) * (height + gap);
-    context.drawImage(picture, x, y, width, height);
-    const label = frames[i].label;
-    context.fillStyle = 'rgba(0, 0, 0, 0.75)';
-    context.fillRect(x, y, context.measureText(label).width + 24, 44);
-    context.fillStyle = '#ffffff';
-    context.fillText(label, x + 12, y + 8);
-  });
-  return canvas.toDataURL('image/png').split(',')[1];
-})()`;
 
 mkdirSync(options.out, { recursive: true });
 const failures = [];
@@ -328,7 +294,7 @@ try {
     const sheets = await browser.newPage();
     for (const [n, slideFrames] of frames.entries()) {
       if (!slideFrames.length) continue;
-      writeFileSync(join(options.out, `steps-${theme}-${String(n + 1).padStart(2, '0')}.png`), Buffer.from(await sheets.evaluate(sheetOf(slideFrames)), 'base64'));
+      writeFileSync(join(options.out, `steps-${theme}-${String(n + 1).padStart(2, '0')}.png`), Buffer.from(await sheets.evaluate(stepsSheet(slideFrames)), 'base64'));
     }
     await sheets.close();
     console.log(`${theme}: ${frames.filter((slideFrames) => slideFrames.length).length} sheets of steps saved to ${options.out}/steps-${theme}-*.png`);

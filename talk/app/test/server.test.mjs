@@ -16,6 +16,7 @@ import { listAllProjects, reassignProjectOwner, revokeInvite } from '../convex/a
 import { authenticateOAuth } from '../convex/auth.ts';
 import { enqueue, listForProject } from '../convex/exports.ts';
 import { deleteProject, getAccess, getAccessForUser, listDashboard, listMembers, setShowLink, updateProject } from '../convex/projects.ts';
+import schema from '../convex/schema.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -1009,25 +1010,33 @@ test('the Convex store returns records without database fields, like the file st
   assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
 });
 
+const indexFields = (table, name) => schema.tables[table]?.export().indexes.find((i) => i.indexDescriptor === name)?.fields ?? [];
+
 function fakeDb(tables) {
   const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
-  const chain = (rows) => ({
-    withIndex: (_, by) => {
+  const reads = { rows: 0 };
+  const chain = (rows, table) => ({
+    withIndex: (name, by) => {
       const conds = [];
       const q = { eq: (k, v) => (conds.push([k, v]), q) };
       by(q);
-      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)));
+      const keys = [...indexFields(table, name), '_creationTime'];
+      const order = (a, b) => keys.map((k) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0)).find((c) => c !== 0) ?? 0;
+      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)).toSorted(order), table);
     },
     filter: (by) => {
       let cond;
       by({ field: (k) => k, eq: (k, v) => (cond = [k, v]) });
-      return chain(rows.filter((r) => r[cond[0]] === cond[1]));
+      return chain(rows.filter((r) => r[cond[0]] === cond[1]), table);
     },
+    order: (dir) => chain(dir === 'desc' ? rows.toReversed() : rows, table),
+    take: async (n) => ((reads.rows += Math.min(n, rows.length)), rows.slice(0, n)),
     first: async () => rows[0] ?? null,
-    collect: async () => rows,
+    collect: async () => ((reads.rows += rows.length), rows),
   });
   return {
-    query: (table) => chain((tables[table] ??= [])),
+    reads,
+    query: (table) => chain((tables[table] ??= []), table),
     get: async (id) => find(id),
     normalizeId: (table, id) => (id.startsWith(table) ? id : null),
     patch: async (id, fields) => {
@@ -1147,16 +1156,24 @@ test('the Convex store refuses a used-up invite with its own message', async () 
   await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
 });
 
-test('the Convex store lists the newest exports first when several share a millisecond', async () => {
-  const jobs = Array.from({ length: 22 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: 'projects1', createdAt: 5 }));
+test('the Convex store lists the 20 newest exports of a talk, newest created first in a shared millisecond, and reads only them', async () => {
+  const jobs = Array.from({ length: 45 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: n % 9 ? 'projects1' : 'projects2', createdAt: (n * 7) % 5 }));
+  const inserted = jobs.map((_, n) => jobs[(n * 17) % jobs.length]);
   const db = fakeDb({
     users: [{ _id: 'users1', login: 'ryne', role: 'admin', status: 'active' }],
     sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
     projects: [{ _id: 'projects1', ownerId: 'users1', archived: false }],
-    exportJobs: jobs,
+    exportJobs: inserted,
   });
+  const newest = jobs
+    .filter((j) => j.projectId === 'projects1')
+    .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)
+    .slice(0, 20);
+  const before = db.reads.rows;
   const listed = await listForProject._handler({ db }, { tokenHash: 'hash', projectId: 'projects1' });
-  assert.deepEqual(listed.map((j) => j.id), jobs.map((j) => j._id).reverse().slice(0, 20));
+  assert.deepEqual(listed.map((j) => j.id), newest.map((j) => j._id));
+  assert.deepEqual(listed[0], { ...newest[0], id: newest[0]._id });
+  assert.equal(db.reads.rows - before, 20);
 });
 
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {

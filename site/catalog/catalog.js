@@ -3,7 +3,6 @@ export const PARAMETERS = ['jacobi', 'period', 'stability'];
 
 export const STATE = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
 
-export const FLIPPED = { z: ['z', 'vz'], y: ['y', 'vx', 'vz'] };
 
 export function spread(n, count) {
   if (n <= 0 || count <= 0) return new Int32Array(0);
@@ -352,6 +351,12 @@ export function statesCsv(orbit, unit) {
   return rows.join('\n') + '\n';
 }
 
+async function bytesOf(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url} could not be fetched: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export class Catalog {
   constructor(container, release) {
     const meta = container.header.meta.catalog;
@@ -365,15 +370,15 @@ export class Catalog {
       const [system, family, ...rest] = raw.key.split('/');
       const point = rest.find((part) => /^L\d$/.test(part));
       const other = rest.find((part) => !/^L\d$/.test(part));
-      const record = { system, family, libr: point === undefined ? null : Number(point[1]), branch: other ?? null, mirror_of: null, ...raw };
+      const record = { system, family, libr: point === undefined ? null : Number(point[1]), branch: other ?? null, mirror_of: null, negated: [], ...raw };
       record.libr ??= null;
       record.branch = record.branch === null || record.branch === undefined ? null : String(record.branch);
       this.records.set(record.key, record);
     }
     for (const record of this.records.values()) {
       if (record.mirror_of === null) continue;
-      const { key, system, family, libr, branch, mirror_of, mirror, ...rest } = record;
-      Object.assign(record, this.records.get(mirror_of), rest, { key, system, family, libr, branch, mirror_of, mirror });
+      const { key, system, family, libr, branch, mirror_of, negated, ...rest } = record;
+      Object.assign(record, this.records.get(mirror_of), rest, { key, system, family, libr, branch, mirror_of, negated });
     }
     this.loaded = new Map();
   }
@@ -405,23 +410,42 @@ export class Catalog {
       ...FAMILIES.filter((f) => present.has(f.id)),
       ...[...present].filter((id) => !known.has(id)).map((id) => ({ id, name: id, planar: false })),
     ];
-    const branches = manifest.branches.map((b) => ({
-      key: b.path,
-      identifier: b.identifier,
-      count: b.count,
-      limits: { period: b.period, jacobi: b.jacobi, stability: b.stability },
-      mirror_of: b.mirror?.of ?? null,
+    const branches = manifest.branches.map(({ path, identifier, count, drawn, mirror, period, jacobi, stability, bifurcations, pieces, ends }) => ({
+      key: path,
+      identifier,
+      count: drawn.count,
+      released: count,
+      limits: { period, jacobi, stability },
+      mirror_of: mirror?.of ?? null,
+      negated: (mirror?.negate ?? []).map((i) => STATE[i]),
+      ...(bifurcations === undefined ? {} : { bifurcations }),
+      ...(pieces === undefined ? {} : { pieces }),
+      ...(ends === undefined ? {} : { ends }),
     }));
     const { title, address, retrieved, credit } = manifest.source;
-    const meta = { title, address, retrieved, credit, systems, families, branches };
-    return new Catalog({ header: { meta: { catalog: meta } } }, { name: manifest.release, catalog, sources: manifest.sources });
+    const meta = { title, address, retrieved, credit, systems, families, branches, ...(manifest.bodies === undefined ? {} : { bodies: manifest.bodies }) };
+    const maps = manifest.maps === undefined ? null : await tycho.Container.parse(await bytesOf(new URL(`blob/${manifest.maps}.tyd`, catalog)));
+    const container = { header: { meta: { catalog: meta } }, array: (name) => maps.array(name) };
+    return new Catalog(container, { name: manifest.release, catalog, sources: manifest.sources });
+  }
+
+  drawnWith(key) {
+    return [key, ...(this.records.get(key)?.bifurcations ?? []).flatMap((b) => b.into)];
+  }
+
+  ready(key) {
+    return this.drawnWith(key).every((k) => this.loaded.has(k));
   }
 
   async load(key) {
-    if (this.release === undefined || this.loaded.has(key)) return;
+    await Promise.all(this.drawnWith(key).map((k) => this.loadOne(k)));
+  }
+
+  async loadOne(key) {
+    if (this.loaded.has(key)) return;
     const record = this.records.get(key);
     if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
-    const m = await tycho.members(key, { catalog: this.release.catalog, release: this.release.name });
+    const m = await tycho.members(key, { catalog: this.release.catalog, release: this.release.name, drawn: true });
     let added = 0;
     for (const code of m.source) if (m.sources[code] !== 'JPL') added++;
     record.jpl = m.count - added;
@@ -440,7 +464,6 @@ export class Catalog {
   }
 
   object(key, i) {
-    if (this.release === undefined) return null;
     const branch = this.branch(key);
     const system = this.system(branch.record.system);
     return {
@@ -453,7 +476,6 @@ export class Catalog {
   }
 
   address(key, i) {
-    if (this.release === undefined) return null;
     return `${tycho.identifier(this.object(key, i))}@${this.release.name}/${key}`;
   }
 
@@ -468,24 +490,10 @@ export class Catalog {
   }
 
   branch(key) {
-    let branch = this.loaded.get(key);
+    const branch = this.loaded.get(key);
     if (branch !== undefined) return branch;
-    const record = this.records.get(key);
-    if (record === undefined) throw new Error(`the catalog does not have a branch ${key}`);
-    if (this.release !== undefined) throw new Error(`the branch ${key} is not loaded yet`);
-    const system = this.system(record.system);
-    if (record.mirror_of === null) {
-      const get = (name) => this.container.array(`${key}/${name}`).data;
-      branch = new Branch(record, system, get('state'), get('period'), get('stability'), get('source'));
-    } else {
-      const from = this.branch(record.mirror_of);
-      const flipped = FLIPPED[record.mirror].map((name) => STATE.indexOf(name));
-      const state = Float64Array.from(from.state);
-      for (let i = 0; i < from.count; i++) for (const j of flipped) state[6 * i + j] = 0 - state[6 * i + j];
-      branch = new Branch(record, system, state, from.period, from.stability, from.source);
-    }
-    this.loaded.set(key, branch);
-    return branch;
+    if (!this.records.has(key)) throw new Error(`the catalog does not have a branch ${key}`);
+    throw new Error(`the branch ${key} is not loaded yet`);
   }
 }
 

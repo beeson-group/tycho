@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-catalog="./" data-private-pages="https://beeson-server.tail46620a.ts.net/" data-theme="dark">
+<html lang="en" data-catalog="./" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,6 +10,9 @@
 <link rel="icon" href="../brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
+<script>
+if (new URLSearchParams(location.search).has('preview')) document.documentElement.setAttribute('data-preview', '');
+</script>
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="tool.css">
 <script src="../tycho.js" defer></script>
@@ -18,7 +21,7 @@
 <body>
 <header class="site">
   <a class="home" href="../">TyCHO</a>
-  <a class="single" href="periodic-orbit-catalog.html" download>Single-file page<span data-bytes></span></a>
+  <a class="single" href="periodic-orbit-catalog.html" download>Save as HTML<span data-bytes></span></a>
 </header>
 </body>
 </html>

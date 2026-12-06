@@ -7,6 +7,14 @@
   --site: 48px;
 }
 
+:root[data-preview] {
+  --site: 0px;
+}
+
+:root[data-preview] .site {
+  display: none;
+}
+
 .site {
   display: flex;
   justify-content: space-between;

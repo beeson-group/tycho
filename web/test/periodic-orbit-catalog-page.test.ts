@@ -101,6 +101,54 @@ function lines(tips: string[]): string[] {
     });
 }
 
+const WITH_THE_DATA_OF_A_NEW_RELEASE = `
+import contextlib, hashlib, importlib.util, io, json, sys, tempfile
+from pathlib import Path
+import numpy as np
+import pytycho as ty
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+out = Path(sys.argv[1])
+site = load("site_build", Path("site/build.py"))
+folder = out / "catalog"
+with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
+    packed = Path(scratch) / "sample.tyd"
+    load("site_catalog_pack", Path("site/catalog/pack.py")).pack(Path("site/catalog/sample"), None, packed)
+    packed = ty.Container(packed.read_bytes()).meta["catalog"]["branches"]
+listed = json.loads((folder / "releases.json").read_text())
+release = listed["releases"][-1]
+manifest = json.loads((folder / release["release"] / "manifest.json").read_text())
+for branch, entry in zip(manifest["branches"], packed, strict=True):
+    branch["drawn"] = {"blob": branch["blob"], "count": branch["count"]}
+    branch.update({key: entry[key] for key in ("bifurcations", "pieces", "ends")})
+scene = ty.Scene()
+surface = scene.frame("surface")
+for name in ("Earth", "Moon"):
+    scene.body(name, frame=surface, position=(0, 0, 0), radius=1.0, texture=name.lower())
+unused = scene.trajectory_set("unused", frame=surface)
+unused.add(np.zeros((2, 3)))
+scene.clock("fraction", channels=["@index"], frame_count=2)
+scene.panel("unused", frame=surface, reference=ty.reference(unused, 0), layers=[])
+manifest["bodies"] = {name: {k: v for k, v in body.items() if k in ("texture", "portrait", "rings")} for name, body in scene.to_document()["bodies"].items()}
+maps = ty.Container(scene.to_container())
+writer = ty.ContainerWriter()
+for name in maps.names:
+    writer.add_array(name, maps.array(name), "uint8")
+data = writer.to_bytes()
+manifest["maps"] = hashlib.sha256(data).hexdigest()
+(folder / "blob" / f"{manifest['maps']}.tyd").write_bytes(data)
+text = json.dumps(manifest).encode()
+(folder / release["release"] / "manifest.json").write_bytes(text)
+release["manifest"] = hashlib.sha256(text).hexdigest()
+(folder / "releases.json").write_text(json.dumps(listed))
+site.save_as_html(out, "catalog", "periodic-orbit-catalog.html", site.catalog_data(folder))
+`;
+
 const DEVICES = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
@@ -113,9 +161,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
-    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir], { cwd: root, stdio: 'pipe' });
-    execFileSync('uv', ['run', 'python', 'examples/periodic-orbit-catalog/build.py', '--sample', dir, '--preview'], { cwd: root, stdio: 'pipe' });
-    page = `file://${join(dir, 'periodic-orbit-catalog.html')}`;
+    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', '-c', WITH_THE_DATA_OF_A_NEW_RELEASE, dir], { cwd: root, stdio: 'pipe' });
+    page = `file://${join(dir, 'catalog', 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
@@ -297,7 +345,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains only from info icons, of which the first screen has two, and keeps its sentences for the credits', async () => {
+      it('explains only from info icons, of which the first screen has three, and keeps its sentences for the credits', async () => {
         const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
           const infos = [...document.querySelectorAll('.info')];
           return {
@@ -308,7 +356,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
-        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source'], icons: 0, lu: [] });
+        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source', 'About object'], icons: 0, lu: [] });
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -1834,7 +1882,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const continued = ' Some families were continued beyond the limits of the JPL database using pydylan.';
         const added = seen.credits[1]!.endsWith(continued);
         expect(seen.credits[1]!.slice(0, added ? -continued.length : undefined)).toMatch(
-          /^The data of JPL are changed in this page\. Each branch of a family is thinned to at most \d+ members\.$/,
+          /^The data of JPL are changed in this page\. The members are those of release \d{4}\.\d{2} of the catalog of TyCHO, in which the members that do not close are left out\.$/,
         );
         expect(seen.credits[2]).toBe(
           'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the third-party notices of TyCHO.',
@@ -1862,7 +1910,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: document.querySelector('#table thead').textContent,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms).toEqual(['C', 'T', 'Stability index', 'source', 'μ']);
+        expect(seen.terms).toEqual(['C', 'T', 'Stability index', 'source', 'μ', 'object']);
         expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
         expect(seen.about).not.toContain('mass ratio');
         expect(seen.about).toContain('L1 (x, y)');
@@ -1938,7 +1986,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('thinning');
+          expect((await tip()).text).toContain('draws');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });
@@ -1959,7 +2007,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.small).toEqual([]);
         });
       else
-        it('holds the viewer on the left, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+        it('holds the viewer on the left under the header of the site, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
           await open(width, height, phone);
           const at = await run<{
             outside: string[];
@@ -1967,6 +2015,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             left: Record<string, number>;
             top: Record<string, number>;
             viewer: number[];
+            site: number;
             overflow: number;
           }>(`
             const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -1977,6 +2026,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
               top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
               viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
+              site: r('.site').bottom,
               overflow: document.documentElement.scrollWidth - innerWidth,
             };`);
           expect(await errors()).toEqual([]);
@@ -1984,7 +2034,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.table).toBeGreaterThanOrEqual(height);
           expect(at.overflow).toBeLessThanOrEqual(0);
           expect(at.viewer[0]).toBeGreaterThan(900);
-          expect(at.viewer[2]).toBe(0);
+          expect(at.viewer[2]).toBe(at.site);
           expect(at.viewer[3]).toBe(height);
           const { left, top } = at;
           expect(left['#stage']).toBe(0);
@@ -2300,11 +2350,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     });
   }
 
-  it('shows the preview in the dark theme on a system set to light, and the page in the light theme', async () => {
+  it('shows the page and its preview in the dark theme on a system set to light', async () => {
     await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     const themes: string[] = [];
     try {
-      for (const url of [page.replace('.html', '-preview.html'), page]) {
+      for (const url of [`${page}?preview`, page]) {
         await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         await chrome.send('Page.navigate', { url });
         await chrome.evaluate(READY);
@@ -2313,7 +2363,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     } finally {
       await chrome.send('Emulation.setEmulatedMedia', { features: [] });
     }
-    expect(themes).toEqual(['dark dark', 'light light']);
+    expect(themes).toEqual(['dark dark', 'dark dark']);
     expect(await errors()).toEqual([]);
   }, 60_000);
 });

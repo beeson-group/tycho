@@ -372,13 +372,15 @@ void main() {
 }
 `;
 
+const DISC_FILL = 0.875;
+
 function discTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
   g.fillStyle = '#fff';
   g.beginPath();
-  g.arc(32, 32, 28, 0, Math.PI * 2);
+  g.arc(32, 32, 32 * DISC_FILL, 0, Math.PI * 2);
   g.fill();
   const t = new THREE.CanvasTexture(c);
   t.needsUpdate = true;
@@ -2288,6 +2290,7 @@ export class BodyDraw implements Draw {
     this.covers = false;
     this.disc = null;
     const m = this.point.material as THREE.PointsMaterial;
+    m.size = this.size;
     if (this.hasImage && this.at !== null) {
       const v = this.at.clone().project(camera);
       if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) this.point.visible = false;
@@ -2330,6 +2333,7 @@ export class BodyDraw implements Draw {
     this.fading = this.fadeFrom !== null && mix < 1;
     const dot = this.opacity * (1 - fade);
     m.opacity = dot;
+    m.size = Math.max(this.size, (2 * rs) / (this.hasImage ? 1 : DISC_FILL));
     m.alphaTest = this.baseAlphaTest * Math.max(dot, 1e-3);
     if (dot <= 0) this.point.visible = false;
     const linear =

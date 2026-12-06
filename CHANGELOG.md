@@ -59,6 +59,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- While a body with `true_size` changes from its dot to its sphere, the dot is drawn as large as the sphere, hence a second, smaller disc is no longer seen inside the sphere (#263).
 - The Copy link button of the Single object tool copies a link on `https://tycho.observer/` in every build of the site, also when the site is served from another address (#271).
 - On a phone, the info icon of a tile name and of the line of pytycho is no longer wrapped onto a line of its own, and Save as HTML is shown in the Tools menu with its size (#271).
 - A camera that the person turned, moved, or zoomed stays where it was left when an input changes the layers that a panel shows, e.g. when a hold of a button of the views control hides a body (#270). The panel was fitted again, and a keyed camera went back to its keyframes.

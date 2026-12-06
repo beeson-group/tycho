@@ -255,6 +255,18 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     expect(s.dot).toBeCloseTo(0.5, 3);
   }, 60000);
 
+  it('gives the dot the outline of the sphere while the two are crossfaded, so that no second disc is seen inside the sphere', async () => {
+    await open('fading');
+    const { cx, cy } = await panel();
+    const at = (inner: number): [number, number][] => [inner, -inner - 1].flatMap((x) => [inner, -inner - 1].map((y): [number, number] => [cx + x, cy + y]));
+    const inside = await colors(at(3));
+    for (const c of inside) expect(Math.min(...c), JSON.stringify(inside)).toBeGreaterThan(40);
+    const outside = await colors(at(5));
+    for (const c of outside) expect(Math.max(...c), JSON.stringify(outside)).toBeLessThan(40);
+    await open('far');
+    expect(await chrome.evaluate<number>(`body().point.material.size`)).toBe(DOT);
+  }, 60000);
+
   it('hides the label when the body covers the panel', async () => {
     await open('near');
     expect((await state()).covers).toBe(true);

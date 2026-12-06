@@ -1,6 +1,5 @@
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { type FakeElement, installDom } from './dom-shim';
 
 const PATHS: Record<string, string[]> = {
@@ -30,18 +29,10 @@ describe('the icons that a page gets from the bundle', () => {
   let tycho: { icon?: (name: string) => FakeElement };
   let uninstall: (() => void) | undefined;
 
-  beforeAll(async () => {
-    const built = await build({
-      entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      write: false,
-      logLevel: 'error',
-    });
+  beforeAll(() => {
     ({ uninstall } = installDom());
-    tycho = new Function(`${built.outputFiles[0]!.text}\nreturn tycho;`)();
-  }, 90000);
+    tycho = new Function(`${readFileSync(inject('tychoBundle'), 'utf8')}\nreturn tycho;`)();
+  });
 
   afterAll(() => uninstall?.());
 

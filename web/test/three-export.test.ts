@@ -1,7 +1,6 @@
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
 import { REVISION } from 'three';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { installDom } from './dom-shim';
 
 describe('the three.js that a page gets from the bundle', () => {
@@ -9,19 +8,11 @@ describe('the three.js that a page gets from the bundle', () => {
   let tycho: { THREE?: { REVISION?: string; WebGLRenderer?: unknown; Vector3?: new (x: number, y: number, z: number) => { length(): number } } };
   let uninstall: (() => void) | undefined;
 
-  beforeAll(async () => {
-    const built = await build({
-      entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      write: false,
-      logLevel: 'error',
-    });
-    bundle = built.outputFiles[0]!.text;
+  beforeAll(() => {
+    bundle = readFileSync(inject('tychoBundle'), 'utf8');
     ({ uninstall } = installDom());
     tycho = new Function(`${bundle}\nreturn tycho;`)();
-  }, 90000);
+  });
 
   afterAll(() => uninstall?.());
 

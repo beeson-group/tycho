@@ -6,6 +6,7 @@ import json
 import math
 import re
 import shutil
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,8 @@ import pytycho as ty
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
-LINKED = ("href", "src", "scene", "data")
+LINKED = ("href", "src", "scene", "data", "poster")
 HERO_SCENES = ("tall", "wide", "narrow")
-NOT_BUILT_YET = "access/"
 ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
 ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
 ICONS = ["favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png"]
@@ -183,7 +183,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
     assert pages
     for page in pages:
         for link in links(page):
-            if link.startswith("https://") or link.split("?")[0].endswith(NOT_BUILT_YET):
+            if link.startswith("https://"):
                 continue
             assert not link.startswith("/"), f"{page.relative_to(out)} links to {link}, which is not relative"
             assert ":" not in link, f"{page.relative_to(out)} links to {link}, which is not relative"
@@ -194,7 +194,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
 
 
 @needs_the_brand_files
-@pytest.mark.parametrize("page", ["index.html", "catalog/index.html", "o/index.html"])
+@pytest.mark.parametrize("page", ["index.html", "catalog/index.html", "o/index.html", "access/index.html"])
 def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the_brand_files_of_tycho_talk(page, sampled):
     out, _skipped = sampled
     linked = ICON.findall((out / page).read_text(encoding="utf-8"))
@@ -243,7 +243,7 @@ def entries(header: str) -> list[tuple[str, str, bool]]:
 @needs_the_brand_files
 def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_tools_locked(sampled):
     out, _skipped = sampled
-    pages = {"index.html": "", "catalog/index.html": "../", "o/index.html": "../"}
+    pages = {"index.html": "", "catalog/index.html": "../", "o/index.html": "../", "access/index.html": "../"}
     for page, root in pages.items():
         header = header_of(out / page)
         assert entries(header) == [
@@ -257,7 +257,10 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
         ]
         assert '<span class="site-logo"></span>' in header
+        assert re.findall(r'<li[^>]* data-licensed="([^"]+)"', header) == ["Astrodynamics slingshot", "Periodic orbit sketch"]
+        assert re.search(r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-elsewhere"', header, re.DOTALL)
         text = (out / page).read_text(encoding="utf-8")
+        assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
         assert f'<link rel="stylesheet" href="{root}header.css">' in text
         assert f'<script src="{root}header.js" defer></script>' in text
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
@@ -287,6 +290,8 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
             f"{root}{f}/" for f in ("catalog", "o", "slingshot", "orbit")
         ]
         assert "For holders of a DyLAN license." not in header
+        assert "site-lock" not in header
+        assert re.findall(r'<li data-licensed="([^"]+)"><a', header) == ["Astrodynamics slingshot", "Periodic orbit sketch"]
         assert f'<span class="site-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
     assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "slingshot" / "index.html")) == ["../slingshot/"]
@@ -314,6 +319,49 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
 
 
 @needs_the_brand_files
+def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_of_the_release_that_its_saved_json_names(
+    site, tmp_path, monkeypatch
+):
+    without_hero(site, monkeypatch, catalog=lambda out: site.catalog(out, sample=True))
+    tools = made_up_tools(tmp_path / "tools")
+    orbit = tools / "orbit"
+    page = (orbit / "index.html").read_text(encoding="utf-8").replace("</head>", '<script type="module" src="tool.js"></script>\n</head>')
+    page = page.replace("</body>", '<script src="start.js"></script>\n</body>')
+    single = '<a class="single" href="orbit.html" download>Save as HTML<span data-bytes></span></a>'
+    (orbit / "index.html").write_text(
+        page.replace('<header class="site"></header>', f'<header class="site">{single}</header>'), encoding="utf-8"
+    )
+    (orbit / "tool.js").write_text(
+        "import { branchName } from '../catalog/catalog.js';\nconst named = branchName('N');\n", encoding="utf-8"
+    )
+    (orbit / "worker.js").write_text("self.onmessage = () => {};\n", encoding="utf-8")
+    (orbit / "start.js").write_text("const started = fetch('worker.js');\n", encoding="utf-8")
+    wanted = {"name": "orbit.html", "files": ["worker.js"], "catalog": {"branches": ["earth-moon/lyapunov/"], "bodies": ["Moon"]}}
+    (orbit / "saved.json").write_text(json.dumps(wanted), encoding="utf-8")
+    out = tmp_path / "out"
+    assert site.build(out, given=tools) == []
+    saved = (out / "orbit" / "orbit.html").read_text(encoding="utf-8")
+    manifest = json.loads((site.CATALOG_FIXTURE / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    [blob] = [b["drawn"]["blob"] for b in manifest["branches"] if b["path"].startswith("earth-moon/lyapunov/")]
+    assert re.findall(r'data-path="([^"]+)"', saved) == [
+        "worker.js",
+        "../catalog/releases.json",
+        "../catalog/2026.12/manifest.json",
+        f"../catalog/blob/{blob}.tyd",
+        f"../catalog/map/{manifest['bodies']['Moon']['texture']}.webp",
+    ]
+    assert f'<base href="{site.LICENSED_ADDRESS}orbit/">' in saved
+    assert saved.index('data-path="worker.js"') < saved.index("globalThis.fetch =") < saved.index("fetch('worker.js')")
+    assert "function branchName(" in saved
+    assert "from '../catalog/catalog.js'" not in saved
+    assert [(href, locked) for href, _name, locked in entries(header_of(out / "orbit" / "orbit.html"))] == [
+        (f"../{f}/", False) for f in ("catalog", "o", "slingshot", "orbit")
+    ]
+    assert not (out / "orbit" / "saved.json").exists()
+    assert re.search(r"Save as HTML<span data-bytes>, \d+\.\d MB</span>", (out / "orbit" / "index.html").read_text(encoding="utf-8"))
+
+
+@needs_the_brand_files
 def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool_is_shown_locked(site, tmp_path, monkeypatch):
     without_hero(site, monkeypatch, save=lambda _out: None)
     out = tmp_path / "out"
@@ -322,6 +370,30 @@ def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool
     assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["o/", "access/?for=slingshot", "access/?for=orbit"]
     assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Object", "Slingshot", "Orbit"]
     assert landing.count('class="tile locked"') == 2
+
+
+@needs_the_brand_files
+def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_licensed_tool_with_its_tooltip_as_caption(sampled, site):
+    out, _skipped = sampled
+    page = (out / "access" / "index.html").read_text(encoding="utf-8")
+    assert f'<main class="access" data-address="{site.LICENSED_ADDRESS}">' in page
+    shown = re.findall(r'<li data-tool="([^"]+)">\n<video ([^>]*)></video>\n<h2>([^<]+)</h2>\n<p>([^<]+)</p>', page)
+    licensed = [t for t in site.TOOLS if t.licensed]
+    assert [(folder, name, caption) for folder, _video, name, caption in shown] == [(t.folder, t.name, escape(t.tip)) for t in licensed]
+    for folder, video, _name, _caption in shown:
+        assert re.findall(r'(\w+)="([^"]*)"', video) == [
+            ("src", f"{folder}.mp4"),
+            ("poster", f"{folder}.webp"),
+            ("width", "1280"),
+            ("height", "800"),
+            ("preload", "none"),
+        ]
+        assert set(re.findall(r"\s(\w+)(?=\s|$)", f" {video} ")) == {"muted", "playsinline", "loop", "controls"}
+        recorded = (out / "access" / f"{folder}.mp4").read_bytes()
+        assert recorded[4:8] == b"ftyp"
+        assert b"avc1" in recorded
+        assert b"mp4a" not in recorded
+        assert (out / "access" / f"{folder}.webp").read_bytes()[8:12] == b"WEBP"
 
 
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):

@@ -33,7 +33,9 @@ CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
 CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "page.css")
 BYTES = "<span data-bytes></span>"
 SITE_ADDRESS = "https://tycho.observer/"
+LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
 SAVED_PAGE_SCRIPT = SITE / "saved-page.js"
+SAVED_TOOL = "saved.json"
 NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog", SAVED_PAGE_SCRIPT.name)
 LOGO = "logo.png"
 DOCS = "https://pytycho.readthedocs.io/"
@@ -41,14 +43,17 @@ GITHUB = "https://github.com/beeson-group/tycho"
 LOCKED = "For holders of a DyLAN license."
 ACCESS = "access/?for={folder}"
 TILE = (640, 400)
+RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
-GENERATED = re.compile(r'<header class="site">.*?(?=<div class="site-page">)', re.DOTALL)
+GENERATED = re.compile(r'<header class="site">.*?<div class="site-page">(.*?)</div>.*?</header>', re.DOTALL)
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
+RECORDINGS = '<ul class="recordings"></ul>'
+ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
 EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
-IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\./[\w.-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
+IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\.\.?/[\w./-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
 RUNTIME_IMPORT = re.compile(r"\bimport\s*([(.])")
 MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
 DECLARED_NAME = re.compile(
@@ -379,11 +384,14 @@ def catalog(out: Path, *, sample: bool = False) -> None:
         shutil.copyfile(CATALOG / name, folder / name)
 
 
-def catalog_data(folder: Path) -> list[str]:
+def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
     latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
     manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
-    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in manifest["branches"])
-    bodies = manifest.get("bodies", {}).values()
+    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in manifest["branches"] if branch["path"].startswith(tuple(branches)))
+    listed = manifest.get("bodies", {})
+    if unknown := sorted(set(names or ()) - set(listed)):
+        raise SystemExit(f"the release {latest} does not have a map of {', '.join(unknown)}")
+    bodies = [body for name, body in listed.items() if names is None or name in names]
     maps = dict.fromkeys(
         texture for body in bodies for texture in (body["texture"], *([body["rings"]["texture"]] if "rings" in body else []))
     )
@@ -447,11 +455,16 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
         embedded.append(f'<script type="application/octet-stream" data-path="{path}">{encoded}</script>\n')
     shim = inlined(SAVED_PAGE_SCRIPT.name, SAVED_PAGE_SCRIPT.read_text(encoding="utf-8"), "</script")
     page = ICON_LINK.sub("", page)
-    public = {t.folder for t in TOOLS if not t.licensed and (out / t.folder / "index.html").is_file()}
-    page = GENERATED.sub(lambda _m: site_header("../", folder, public, logo=False), page, 1)
-    page = page.replace('<meta charset="utf-8">\n', f'<meta charset="utf-8">\n<base href="{SITE_ADDRESS}{folder}/">\n', 1)
+    licensed = any(t.licensed for t in TOOLS if t.folder == folder)
+    public = {t.folder for t in TOOLS if (licensed or not t.licensed) and (out / t.folder / "index.html").is_file()}
+    page = GENERATED.sub(lambda m: site_header("../", folder, public, logo=False, page=m[1]), page, 1)
+    address = LICENSED_ADDRESS if licensed else SITE_ADDRESS
+    page = page.replace('<meta charset="utf-8">\n', f'<meta charset="utf-8">\n<base href="{address}{folder}/">\n', 1)
     page = SCRIPT.sub(script, STYLESHEET.sub(style, page))
-    page = page.replace("</body>", f"{''.join(embedded)}<script>\n{shim}\n</script>\n</body>", 1)
+    body = page.index("<body")
+    first_script = page.find("<script", body)
+    at = first_script if first_script != -1 else page.index("</body>", body)
+    page = f"{page[:at]}{''.join(embedded)}<script>\n{shim}\n</script>\n{page[at:]}"
     saved = tool / name
     saved.write_text(page, encoding="utf-8")
     return saved
@@ -460,10 +473,30 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
 SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (("catalog", "periodic-orbit-catalog.html", catalog_data),)
 
 
+def named_saved(out: Path) -> list[tuple[str, str, Callable[[Path], list[str]]]]:
+    named = []
+    for spec in sorted(out.glob(f"*/{SAVED_TOOL}")):
+        wanted = json.loads(spec.read_text(encoding="utf-8"))
+        spec.unlink()
+        release = wanted.get("catalog")
+        if release is not None and not (out / "catalog" / "releases.json").is_file():
+            raise SystemExit(f"{spec.parent.name}/{SAVED_TOOL} names files of the catalog, which was not built")
+
+        def data(_tool: Path, wanted=wanted) -> list[str]:
+            release = wanted.get("catalog")
+            if release is None:
+                return list(wanted.get("files", []))
+            chosen = catalog_data(out / "catalog", tuple(release.get("branches", ())), tuple(release.get("bodies", ())))
+            return [*wanted.get("files", []), *(f"../catalog/{path}" for path in chosen)]
+
+        named.append((spec.parent.name, wanted["name"], data))
+    return named
+
+
 def save(out: Path) -> None:
     if not (out / "tycho.js").is_file():
         raise Skipped("the runtime was not built, and a saved page holds it")
-    for folder, name, data in SAVED:
+    for folder, name, data in (*SAVED, *named_saved(out)):
         if not (out / folder / "index.html").is_file():
             continue
         saved = save_as_html(out, folder, name, data(out / folder))
@@ -524,12 +557,13 @@ def shown(present: set[str]) -> list[Tool]:
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
     link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
+    licensed = f' data-licensed="{tool.name}"' if tool.licensed else ""
     if tool.folder not in present:
-        return f'<li class="site-locked">{link}{lock()}</li>'
-    return f'<li>{link}<span class="site-lock"></span></li>' if tool.licensed else f"<li>{link}</li>"
+        return f'<li class="site-locked"{licensed}>{link}{lock()}</li>'
+    return f"<li{licensed}>{link}</li>"
 
 
-def site_header(root: str, current: str, present: set[str], *, logo: bool) -> str:
+def site_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
     entries = "".join(entry(tool, root, current, present) for tool in shown(present))
     picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
     mark = ' aria-current="page"' if current == "" else ""
@@ -538,7 +572,8 @@ def site_header(root: str, current: str, present: set[str], *, logo: bool) -> st
     return (
         f'<header class="site">\n<a class="site-mark" href="{root or "./"}"{mark}>TyCHO</a>\n<span class="site-logo">{picture}</span>\n'
         f'<div class="site-links" id="site-links">\n<nav class="site-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
-        f'<nav class="site-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n'
+        f'<div class="site-page">{page}</div>\n'
+        f'<nav class="site-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n</header>'
     )
 
 
@@ -550,6 +585,14 @@ def tile(tool: Tool, present: set[str], line: str) -> str:
     return (
         f'<li class="tile{" locked" if locked else ""}">\n<a class="pic" href="{href}" tabindex="-1" aria-hidden="true">{picture}</a>\n'
         f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about}</h2>\n<p>{escape(line)}</p>\n</li>\n'
+    )
+
+
+def recording(tool: Tool) -> str:
+    width, height = RECORDING
+    return (
+        f'<li data-tool="{tool.folder}">\n<video src="{tool.folder}.mp4" poster="{tool.folder}.webp" width="{width}" height="{height}" '
+        f'muted playsinline loop controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
     )
 
 
@@ -565,14 +608,20 @@ def header(out: Path) -> None:
             continue
         where = page.parent.relative_to(out).parts
         root = "../" * len(where)
-        made = site_header(root, where[0] if where else "", present, logo=logo)
-        text = PLACEHOLDER.sub(lambda m, made=made: f'{made}<div class="site-page">{m[1]}</div>\n</header>', text, 1)
-        links = f'<link rel="stylesheet" href="{root}header.css">\n<script src="{root}header.js" defer></script>\n</head>'
+        current = where[0] if where else ""
+        text = PLACEHOLDER.sub(lambda m, root=root, current=current: site_header(root, current, present, logo=logo, page=m[1]), text, 1)
+        links = (
+            f'<meta name="tycho-site" content="{SITE_ADDRESS}">\n<link rel="stylesheet" href="{root}header.css">\n'
+            f'<script src="{root}header.js" defer></script>\n</head>'
+        )
         text = text.replace("</head>", links, 1)
         if TILES in text:
             lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in shown(present)}
             tiles = "".join(tile(t, present, lines[t.folder]) for t in shown(present))
             text = text.replace(TILES, f'<ul class="tiles" aria-label="Tools">\n{tiles}</ul>')
+        if RECORDINGS in text:
+            text = text.replace(RECORDINGS, f'<ul class="recordings">\n{"".join(recording(t) for t in TOOLS if t.licensed)}</ul>')
+            text = text.replace(ACCESS_PAGE, f'<main class="access" data-address="{LICENSED_ADDRESS}">', 1)
         page.write_text(text, encoding="utf-8")
 
 

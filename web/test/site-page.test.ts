@@ -164,6 +164,15 @@ const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
+const ACCESS_PARTS =
+  '.site-mark, .site-tools li, .site-elsewhere a, .site-menu, .access h1, .access-lead, .access-status, .access-dot, .access-said, .access-open, ' +
+  '.recordings li, .recordings video, .recordings h2, .recordings p, .foot';
+const SAID = {
+  verifying: 'Verifying DyLAN access…',
+  verified: 'DyLAN access is verified.',
+  unverified: 'DyLAN access could not be verified. Turn Tailscale on, on a device that is shared with beeson-server.',
+};
+const EXAMPLE = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N';
 
 const TOOLS = `<!doctype html>
 <html lang="en">
@@ -178,6 +187,7 @@ const TOOLS = `<!doctype html>
 </html>
 `;
 
+const TOOL_STUB = Buffer.from('<!doctype html><title>A DyLAN-licensed tool</title><link rel="icon" href="data:,">').toString('base64');
 const HELPERS = `
 window.places = (selector) =>
   [...document.querySelectorAll(selector)].map((e, k) => {
@@ -210,12 +220,67 @@ window.lines = (element) => {
 window.shown = () => { const tip = document.getElementById('site-tip'); return tip && !tip.hidden ? tip.textContent : null; };
 window.center = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 `;
+const REPORTER = `${HELPERS}
+addEventListener('DOMContentLoaded', () => {
+  const page = document.querySelector('.access');
+  if (!page) return;
+  new MutationObserver(() => {
+    if (page.dataset.state !== 'verified') return;
+    reportVerified(JSON.stringify({ said: document.querySelector('.access-now').textContent, places: places(${JSON.stringify(ACCESS_PARTS)}) }));
+  }).observe(page, { attributes: true, attributeFilter: ['data-state'] });
+});`;
 
 describe.skipIf(chromePath === null || !buildable)('the header of the site and the landing page, on a public build and a DyLAN-licensed build', () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;
   let scratch: string;
+  let tailnet = '';
+  let probe: 'answer' | 'refuse' | 'hang' = 'refuse';
+  const probes: string[] = [];
+  const navigations: string[] = [];
+  const held: string[] = [];
+  const reports: { said: string; places: string[] }[] = [];
+
+  const release = async () => {
+    for (const requestId of held.splice(0)) await chrome.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {});
+  };
+  const until = async (done: () => boolean, what: string) => {
+    for (const t0 = Date.now(); !done(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() - t0 > 10_000) throw new Error(`${what} did not happen`);
+  };
+  const stateIs = (state: string) =>
+    run(`
+      const t0 = Date.now();
+      while (document.querySelector('.access').dataset.state !== '${state}') {
+        if (Date.now() - t0 > 10000) throw new Error('the page did not reach the state ${state}');
+        await new Promise((r) => setTimeout(r, 50));
+      }`);
+  const access = () =>
+    run<{ state: string; said: string; places: string[]; open: string; href: string }>(`
+      const open = document.querySelector('.access-open');
+      return {
+        state: document.querySelector('.access').dataset.state,
+        said: document.querySelector('.access-now').textContent,
+        places: places(${JSON.stringify(ACCESS_PARTS)}),
+        open: getComputedStyle(open).visibility,
+        href: open.href,
+      };`);
+  const verify = async (path: string) => {
+    probe = 'answer';
+    const [before, seen] = [navigations.length, reports.length];
+    await chrome.send('Page.navigate', { url: 'about:blank' });
+    await chrome.send('Page.navigate', { url: `${origin}/${path}` });
+    await until(() => navigations.length > before && reports.length > seen, 'the forwarding');
+    return { report: reports[seen]!, forwarded: navigations.slice(before) };
+  };
+  const catalogReady = () =>
+    run(`
+      const t0 = Date.now();
+      while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
+        if (Date.now() - t0 > 30000) throw new Error('the catalog tool did not load');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await catalogPage.idle();`);
 
   const emulate = async (width: number, height: number, phone: boolean, reduced = false) => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
@@ -276,8 +341,34 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    tailnet = /<main class="access" data-address="([^"]+)">/.exec(readFileSync(join(scratch, 'public', 'access', 'index.html'), 'utf8'))![1]!;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
+    await chrome.send('Runtime.enable');
+    await chrome.send('Runtime.addBinding', { name: 'reportVerified' });
+    chrome.on('Runtime.bindingCalled', (called) => {
+      if (called.name === 'reportVerified') reports.push(JSON.parse(called.payload as string));
+    });
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: REPORTER });
+    chrome.on('Fetch.requestPaused', (paused) => {
+      const requestId = paused.requestId as string;
+      const { url, urlFragment } = paused.request as { url: string; urlFragment?: string };
+      if (paused.resourceType === 'Document') {
+        navigations.push(url + (urlFragment ?? ''));
+        void chrome.send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: 200,
+          responseHeaders: [{ name: 'content-type', value: 'text/html' }],
+          body: TOOL_STUB,
+        });
+      } else {
+        probes.push(url);
+        if (probe === 'answer') setTimeout(() => void chrome.send('Fetch.fulfillRequest', { requestId, responseCode: 200, body: '' }).catch(() => {}), 1000);
+        else if (probe === 'refuse') void chrome.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' });
+        else held.push(requestId);
+      }
+    });
+    await chrome.send('Fetch.enable', { patterns: [{ urlPattern: `${tailnet}*` }] });
   }, 300_000);
 
   afterAll(async () => {
@@ -368,7 +459,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await emulate(390, 844, true);
       await open(`public/${path}`);
       const seen = await run<{ moved: string[]; menu: string[]; hidden: boolean; expanded: string[] }>(`
-        const parts = ${JSON.stringify(path === '' ? OUTSIDE_MENU : '.site-mark, .site-menu, .site-page, tycho-viewer')};
+        const parts = ${JSON.stringify(path === '' ? OUTSIDE_MENU : '.site-mark, .site-menu, tycho-viewer')};
         const before = places(parts);
         const menu = document.querySelector('.site-menu');
         const links = document.querySelector('.site-links');
@@ -376,7 +467,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const expanded = [];
         menu.click();
         expanded.push(menu.getAttribute('aria-expanded'));
-        const opened = [...links.querySelectorAll('a')].filter((a) => a.getClientRects().length > 0).map((a) => a.textContent);
+        const opened = [...links.querySelectorAll('a')].filter((a) => a.getClientRects().length > 0).map((a) => a.scrollWidth <= a.clientWidth ? a.textContent : 'cut: ' + a.textContent);
         const moved = places(parts).filter((place, k) => place !== before[k]);
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         expanded.push(menu.getAttribute('aria-expanded'));
@@ -387,7 +478,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         moved.push(...places(parts).filter((place, k) => place !== before[k]));
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
-      expect(seen.menu).toEqual(['Catalog', 'Object', 'Slingshot', 'Orbit', 'Docs', 'GitHub']);
+      const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
+      expect(seen.menu).toEqual(['Catalog', 'Object', 'Slingshot', 'Orbit', ...saved, 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -463,4 +555,170 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 300))`);
     expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=slingshot');
   }, 60_000);
+
+  it('gives every entry of the header the same spacing in both builds, and draws a lock inside the space after its entry', async () => {
+    await emulate(1440, 900, false);
+    const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};
+    for (const build of ['public', 'licensed']) {
+      await open(`${build}/`);
+      seen[build] = await run(`
+        const entries = [...document.querySelectorAll('.site-tools li')].map((li) => li.getBoundingClientRect());
+        const gaps = entries.slice(1).map((r, k) => Math.round((r.left - entries[k].right) * 10) / 10);
+        const inside = [...document.querySelectorAll('.site-tools .site-lock')].map((lock) => {
+          const r = lock.getBoundingClientRect();
+          const li = lock.closest('li');
+          const after = li.nextElementSibling?.getBoundingClientRect().left ?? li.getBoundingClientRect().right + gaps[0];
+          return r.left >= li.querySelector('a').getBoundingClientRect().right && r.right <= after;
+        });
+        return { gaps, inside };`);
+    }
+    expect(new Set(seen.public!.gaps).size).toBe(1);
+    expect(seen.licensed!.gaps).toEqual(seen.public!.gaps);
+    expect(seen.public!.inside).toEqual([true, true]);
+    expect(seen.licensed!.inside).toEqual([]);
+  }, 60_000);
+
+  for (const width of [320, 360, 390, 414, 760]) {
+    it(`keeps each info icon of the landing page on the line of the last word before it at ${width} px`, async () => {
+      await emulate(width, 800, true);
+      await open('public/');
+      const apart = await run<string[]>(`
+        return [...document.querySelectorAll('.tile h2, .install p')].filter((label) => {
+          const last = texts(label).at(-1);
+          const icon = label.querySelector('.site-info').getBoundingClientRect();
+          return Math.abs(icon.top + icon.height / 2 - (last.top + last.height / 2)) > last.height / 2;
+        }).map((label) => label.textContent);`);
+      expect(apart).toEqual([]);
+    }, 60_000);
+  }
+
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`keeps every part of the DyLAN access verification page in place on ${name} while access is verified, once it is verified, and when it could not be verified`, async () => {
+      await emulate(width, height, phone);
+      probe = 'hang';
+      await open('public/access/?for=slingshot#tyo=sent');
+      const verifying = await access();
+      await release();
+      await stateIs('unverified');
+      const unverified = await access();
+      const { report, forwarded } = await verify('public/access/?for=slingshot#tyo=sent');
+      expect([verifying.state, verifying.said, verifying.open]).toEqual(['verifying', SAID.verifying, 'hidden']);
+      expect([unverified.state, unverified.said, unverified.open]).toEqual(['unverified', SAID.unverified, 'visible']);
+      expect(unverified.href).toBe(`${tailnet}slingshot/#tyo=sent`);
+      expect(report.said).toBe(`${SAID.verified} Astrodynamics slingshot is being opened…`);
+      expect(forwarded).toEqual([`${tailnet}slingshot/#tyo=sent`]);
+      expect(unverified.places).toEqual(verifying.places);
+      expect(report.places).toEqual(verifying.places);
+    }, 60_000);
+  }
+
+  for (const query of ['', '?for=catalog', '?for=https://example.com/', '?for=..%2F..%2Fexample', '?for=__proto__']) {
+    it(`forwards a member to the root of the DyLAN-licensed build, without naming a tool, from access/${query}`, async () => {
+      await emulate(1440, 900, false);
+      const { report, forwarded } = await verify(`public/access/${query}`);
+      expect(report.said).toBe(SAID.verified);
+      expect(forwarded).toEqual([tailnet]);
+    }, 60_000);
+  }
+
+  for (const build of ['public', 'licensed']) {
+    it(`opens the tool at the tailnet address with the button of the ${build} build, without a new test`, async () => {
+      await emulate(390, 844, true);
+      probe = 'refuse';
+      const [asked, before] = [probes.length, navigations.length];
+      await open(`${build}/access/?for=orbit`);
+      await stateIs('unverified');
+      await run(`document.querySelector('.access-open').click();`);
+      await until(() => navigations.length > before, 'the opening');
+      await release();
+      expect(probes.slice(asked)).toEqual([tailnet]);
+      expect(navigations.slice(before)).toEqual([`${tailnet}orbit/`]);
+    }, 60_000);
+  }
+
+  for (const reduced of [false, true]) {
+    it(`fetches no recording before access could not be verified, and then ${reduced ? 'starts none under reduced motion' : 'plays a recording that is in view'}`, async () => {
+      await emulate(1440, 900, false, reduced);
+      probe = 'hang';
+      await open('public/access/?for=slingshot');
+      const state = `return [...document.querySelectorAll('.recordings video')].map((v) => [v.readyState, v.paused, v.muted, v.playsInline, v.preload]);`;
+      const waiting = await run<unknown[][]>(state);
+      await release();
+      await stateIs('unverified');
+      const playing = await run<boolean>(`
+        const video = document.querySelector('.recordings video');
+        video.scrollIntoView({ block: 'center' });
+        const t0 = Date.now();
+        while (Date.now() - t0 < 3000 && !(video.currentTime > 0 && !video.paused)) await new Promise((r) => setTimeout(r, 50));
+        return video.currentTime > 0 && !video.paused;`);
+      expect(waiting).toEqual([
+        [0, true, true, true, 'none'],
+        [0, true, true, true, 'none'],
+      ]);
+      expect(playing).toBe(!reduced);
+    }, 60_000);
+  }
+
+  it('offers the DyLAN-licensed tools of the header in the Send menu of the catalog tool, at the access page in the public build and at the tools in the licensed build', async () => {
+    await emulate(1440, 900, false);
+    const seen: Record<string, unknown> = {};
+    for (const build of ['public', 'licensed']) {
+      await open(`${build}/catalog/`);
+      await catalogReady();
+      seen[build] = await run(`
+        const family = document.querySelector('[name=family]');
+        family.value = 'lyapunov';
+        family.dispatchEvent(new Event('change', { bubbles: true }));
+        await catalogPage.idle();
+        const { catalog, slot } = catalogPage;
+        const items = [...document.querySelectorAll('#send-menu a')];
+        const decoded = await tycho.decodeLink(items[0].href);
+        return {
+          items: items.map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.querySelector('.i-lock') !== null]),
+          same: JSON.stringify(decoded) === JSON.stringify([catalog.object(slot.record.key, slot.member)]),
+        };`);
+    }
+    expect(seen.public).toEqual({
+      items: [
+        ['Astrodynamics slingshot', `${origin}/public/access/?for=slingshot#tyo=`, true],
+        ['Periodic orbit sketch', `${origin}/public/access/?for=orbit#tyo=`, true],
+      ],
+      same: true,
+    });
+    expect(seen.licensed).toEqual({
+      items: [
+        ['Astrodynamics slingshot', `${origin}/licensed/slingshot/#tyo=`, false],
+        ['Periodic orbit sketch', `${origin}/licensed/orbit/#tyo=`, false],
+      ],
+      same: true,
+    });
+  }, 60_000);
+
+  for (const build of ['public', 'licensed']) {
+    it(`copies the link of an object with the address of tycho.observer from the object tool of the ${build} build`, async () => {
+      await emulate(1440, 900, false);
+      const copied: string[] = [];
+      for (const fragment of [EXAMPLE, 'system']) {
+        await open(`${build}/o/`);
+        copied.push(
+          await run<string>(`
+            const fragment = ${JSON.stringify(fragment)} === 'system' ? await tycho.encodeLink([{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }]) : '#' + ${JSON.stringify(EXAMPLE)};
+            location.hash = fragment;
+            const button = document.getElementById('copy-link');
+            const t0 = Date.now();
+            while (button.disabled || !objectPage.drawn) {
+              if (Date.now() - t0 > 30000) throw new Error('the object was not drawn');
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            let written = null;
+            navigator.clipboard.writeText = async (text) => { written = text; };
+            button.click();
+            while (written === null) await new Promise((r) => setTimeout(r, 50));
+            return written;`),
+        );
+      }
+      expect(copied[0]).toBe(`https://tycho.observer/o/#${EXAMPLE}`);
+      expect(copied[1]).toMatch(/^https:\/\/tycho\.observer\/o\/#tyo=/);
+    }, 60_000);
+  }
 });

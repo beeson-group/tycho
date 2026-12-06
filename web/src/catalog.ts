@@ -329,7 +329,7 @@ function parseAddress(address: string, option: string | undefined): { id?: strin
 /**
  * The object of `address` in the catalog. An address is an identifier, optionally followed by `@` and a release, and then optionally by `/` and the path
  * of a branch, e.g. `egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N`. A name, i.e. the path of a branch or the name of a system, optionally
- * followed by `@` and a release, gives the family object of the branch or the system object. A link to the page of an object is read as the address in its
+ * followed by `@` and a release, gives the family object of the branch or the system object. A link to the Single object tool is read as the address in its
  * fragment. Without a release, an identifier is looked for from the latest release to the oldest, and a name is taken from the latest release. The
  * identifier of the object is checked, and so is the SHA-256 of each file against its pin. Every error is a TychoError whose `rule` begins with `catalog-`.
  */

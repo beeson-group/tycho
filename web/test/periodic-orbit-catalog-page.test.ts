@@ -322,7 +322,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains only from info icons, of which the first screen has three, and keeps its sentences for the credits', async () => {
+      it('explains only from info icons, of which the first screen has four, and keeps its sentences for the credits', async () => {
         const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
           const infos = [...document.querySelectorAll('.info')];
           return {
@@ -333,7 +333,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
-        expect(text).toEqual({ sentences: [], untold: [], elsewhere: 0, first: ['About C', 'About source', 'About object'], icons: 0, lu: [] });
+        expect(text).toEqual({
+          sentences: [],
+          untold: [],
+          elsewhere: 0,
+          first: ['About sending', 'About C', 'About source', 'About object'],
+          icons: 0,
+          lu: [],
+        });
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -2343,6 +2350,18 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       await chrome.send('Emulation.setEmulatedMedia', { features: [] });
     }
     expect(themes).toEqual(['dark dark', 'dark dark']);
+    expect(await errors()).toEqual([]);
+  }, 60_000);
+
+  it('sends a planar member to the access page of each DyLAN-licensed tool on tycho.observer, through the base of the saved page', async () => {
+    await open(1440, 900, false);
+    const items = await run<[string, string, string | null][]>(`
+      await set(control('family'), 'lyapunov');
+      return [...document.querySelectorAll('#send-menu a')].map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.getAttribute('aria-disabled')]);`);
+    expect(items).toEqual([
+      ['Astrodynamics slingshot', 'https://tycho.observer/access/?for=slingshot#tyo=', null],
+      ['Periodic orbit sketch', 'https://tycho.observer/access/?for=orbit#tyo=', null],
+    ]);
     expect(await errors()).toEqual([]);
   }, 60_000);
 });

@@ -200,10 +200,15 @@ h1 {
   text-decoration: none;
 }
 
+.tile h2 a,
+.install p > span {
+  padding-right: 26px;
+}
+
 .tile h2 .site-info,
 .install .site-info {
-  margin-left: 2px;
-  vertical-align: -0.35em;
+  position: absolute;
+  margin-left: -24px;
 }
 
 .tile.locked h2 a {

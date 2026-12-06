@@ -35,9 +35,11 @@ const TIP = {
   drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
   jpl: "The members that this page draws from JPL's catalog.",
   added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
-  object: 'The page of the orbit, with its identifier and its download.',
+  object: 'The orbit in the Single object tool, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
+  send: 'The member is opened in a new tab, in the tool that is chosen in the menu. The tools take planar orbits only, and Send is disabled for the members of families that leave the plane z = 0.',
 };
+const LINK_LIMIT = 1800;
 const CHART =
   'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
   'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
@@ -449,6 +451,7 @@ function rest() {
 
 async function idle() {
   await loading;
+  await sent;
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();
@@ -663,7 +666,70 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildSend(), toggle, panel);
+}
+
+function buildSend() {
+  ui.sends = [...document.querySelectorAll('header.site [data-licensed]')].map((entry) => ({
+    href: entry.querySelector('a').href,
+    item: el(
+      'a',
+      { role: 'menuitem', target: '_blank', rel: 'noopener' },
+      el('span', { text: entry.dataset.licensed }),
+      entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
+    ),
+  }));
+  const items = ui.sends.map(({ item }) => item);
+  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, items);
+  ui.sendButton = el(
+    'button',
+    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
+    tycho.icon('send'),
+    el('span', { text: 'Send' }),
+  );
+  const usable = () => items.filter((item) => item.hasAttribute('href'));
+  ui.openSend = popup(ui.sendButton, menu, () => {
+    menu.style.left = '0';
+    menu.style.right = '';
+    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+      menu.style.left = 'auto';
+      menu.style.right = '0';
+    }
+    usable()[0]?.focus();
+  });
+  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return ui.openSend(false);
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const shown = usable();
+    if (by === undefined || shown.length === 0) return;
+    event.preventDefault();
+    shown[(shown.indexOf(document.activeElement) + by + shown.length) % shown.length].focus();
+  });
+  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
+}
+
+let sends = 0;
+let sent = Promise.resolve();
+
+function syncSend() {
+  const ticket = ++sends;
+  const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
+  for (const { item } of ui.sends) item.removeAttribute('href');
+  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null);
+  sent = fragment.then((encoded) => {
+    if (ticket !== sends) return;
+    for (const { href, item } of ui.sends) {
+      const link = href + (encoded ?? '');
+      if (encoded !== null && link.length <= LINK_LIMIT) {
+        item.href = link;
+        item.removeAttribute('aria-disabled');
+      } else item.setAttribute('aria-disabled', 'true');
+    }
+    const none = ui.sends.every(({ item }) => item.hasAttribute('aria-disabled'));
+    if (none) ui.openSend(false);
+    ui.sendButton.disabled = none;
+  });
 }
 
 let openPopup = null;
@@ -1031,6 +1097,7 @@ function syncMember() {
   ui.values.mu.textContent = fixed(system().mass_ratio, 8);
   const address = catalog.address(slot.record.key, slot.member);
   ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
+  syncSend();
 }
 
 function buildChart() {

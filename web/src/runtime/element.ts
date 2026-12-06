@@ -310,6 +310,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .perror { position: absolute; inset: 34px 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
+.perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
@@ -835,7 +836,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -976,7 +977,11 @@ export class TychoViewerElement extends Base {
   }
 
   attributeChangedCallback(name: string): void {
-    if (name !== 'noexport') this.applyTheme();
+    if (name === 'status') {
+      if (this.shadowRoot === null) return;
+      if (this.statusEl.className === 'status') setText(this.statusEl, this.getAttribute('status') || 'loading…');
+      this.invalidate();
+    } else if (name !== 'noexport') this.applyTheme();
     else if (this.store !== null) {
       this.cancelExport?.();
       this.placeExport();
@@ -1014,7 +1019,7 @@ export class TychoViewerElement extends Base {
     this.header.append(this.titleEl, this.varsEl, this.addEl);
     this.panelArea = el('div', 'panel-area');
     this.panelsEl = el('div', 'panels');
-    this.statusEl = el('div', 'status', 'loading…');
+    this.statusEl = el('div', 'status', this.getAttribute('status') || 'loading…');
     this.panelArea.append(this.panelsEl, this.statusEl);
     this.board.listen(this.panelsEl);
     this.statsEl = el('div', 'stats');
@@ -1798,6 +1803,8 @@ export class TychoViewerElement extends Base {
     this.continueRoute();
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
+    const status = this.getAttribute('status') ?? '';
+    const said = this.panelDom.values().next().value;
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
@@ -1812,7 +1819,12 @@ export class TychoViewerElement extends Base {
         else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
-      setText(dom.error, errors.get(pid) ?? dom.plotError);
+      const wrong = errors.get(pid) ?? dom.plotError;
+      const text = wrong === '' && dom === said ? status : wrong;
+      if (dom.error.textContent !== text) {
+        dom.error.textContent = text;
+        dom.error.classList.toggle('said', wrong === '');
+      }
       dom.plot?.draw(ratio);
     }
     const first = captionPanel(scene, st);

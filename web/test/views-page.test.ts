@@ -268,6 +268,89 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     }, 60000);
   }
 
+  for (const s of SIZES) {
+    for (const name of ['plain.html', 'kiosk-views-camera.html']) {
+      it(`shows the text of the attribute status below the header of the first panel of ${name}, clear of the other parts and without moving them, at the size of a ${s.size}`, async () => {
+        await open(name, s);
+        const said = await chrome.evaluate<{
+          texts: string[];
+          dim: boolean;
+          clear: boolean;
+          inside: boolean;
+          moved: unknown[];
+          after: string[];
+          back: unknown[];
+        }>(`(async () => {
+          const root = v.shadowRoot;
+          const lines = () => [...root.querySelectorAll('.perror')];
+          const seen = (e) => e.getClientRects().length > 0;
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--dim)';
+          root.querySelector('.root').append(probe);
+          const dim = getComputedStyle(probe).color;
+          probe.remove();
+          audit.snap();
+          v.setAttribute('status', 'Earth is loading…');
+          ${frames}
+          const line = lines().find((e) => e.textContent !== '');
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const text = range.getBoundingClientRect();
+          const area = root.querySelector('.panel-area').getBoundingClientRect();
+          const others = [...root.querySelectorAll('.pheader > *, .pheader .tools > *, .preadout, .views, .follow')].filter(
+            (e) => seen(e) && !e.classList.contains('sp') && !e.classList.contains('tools'),
+          );
+          const result = {
+            texts: lines().map((e) => e.textContent),
+            dim: getComputedStyle(line).color === dim,
+            clear: others.every((e) => {
+              const o = e.getBoundingClientRect();
+              return o.right <= text.left || text.right <= o.left || o.bottom <= text.top || text.bottom <= o.top;
+            }),
+            inside: text.width > 0 && text.left >= area.left && text.right <= area.right && text.top >= area.top && text.bottom <= area.bottom,
+            moved: audit.diff(),
+          };
+          audit.snap();
+          v.removeAttribute('status');
+          ${frames}
+          return { ...result, after: lines().map((e) => e.textContent), back: audit.diff() };
+        })()`);
+        expect(said).toEqual({ texts: ['Earth is loading…'], dim: true, clear: true, inside: true, moved: [], after: [''], back: [] });
+      }, 60000);
+    }
+  }
+
+  it('shows the text of the attribute status in place of loading… before a scene is shown, and in the first of two panels only', async () => {
+    await open('plain.html', SIZES[0]);
+    const said = await chrome.evaluate<{ before: string[]; panels: string[][] }>(`(async () => {
+      const w = document.createElement('tycho-viewer');
+      w.setAttribute('status', 'The solar system did not load');
+      document.body.append(w);
+      const status = () => w.shadowRoot.querySelector('.status').textContent;
+      const before = [status()];
+      w.setAttribute('status', 'The solar system is loading…');
+      before.push(status());
+      w.removeAttribute('status');
+      before.push(status());
+      w.remove();
+      const lines = () => [...v.shadowRoot.querySelectorAll('.perror')].map((e) => e.textContent);
+      v.shadowRoot.querySelector('.add button').click();
+      ${frames}
+      v.shadowRoot.querySelector('[role="menuitem"]').click();
+      ${frames}
+      const panels = [lines()];
+      v.setAttribute('status', 'Earth is loading…');
+      ${frames}
+      panels.push(lines());
+      return { before, panels };
+    })()`);
+    expect(said.before).toEqual(['The solar system did not load', 'The solar system is loading…', 'loading…']);
+    expect(said.panels).toEqual([
+      ['', ''],
+      ['Earth is loading…', ''],
+    ]);
+  }, 60000);
+
   for (const s of [{ ...SIZES[0], width: 1280 }, SIZES[1]]) {
     it(`gives each of two views controls a place of its own on a kiosk page, where every button can be pressed, ${s.width} px wide`, async () => {
       await open('kiosk-two-views.html', s);

@@ -57,6 +57,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the Add panel button, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
+| `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
 
 A page written by pytycho embeds both files in the viewer instead.
@@ -73,7 +74,7 @@ A page can thus hold several viewers.
 Selectors are looked up in the root node of the viewer, i.e. its document or shadow root, and then in the document.
 The blocks may come after the element.
 
-Only `theme` and `noexport` are followed after the element connects.
+Only `theme`, `noexport`, and `status` are followed after the element connects.
 To show another scene, call `load`.
 The viewer fills its CSS box, which must be given a size.
 

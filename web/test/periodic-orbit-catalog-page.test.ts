@@ -2337,6 +2337,32 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(await errors()).toEqual([]);
   }, 60_000);
 
+  for (const [wanted, shown] of [
+    ['earth-moon/lyapunov/L1', 'earth-moon/lyapunov/L1'],
+    ['saturn-titan/resonant/41', 'earth-moon/halo/L1/N'],
+  ])
+    it(`opens ${wanted === shown ? 'the branch' : 'the first branch, for a branch that the release does not have,'} of ?preview=${wanted} as a tile, paused on its first frame until it is played`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 500, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${page}?preview=${wanted}` });
+      await chrome.evaluate(READY);
+      const tile = await run<{ branch: string; kiosk: string | null; choose: string; box: number[]; before: [boolean, number]; after: boolean }>(`
+        const play = await TychoPreview.ready;
+        const viewer = document.querySelector('tycho-viewer');
+        const before = [viewer.playing, viewer.time];
+        await play();
+        const box = viewer.getBoundingClientRect();
+        return {
+          branch: catalogPage.catalog.find(catalogPage.slot.record).key,
+          kiosk: viewer.getAttribute('kiosk'),
+          choose: getComputedStyle(document.getElementById('choose')).display,
+          box: [box.x, box.y, box.width, box.height],
+          before,
+          after: viewer.playing,
+        };`);
+      expect(tile).toEqual({ branch: shown, kiosk: '', choose: 'none', box: [0, 0, 800, 500], before: [false, 0], after: true });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
   it('sends a planar member to the access page of each DyLAN-licensed tool on tycho.observer, through the base of the saved page', async () => {
     await open(1440, 900, false);
     const items = await run<[string, string, string | null][]>(`

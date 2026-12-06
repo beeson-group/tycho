@@ -318,7 +318,13 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert 'class="tile locked"' not in landing
-    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "optimizer/", "o/"]
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "optimizer/"]
+    assert re.findall(r'<figure class="pv" data-tool="([^"]+)" data-name="[^"]+"([^>]*)>', landing) == [
+        ("catalog", ' data-live="catalog/?preview=saturn-titan/resonant/41"'),
+        ("propagator", ' data-live="propagator/?preview" data-video="tiles/propagator.mp4"'),
+        ("corrector", ' data-live="corrector/?preview" data-video="tiles/corrector.mp4"'),
+        ("optimizer", ' data-live="optimizer/?preview" data-video="tiles/optimizer.mp4"'),
+    ]
 
 
 @needs_the_brand_files
@@ -400,7 +406,11 @@ def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool
         "access/?for=propagator",
         "access/?for=corrector",
         "access/?for=optimizer",
-        "o/",
+    ]
+    assert re.findall(r'<figure class="pv" data-tool="([^"]+)" data-name="[^"]+"([^>]*)>', landing) == [
+        ("propagator", ' data-video="tiles/propagator.mp4"'),
+        ("corrector", ' data-video="tiles/corrector.mp4"'),
+        ("optimizer", ' data-video="tiles/optimizer.mp4"'),
     ]
     assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer", "Object"]
     assert landing.count('class="tile locked"') == 3
@@ -460,18 +470,38 @@ def test_the_line_of_the_catalog_tile_counts_the_orbits_and_the_systems_of_the_l
     assert site.counted(831937, "periodic orbit") + " of " + site.counted(7, "system") == "831,937 periodic orbits of 7 systems"
 
 
-def test_each_picture_of_a_tile_is_a_small_webp_of_the_size_written_in_the_markup(site):
-    previewed = site.PREVIEW.findall((ROOT / "site" / "index.html").read_text(encoding="utf-8"))
-    assert previewed == ["solar-system"]
-    for tool in site.TOOLS:
-        if tool.folder in previewed:
-            continue
+def test_each_tool_with_a_preview_has_a_small_still_of_the_size_written_in_the_markup_and_a_dylan_licensed_one_a_small_video(site):
+    previewed = [t for t in site.TOOLS if t.preview]
+    assert [t.folder for t in previewed] == ["catalog", "propagator", "corrector", "optimizer"]
+    assert sorted(p.name for p in (ROOT / "site" / "tiles").iterdir()) == sorted(
+        [f"{t.folder}.webp" for t in previewed] + [f"{t.folder}.mp4" for t in previewed if t.licensed]
+    )
+    for tool in previewed:
         data = (ROOT / "site" / "tiles" / f"{tool.folder}.webp").read_bytes()
         assert data[:4] == b"RIFF"
-        assert data[8:16] == b"WEBPVP8 "
-        size = (int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF)
-        assert size == site.TILE
-        assert len(data) < 60_000, f"the picture of the tile {tool.folder} has {len(data):,} bytes"
+        assert data[8:16] == b"WEBPVP8X"
+        assert (int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1) == site.TILE
+        assert len(data) < 150_000, f"the still of {tool.folder} has {len(data):,} bytes"
+        if tool.licensed:
+            video = (ROOT / "site" / "tiles" / f"{tool.folder}.mp4").read_bytes()
+            assert video[4:8] == b"ftyp"
+            assert len(video) < 900_000, f"the video of {tool.folder} has {len(video):,} bytes"
+
+
+def test_the_stage_of_a_phone_shows_the_first_tool_with_a_preview_before_the_tiles(sampled):
+    out, _skipped = sampled
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    section = landing[landing.index('<section class="tools"') : landing.index("</section>", landing.index('<section class="tools"'))]
+    assert re.findall(r'<figure class="([^"]+)" data-tool="([^"]+)"', section) == [
+        ("pv pv-stage", "catalog"),
+        ("pv", "catalog"),
+        ("pv", "propagator"),
+        ("pv", "corrector"),
+        ("pv", "optimizer"),
+    ]
+    assert section.count('<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of ') == 5
+    assert '<script src="previews.js" defer></script>' in landing
+    assert (out / "previews.js").read_bytes() == (ROOT / "site" / "previews.js").read_bytes()
 
 
 def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
@@ -626,7 +656,7 @@ def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and
     assert '<a href="solar-system/">Solar system ephemeris</a>' in landing
     assert "<p>25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
     assert "tiles/solar-system" not in landing
-    assert landing.index('<ul class="tiles"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
+    assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system" / "index.html").read_text(encoding="utf-8")
     assert '<tycho-viewer data-arrays="" theme="dark"></tycho-viewer>' in page

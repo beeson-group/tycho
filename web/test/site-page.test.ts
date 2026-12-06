@@ -277,8 +277,9 @@ const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'ri
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.site-mark, .site-logo, .site-tools li, .site-tools a, .site-elsewhere a, .site-menu';
 const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
-const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pic, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
-const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pic, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pv, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
+const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pv, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const PREVIEWS = `.pv, .pv-pill, .tile, .tile h2, .tile h2 a, .tile p, .site-lock, ${PREVIEW}, .install`;
 const LABELS = '.site-mark, .site-menu, h1, .lead, .tile h2 a, .tile p, .preview h2 a, .preview p, .pip code, .install p, .foot p';
 const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
@@ -596,6 +597,59 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         expect(unlocked.places).toEqual(locked.places);
       }
     }, 60_000);
+
+    it(`plays one preview of a tool at a time on ${name}, only after a ${phone ? 'tap' : 'click'}, and keeps the tiles and the solar system in place while the solar system keeps playing`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await solarSystemReady();
+      const press = async (selector: string) => {
+        const { x, y } = await chrome.evaluate<{ x: number; y: number }>(`center(${JSON.stringify(selector)})`);
+        if (phone) return tap({ x, y });
+        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      };
+      const state = () =>
+        run<{ places: string[]; playing: string[]; media: string[]; solar: number; pressed: string[] }>(`
+          const t0 = Date.now();
+          while (document.querySelector('.pv.loading') !== null) {
+            if (Date.now() - t0 > 20000) throw new Error('a preview did not start');
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          await new Promise((r) => setTimeout(r, 300));
+          return {
+            places: places(${JSON.stringify(PREVIEWS)}),
+            playing: [...document.querySelectorAll('.pv.playing')].map((pv) => (pv.classList.contains('pv-stage') ? 'stage ' : '') + pv.dataset.tool),
+            media: [...document.querySelectorAll('.pv iframe.on, .pv video.on')].map((m) => m.tagName + ' ' + (m.paused ?? false)),
+            solar: solar.time,
+            pressed: [...document.querySelectorAll('.pv-pill[aria-pressed="true"]')].map((p) => p.textContent),
+          };`);
+      await run(`document.querySelector('.tools').scrollIntoView({ block: 'start' });`);
+      const still = await state();
+      expect(still.playing).toEqual([]);
+      expect(still.media).toEqual([]);
+      const first = phone ? '.tile:nth-child(1) .pv-cover' : '.tile:nth-child(1) .pv-pill';
+      const second = '.tile:nth-child(2) .pv-cover';
+      await press(first);
+      const catalog = await state();
+      await press(second);
+      const propagator = await state();
+      await press(second);
+      const stopped = await state();
+      await press(first);
+      await key('Escape', 27);
+      const escaped = await state();
+      expect([catalog.playing, propagator.playing, stopped.playing, escaped.playing]).toEqual(
+        phone ? [['stage catalog'], ['stage propagator'], [], []] : [['catalog'], ['propagator'], [], []],
+      );
+      expect([catalog.media, propagator.media]).toEqual([['IFRAME false'], ['VIDEO false']]);
+      expect([catalog.pressed, propagator.pressed, stopped.pressed]).toEqual([['Stop'], ['Stop'], []]);
+      for (const seen of [catalog, propagator, stopped, escaped]) expect(seen.places).toEqual(still.places);
+      expect(propagator.solar).toBeGreaterThan(catalog.solar);
+      expect(escaped.solar).toBeGreaterThan(propagator.solar);
+      await press(second);
+      await state();
+      await run(`scrollTo(0, document.documentElement.scrollHeight);`);
+      expect((await state()).playing).toEqual([]);
+    }, 90_000);
 
     it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, the object tool, and the solar system on ${name}`, async () => {
       await emulate(width, height, phone);

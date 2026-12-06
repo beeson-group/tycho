@@ -52,7 +52,7 @@ DOCS = "https://pytycho.readthedocs.io/"
 GITHUB = "https://github.com/beeson-group/tycho"
 LOCKED = "For holders of a DyLAN license."
 ACCESS = "access/?for={folder}"
-TILE = (640, 400)
+TILE = (1600, 1000)
 RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="site">.*?<div class="site-page">(.*?)</div>.*?</header>', re.DOTALL)
@@ -94,6 +94,7 @@ class Tool(NamedTuple):
     tip: str
     licensed: bool
     takes_object: bool = False
+    preview: str = ""
 
 
 TOOLS = (
@@ -116,6 +117,7 @@ TOOLS = (
         "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
         "with the stability and the bifurcations of every family.",
         False,
+        preview="?preview=saturn-titan/resonant/41",
     ),
     Tool(
         "propagator",
@@ -126,6 +128,7 @@ TOOLS = (
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
         True,
+        "?preview",
     ),
     Tool(
         "corrector",
@@ -136,6 +139,7 @@ TOOLS = (
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
         True,
+        "?preview",
     ),
     Tool(
         "optimizer",
@@ -145,6 +149,7 @@ TOOLS = (
         "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
         "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
+        preview="?preview",
     ),
     Tool(
         "o",
@@ -744,14 +749,41 @@ def site_header(root: str, current: str, present: set[str], *, logo: bool, page:
     )
 
 
+PLAY = (
+    '<svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.6 6z"/></svg>'
+    '<svg class="stop" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
+)
+
+
+def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
+    width, height = TILE
+    sources = f' data-live="{tool.folder}/{escape(tool.preview)}"' if tool.folder in present else ""
+    if tool.licensed:
+        sources += f' data-video="tiles/{tool.folder}.mp4"'
+    return (
+        f'<figure class="pv{" pv-stage" if stage else ""}" data-tool="{tool.folder}" data-name="{tool.name}"{sources}>\n'
+        f'<img class="pv-still" src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
+        f'<button type="button" class="pv-cover" tabindex="-1" aria-hidden="true"></button>'
+        f'<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of {tool.name}">'
+        f"{PLAY}<span>Play</span></button>\n</figure>\n"
+    )
+
+
 def tile(tool: Tool, present: set[str], line: str) -> str:
     href, locked = address(tool, present), tool.folder not in present
-    width, height = TILE
-    picture = f'<img src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
     return (
-        f'<li class="tile{" locked" if locked else ""}">\n<a class="pic" href="{href}" tabindex="-1" aria-hidden="true">{picture}</a>\n'
+        f'<li class="tile{" locked" if locked else ""}">\n{screen(tool, present)}'
         f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(line)}</p>\n</li>\n'
     )
+
+
+def tiles(out: Path, present: set[str]) -> str:
+    previewed = [t for t in shown(present) if t.preview]
+    if not previewed:
+        return ""
+    listed = "".join(tile(t, present, catalog_line(out, t.line) if t.folder == "catalog" else t.line) for t in previewed)
+    stage = screen(previewed[0], present, stage=True)
+    return f'<section class="tools" aria-label="Tools">\n{stage}<ul class="tiles">\n{listed}</ul>\n</section>'
 
 
 def about(tool: Tool) -> str:
@@ -794,13 +826,9 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
-        previewed = set(PREVIEW.findall(text))
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
-            tiled = [t for t in shown(present) if t.folder not in previewed]
-            lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in tiled}
-            tiles = "".join(tile(t, present, lines[t.folder]) for t in tiled)
-            text = text.replace(TILES, f'<ul class="tiles" aria-label="Tools">\n{tiles}</ul>')
+            text = text.replace(TILES, tiles(out, present))
         if RECORDINGS in text:
             text = text.replace(RECORDINGS, f'<ul class="recordings">\n{"".join(recording(t) for t in TOOLS if t.licensed)}</ul>')
             text = text.replace(ACCESS_PAGE, f'<main class="access" data-address="{LICENSED_ADDRESS}">', 1)

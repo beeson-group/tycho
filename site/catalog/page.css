@@ -978,6 +978,28 @@ tbody td button {
   }
 }
 
+:root[data-preview]:not([data-preview='']) :is(#choose, #look) {
+  display: none;
+}
+
+:root[data-preview]:not([data-preview='']) :is(#first, #stage) {
+  display: block;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+:root[data-preview]:not([data-preview='']) tycho-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-preview]:not([data-preview='']) tycho-viewer::part(colorbars) {
+  display: none;
+}
+
 #member [data-value='object'] dd {
   min-width: 0;
 }

@@ -11,7 +11,10 @@
 <link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
 <script>
-if (new URLSearchParams(location.search).has('preview')) document.documentElement.setAttribute('data-preview', '');
+{
+  const wanted = new URLSearchParams(location.search).get('preview');
+  if (wanted !== null) document.documentElement.setAttribute('data-preview', wanted);
+}
 </script>
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="tool.css">

@@ -301,6 +301,12 @@ A script of `index.html` then sets `data-preview` on `<html>`.
 In the preview, the header of the site, the title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
 Below 1000 px, the four menus are shown in one row without their labels, above the viewer.
 
+With a branch in the query, e.g. `?preview=saturn-titan/resonant/41`, the catalog tool is shown as the tile of the landing page instead.
+It opens the current member of that branch, or of the first branch while the release does not have it.
+Only the viewer is shown, as a kiosk viewer without panel headers and colorbars, paused on its first frame.
+`TychoPreview.ready` of the page is then a promise of the function that plays the viewer.
+In an iframe, the page posts `{ tycho: 'preview', ready: true }` to its parent, and plays the viewer 400 ms later.
+
 ### Sample
 
 The folder `catalog/sample` holds a few of JPL's answers of the Earth-Moon system, trimmed to about 40 members each, whose origin is recorded in `sample/manifest.json`.
@@ -499,7 +505,7 @@ It writes into the attribute `status` of the viewer that a view is loading, once
 On the landing page, the same scene is shown below the tiles as a preview, in a viewer with `kiosk="views camera"`.
 Only the views control, the sun icon, the Reset view button, and the date are kept there, and the clock is played.
 The page source holds `<section class="preview" data-tool="solar-system"></section>`, which the step `header` fills with the viewer, with the full name of the tool as a link to its page, and with its line and its tooltip.
-A tool with a preview has no tile.
+The solar system has no tile.
 While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
 The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
 
@@ -532,9 +538,20 @@ The places of the logo and of the locks are reserved in every build, hence the o
 On a phone, the entries are opened from the Tools button, as a menu in front of the page.
 With `?preview`, the header is hidden.
 
-On the landing page, the step writes one tile for each tool shown that has no preview, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
+On the landing page, the step writes one tile for each tool shown whose `preview` in `TOOLS` is set, i.e. the catalog tool and the DyLAN-licensed tools.
+A tile shows the still `tiles/<folder>.webp`, 1600 by 1000 px, with a Play button over its lower left corner.
+A click or a tap on the still or on the button plays the tile, and a second one stops it.
+A tile plays the tool itself when its folder is built, at the address `<folder>/<preview>` in an iframe of 800 by 500 CSS px that is scaled to the tile.
+Otherwise it plays the video `tiles/<folder>.mp4`, which is muted and looped.
+The iframe is shown once the tool posts `{ tycho: 'preview', ready: true }`, and the button reads Failed when the tool has not posted it within 20 s.
+The iframe takes no pointer input, hence a drag or a wheel over a tile scrolls the page.
+Only one tile plays at a time, and a tile stops when it leaves the viewport or when Escape is pressed.
+In a window at most 760 px wide, the tiles are a list with small stills, and a tap on a tile plays it on the stage above the list.
+The tiles are played by `previews.js`.
 The line of the catalog tile counts the periodic orbits and the systems of the latest release that was built.
-The pictures of the catalog tool and of the Single object tool were taken from a built site in Chrome.
+The still of the catalog tile is the catalog tool with `?preview=<branch>`, and the stills and the videos of the DyLAN-licensed tools show the preview of each tool, opened with `?preview`.
+They are recorded in Chrome from a build with the DyLAN-licensed tools, by `test/previews.mjs` of the repository of these tools, at 800 by 500 CSS px and a device pixel ratio of 2.
+A still is at most 150 kB and a video at most 900 kB.
 The info icon of a tile name and of the line of pytycho is positioned absolutely over the end padding of the text before it, hence the icon is never wrapped onto a line of its own.
 Each page holds the meta element `tycho-site`, whose content is `SITE_ADDRESS` of `build.py`, i.e. `https://tycho.observer/`.
 The Copy link button of the Single object tool copies links on this address in every build, and the copy button of the landing page copies the `pip install pytycho` line, not a link.
@@ -604,6 +621,7 @@ The bold orbit of the viewer of the landing page is propagated with pytycho, and
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
 The same test builds a public site and a site with three made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
 On the landing page of the public site, it opens a view of the preview of the solar system, and checks that the file of the view is fetched once and that every part stays in place while its arrays arrive.
+On a desktop and on a phone, it plays the tile of the catalog tool and then the video of a DyLAN-licensed tool, and checks that only one tile plays at a time, that the tiles and the solar system stay in place, that the clock of the solar system keeps running, and that a tile stops on a second press, on Escape, and out of the viewport.
 On a desktop and on a phone, it scrolls the page with the wheel or with one finger over each panel of each viewer, and checks that the page is scrolled until the panel is pressed and that the camera is moved afterwards.
 It opens the page of the solar system and checks that the viewer fills the window below the header.
 In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
@@ -612,6 +630,7 @@ This page test is skipped while `site/_build/` is missing.
 In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same way, from `site/_build/` when it holds the tool, and otherwise from a site that the test builds with `--sample`.
 The module of the catalog is tested in `web/test/periodic-orbit-catalog.test.ts`.
 In `web/test/periodic-orbit-catalog-page.test.ts`, the catalog tool is saved as HTML from a site built with `--sample`, over a release to which the bifurcations, the pieces, the ends, and the maps of the sample are added, and it is opened in Chrome at the size of a desktop and of a phone.
+There, it is also opened with `?preview=<branch>` as the tile of the landing page, for a branch of the release and for one that the release does not have.
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
 At every push to `main`, the site is also deployed with GitHub Pages.

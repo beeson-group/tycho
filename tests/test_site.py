@@ -9,6 +9,7 @@ import re
 import shutil
 import urllib.error
 import zlib
+from email.message import Message
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -564,7 +565,7 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     folder = out / "solar-system"
     scene = site.sample_solar_system()
     document = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))
-    assert document == scene.to_document()
+    assert document == {**scene.to_document(), "title": "Solar system ephemeris"}
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
@@ -659,7 +660,7 @@ def inputs_of(site, tmp_path, monkeypatch, served: dict[str, bytes], named: dict
         asked.append(url)
         name = url.rsplit("/", 1)[1]
         if name not in served:
-            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
         return Answer(served[name])
 
     monkeypatch.setattr(site.urllib.request, "urlopen", urlopen)

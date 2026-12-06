@@ -524,7 +524,7 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
     else:
         example = load("solar_system_example", SOLAR_SYSTEM_EXAMPLE / "build.py")
         scene = example.solar_system(example.read_input(SOLAR_SYSTEM_INPUT))
-    document = scene.to_document()
+    document = {**scene.to_document(), "title": next(t.name for t in TOOLS if t.folder == SOLAR_SYSTEM)}
     source = ty.Container(scene.to_container())
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)
     views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
@@ -817,8 +817,10 @@ def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -
     skipped = []
     for name, step in STEPS:
         try:
-            if sample and step in (catalog, solar_system):
-                step(out, sample=True)
+            if sample and step is catalog:
+                catalog(out, sample=True)
+            elif sample and step is solar_system:
+                solar_system(out, sample=True)
             elif step is tools:
                 tools(out, given)
             else:

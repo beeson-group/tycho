@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, type, undo } from './helpers/editor.mjs';
 
 describe('Return on an empty item mid-list', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -20,9 +20,6 @@ describe('Return on an empty item mid-list', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
   const exec = (page, id, arg = '') => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${arg}` : ''})`);
@@ -387,8 +384,6 @@ describe('Remove Bullet undone, Backspace at a first item', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
   let saves = 0;
 

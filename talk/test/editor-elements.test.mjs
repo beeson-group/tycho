@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, drag, press, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, press, render, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const FIGURE = '<figure class="figure-box">';
@@ -22,7 +22,6 @@ after(async () => {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const settle = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.BeesonEditor.status()))))');
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
 async function open(platform, deck = 'test-deck.html') {
   const page = await browser.newPage();

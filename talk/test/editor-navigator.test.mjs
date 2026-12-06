@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -17,8 +17,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let saves = 0;
 
@@ -221,8 +219,6 @@ for (const platform of ['other']) {
     });
   }
 }
-
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
 
 const shellBoxes = (page) => page.evaluate(`(() => {
   const box = (sel) => {

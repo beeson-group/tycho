@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { editorPage, press, type, typeKeys } from './helpers/editor.mjs';
+import { editorPage, press, render, type, typeKeys } from './helpers/editor.mjs';
 import { freshDeck } from './helpers/fresh.mjs';
 
 const DIR = 'test/pages/tex-sheets';
@@ -24,7 +24,6 @@ after(async () => {
 
 const js = (v) => JSON.stringify(v);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 const errors = (page) => page.errors.filter((e) => !/404/.test(e));

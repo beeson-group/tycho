@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { duration, seconds, seenAt, stepsOf } from '../src/editor/present.ts';
 import { groupsOf } from '../src/editor/navigator/sorter.ts';
-import { byteExact, click, clickText, drag, press, readAtPlay, saveAndReopen } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, readAtPlay, render, saveAndReopen, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -63,10 +63,7 @@ async function reviewPage(platform, n, text = SOURCE, change = '') {
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
 const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function roundTrip(page, edits) {
@@ -288,8 +285,6 @@ describe('Present in place over the editor', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   let saves = 0;
 
@@ -816,7 +811,6 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, editorPage, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, editorPage, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('a paste on a slide without its sources', () => {
   const DECK = 'test/pages/editor-r31-1.html';
@@ -23,8 +23,6 @@ describe('a paste on a slide without its sources', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
     await frames(page);
@@ -228,8 +226,6 @@ describe('a paste on the slide of its sources', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
     await frames(page);
@@ -478,9 +474,7 @@ describe('the Flip row following the picture shown', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)}).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
@@ -730,8 +724,6 @@ describe('a duplicate of a block in the flow', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate('window.BeesonEditor.state("edit.undo").label');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, press } from './helpers/editor.mjs';
+import { click, clickText, frames, press, render, state } from './helpers/editor.mjs';
 import { DRAWN, shapePath } from '../src/shapes.ts';
 
 describe('the Preview button of the toolbar', () => {
@@ -27,10 +27,7 @@ describe('the Preview button of the toolbar', () => {
   let last = null;
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('.backdrop') ? 'backdrop' : el.localName)`);
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
@@ -335,8 +332,6 @@ describe('a preview runs until the backdrop is traced', () => {
   let last = null;
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('.backdrop') ? 'backdrop' : el.localName)`);
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const layer = (page) => page.evaluate(`!!document.querySelector('${LAYER}')`);
@@ -620,7 +615,6 @@ describe('no selection frame drawn during a preview', () => {
 
   let last = null;
 
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (ms) => new Promise((d) => setTimeout(d, ms));
   const centerOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
@@ -889,8 +883,6 @@ describe('table bars and zoom keys during a preview', () => {
 
   let last = null;
 
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-
   async function previewPage(platform) {
     await last?.close().catch(() => {});
     const page = await browser.newPage({ width: 1600, height: 1000, motion: true });
@@ -1055,8 +1047,6 @@ describe('Preview of the Backdrop pane', () => {
   });
 
   let last = null;
-
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function previewPage(platform) {
     await last?.close().catch(() => {});

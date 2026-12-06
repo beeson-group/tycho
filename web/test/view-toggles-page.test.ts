@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Container } from '../src/container';
-import { DOUBLE_PRESS_MS } from '../src/runtime/element';
+import { HOLD_MS, HOLD_SHOWN_AFTER_MS } from '../src/runtime/element';
 import { FLIGHT_MS } from '../src/runtime/renderer';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -76,11 +76,34 @@ window.marks = () => Object.fromEntries(buttons().map((b) => {
     pressed: b.getAttribute('aria-pressed'),
     current: b.getAttribute('aria-current'),
     description: b.getAttribute('aria-description'),
+    title: b.title,
     box: (({ left, top, width, height }) => [left, top, width, height].join())(b.getBoundingClientRect()),
   }];
 }));
 window.toggles = () => Object.fromEntries(Object.keys(v.scene.inputs).map((k) => [k, v.state.inputs?.[k] ?? v.scene.inputs[k].default]));
 window.shown = () => v.state.panels[Object.keys(v.state.panels)[0]].panel;
+window.charging = (name) => button(name).classList.contains('charging');
+window.menus = [];
+document.addEventListener('contextmenu', (e) => menus.push(e.defaultPrevented));
+window.watch = (name) => {
+  const b = button(name);
+  const circle = b.querySelector('.hold circle');
+  window.watched = new Promise((done) => {
+    b.addEventListener('pointerdown', () => {
+      const t0 = performance.now();
+      const samples = [];
+      audit.snap();
+      const sample = () => {
+        const t = performance.now() - t0;
+        const style = getComputedStyle(circle);
+        samples.push({ t, opacity: style.opacity, offset: parseFloat(style.strokeDashoffset), moved: audit.diff() });
+        if (t > ${HOLD_MS + 100}) done(samples);
+        else requestAnimationFrame(sample);
+      };
+      sample();
+    }, { once: true });
+  });
+};
 `;
 
 interface Marks {
@@ -90,10 +113,18 @@ interface Marks {
   pressed: string | null;
   current: string | null;
   description: string | null;
+  title: string;
   box: string;
 }
 
-const pause = () => new Promise((r) => setTimeout(r, DOUBLE_PRESS_MS + 100));
+interface Sample {
+  t: number;
+  opacity: string;
+  offset: number;
+  moved: { element: string; dx: number; dy: number; dw: number; dh: number }[];
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe.skipIf(chromePath === null)('the toggles of the views of a views control', () => {
   let chrome: Chrome;
@@ -166,42 +197,180 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
       });
   };
 
-  async function press(how: 'click' | 'tap', name: string, times: 1 | 2): Promise<void> {
+  type How = 'click' | 'tap';
+  type At = { x: number; y: number };
+
+  const settle = () => chrome.evaluate(`(async () => { ${frames} })()`);
+
+  const mouse = (type: 'mousePressed' | 'mouseReleased' | 'mouseMoved', at: At, more: object = {}) =>
+    chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
+
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at?: At) =>
+    chrome.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [at] });
+
+  const down = (how: How, at: At) => (how === 'click' ? mouse('mousePressed', at) : touch('touchStart', at));
+  const up = (how: How, at: At) => (how === 'click' ? mouse('mouseReleased', at) : touch('touchEnd'));
+
+  async function press(how: How, name: string): Promise<void> {
     const at = await center(name);
-    for (let n = 1; n <= times; n++) {
-      if (how === 'click')
-        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: n });
-      else {
-        await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-        await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      }
-    }
-    await chrome.evaluate(`(async () => { ${frames} })()`);
+    await down(how, at);
+    await up(how, at);
+    await settle();
   }
 
+  async function hold(how: How, name: string, ms = HOLD_MS + 150): Promise<void> {
+    const at = await center(name);
+    await down(how, at);
+    await wait(ms);
+    await up(how, at);
+    await settle();
+  }
+
+  const device = (how: How) => (how === 'click' ? SIZES[0] : SIZES[1]);
+  const pointer = (how: How) => (how === 'click' ? 'the mouse' : 'a finger');
+  const shift = { modifiers: 8 };
+  const secondary = { button: 'right', buttons: 2 };
+
   for (const how of ['click', 'tap'] as const)
-    it(`flips the toggle with one ${how} and shows the view with two, with the toggle as it was`, async () => {
-      await open(how === 'click' ? SIZES[0] : SIZES[1]);
-      expect(await chrome.evaluate('drawn("planet")')).toBe(true);
-      await press(how, 'Planet', 1);
-      expect(await chrome.evaluate('[shown(), toggles().show_planet, drawn("planet")]')).toEqual(['full', false, false]);
-      await pause();
-      await press(how, 'Planet', 1);
-      expect(await chrome.evaluate('[shown(), toggles().show_planet, drawn("planet")]')).toEqual(['full', true, true]);
-      await pause();
-      await press(how, 'Planet', 2);
-      expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', true]);
-      await pause();
-      await press(how, 'Moon', 1);
-      expect(await chrome.evaluate('[shown(), toggles().show_moon, drawn("moon")]')).toEqual(['planet', false, false]);
-      await pause();
-      await press(how, 'Moon', 2);
-      expect(await chrome.evaluate('[shown(), toggles().show_moon]')).toEqual(['moon', false]);
-      await pause();
-      await press(how, 'Moon', 2);
-      expect(await chrome.evaluate('[shown(), toggles().show_moon]')).toEqual(['moon', false]);
+    it(`shows the view with one ${how} and flips no toggle`, async () => {
+      await open(device(how));
+      const all = await chrome.evaluate('toggles()');
+      await press(how, 'Planet');
+      expect(await chrome.evaluate('[shown(), toggles()]')).toEqual(['planet', all]);
+      await press(how, 'Moon');
+      expect(await chrome.evaluate('[shown(), toggles()]')).toEqual(['moon', all]);
+      await press(how, 'Moon');
+      expect(await chrome.evaluate('[shown(), toggles()]')).toEqual(['moon', all]);
       expect(await chrome.evaluate('visualViewport.scale')).toBe(1);
     });
+
+  for (const how of ['click', 'tap'] as const)
+    it(`flips the toggle while ${pointer(how)} holds the button, shows no view at the release, and shows it with a later ${how}`, async () => {
+      await open(device(how));
+      const at = await center('Planet');
+      await down(how, at);
+      await wait(HOLD_MS + 150);
+      await settle();
+      expect(await chrome.evaluate('[shown(), toggles().show_planet, drawn("planet")]')).toEqual(['full', false, false]);
+      await up(how, at);
+      await settle();
+      expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', false]);
+      await hold(how, 'Planet');
+      expect(await chrome.evaluate('[shown(), toggles().show_planet, drawn("planet")]')).toEqual(['full', true, true]);
+      await press(how, 'Planet');
+      expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', true]);
+    });
+
+  for (const how of ['click', 'tap'] as const)
+    it(`shows the view when a hold of ${pointer(how)} is released early`, async () => {
+      await open(device(how));
+      await hold(how, 'Planet', 200);
+      expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', true]);
+    });
+
+  it('flips the toggle once, at the end of the hold, when the browser sends its menu during the hold of a finger and after it, and opens no menu', async () => {
+    await open(SIZES[1]);
+    const menu = `button('Planet').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true }))`;
+    await touch('touchStart', await center('Planet'));
+    await wait(HOLD_MS / 2);
+    expect(await chrome.evaluate(`[${menu}, toggles().show_planet, charging('Planet')]`)).toEqual([false, true, true]);
+    await wait(HOLD_MS / 2 + 150);
+    expect(await chrome.evaluate(`[toggles().show_planet, ${menu}, toggles().show_planet]`)).toEqual([false, false, false]);
+    await touch('touchEnd');
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet, menus]')).toEqual(['full', false, [true, true]]);
+  });
+
+  it('flips the toggle at once with a press with Shift and with a secondary press, without the menu of the browser, and neither shows the view', async () => {
+    await open(SIZES[0]);
+    const at = await center('Planet');
+    await mouse('mousePressed', at, shift);
+    expect(await chrome.evaluate('[toggles().show_planet, charging("Planet")]')).toEqual([false, false]);
+    await mouse('mouseReleased', at, shift);
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', false]);
+    await mouse('mousePressed', at, secondary);
+    expect(await chrome.evaluate('[toggles().show_planet, charging("Planet"), menus]')).toEqual([true, false, [true]]);
+    await mouse('mouseReleased', at, { button: 'right' });
+    await wait(HOLD_MS + 150);
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
+  });
+
+  it('shows the view on a click that no pointer made, as a screen reader makes it, after a secondary press', async () => {
+    await open(SIZES[0]);
+    const at = await center('Planet');
+    await mouse('mousePressed', at, secondary);
+    await mouse('mouseReleased', at, { button: 'right' });
+    await chrome.evaluate(`(async () => { button('Planet').click(); ${frames} })()`);
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', false]);
+  });
+
+  it('cancels a hold when the mouse leaves the button', async () => {
+    await open(SIZES[0]);
+    const at = await center('Planet');
+    const away = { x: at.x, y: at.y + 80 };
+    await mouse('mousePressed', at);
+    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await mouse('mouseMoved', away);
+    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await wait(HOLD_MS + 150);
+    await mouse('mouseReleased', away);
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
+  });
+
+  it('cancels a hold when the finger moves away from the button', async () => {
+    await open(SIZES[1]);
+    const at = await center('Planet');
+    await touch('touchStart', at);
+    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await touch('touchMove', { x: at.x, y: at.y + 80 });
+    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await wait(HOLD_MS + 150);
+    await touch('touchEnd');
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
+  });
+
+  it('cancels a hold when the pointer is canceled', async () => {
+    await open(SIZES[1]);
+    await touch('touchStart', await center('Planet'));
+    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await touch('touchCancel');
+    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await wait(HOLD_MS + 150);
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
+  });
+
+  it('lets a hold select no text of a button and start no callout of Safari', async () => {
+    await open(SIZES[1]);
+    const parts = `[button('Planet'), button('Planet').querySelector('img'), button('Planet').querySelector('.hold')]`;
+    expect(await chrome.evaluate(`${parts}.map((e) => getComputedStyle(e).userSelect)`)).toEqual(['none', 'none', 'none']);
+    const rule = String.raw`/\.views button, \.views button \* \{[^}]*-webkit-touch-callout: none/`;
+    expect(await chrome.evaluate(`${rule}.test(v.shadowRoot.querySelector('style').textContent)`)).toBe(true);
+  });
+
+  it('fills a ring in the color of the body around a held button, from 120 ms after it went down until the hold takes effect', async () => {
+    await open(SIZES[0]);
+    await chrome.evaluate(`watch('Planet')`);
+    await hold('click', 'Planet');
+    const samples = await chrome.evaluate<Sample[]>('watched');
+    const length = 2 * Math.PI * 14.5;
+    const early = samples.filter((x) => x.t < HOLD_SHOWN_AFTER_MS - 30);
+    const filling = samples.filter((x) => x.t > HOLD_SHOWN_AFTER_MS + 40 && x.t < HOLD_MS - 30);
+    expect(early.length).toBeGreaterThan(0);
+    expect(early.map((x) => x.opacity)).toEqual(early.map(() => '0'));
+    expect(filling.length).toBeGreaterThan(3);
+    expect(filling.map((x) => x.opacity)).toEqual(filling.map(() => '1'));
+    filling.forEach((x, i) => {
+      expect(x.offset).toBeGreaterThan(0);
+      expect(x.offset).toBeLessThan(i === 0 ? length : filling[i - 1]!.offset);
+    });
+    expect(samples.at(-1)!.opacity).toBe('0');
+    expect(await chrome.evaluate(`getComputedStyle(button('Planet').querySelector('.hold circle')).stroke`)).toBe(COLORS.planet);
+  });
 
   it('flips the toggle with Space and shows the view with Enter', async () => {
     await open(SIZES[0]);
@@ -211,21 +380,19 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await key(' ');
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
     await key('Enter');
-    await chrome.evaluate(`(async () => { ${frames} })()`);
+    await settle();
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', true]);
     await chrome.evaluate(`button('Moon two').focus()`);
     await key('Enter');
-    await chrome.evaluate(`(async () => { ${frames} })()`);
+    await settle();
     expect(await chrome.evaluate('[shown(), toggles().show_moon2]')).toEqual(['moon2', true]);
   });
 
   it('marks a shown body with a ring of its color, a hidden body with a dimmed image, and the shown view with a ring of its own, for a screen reader too', async () => {
     await open(SIZES[0]);
-    await chrome.evaluate(`(async () => { button('Planet').click(); button('Planet').click(); ${frames} })()`);
-    await chrome.evaluate(`(async () => { await new Promise((r) => setTimeout(r, ${DOUBLE_PRESS_MS + 100})); button('Planet').click(); ${frames} })()`);
-    await chrome.evaluate(
-      `(async () => { await new Promise((r) => setTimeout(r, ${DOUBLE_PRESS_MS + 100})); button('Moon').click(); button('Moon').click(); ${frames} })()`,
-    );
+    await press('click', 'Planet');
+    await hold('click', 'Planet');
+    await press('click', 'Moon');
     const m = await chrome.evaluate<Record<string, Marks>>('marks()');
     expect(await chrome.evaluate('[shown(), toggles().show_planet, toggles().show_moon]')).toEqual(['moon', false, true]);
     expect(m.Home!.ring).toContain(COLORS.sun);
@@ -248,34 +415,54 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate(`v.shadowRoot.querySelector('.views').getAttribute('aria-label')`)).toBe('View');
   });
 
+  it('tells of the press in the tooltip of every button under the name of its view, and of the hold only where the hold flips a toggle', async () => {
+    await open(SIZES[0]);
+    await press('click', 'Planet');
+    await press('click', 'Moon');
+    const m = await chrome.evaluate<Record<string, Marks>>('marks()');
+    for (const [name, x] of Object.entries(m)) {
+      const [first, ...told] = x.title.split('\n');
+      expect(first).toBe(name);
+      expect(told.join(' ')).toContain('Press');
+      expect(told.join(' ').includes('Hold')).toBe(name !== 'Moon two');
+      expect(x.description!.includes('Hold')).toBe(name !== 'Moon two');
+      expect(x.description).toContain('Space'.repeat(name === 'Moon two' ? 0 : 1));
+    }
+  });
+
   it('draws the rings of a button 1 px wide', async () => {
     await open(SIZES[0]);
-    await chrome.evaluate(`(async () => { button('Planet').click(); button('Planet').click(); ${frames} })()`);
+    await press('click', 'Planet');
     const m = await chrome.evaluate<Record<string, Marks>>('marks()');
     expect(m.Planet!.ring).toMatch(/ 1px inset$|^inset .* 1px$/);
     expect(m.Planet!.view).toMatch(/^solid /);
     expect(await chrome.evaluate(`getComputedStyle(button('Planet'), '::before').borderTopWidth`)).toBe('1px');
   });
 
-  it('marks as on and does not flip with one press a button whose toggle no layer of the shown panel reads, and shows its view with two', async () => {
+  it('marks as on a button whose toggle no layer of the shown panel reads, fills no ring around it, and flips nothing with a hold, a press with Shift, a secondary press, or Space', async () => {
     await open(SIZES[0]);
-    await press('click', 'Planet', 2);
-    await pause();
-    await press('click', 'Moon two', 1);
-    await pause();
+    await press('click', 'Planet');
+    await hold('click', 'Moon two');
     expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['planet', false, 'false']);
-    await press('click', 'Moon', 2);
-    await pause();
+    await press('click', 'Moon');
     expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['moon', false, 'true']);
     const before = await chrome.evaluate<Marks>('marks()["Moon two"]');
-    await press('click', 'Moon two', 1);
-    await pause();
+    await chrome.evaluate(`watch('Moon two')`);
+    await hold('click', 'Moon two');
+    const samples = await chrome.evaluate<Sample[]>('watched');
+    expect(samples.map((x) => x.opacity)).toEqual(samples.map(() => '0'));
     expect(await chrome.evaluate('[shown(), toggles().show_moon2]')).toEqual(['moon', false]);
-    expect(await chrome.evaluate<Marks>('marks()["Moon two"]')).toEqual(before);
+    const at = await center('Moon two');
+    await mouse('mousePressed', at, shift);
+    await mouse('mouseReleased', at, shift);
+    await mouse('mousePressed', at, secondary);
+    await mouse('mouseReleased', at, { button: 'right' });
     await chrome.evaluate(`button('Moon two').focus()`);
     await key(' ');
-    expect(await chrome.evaluate('[shown(), toggles().show_moon2, marks()["Moon two"].pressed]')).toEqual(['moon', false, 'true']);
-    await press('click', 'Moon two', 2);
+    await settle();
+    expect(await chrome.evaluate('[shown(), toggles().show_moon2, menus]')).toEqual(['moon', false, [true]]);
+    expect(await chrome.evaluate<Marks>('marks()["Moon two"]')).toEqual(before);
+    await press('click', 'Moon two');
     expect(await chrome.evaluate('shown()')).toBe('moon2');
   });
 
@@ -283,23 +470,17 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await open(SIZES[0], true, false, 'values.html');
     const state = 'Object.entries(toggles()).filter(([k, x]) => !x).map(([k]) => k).sort().join()';
     expect(await chrome.evaluate(state)).toBe('');
-    await press('click', 'Planet', 1);
-    await pause();
+    await hold('click', 'Planet');
     expect(await chrome.evaluate(state)).toBe('show_planet');
-    await press('click', 'Planet', 2);
-    await pause();
+    await press('click', 'Planet');
     expect(await chrome.evaluate(`[shown(), ${state}, drawn('sun'), drawn('moon2')]`)).toEqual(['planet', 'show_moon2,show_sun', false, false]);
     expect(await chrome.evaluate('[marks().Home.pressed, marks()["Moon two"].pressed, marks().Moon.pressed]')).toEqual(['false', 'false', 'true']);
-    await press('click', 'Moon', 1);
-    await pause();
-    await press('click', 'Home', 2);
-    await pause();
+    await hold('click', 'Moon');
+    await press('click', 'Home');
     expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['full', 'show_planet']);
-    await press('click', 'Planet', 2);
-    await pause();
+    await press('click', 'Planet');
     expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['planet', 'show_moon,show_moon2,show_sun']);
-    await press('click', 'Moon two', 2);
-    await pause();
+    await press('click', 'Moon two');
     expect(await chrome.evaluate(`[shown(), ${state}]`)).toEqual(['moon2', '']);
   });
 
@@ -312,26 +493,36 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
   });
 
   for (const s of SIZES)
-    it(`does not move the other parts or resize the buttons over a press, a double press, and a flight, at the size of a ${s.size}`, async () => {
+    it(`does not move the other parts or resize the buttons over a hold with its filling ring, a press, and a flight, at the size of a ${s.size}`, async () => {
       await open(s, false);
+      const how = s.mobile ? 'tap' : 'click';
       const found: string[] = [];
-      const step = async (what: string, code: string, wait: number) => {
-        const moved = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(`(async () => {
-          audit.snap();
-          ${code}
-          ${frames}
-          await new Promise((r) => setTimeout(r, ${wait}));
-          ${frames}
-          return audit.diff();
-        })()`);
+      const note = (what: string, moved: Sample['moved']) => {
         for (const o of moved) found.push(`${what}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
       };
+      const moved = () => chrome.evaluate<Sample['moved']>(`(async () => { ${frames} return audit.diff(); })()`);
+      const held = async (what: string, name: string) => {
+        await chrome.evaluate(`watch(${JSON.stringify(name)})`);
+        await hold(how, name);
+        const samples = await chrome.evaluate<Sample[]>('watched');
+        expect(samples.some((x) => x.opacity === '1' && x.offset > 0)).toBe(true);
+        for (const x of samples) note(`${what}, ${Math.round(x.t)} ms into it`, x.moved);
+        note(`${what}, after its release`, await moved());
+      };
+      const pressed = async (what: string, name: string, ms: number) => {
+        await chrome.evaluate('audit.snap()');
+        await press(how, name);
+        await wait(ms);
+        note(what, await moved());
+      };
       const boxes = await chrome.evaluate<Record<string, Marks>>('marks()');
-      await step('press', `button('Planet').click()`, DOUBLE_PRESS_MS + 100);
-      await step('press back', `button('Planet').click()`, DOUBLE_PRESS_MS + 100);
-      await step('double press and flight', `button('Planet').click(); button('Planet').click()`, FLIGHT_MS + 300);
-      await step('press of an inner view', `button('Moon').click()`, DOUBLE_PRESS_MS + 100);
-      await step('double press and flight to an inner view', `button('Moon two').click(); button('Moon two').click()`, 2 * FLIGHT_MS + 600);
+      await held('hold', 'Planet');
+      expect(await chrome.evaluate('toggles().show_planet')).toBe(false);
+      await held('hold back', 'Planet');
+      await pressed('press and flight', 'Planet', FLIGHT_MS + 300);
+      await held('hold of an inner view', 'Moon');
+      expect(await chrome.evaluate('[shown(), toggles().show_planet, toggles().show_moon]')).toEqual(['planet', true, false]);
+      await pressed('press and flight to an inner view', 'Moon two', 2 * FLIGHT_MS + 600);
       expect(await chrome.evaluate('shown()')).toBe('moon2');
       expect(found).toEqual([]);
       const after = await chrome.evaluate<Record<string, Marks>>('marks()');
@@ -341,9 +532,8 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
 
   it('stores the toggles of the views with the state of the page and restores them after a reload', async () => {
     await open(SIZES[0]);
-    await chrome.evaluate(
-      `(async () => { button('Planet').click(); await new Promise((r) => setTimeout(r, ${DOUBLE_PRESS_MS + 100})); button('Home').click(); ${frames} })()`,
-    );
+    await hold('click', 'Planet');
+    await hold('click', 'Home');
     expect(await chrome.evaluate('toggles()')).toEqual({ show_sun: false, show_planet: false, show_moon: true, show_moon2: true });
     await open(SIZES[0], true, true);
     expect(await chrome.evaluate('toggles()')).toEqual({ show_sun: false, show_planet: false, show_moon: true, show_moon2: true });

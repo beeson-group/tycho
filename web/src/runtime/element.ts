@@ -38,7 +38,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
-import { icon, type IconName } from './icons.js';
+import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
   colorbarLink,
@@ -110,7 +110,12 @@ const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views'] as cons
 const VIEW_BUTTON = 32;
 const VIEW_GAP = 6;
 const INNER_GAP = 16;
-export const DOUBLE_PRESS_MS = 400;
+export const HOLD_MS = 450;
+export const HOLD_SHOWN_AFTER_MS = 120;
+const HOLD_RING_RADIUS = 14.5;
+const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
+const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
+const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -157,7 +162,8 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 
 .views { display: grid; gap: ${VIEW_GAP}px; }
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
-.views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.views button, .views button * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
 .views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--accent); }
 .views button:hover img { filter: brightness(1.2); }
 .views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--accent); }
@@ -171,6 +177,10 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .toggles .views button[aria-pressed="false"]:hover img { filter: saturate(0.4) brightness(1.2); }
 .toggles .views button[aria-current="true"]::before, .toggles .views button.holds::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid var(--fg); pointer-events: none; }
 .toggles .views button.holds::before { border-style: dashed; }
+.views .hold { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; overflow: visible; }
+.views .hold circle { fill: none; stroke: var(--ring); stroke-width: 3; stroke-dasharray: ${HOLD_RING_LENGTH}; stroke-dashoffset: ${HOLD_RING_LENGTH}; opacity: 0; }
+.views button.charging .hold circle { stroke-dashoffset: 0; opacity: 1;
+  transition: stroke-dashoffset ${HOLD_MS - HOLD_SHOWN_AFTER_MS}ms linear ${HOLD_SHOWN_AFTER_MS}ms, opacity 0s linear ${HOLD_SHOWN_AFTER_MS}ms; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); }
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
   overflow-wrap: anywhere; }
@@ -858,7 +868,6 @@ export class TychoViewerElement extends Base {
   private anchorRate = 1;
   private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
-  private lastPress: { panel: string; at: number; was: boolean } | null = null;
   private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
   private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
@@ -2740,7 +2749,7 @@ export class TychoViewerElement extends Base {
       return b;
     }
     b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
-    b.addEventListener('click', () => this.pressView(control, v.panel, toggle));
+    this.holdToFlip(b, toggle, () => this.showView(control, v.panel));
     b.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
@@ -2762,17 +2771,59 @@ export class TychoViewerElement extends Base {
     this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, id, to)));
   }
 
-  private pressView(control: ViewsControl, panel: string, toggle: string): void {
-    const now = performance.now();
-    const last = this.lastPress;
-    if (last !== null && last.panel === panel && now - last.at < DOUBLE_PRESS_MS) {
-      this.lastPress = null;
-      this.flipToggle(toggle, last.was);
-      this.showView(control, panel);
-      return;
-    }
-    this.lastPress = { panel, at: now, was: this.toggleValue(toggle) };
-    if (this.flippable(toggle)) this.flipToggle(toggle);
+  private holdToFlip(b: HTMLButtonElement, toggle: string, show: () => void): void {
+    const ring = document.createElementNS(SVG, 'svg');
+    ring.setAttribute('class', 'hold');
+    ring.setAttribute('viewBox', `0 0 ${VIEW_BUTTON} ${VIEW_BUTTON}`);
+    ring.setAttribute('aria-hidden', 'true');
+    const circle = document.createElementNS(SVG, 'circle');
+    circle.setAttribute('cx', String(VIEW_BUTTON / 2));
+    circle.setAttribute('cy', String(VIEW_BUTTON / 2));
+    circle.setAttribute('r', String(HOLD_RING_RADIUS));
+    ring.append(circle);
+    b.append(ring);
+    let timer = 0;
+    let spent = false;
+    let touch = false;
+    const flip = () => {
+      spent = true;
+      if (this.flippable(toggle)) this.flipToggle(toggle);
+    };
+    const stopHold = () => {
+      clearTimeout(timer);
+      timer = 0;
+      b.classList.remove('charging');
+    };
+    b.addEventListener('pointerdown', (ev) => {
+      spent = false;
+      touch = ev.pointerType !== 'mouse';
+      if (ev.button !== 0) return;
+      if (ev.shiftKey) {
+        flip();
+        return;
+      }
+      b.classList.toggle('charging', this.flippable(toggle));
+      timer = window.setTimeout(() => {
+        stopHold();
+        flip();
+      }, HOLD_MS);
+    });
+    b.addEventListener('pointermove', (ev) => {
+      if (timer === 0) return;
+      const box = b.getBoundingClientRect();
+      if (ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom) stopHold();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(type, stopHold);
+    b.addEventListener('click', (ev) => {
+      if (spent && ev.detail > 0) spent = false;
+      else show();
+    });
+    b.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      if (touch) return;
+      stopHold();
+      flip();
+    });
   }
 
   private viewsWidget(control: ViewsControl): Widget {
@@ -2804,12 +2855,14 @@ export class TychoViewerElement extends Base {
     this.viewRows.push({ row, groups: groups.map((g) => g.el), most: Math.max(0, ...groups.map((g) => g.buttons.length)) });
     const name = (panel: string) => this.scene!.panels[panel]?.label ?? panel;
     const mark = (b: HTMLButtonElement, v: View | InnerView, shown: string, holds: boolean) => {
-      b.setAttribute('aria-pressed', String(!this.reads(shown).has(v.toggle!) || this.toggleValue(v.toggle!)));
+      const flips = this.reads(shown).has(v.toggle!);
+      b.setAttribute('aria-pressed', String(!flips || this.toggleValue(v.toggle!)));
       if (v.panel === shown) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
       b.classList.toggle('holds', holds);
-      const show = 'Press twice, or press Enter, to show this view.';
-      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${show}` : show);
+      const told = flips ? `${PRESS_SHOWS} ${HOLD_FLIPS}` : PRESS_SHOWS;
+      b.title = `${name(v.panel)}\n${told}`;
+      b.setAttribute('aria-description', holds ? `${name(shown)} is shown, an inner view of this view. ${told}` : told);
     };
     return {
       el: f,

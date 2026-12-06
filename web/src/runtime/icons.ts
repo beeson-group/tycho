@@ -16,7 +16,7 @@
  * OF THIS SOFTWARE.
  */
 
-const NS = 'http://www.w3.org/2000/svg';
+export const SVG = 'http://www.w3.org/2000/svg';
 
 interface Glyph {
   grid: 16 | 24;
@@ -102,7 +102,7 @@ export type IconName = keyof typeof GLYPHS;
 
 export function icon(name: IconName, cls?: string): SVGSVGElement {
   const g: Glyph = GLYPHS[name];
-  const svg = document.createElementNS(NS, 'svg');
+  const svg = document.createElementNS(SVG, 'svg');
   const attrs: Record<string, string> = {
     viewBox: `0 0 ${g.grid} ${g.grid}`,
     'aria-hidden': 'true',
@@ -114,7 +114,7 @@ export function icon(name: IconName, cls?: string): SVGSVGElement {
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
   svg.setAttribute('class', cls === undefined ? `i i-${name}` : `i i-${name} ${cls}`);
   for (const d of g.d) {
-    const p = document.createElementNS(NS, 'path');
+    const p = document.createElementNS(SVG, 'path');
     p.setAttribute('d', d);
     svg.appendChild(p);
   }

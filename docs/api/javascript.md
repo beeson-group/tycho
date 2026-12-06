@@ -172,6 +172,8 @@ await viewer.loadArrays(scene, arrays);
 await viewer.updateArrays({ 'orbit/positions': { data: dragged, shape: [n, 3] } });
 ```
 
+While the camera flies between two views of a views control, `updateArrays` waits, and the arrays are replaced when the flight has ended.
+
 ## The board
 
 A board is a shown panel with a 2d camera on which the person at the page draws, e.g. the first guess of a trajectory optimizer.

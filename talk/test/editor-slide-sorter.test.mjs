@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
 describe('the close and keys of Slide Sorter', () => {
@@ -24,7 +24,6 @@ describe('the close and keys of Slide Sorter', () => {
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
 
   async function load(t, platform, { n = 0 } = {}) {
@@ -322,7 +321,6 @@ describe('New Slide, Select All, and Delete on tiles', () => {
 
   const js = (v) => JSON.stringify(v);
   const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const MOD_A = { mac: '⌘A', other: 'Ctrl+A' };
 
@@ -533,10 +531,8 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const rect = (page, selector) => page.evaluate(`(() => { const e = [...document.querySelectorAll(${js(selector)})].find((e) => e.getBoundingClientRect().width); if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
   async function load(t, platform, { deck = LAYOUTS, n = 0 } = {}) {

@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, drag, press, type } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, render, state, type } from './helpers/editor.mjs';
 
 describe('commands on a figure or its picture', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -32,11 +32,8 @@ describe('commands on a figure or its picture', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const near = (a, b, by = 2) => Math.abs(a - b) <= by;
 
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => [el.localName, ...[...el.classList].filter((c) => /^(figure-box|plate|caption|for-dark|for-light)$/.test(c))].join('.'))`);

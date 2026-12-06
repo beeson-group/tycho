@@ -100,6 +100,6 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index('by_project', ['projectId'])
+    .index('by_project_created', ['projectId', 'createdAt'])
     .index('by_status', ['status']),
 });

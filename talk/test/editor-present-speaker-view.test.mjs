@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { press } from './helpers/editor.mjs';
+import { frames, press } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const LAST = 12;
@@ -20,7 +20,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const within = (page, expression, timeout) => page.waitFor(expression, timeout).then(() => true, () => false);
 

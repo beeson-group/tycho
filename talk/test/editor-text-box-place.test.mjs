@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, type } from './helpers/editor.mjs';
 
 describe('a new text box kept in place', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -22,9 +22,7 @@ describe('a new text box kept in place', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)})`).then(() => frames(page));
   const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
 
@@ -283,9 +281,7 @@ describe('the lines of a title block kept', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => press(page, 'Mod+Z').then(() => sleep(250));
   const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(250));
   const labels = (page) => page.evaluate(`({ undo: window.BeesonEditor.state('edit.undo').label, redo: window.BeesonEditor.state('edit.redo').label })`);
@@ -481,9 +477,7 @@ describe('further boxes and tables on a title slide', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
@@ -776,7 +770,6 @@ describe('the first key in a new title box', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);

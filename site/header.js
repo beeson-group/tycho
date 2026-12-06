@@ -10,6 +10,7 @@ const startSiteHeader = () => {
     explained = anchor;
     tip.textContent = anchor.dataset.tip;
     tip.hidden = false;
+    tip.style.left = '0';
     const box = anchor.getBoundingClientRect();
     const { width, height } = tip.getBoundingClientRect();
     const below = box.bottom + 6 + height <= innerHeight;
@@ -54,7 +55,14 @@ const startSiteHeader = () => {
       menu.focus();
     }
   });
-  document.addEventListener('scroll', () => explained && showTip(explained), { capture: true, passive: true });
+  const followAnchor = () => {
+    if (!explained) return;
+    const { top, bottom } = explained.getBoundingClientRect();
+    if (bottom <= 0 || top >= innerHeight) hideTip();
+    else showTip(explained);
+  };
+  document.addEventListener('scroll', followAnchor, { capture: true, passive: true });
+  addEventListener('resize', followAnchor);
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSiteHeader);
 else startSiteHeader();

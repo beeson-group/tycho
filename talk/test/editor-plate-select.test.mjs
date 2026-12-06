@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, drag, editorPage, press } from './helpers/editor.mjs';
+import { click, drag, editorPage, frames, press, render } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-plate-select.html';
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -14,8 +14,6 @@ after(async () => {
   await browser?.close();
 });
 
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName + (e.id ? '#' + e.id : ''))`);
 async function selects(page, expected, message) {
   await page.waitFor(`JSON.stringify(window.BeesonEditor.selection().map((e) => e.localName + (e.id ? '#' + e.id : ''))) === ${JSON.stringify(JSON.stringify(expected))}`, 5000).catch(() => {});

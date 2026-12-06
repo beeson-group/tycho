@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('keys listed in context menus and the sheet', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -24,8 +24,6 @@ describe('keys listed in context menus and the sheet', () => {
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   let saves = 0;
 
@@ -478,7 +476,6 @@ describe('the key of each menu item runs it', () => {
 
   const js = (v) => JSON.stringify(v);
   const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), 150))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
@@ -896,7 +893,6 @@ describe('no Duplicate key printed in a cell', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const count = (page) => page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
 
   async function load(t, platform) {

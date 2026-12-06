@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, clickText, editorPage, press, typeKeys } from './helpers/editor.mjs';
+import { click, clickText, editorPage, press, render, typeKeys } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-formula-source.html';
 const TEX = String.raw`\(\theta + \omega\)`;
@@ -16,7 +16,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const para = (i) => `document.querySelectorAll('.reveal section.present > p')[${i}]`;
 const P = para(0);
 const shown = `(!${P}.querySelector('mjx-container') && ${P}.textContent.includes(${js(TEX)}))`;

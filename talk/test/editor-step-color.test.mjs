@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, saveAndReopen } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -25,10 +25,7 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 async function open(t, platform) {
   const page = await browser.newPage();

@@ -1345,11 +1345,3 @@ export class Steps {
     this.playing?.stop();
   }
 }
-
-export type RowArg = { el: Element };
-
-export function changePlan(app: App, el: Element, change: (plan: Plan, i: number) => Plan): boolean {
-  const m = modelAt(app, el);
-  if (!m) return false;
-  return writePlan(app, m, change(m.plan, m.i));
-}

@@ -14,6 +14,7 @@
   --hero-aspect: var(--hero-aspect-wide);
   --hero-scene: wide;
   --hero-below: 250px;
+  --preview-aspect: 2.2;
   color-scheme: dark;
 }
 
@@ -189,23 +190,27 @@ h1 {
   height: 16px;
 }
 
-.tile h2 {
+.tile h2,
+.preview h2 {
   margin: 10px 0 0;
   font-weight: 400;
   font-size: 1.125rem;
   line-height: 1.3;
 }
 
-.tile h2 a {
+.tile h2 a,
+.preview h2 a {
   text-decoration: none;
 }
 
 .tile h2 a,
+.preview h2 a,
 .install p > span {
   padding-right: 26px;
 }
 
 .tile h2 .site-info,
+.preview h2 .site-info,
 .install .site-info {
   position: absolute;
   margin-left: -24px;
@@ -215,11 +220,28 @@ h1 {
   color: var(--dim);
 }
 
-.tile p {
+.tile p,
+.preview p {
   margin: 2px 0 0;
   font: 0.8125rem/1.4 var(--sans);
   font-variant-numeric: tabular-nums;
   color: var(--dim);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  padding: 28px var(--gutter) 0;
+}
+
+.preview tycho-viewer {
+  order: -1;
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--preview-aspect);
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
 }
 
 .install {
@@ -296,6 +318,7 @@ h1 {
   :root {
     --hero-aspect: var(--hero-aspect-narrow);
     --hero-scene: narrow;
+    --preview-aspect: 0.8;
   }
 
   .hero h1 {

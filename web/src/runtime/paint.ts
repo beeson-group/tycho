@@ -1,7 +1,7 @@
 import type { Box, LabelLayer, Marker, Overlay, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
 import { loopSeconds, opacityAt, sizeAt } from '../evaluate/timeline.js';
-import { hexRgb, mixHex, themed, themedMarker, type Theme } from './colors.js';
+import { hexRgb, themed, themedMarker, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
 import type { Rect } from './tiles.js';
 
@@ -500,8 +500,6 @@ export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
   g.fillRect(r.x, r.y, r.w, r.h);
   g.restore();
 }
-
-export const gutterColor = (theme: Theme): string => theme.gutter ?? mixHex(theme.foreground, theme.background, 0.9);
 
 export function paintPanelArea(
   g: CanvasRenderingContext2D,

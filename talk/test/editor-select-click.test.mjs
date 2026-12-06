@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, drag, editorPage, press } from './helpers/editor.mjs';
+import { center, click, drag, editorPage, frames, press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-overlap.html';
 const BACK = '.reveal section.present > p:nth-of-type(1)';
@@ -21,7 +21,6 @@ async function open(t, platform = 'other', options) {
   return page;
 }
 
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const selected = (page, selectors) => page.evaluate(`${js(selectors)}.filter((s) => window.BeesonEditor.selection().includes(document.querySelector(s)))`);
 const caretIn = (page, selector) => page.evaluate(`(() => { const el = document.querySelector(${js(selector)}); const s = getSelection(); return !!el && document.activeElement === el && !!s.rangeCount && el.contains(s.anchorNode); })()`);
 const count = (page, selector) => page.evaluate(`document.querySelectorAll(${js(selector)}).length`);

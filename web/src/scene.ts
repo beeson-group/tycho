@@ -77,27 +77,6 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'parts.date',
 ]);
 
-export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
-  'format',
-  'version',
-  'requires',
-  'generator',
-  'title',
-  'theme',
-  'frames',
-  'bodies',
-  'light',
-  'trajectory_sets',
-  'inputs',
-  'clock',
-  'panels',
-  'controls',
-  'readouts',
-  'initial',
-  'steps',
-  'overlays',
-]);
-
 export const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
 export const INDEX_CHANNEL = '@index';
 /** The built-in parameter whose value is the number of the member in its set. */

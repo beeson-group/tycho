@@ -53,10 +53,11 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `data` | A URL of `data.tyd`, or a CSS selector of such a block |
 | `theme` | `dark` or `light`, a built-in palette in place of the theme of the scene |
 | `autoplay` | Plays once the scene is loaded and the element is visible |
-| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
+| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. `camera` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button, which does the same as Reset view. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the Add panel button, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
+| `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
 
 A page written by pytycho embeds both files in the viewer instead.
@@ -73,7 +74,7 @@ A page can thus hold several viewers.
 Selectors are looked up in the root node of the viewer, i.e. its document or shadow root, and then in the document.
 The blocks may come after the element.
 
-Only `theme` and `noexport` are followed after the element connects.
+Only `theme`, `noexport`, and `status` are followed after the element connects.
 To show another scene, call `load`.
 The viewer fills its CSS box, which must be given a size.
 
@@ -171,6 +172,9 @@ const arrays = {
 await viewer.loadArrays(scene, arrays);
 await viewer.updateArrays({ 'orbit/positions': { data: dragged, shape: [n, 3] } });
 ```
+
+While the camera flies between two views of a views control, `updateArrays` waits, and the arrays are replaced when the flight has ended.
+When `loadArrays` shows another scene during the flight, the promise of `updateArrays` is rejected.
 
 ## The board
 

@@ -122,7 +122,7 @@ import { GLYPHS, type IconName } from './icons.js';
 import { clipLiangBarsky, outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
-import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
+import { BodySphere, dotFade, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
@@ -1961,9 +1961,7 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   let t = imageDecodes.get(bytes);
   if (t === undefined) {
     t = (async () => {
-      const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      const notShared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
-      const bitmap = await createImageBitmap(new Blob([notShared], { type }), { imageOrientation: 'flipY' });
+      const bitmap = await createImageBitmap(imageBlob(bytes), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
       texture.generateMipmaps = false;
       texture.minFilter = THREE.NearestFilter;
@@ -4301,7 +4299,7 @@ export class PanelAreaRenderer implements ContextHolder {
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
-    const shown: (readonly number[])[] = [];
+    const shown: (readonly number[])[] = [...labelLayerBoxes];
     const above: (readonly number[])[] = [];
     for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.extent - a.draw.extent || a.index - b.index)) {
       const box = labelBox(item);
@@ -4311,7 +4309,6 @@ export class PanelAreaRenderer implements ContextHolder {
       else if (!item.hidden) shown.push(box);
       if (disc !== null) above.push(disc);
     }
-    shown.push(...labelLayerBoxes);
     if (shown.length > 0)
       for (const t of ticksAndTitles) {
         const box = labelBox(t);

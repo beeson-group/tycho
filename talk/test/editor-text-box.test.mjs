@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, clickText, editorPage, press, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, editorPage, frames, press, render, type, typeKeys } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const DECK = 'test/pages/editor-layouts.html';
@@ -18,9 +18,7 @@ after(async () => {
 
 const js = (v) => JSON.stringify(v);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const checked = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)}).checked`);
 const PENDING = `document.querySelector('.reveal section.present .beeson-pending')`;
 const emptyParagraphs = (text) => text.match(/<p( [^>]*)?><\/p>/g) ?? [];
@@ -98,9 +96,7 @@ describe('the first letter undone and a first Paste', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => press(page, 'Mod+Z').then(() => sleep(250));
   const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(250));
 
@@ -367,9 +363,7 @@ describe('an emptied new text box clicked away', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => press(page, 'Mod+Z').then(() => sleep(250));
   const redo = (page) => press(page, 'Mod+Shift+Z').then(() => sleep(250));
   const labels = (page) => page.evaluate(`(() => { const u = window.BeesonEditor.state('edit.undo'), r = window.BeesonEditor.state('edit.redo'); return { undo: u.label, redo: r.label, undoOn: !!u.enabled, redoOn: !!r.enabled }; })()`);

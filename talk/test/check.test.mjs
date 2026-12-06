@@ -4,12 +4,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { decodePng } from './helpers/png.mjs';
 
-function check(t, page) {
+function check(t, page, { reduced = false } = {}) {
   const out = mkdtempSync(join(tmpdir(), 'beeson-check-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
+    const preload = reduced ? ['--import', './test/helpers/reduced-motion.mjs'] : [];
+    const child = spawn(process.execPath, [...preload, 'scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -66,16 +68,18 @@ test('the check fails on an element moved at a step without a move in its markup
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at step 1, "A line pushed down on purpose\." is placed \d+ px lower/);
 });
 
-test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps', { timeout: 300000 }, async (t) => {
-  const run = await check(t, 'check-moves.html');
-  const cells = (name) => {
-    const png = readFileSync(join(run.out, name));
-    return Math.round((png.readUInt32BE(16) - 8) / 968) * Math.round((png.readUInt32BE(20) - 8) / 548);
+test('the check writes a sheet of the steps of each slide, with a frame halfway through each fade between two steps, also in a browser that prefers reduced motion', { timeout: 300000 }, async (t) => {
+  const run = await check(t, 'check-moves.html', { reduced: true });
+  const frames = (name) => {
+    const { width, height, channels, px } = decodePng(readFileSync(join(run.out, name)));
+    const cells = Math.round((width - 8) / 968) * Math.round((height - 8) / 548);
+    const at = ((height - 8 - 270) * width + width - 8 - 480) * channels;
+    return px[at] === 128 && px[at + 1] === 128 && px[at + 2] === 128 ? `fewer than ${cells}` : `${cells}`;
   };
   for (const theme of ['dark', 'light']) {
     for (const n of ['01', '02', '03']) assert.ok(existsSync(join(run.out, `steps-${theme}-${n}.png`)), `steps-${theme}-${n}.png`);
     assert.match(run.stdout, new RegExp(`^${theme}: 3 sheets of steps saved to .*steps-${theme}-\\*\\.png$`, 'm'));
-    assert.ok(cells(`steps-${theme}-02.png`) >= 9, `the sheet of slide 2 has ${cells(`steps-${theme}-02.png`)} cells, fewer than its 5 steps and the 4 fades between them`);
+    assert.equal(frames(`steps-${theme}-02.png`), '9', `the sheet of slide 2 holds ${frames(`steps-${theme}-02.png`)} frames, not its 5 steps and the 4 fades between them`);
   }
 });
 

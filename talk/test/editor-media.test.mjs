@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, press } from './helpers/editor.mjs';
+import { click, frames, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -50,12 +50,8 @@ after(async () => {
 let last = null;
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 const status = (page) => page.evaluate('window.BeesonEditor.status()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const url = (platform, deck = LAYOUTS, query = '') => `${server.origin}/${deck}?edit&still&edit-platform=${platform}${query}`;
 
 const CLEAR = `(async () => {
@@ -196,7 +192,6 @@ const SAVE_INTO = (folder) => `(async () => {
   } catch {}
   return { text: await (await deck.getFile()).text(), files, picked: window.__picked };
 })()`;
-
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
 

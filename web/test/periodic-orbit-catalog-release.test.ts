@@ -209,18 +209,32 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
-        it('draws the Earth and the Moon with their maps', async () => {
-          const seen = await run<{ textured: number; maps: string[]; textures: string[] }>(`
+        it('draws the Earth and the Moon with their maps when the camera is near them', async () => {
+          const seen = await run<{ textured: number[]; maps: string[]; textures: string[] }>(`
             await show('halo', '1', 'N');
             const v = document.querySelector('tycho-viewer');
-            const draws = [...v.renderer.panels.values()].flatMap((p) => [...p.draws.values()].filter((d) => d.trueSize));
+            const frame = () => new Promise((r) => requestAnimationFrame(r));
+            const panel = [...v.renderer.panels.values()].find((p) => [...p.draws.values()].some((d) => d.trueSize));
+            const draws = [...panel.draws.values()].filter((d) => d.trueSize);
             await Promise.all(draws.map((d) => d.ready));
+            const textured = [];
+            for (const d of draws) {
+              const at = d.at.clone().multiply(panel.scene.scale);
+              panel.controls.target.copy(at);
+              panel.camera.position.copy(at).x += 4 * Math.hypot(...d.axes[0]);
+              panel.controls.update();
+              v.renderer.onChange();
+              await frame();
+              await d.mapsReady();
+              for (let k = 0; k < 240 && d.sphere.uniforms.textured.value < 1; k++) await frame();
+              textured.push(d.sphere.uniforms.textured.value);
+            }
             return {
-              textured: draws.filter((d) => d.sphere.uniforms.textured.value === 1).length,
+              textured,
               maps: [...catalogPage.catalog.maps.keys()].sort(),
               textures: catalogPage.catalog.textures('earth-moon').sort(),
             };`);
-          expect(seen.textured).toBe(2);
+          expect(seen.textured).toEqual([1, 1]);
           expect(seen.textures.length).toBe(2);
           expect(seen.maps).toEqual(expect.arrayContaining(seen.textures));
           expect(await errors()).toEqual([]);

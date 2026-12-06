@@ -1,5 +1,5 @@
 import type { App, Platform } from '../app.ts';
-import { keysOf, type Command, type Context, type Group } from '../commands.ts';
+import { keysOf, type Command, type Context } from '../commands.ts';
 import { display } from '../keymap.ts';
 import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
@@ -78,16 +78,6 @@ let platform: Platform = 'other';
 export function commandKeys(c: Command, on: Platform = platform): string {
   const k = keysOf(c, on)[0];
   return k ? display(k, on) : '';
-}
-
-export function itemsOfGroups(groups: Group[]): MenuItem[] {
-  const out: MenuItem[] = [];
-  for (const g of groups) {
-    if (!g.commands.length) continue;
-    if (out.length) out.push({ rule: true });
-    for (const c of g.commands) out.push({ command: c.id });
-  }
-  return out;
 }
 
 function canRun(app: App, commands: Command[]): boolean {

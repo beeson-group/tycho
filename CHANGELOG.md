@@ -47,6 +47,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `<tycho-viewer status="…">` shows its text as a line below the header of the first panel, and in place of `loading…` before a scene is shown (#293).
 - `<tycho-viewer kiosk="camera">` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button (#293).
 - `site/build.py --fetch` downloads each input of the site that is missing from its GitHub Release and checks its SHA-256 (#293). The workflow `pages` builds the site with it.
+- The site lists a third DyLAN-licensed tool, the Transfer optimizer, at `optimizer/`, between Corrector and Object in the header, with a tile on the landing page and a recording on the DyLAN access verification page (#321). The Send menu of the catalog tool offers only the tools that take an Object, i.e. Propagator and Corrector, which the header marks with `data-send`.
 
 ### Changed
 

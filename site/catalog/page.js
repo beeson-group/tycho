@@ -673,12 +673,12 @@ function buildSettings() {
 }
 
 function buildSend() {
-  ui.sends = [...document.querySelectorAll('header.site [data-licensed]')].map((entry) => ({
+  ui.sends = [...document.querySelectorAll('header.site [data-send]')].map((entry) => ({
     href: entry.querySelector('a').href,
     item: el(
       'a',
       { role: 'menuitem', target: '_blank', rel: 'noopener' },
-      el('span', { text: entry.dataset.licensed }),
+      el('span', { text: entry.dataset.send }),
       entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
     ),
   }));

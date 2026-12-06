@@ -130,7 +130,7 @@ The page of tycho.observer at `access/` on which a holder of a DyLAN license is 
 
 ## DyLAN-licensed
 
-Said of a tool of the site, such as Propagator and Corrector, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
+Said of a tool of the site, i.e. Propagator, Corrector, and Optimizer, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
 
 Avoid "gated".
 

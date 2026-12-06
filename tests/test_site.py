@@ -660,7 +660,7 @@ def inputs_of(site, tmp_path, monkeypatch, served: dict[str, bytes], named: dict
         asked.append(url)
         name = url.rsplit("/", 1)[1]
         if name not in served:
-            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), io.BytesIO())
         return Answer(served[name])
 
     monkeypatch.setattr(site.urllib.request, "urlopen", urlopen)
@@ -701,6 +701,9 @@ def test_fetch_ends_the_build_when_an_input_is_not_downloaded_also_for_the_tools
     with pytest.raises(SystemExit) as ended:
         site.main(["--fetch", "--tools", str(made_up_tools(tmp_path)), "--out", str(out)])
     assert "missing.tyd was not downloaded" in str(ended.value)
+    refused = ended.value.__cause__
+    assert isinstance(refused, urllib.error.HTTPError)
+    assert refused.closed
     assert not (tmp_path / "missing.tyd").exists()
     assert not (tmp_path / "missing.tyd.download").exists()
     assert not out.exists()

@@ -13,6 +13,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zlib
 from collections.abc import Callable
@@ -844,6 +845,8 @@ def fetch() -> None:
                 shutil.copyfileobj(response, file)
         except OSError as error:
             beside.unlink(missing_ok=True)
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
             raise SystemExit(f"{url} was not downloaded: {error}") from error
         found = hashlib.sha256(beside.read_bytes()).hexdigest()
         if found != sha256:

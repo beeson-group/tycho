@@ -261,6 +261,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   const probes: string[] = [];
   const navigations: string[] = [];
   const held: string[] = [];
+  const refused = new Map<string, number>();
+  const slow = new Map<string, number>();
   const reports: { said: string; places: string[] }[] = [];
 
   const release = async () => {
@@ -366,10 +368,16 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const base = join(scratch, build);
       let file = join(base, ...rest);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      if (!file.startsWith(base) || !existsSync(file)) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
-      res
-        .writeHead(200, { 'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream' })
-        .end(readFileSync(file));
+      const left = refused.get(rest.at(-1)!) ?? 0;
+      refused.set(rest.at(-1)!, left - 1);
+      if (!file.startsWith(base) || !existsSync(file) || left > 0) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+      setTimeout(
+        () =>
+          res
+            .writeHead(200, { 'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream' })
+            .end(readFileSync(file)),
+        slow.get(rest.at(-1)!) ?? 0,
+      );
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -563,6 +571,46 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
 
+    it(`says in the preview of the solar system on ${name} that a view is loading while its file is slow, and that it did not load when the file is answered with 404, asks for it again, and keeps every part in place`, async () => {
+      await emulate(width, height, phone);
+      const press = (wanted: string) =>
+        run<{ said: string[]; moved: string[]; shown: string; status: string | null; line: string[] }>(`
+          const parts = () => JSON.stringify([
+            places(${JSON.stringify(LANDING)}),
+            [...solar.shadowRoot.querySelectorAll('.views, .pheader .tools, .readout')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }),
+          ]);
+          const before = parts();
+          const said = [], moved = new Set();
+          const look = () => {
+            const status = solar.getAttribute('status');
+            if (status !== null && said.at(-1) !== status) said.push(status);
+            if (parts() !== before) moved.add(parts());
+          };
+          [...solar.shadowRoot.querySelectorAll('.views:not(.off) button')][1].click();
+          const t0 = Date.now();
+          while (!solar.dataset.shown.split(' ').includes('uranus.tyd')) {
+            if (Date.now() - t0 > 30000) throw new Error('the arrays of the view did not arrive, and the viewer said ' + said.join(', then '));
+            look();
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          look();
+          if (!said.includes(${JSON.stringify(wanted)})) throw new Error('the viewer said ' + JSON.stringify(said));
+          const line = [...solar.shadowRoot.querySelectorAll('.perror')].map((e) => e.textContent);
+          return { said, moved: [...moved], shown: solar.dataset.shown, status: solar.getAttribute('status'), line };`);
+      slow.set('uranus.tyd', 2000);
+      await open('public/');
+      await solarSystemReady();
+      const late = await press('Uranus is loading…');
+      slow.clear();
+      expect(late).toMatchObject({ said: ['Uranus is loading…'], moved: [], shown: 'uranus.tyd', status: null, line: [''] });
+      refused.set('uranus.tyd', 1);
+      await open('public/');
+      await solarSystemReady();
+      const again = await press('Uranus did not load. It is asked for again.');
+      expect(again).toMatchObject({ said: ['Uranus did not load. It is asked for again.'], moved: [], shown: 'uranus.tyd', status: null, line: [''] });
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 90_000);
+
     it(`opens the solar system as a page of its own on ${name}, with every bar of the viewer, below the header and without a scroll`, async () => {
       await emulate(width, height, phone);
       await open('public/solar-system/');
@@ -590,6 +638,42 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }
+
+  it('asks again for the first files of the solar system when one is answered with 404, says in the viewer that they did not load, and then shows the scene', async () => {
+    await emulate(1440, 900, false);
+    refused.set('home.tyd', 1);
+    await open('public/solar-system/');
+    const said = await run<string>(`
+      const viewer = document.querySelector('tycho-viewer[data-arrays]');
+      const t0 = Date.now();
+      while (viewer.getAttribute('status') === null) {
+        if (Date.now() - t0 > 10000) throw new Error('the viewer said nothing');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return viewer.getAttribute('status') + ' | ' + viewer.shadowRoot.querySelector('.status').textContent + ' | ' + (viewer.state === null);`);
+    expect(said).toBe('The solar system did not load. It is asked for again. | The solar system did not load. It is asked for again. | true');
+    await solarSystemReady();
+    expect(await run<(string | null)[]>(`return [solar.getAttribute('status'), solar.dataset.shown];`)).toEqual([null, '']);
+    expect(await run<string[]>('return window.__errors;')).toEqual([]);
+  }, 60_000);
+
+  it('fetches the file of a view that is shown in a second panel of the solar system page', async () => {
+    await emulate(1440, 900, false);
+    await open('public/solar-system/');
+    await solarSystemReady();
+    const added = await run<{ panels: string[]; shown: string }>(`
+      solar.shadowRoot.querySelector('.add button').click();
+      await new Promise((r) => requestAnimationFrame(r));
+      [...solar.shadowRoot.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Uranus').click();
+      const t0 = Date.now();
+      while (!solar.dataset.shown.split(' ').includes('uranus.tyd')) {
+        if (Date.now() - t0 > 10000) throw new Error('the arrays of the second panel did not arrive');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return { panels: Object.values(solar.state.panels).map((p) => p.panel), shown: solar.dataset.shown };`);
+    expect(added).toEqual({ panels: ['full', 'uranus'], shown: 'uranus.tyd' });
+    expect(await run<string[]>('return window.__errors;')).toEqual([]);
+  }, 60_000);
 
   for (const path of ['', 'catalog/']) {
     it(`opens and closes the Tools menu on a phone over ${path === '' ? 'the landing page' : 'the catalog tool'} without moving the other parts`, async () => {

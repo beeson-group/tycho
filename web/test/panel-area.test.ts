@@ -17,7 +17,7 @@ function copyEnd(r: THREE.Vector4): { x: number; y: number } {
     },
   };
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { gl, scratch: null, region: new THREE.Box2(), corner: new THREE.Vector2() });
-  stage.drawFine({ staticScene: new THREE.Scene(), camera: new THREE.Camera() }, new THREE.WebGLRenderTarget(782, 600), r);
+  stage.drawFine({ sky: new THREE.Scene(), staticScene: new THREE.Scene(), camera: new THREE.Camera() }, new THREE.WebGLRenderTarget(782, 600), r);
   return end;
 }
 

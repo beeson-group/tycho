@@ -33,10 +33,9 @@ What the viewer changes is stored per browser in local storage, under a hash of 
 
 ## Using the page
 
-The top bar holds the title, the controls of the shared inputs, and one panel handle for each declared panel.
-A click on a panel handle, or Enter or Space, adds the panel by splitting the largest one.
-A drag of a panel handle onto a panel splits it on the side that the drop marker shows, or replaces it on a drop at its center.
-When the panel handles do not fit on one line, one Add panel button takes their place.
+The top bar holds the title, the controls of the shared inputs, and the Add panel button.
+A press of the Add panel button opens a menu with one item for each declared panel.
+A press of an item adds its panel by splitting the largest one.
 A page holds at most eight panels.
 
 On a phone in landscape, at most 500 px high, the panels take the whole height.

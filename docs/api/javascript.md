@@ -53,9 +53,9 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `data` | A URL of `data.tyd`, or a CSS selector of such a block |
 | `theme` | `dark` or `light`, a built-in palette in place of the theme of the scene |
 | `autoplay` | Plays once the scene is loaded and the element is visible |
-| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
+| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
-| `minimal` | Hides the Add panel group, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel group, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
+| `minimal` | Hides the Add panel button, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
 
@@ -77,7 +77,16 @@ Only `theme` and `noexport` are followed after the element connects.
 To show another scene, call `load`.
 The viewer fills its CSS box, which must be given a size.
 
+A press of a button of a views control flies the camera to the view in 2.5 s, through the home view when neither view is the home view.
+A flight between a view and one of its inner views is direct, and a flight between two inner views of one view passes through this view.
+A flight from an inner view to another view passes through the home view.
+The buttons of the inner views fade in and out over the flight.
+The clock keeps playing or stays paused, and its speed changes gradually from the speed of one panel to the speed of the other.
 Under `prefers-reduced-motion: reduce`, neither `autoplay` nor `kiosk` starts the clock.
+Under `prefers-reduced-motion: reduce`, a press of a button of a views control shows the view at once.
+In a views control with view toggles, a hold of a button for 450 ms flips the toggle of its view, and a ring in the color of its body fills around the button while it is held.
+A press with Shift and a press of the secondary button of the mouse flip the toggle at once.
+The keys of a focused button of such a control are Space, which flips the toggle, and Enter, which shows the view.
 The clock runs only while the element is in the viewport and the page is visible.
 The keys used by the viewer do not reach the page, so that a deck does not also navigate.
 
@@ -87,7 +96,7 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
 | `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the orange accent of the controls |
-| `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged panel handle, by default violet |
+| `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 
 The properties are read again when `theme` changes, hence a page may set them per theme, e.g. under `tycho-viewer[theme="light"]`.

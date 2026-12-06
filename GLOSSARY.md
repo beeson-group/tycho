@@ -22,6 +22,10 @@ A panel with a 2d camera on which the person at the page draws with the pointer,
 
 Avoid "canvas" and "whiteboard".
 
+## Body-fixed frame
+
+The frame of a planet or a moon that turns with its surface, with its z axis on the north pole and its x axis on the prime meridian, as in the rotation model of the IAU.
+
 ## Branch
 
 The part of a family that is told apart by a symmetry or a resonance, such as the northern and the southern halo orbits, or the periapsis and the apoapsis branch of a Broucke family.
@@ -80,11 +84,15 @@ Avoid "value" for the mode "epoch".
 
 The rule by which the viewer decides on the release of a stroke whether its sketch is closed, from where the stroke crosses itself and from how near it ends to its start.
 
+## Context
+
+The trajectory set, the trajectory, and the sample in which an attribute or a channel has a value. A body with a trajectory has a context between two samples, with the weight of the second one, in which every channel is interpolated.
+
 ## Control point
 
 One of the points of a sketch that give its curve, which is a B-spline. The curve follows the control points, and an open sketch starts at its first control point and ends at its last one. The person at the page drags a control point to bend the curve near it.
 
-Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable buttons with six dots, i.e. the panel handles and the frame handles.
+Avoid "node" and "vertex". Avoid "handle" as well, which is used for the draggable button with six dots in a panel header, i.e. the frame handle.
 
 ## Convention
 
@@ -99,6 +107,10 @@ The member of a slot whose orbit is drawn, and whose values are shown in the rea
 The binary file `data.tyd`, in which the named, typed arrays of a scene are stored.
 
 Avoid "data file" and "view" for an array of the container.
+
+## Date
+
+A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whose value is a number of days after the epoch of the date. The epoch of a date is a date and a time, as in astrodynamics, and it is not related to the clock mode "epoch".
 
 ## Display frame
 
@@ -138,6 +150,12 @@ Periodic orbits that are continued from each other. In a catalog, a family is gi
 
 A named part of the scene format that a scene declares in its `requires` list, so that a reader that does not implement the part rejects the scene.
 
+## Flight
+
+The move of the camera from one view of a views control to another, over 2.5 s, in place of a cut. The body of the view keeps its place on screen, or glides to its place in the new view along a straight line, while the width of the view changes by orders of magnitude.
+
+Avoid "zoom" and "transition".
+
 ## Frame
 
 A reference frame, i.e. the coordinate system in which positions are expressed, such as the rotating frame of the restricted three-body problem.
@@ -174,9 +192,17 @@ The members of a family born at a bifurcation, drawn as a dashed curve in the pa
 
 A rule of TyCHO that is never traded away for another goal, and that an agent does not break without asking first. The hard invariants are listed at the top of `AGENTS.md`.
 
+## Home view
+
+The first view of a views control, e.g. the whole solar system, from which the person at the page goes to the other views.
+
 ## Identifier
 
 The 32 characters computed from the kind and the recipe of an object, by which the object is cited, linked, and found.
+
+## Inner view
+
+A view of a views control that belongs to another view of the control, e.g. a moon of a planet. The buttons of the inner views of the shown view are shown in a second row of the control, and so are those of the view that the shown inner view belongs to.
 
 ## Input
 
@@ -201,6 +227,16 @@ What an object is, such as a system, a periodic orbit, or a family. The fields o
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
+
+## Light
+
+The body of a scene from whose position the spheres are lit under a 3d camera, e.g. the Sun, so that a planet has a day side and a night side. Under a 3d camera, its own sphere is drawn bright over its whole disc, with a glow around it.
+
+Avoid "sun" and "lamp" for the light of a scene.
+
+## Light mark
+
+The sun icon that the viewer draws at the edge of a 3d panel, in the direction of the light of the scene, while the light is outside the panel or behind the camera.
 
 ## Locator
 
@@ -251,12 +287,6 @@ Avoid "view", "plot", and "subplot".
 The part of the page in which the panels are laid out.
 
 Avoid "stage".
-
-## Panel handle
-
-A button of the Add panel group in the top bar, with six dots and the label or the id of a declared panel. A click on the panel handle adds the declared panel where there is most room, and a drag of it onto a panel splits or replaces this panel.
-
-Avoid "chip".
 
 ## Parameter
 
@@ -460,9 +490,13 @@ Avoid "degree" and "length" for it.
 
 ## View
 
-What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline.
+What the camera of a panel shows, which the person at the page may move, reset, or hand back to the keyframes of the timeline. A view of a views control is the view of a declared panel from its declared camera.
 
 Avoid "view" for a panel or for an array of the data container.
+
+## Views control
+
+A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel. A view may have inner views. In a views control with view toggles, a hold of a button flips the toggle of its view, e.g. whether its body is drawn.
 
 ## Viewer
 

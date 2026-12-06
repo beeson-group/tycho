@@ -172,7 +172,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await view()).toBeNull();
     expect(await call(`v.renderer.orbitPanels()`)).toEqual(['p1']);
     expect(await call(`['p1', 'p2'].map((pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .hint').hidden)`)).toEqual([false, true]);
-    expect(await call(`v.shadowRoot.querySelectorAll('.add .handle').length`)).toBe(1);
     await choose('p1', 'xy');
     expect((await state()).panels.p1).not.toHaveProperty('camera');
     expect(await view()).toEqual(Object.fromEntries(Object.entries(xy).map(([k, x]) => [k, expect.closeTo(x, 6)])));
@@ -181,11 +180,10 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('keeps the camera of a panel when the layout changes, when a panel is copied, and when the page is opened again', async () => {
     await open();
     await choose('p1', 'yz');
-    const [x, y] = await call<[number, number]>(
-      `(() => { const r = v.shadowRoot.querySelector('.add .handle .body').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
-    );
-    await mouse('mousePressed', [x, y]);
-    await mouse('mouseReleased', [x, y]);
+    await call(`v.shadowRoot.querySelector('.add button').click()`);
+    const items = await call<string[]>(`[...v.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
+    expect(items).toHaveLength(1);
+    await call(`v.shadowRoot.querySelector('.menu [role=menuitem]').click()`);
     await frames();
     const added = await state();
     expect(Object.keys(added.panels)).toHaveLength(3);

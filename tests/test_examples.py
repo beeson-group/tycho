@@ -36,6 +36,8 @@ def _example(name: str):
         "s-to-z/build.py",
         "zeta/build.py",
         "board/build.py",
+        "solar-system/fetch.py",
+        "solar-system/build.py",
     ],
 )
 def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
@@ -60,6 +62,7 @@ def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
         "s-to-z/build.py",
         "zeta/build.py",
         "board/build.py",
+        "solar-system/build.py",
     ],
 )
 def test_an_example_prints_its_help(script, capsys):

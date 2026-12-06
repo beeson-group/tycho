@@ -1,9 +1,10 @@
 import type { DataStore } from './container.js';
+import { epochMilliseconds } from './calendar.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
 import { ZETA_MAX_TERMS } from './evaluate/complex.js';
-import { Frames } from './evaluate/frames.js';
-import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
+import { Frames, type Requirements } from './evaluate/frames.js';
+import { arrowParts, checkInsetBoxPanel, hasHead, starRows } from './evaluate/layers.js';
 import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
@@ -51,11 +52,13 @@ import {
   type TrajectorySet,
   type TextPart,
   type Box,
+  type View,
+  type InnerView,
 } from './scene.js';
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
-const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'playback'];
+const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
 
 const isColormap = (c: unknown): boolean =>
@@ -75,11 +78,11 @@ function unknownKeys(value: unknown, known: readonly string[], where: string, wa
 }
 
 const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'];
-const BODY_KEYS = ['label', 'frame', 'position', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
+const BODY_KEYS = ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
 const RINGS_KEYS = ['inner', 'outer', 'texture'];
 const PORTRAIT_KEYS = ['longitude', 'latitude'];
 const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
-const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'reference', 'layers', 'opacity', 'margin'];
+const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'];
 const PARAMETER_PANEL_KEYS = ['kind', 'label', 'x', 'y', 'log', 'layers'];
 const PARAMETER_LAYER_KEYS = ['sets', 'input', 'color', 'line'];
 const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
@@ -117,6 +120,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
   morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
+  stars: ['kind', 'array', 'frame', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
 const THEME_KEYS = ['background', 'foreground', 'grid', 'font', 'gutter'];
@@ -163,6 +167,56 @@ function checkQuery(scene: Scene, q: SetQuery): void {
 }
 
 const unit = (x: unknown): boolean => typeof x === 'number' && x >= 0 && x <= 1;
+
+function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void {
+  if (typeof c.label !== 'string') fail('views-control', `a views control has the label ${JSON.stringify(c.label)}, not a text`);
+  if (!Array.isArray(c.views) || c.views.length < 2)
+    fail('views-control', `a views control has ${JSON.stringify(c.views)} as views, not a list of two or more`);
+  const seen = new Set<string>();
+  const toggles = c.views[0].toggle !== undefined;
+  const check = (v: View | InnerView): void => {
+    const panel = typeof v?.panel === 'string' && Object.hasOwn(scene.panels, v.panel) ? scene.panels[v.panel]! : undefined;
+    if (panel === undefined) fail('views-control', `a view shows panel ${JSON.stringify(v?.panel)}, which is not declared`);
+    if (isParameterPanel(panel) || panel.camera?.kind !== '3d') fail('views-control', `a view shows panel ${v.panel}, which does not have a 3d camera`);
+    if (seen.has(v.panel)) fail('views-control', `two views show panel ${v.panel}`);
+    seen.add(v.panel);
+    const bodies = scene.bodies ?? {};
+    const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
+    if (body === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${JSON.stringify(v.body)}, which is not declared`);
+    if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${v.body}, which does not have an image`);
+    if ((v.toggle !== undefined) !== toggles)
+      fail('views-control', `the view of panel ${v.panel} ${toggles ? 'does not name' : 'names'} a toggle, unlike the first view`);
+    if (v.toggle === undefined) return;
+    const input = inputDef(scene, v.toggle);
+    if (input?.kind !== 'toggle')
+      fail('views-control', `the view of panel ${v.panel} names ${JSON.stringify(v.toggle)} as its toggle, which is not a declared toggle`);
+    if (input.scope === 'per_panel') fail('views-control', `the view of panel ${v.panel} names toggle ${v.toggle}, whose scope is per_panel, not shared`);
+  };
+  for (const v of c.views) {
+    check(v);
+    if (v.views === undefined) continue;
+    if (!Array.isArray(v.views) || v.views.length < 1)
+      fail('views-control', `the view of panel ${v.panel} has ${JSON.stringify(v.views)} as inner views, not a list of one or more`);
+    for (const inner of v.views) {
+      if (typeof inner === 'object' && inner !== null && 'views' in inner)
+        fail('views-control', `the inner view of panel ${JSON.stringify(inner.panel)} has inner views of its own`);
+      check(inner);
+    }
+  }
+  const named = new Set(c.views.flatMap((v) => [v, ...(v.views ?? [])]).flatMap((v) => (v.toggle === undefined ? [] : [v.toggle])));
+  for (const v of c.views.flatMap((v) => [v, ...(v.views ?? [])])) {
+    if (v.off === undefined) continue;
+    if (!toggles) fail('views-control', `the view of panel ${v.panel} names off in a control without toggles`);
+    if (!Array.isArray(v.off)) fail('views-control', `the view of panel ${v.panel} has ${JSON.stringify(v.off)} as off, not a list of toggles`);
+    const once = new Set<string>();
+    for (const id of v.off) {
+      if (!named.has(id))
+        fail('views-control', `the off of the view of panel ${v.panel} names ${JSON.stringify(id)}, which no view of the control names as its toggle`);
+      if (once.has(id)) fail('views-control', `the off of the view of panel ${v.panel} names toggle ${id} twice`);
+      once.add(id);
+    }
+  }
+}
 
 function checkBodyRadius(id: string, b: Body): void {
   if (b.radius === undefined) {
@@ -250,7 +304,23 @@ function checkParts(scene: Scene, parts: unknown, what: string): void {
     const width = (p as { width?: unknown }).width;
     if (width !== undefined && !(Number.isInteger(width) && (width as number) >= 0 && (width as number) <= 40))
       fail('timeline-parts', `${what} has width ${String(width)}, not in 0 to 40`);
+    if ('date' in p && p.date !== undefined) checkDate(scene, p, what);
   }
+}
+
+function checkDate(scene: Scene, p: Exclude<TextPart, string>, what: string): void {
+  const date = (p as { date: unknown }).date as { epoch?: unknown; to?: unknown } | null;
+  if (date === null || typeof date !== 'object' || Array.isArray(date)) fail('date', `${what} has a date ${JSON.stringify(date)}, not an object`);
+  const extra = Object.keys(date).filter((k) => k !== 'epoch' && k !== 'to');
+  if (extra.length > 0) fail('date', `${what} has a date with unknown keys ${extra.join(', ')}`);
+  if (typeof date.epoch !== 'string' || epochMilliseconds(date.epoch) === null)
+    fail('date', `${what} has the epoch ${JSON.stringify(date.epoch)}, not a date and time of the years 0001 to 9999`);
+  if (date.to !== undefined && date.to !== 'day' && date.to !== 'minute') fail('date', `${what} has a date to ${JSON.stringify(date.to)}, not day or minute`);
+  const clash = ['digits', 'decimals', 'grouping', 'width'].filter((k) => k in p);
+  if (clash.length > 0) fail('date', `${what} has a part with a date and ${clash.join(', ')}, which the date replaces`);
+  const input = 'input' in p ? p.input : null;
+  const kind = input === null ? undefined : inputDef(scene, input)?.kind;
+  if (kind !== undefined && kind !== 'number' && kind !== 'parameter') fail('date', `${what} has a date on input ${input}, whose value is not a number`);
 }
 
 function isStaticText(t: unknown): boolean {
@@ -689,9 +759,17 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       fail('frame', `frame ${id} has an axis title that is not a string or a list of strings and sub and sup parts`);
   }
   for (const [id, b] of Object.entries(scene.bodies ?? {})) {
-    if (!isFrame(b!.frame)) fail('body', `body ${id} is in frame ${b!.frame}, which is not declared`);
-    b!.position.forEach((s) => checkScalar(s, `the position of body ${id}`, true));
+    frames.bodyFrame(id);
+    b!.position?.forEach((s) => checkScalar(s, `the position of body ${id}`, true));
+    for (const side of ['before', 'after'] as const)
+      if (b![side] !== undefined && b![side] !== 'clamp' && b![side] !== 'hidden')
+        fail('body-trajectory', `body ${id} has ${side} ${JSON.stringify(b![side])}, not clamp or hidden`);
     checkBodyRadius(id, b!);
+  }
+  if (scene.light !== undefined) {
+    if (typeof scene.light !== 'string' || !Object.hasOwn(scene.bodies ?? {}, scene.light))
+      fail('light', `the light is ${JSON.stringify(scene.light)}, which is not a declared body`);
+    if (frames.hidable(scene.light)) fail('light', `the light is body ${scene.light}, which can be hidden`);
   }
   if (Object.keys(scene.trajectory_sets).length === 0) fail('trajectory-set', 'the scene does not have a trajectory set');
   for (const [id, s] of Object.entries(scene.trajectory_sets)) {
@@ -803,6 +881,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     if ('evenly_spaced' in (panel!.reference.member as object))
       fail('members', `panel ${id}: the member of the reference trajectory is evenly_spaced, but a reference resolves to one trajectory`);
     if ('input' in panel!.reference.member) checkInputRef(scene, panel!.reference.member.input, 'parameter', 'members');
+    if (panel!.speed !== undefined && !(finite(panel!.speed) && panel!.speed > 0))
+      fail('panel-speed', `panel ${id}: the speed is ${JSON.stringify(panel!.speed)}, not a number above 0`);
     if (panel!.camera !== undefined && panel!.camera.kind !== '2d' && panel!.camera.kind !== '3d')
       fail('panel', `panel ${id}: a camera kind is ${JSON.stringify((panel!.camera as { kind: unknown }).kind)}, not 2d or 3d`);
     const aspect = (panel!.camera as { aspect?: unknown } | undefined)?.aspect;
@@ -848,7 +928,13 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       else if (layer.kind === 'points') checkPointsLayer(scene, id, layer);
       else if (layer.kind === 'morph') checkMorphLayer(scene, id, layer);
       else if (layer.kind === 'surface') checkSurfaceLayer(scene, id, layer, data);
-      else if (layer.kind === 'body') {
+      else if (layer.kind === 'stars') {
+        if (typeof layer.frame !== 'string' || !frames.tree.has(layer.frame))
+          fail('stars', `panel ${id}: a stars layer is in frame ${JSON.stringify(layer.frame)}, which is not declared`);
+        if (typeof layer.array !== 'string') fail('stars', `panel ${id}: a stars layer's array is ${JSON.stringify(layer.array)}, not a name`);
+        if (data !== undefined) starRows(layer, data);
+        checkKeyframed(layer.opacity, `panel ${id}: a stars layer's opacity`, isOpacity);
+      } else if (layer.kind === 'body') {
         if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} draws ${layer.body}, which is not a body`);
         if (layer.trail !== undefined) checkTrail(id, layer.trail);
         if (layer.size !== undefined && !(layer.size > 0)) fail('panel', `panel ${id}: a body layer's size is ${layer.size}, not positive`);
@@ -920,7 +1006,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       };
       checkTarget(c.from);
       checkTarget(c.to);
-    }
+    } else if (c.kind === 'views') checkViews(scene, c);
   }
   for (const r of scene.readouts ?? []) {
     if (r.place !== 'caption' && r.place !== 'panel') fail('control', `readout place ${JSON.stringify(r.place)} is not caption or panel`);
@@ -1019,7 +1105,7 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       continue;
     }
     const display = displayFrame(scope, declared);
-    const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
+    const stores = (setId: string, req: Requirements, what: string) => {
       const set = scene.trajectory_sets[setId]!;
       const ch = [...req.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c));
       const at = [...req.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a));
@@ -1029,6 +1115,10 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
           `panel ${pid}: trajectory set ${setId} lacks ${[...ch.map((c) => `channel ${c}`), ...at.map((a) => `attribute ${a}`)].join(', ')} for ${what} in frame ${display}`,
         );
       }
+    };
+    const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
+      const set = scene.trajectory_sets[setId]!;
+      stores(setId, req, what);
       for (const fid of edgesUsed(frames, scene, from, display)) {
         const s = scene.frames[fid]!.scale;
         if (s !== undefined && typeof s === 'object' && 'attr' in s && (s.factor ?? 1) * (set.attrs?.[s.attr] ?? NaN) + (s.offset ?? 0) === 0) {
@@ -1127,8 +1217,28 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       } else if (layer.kind === 'inset_box' && reference !== null) {
         const target = insetBoxTarget(scope, layer.panel);
         if (target !== null) need(reference, target.frame, `the inset box of panel ${layer.panel}`);
+      } else if (layer.kind === 'stars' && reference !== null && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
+        stores(reference, frames.turnRequirements(layer.frame, display), 'a stars layer');
+      } else if (layer.kind === 'body' && scene.bodies?.[layer.body]?.trajectory !== undefined) {
+        frames.bodyRequirements(layer.body, display);
       } else if (layer.kind === 'body' && reference !== null) {
         need(reference, scene.trajectory_sets[reference]!.frame, `body ${layer.body}`, frames.bodyRequirements(layer.body, display));
+      }
+    }
+    const light = scene.light;
+    if (light !== undefined && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
+      for (const layer of declared.layers) {
+        if (layer.kind !== 'body' || layer.true_size !== true || layer.body === light || scene.bodies?.[layer.body]?.radius === undefined) continue;
+        const context = scene.bodies[layer.body]!.trajectory?.set ?? reference;
+        if (context === null) continue;
+        const set = scene.trajectory_sets[context]!;
+        const req = frames.bodyRequirements(light, display);
+        const lacks = [
+          ...[...req.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c)).map((c) => `channel ${c}`),
+          ...[...req.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a)).map((a) => `attribute ${a}`),
+        ];
+        if (lacks.length > 0)
+          fail('light', `panel ${pid}: trajectory set ${context} lacks ${lacks.join(', ')} for the light ${light} on body ${layer.body} in frame ${display}`);
       }
     }
     const cam = declared.camera;
@@ -1177,9 +1287,8 @@ function edgesUsed(frames: Frames, scene: Scene, from: string, to: string, stack
     if (stack.includes(fid)) continue;
     used.add(fid);
     const o = scene.frames[fid]!.origin;
-    if (o !== undefined && !Array.isArray(o)) {
-      const body = scene.bodies![o.body]!;
-      for (const e of edgesUsed(frames, scene, body.frame, scene.frames[fid]!.parent!, [...stack, fid])) used.add(e);
+    if (o !== undefined && !Array.isArray(o) && scene.bodies![o.body]!.trajectory === undefined) {
+      for (const e of edgesUsed(frames, scene, frames.bodyFrame(o.body), scene.frames[fid]!.parent!, [...stack, fid])) used.add(e);
     }
   }
   return used;

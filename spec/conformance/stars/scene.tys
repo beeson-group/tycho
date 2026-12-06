@@ -1,0 +1,271 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "frames.origin_channel",
+  "layers.stars"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "rot": {
+   "parent": "ecl",
+   "rotation": {
+    "axis": "z",
+    "angle": {
+     "channel": "spin"
+    }
+   }
+  },
+  "tilted": {
+   "parent": "rot",
+   "origin": [
+    0.5,
+    0.0,
+    0.0
+   ],
+   "rotation": {
+    "axis": "x",
+    "angle": 0.5
+   },
+   "scale": 2.0
+  },
+  "loose": {
+   "parent": "rot",
+   "origin": [
+    {
+     "channel": "ox"
+    },
+    0.0,
+    0.0
+   ],
+   "rotation": {
+    "axis": "x",
+    "angle": 0.5
+   },
+   "scale": {
+    "channel": "k"
+   }
+  }
+ },
+ "trajectory_sets": {
+  "ref": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "ref/offsets",
+   "positions": "ref/positions",
+   "channels": {
+    "t": {
+     "array": "ref/t",
+     "interp": "linear"
+    },
+    "spin": {
+     "array": "ref/spin",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  },
+  "bare": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "bare/offsets",
+   "positions": "bare/positions",
+   "channels": {
+    "t": {
+     "array": "bare/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 8,
+  "range": [
+   0.0,
+   2.0
+  ]
+ },
+ "panels": {
+  "same": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    },
+    {
+     "kind": "stars",
+     "array": "stars/double",
+     "frame": "ecl"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "rot": {
+   "frame": "rot",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "tilted": {
+   "frame": "tilted",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "up": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "loose"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "flat": {
+   "frame": "rot",
+   "reference": {
+    "sets": {
+     "set": "ref"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    }
+   ],
+   "camera": {
+    "kind": "2d",
+    "plane": "xy"
+   }
+  },
+  "alone": {
+   "frame": "rot",
+   "reference": {
+    "sets": {
+     "tags": {
+      "group": "none"
+     }
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    },
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "rot"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  },
+  "bare": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "bare"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "stars",
+     "array": "stars/sky",
+     "frame": "ecl"
+    }
+   ],
+   "camera": {
+    "kind": "3d"
+   }
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "same"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ }
+}

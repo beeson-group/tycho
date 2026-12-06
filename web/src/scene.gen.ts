@@ -446,7 +446,7 @@ export type Layer =
        */
       body: Id;
       /**
-       * With a trail, the path of the body over the trail of the reference trajectory is drawn as well. (rule `body-layer`)
+       * With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)
        */
       trail?: Trail;
       /**
@@ -733,6 +733,28 @@ export type Layer =
        * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
        */
       visible?: InputRef;
+    }
+  | {
+      /**
+       * The kind is "stars".
+       */
+      kind: 'stars';
+      /**
+       * The name of a 2D float32 or float64 array of shape (n, 5) in data.tyd, with one star in each row, as its direction, its visual magnitude V, and its color index B-V.
+       */
+      array: Name;
+      /**
+       * The id of the frame in which the directions of the stars are given.
+       */
+      frame: Id;
+      /**
+       * The opacity of the stars is in [0, 1], or keyframed, and 1 by default.
+       */
+      opacity?: Opacity;
+      /**
+       * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
+       */
+      visible?: InputRef;
     };
 /**
  * A name of a channel, a parameter, an attribute, or an array of the data container is a nonempty string.
@@ -785,6 +807,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -815,6 +841,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -845,6 +875,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -875,6 +909,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -905,6 +943,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -935,6 +977,10 @@ export type TextPart =
        * The number is padded with spaces on the left to this many characters, and 0 by default.
        */
       width?: number;
+      /**
+       * The number is shown as the calendar date that many days after an epoch. (rule `date`)
+       */
+      date?: CalendarDate;
     }
   | {
       /**
@@ -1242,6 +1288,22 @@ export type Control =
        * @maxItems 2
        */
       show_range?: [number, number];
+    }
+  | {
+      /**
+       * The kind is "views".
+       */
+      kind: 'views';
+      /**
+       * The name of the group of buttons, which is not printed, is plain text.
+       */
+      label: string;
+      /**
+       * The views are listed in the order of their buttons, and the first is the home view.
+       *
+       * @minItems 2
+       */
+      views: [View, View, ...View[]];
     }
   | {
       /**
@@ -2031,6 +2093,10 @@ export interface Scene {
     [k: string]: Body | undefined;
   };
   /**
+   * The spheres under a 3d camera are lit from the position of the body with this id. (rule `light`)
+   */
+  light?: Id;
+  /**
    * The trajectory sets of the scene are declared here by id. (rule `trajectory-set`)
    */
   trajectory_sets: {
@@ -2185,13 +2251,34 @@ export interface Body {
    */
   label?: string;
   /**
-   * The position of the body is given in the frame with this id. (rule `body`)
+   * The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)
    */
-  frame: Id;
+  frame?: Id;
   /**
    * The position is given by three constant scalars in the frame of the body. (rule `body`)
    */
-  position: Point;
+  position?: Point;
+  /**
+   * The body moves along the trajectory of index member of the trajectory set with id set, in place of a position. (rule `body-trajectory`)
+   */
+  trajectory?: {
+    /**
+     * The trajectory set is the one with this id.
+     */
+    set: Id;
+    /**
+     * The trajectory is the one of this index in the set.
+     */
+    member: number;
+  };
+  /**
+   * "clamp", the default, holds a body with a trajectory at its first sample before its trajectory starts, and "hidden" hides it. (rule `body-trajectory`)
+   */
+  before?: 'clamp' | 'hidden';
+  /**
+   * "clamp", the default, holds a body with a trajectory at its last sample after its trajectory ends, and "hidden" hides it. (rule `body-trajectory`)
+   */
+  after?: 'clamp' | 'hidden';
   /**
    * The body is drawn in this color, and in the foreground of the theme by default.
    */
@@ -2348,6 +2435,10 @@ export interface Panel {
    * With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)
    */
   camera_switch?: boolean;
+  /**
+   * While the panel is the first shown panel, the clock advances at the playback speed times this number, which is above 0 and 1 by default. (rule `panel-speed`)
+   */
+  speed?: number;
   /**
    * The reference trajectory of the panel is given here.
    */
@@ -2539,6 +2630,60 @@ export interface Points2DPreset {
   gain?: number;
 }
 /**
+ * A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "view".
+ */
+export interface View {
+  /**
+   * The button shows the declared panel with this id, which has a 3d camera.
+   */
+  panel: Id;
+  /**
+   * The button is drawn as the image of the body with this id.
+   */
+  body: Id;
+  /**
+   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   */
+  toggle?: Id;
+  /**
+   * The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)
+   */
+  off?: Id[];
+  /**
+   * The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)
+   *
+   * @minItems 1
+   */
+  views?: [InnerView, ...InnerView[]];
+}
+/**
+ * An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "inner_view".
+ */
+export interface InnerView {
+  /**
+   * The button shows the declared panel with this id, which has a 3d camera.
+   */
+  panel: Id;
+  /**
+   * The button is drawn as the image of the body with this id.
+   */
+  body: Id;
+  /**
+   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   */
+  toggle?: Id;
+  /**
+   * The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)
+   */
+  off?: Id[];
+}
+/**
  * A readout is a text that shows current values, read at the reference trajectory.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -2639,7 +2784,7 @@ export interface Clock {
  */
 export interface Trail {
   /**
-   * The length of the trail is a fraction of the whole loop, in (0, 1]. (rule `panel`)
+   * The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)
    */
   fraction: number;
   /**
@@ -2976,4 +3121,20 @@ export interface Box {
    * The opacity of the box is in [0, 1], and it is 1 by default.
    */
   opacity?: number;
+}
+/**
+ * The number is shown as the calendar date that many days after an epoch, in place of digits, decimals, grouping, and width. (rule `date`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "calendarDate".
+ */
+export interface CalendarDate {
+  /**
+   * The epoch is a date and a time of the proleptic Gregorian calendar in the years 0001 to 9999, written as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS.
+   */
+  epoch: string;
+  /**
+   * The date is shown to the "day", as YYYY-MM-DD, or to the "minute", as YYYY-MM-DD HH:MM, and to the day by default.
+   */
+  to?: 'day' | 'minute';
 }

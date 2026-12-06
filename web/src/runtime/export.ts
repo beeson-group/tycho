@@ -171,7 +171,7 @@ export interface ExportOptions {
 }
 
 export interface Picture {
-  draw(g: CanvasRenderingContext2D, index: number, q: number): void;
+  draw(g: CanvasRenderingContext2D, index: number, q: number): void | Promise<void>;
   close(): void;
 }
 
@@ -279,7 +279,7 @@ export async function exportImage(source: ExportSource, index: number, q: number
   try {
     const { frame, g } = blackCanvasWithoutSubpixelText(Math.round(w * ratio), Math.round(h * ratio));
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    picture.draw(g, index, q);
+    await picture.draw(g, index, q);
     const image = options.trim === true ? cropped(frame, g, Math.round(TRIM_MARGIN * ratio)) : frame;
     return await new Promise<Blob>((resolve, reject) =>
       image.toBlob((blob) => (blob === null ? reject(new Error('the browser did not encode the image as a PNG')) : resolve(blob)), 'image/png'),
@@ -333,7 +333,7 @@ export async function exportVideo(source: ExportSource, options: ExportOptions =
       if (signal?.aborted) throw aborted();
       if (failure !== null) throw failure;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
-      picture.draw(g, schedule.index(k), schedule.progress(k));
+      await picture.draw(g, schedule.index(k), schedule.progress(k));
       options.onFrame?.(frame, k);
       const video = fullRangeVideoFrame(g, width, height, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(video, { keyFrame: k % keyEvery === 0 });

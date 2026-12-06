@@ -4,7 +4,7 @@ import { TychoError } from '../src/errors';
 import { TychoViewerElement } from '../src/runtime/element';
 import { loopSeconds } from '../src/runtime/readouts';
 import type { Scene } from '../src/scene';
-import { byClass, FakeDocument, FakeElement, installDom } from './dom-shim';
+import { byClass, byTag, FakeDocument, FakeElement, installDom } from './dom-shim';
 import { baseScene, encodeTyd } from './helpers';
 
 const arrays = (n = 3): Record<string, ArrayInput> => ({
@@ -87,6 +87,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
       setScene: vi.fn(),
       refit() {},
       renderAt: () => new Map(),
+      flightOf: () => null,
     };
     return v.renderer as { setScene: ReturnType<typeof vi.fn>; bind: ReturnType<typeof vi.fn> };
   }
@@ -232,7 +233,9 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.scene).toEqual(next());
     expect(v.titleEl.textContent).toBe(next().title);
     expect(panelTitles(v)).toEqual(['main', next().panels.side!.label]);
-    expect(byClass(v.addEl as FakeElement, 'lbl').map((l) => l.textContent)).toEqual(['main', next().panels.side!.label]);
+    v.closeMenu(false);
+    byTag(v.addEl as FakeElement, 'button')[0]!.click();
+    expect(byTag(byClass(v.shadowRoot as FakeElement, 'menu')[0]!, 'button').map((b) => b.textContent)).toEqual(['main', next().panels.side!.label]);
     expect(v.playing).toBe(true);
   });
 

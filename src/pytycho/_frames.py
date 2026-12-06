@@ -240,6 +240,14 @@ class FrameTree:
                     _collect(spec, channels, attrs)
         return channels, attrs
 
+    def turn_requirements(self, src: str, dst: str) -> tuple[set[str], set[str]]:
+        channels: set[str] = set()
+        attrs: set[str] = set()
+        up, down = self.path(src, dst)
+        for fid in up + down:
+            _collect(self._frame(fid).get("rotation", {}).get("angle"), channels, attrs)
+        return channels, attrs
+
     def body_requirements(self, body: str, frame: str, _stack: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
         spec = self._body(body)
         channels, attrs = self.requirements(self.body_frame(body), frame, _stack)

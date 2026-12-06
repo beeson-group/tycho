@@ -63,6 +63,7 @@ def _check_id(value: Any, what: str) -> str:
 
 
 _MAPS = Path(__file__).parent / "_maps"
+_STARS = Path(__file__).parent / "_stars.npy"
 _SHIPPED_MAPS = (
     "sun",
     "mercury",
@@ -992,7 +993,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         raise SceneError(f"panel: a layer is a dict with a kind, not {layer!r}")
     kind = _enum(
         layer["kind"],
-        ("trajectories", "arrow", "inset_box", "body", "axes", "grid", "label", "points", "morph", "surface"),
+        ("trajectories", "arrow", "inset_box", "body", "axes", "grid", "label", "points", "morph", "surface", "stars"),
         "panel: a layer kind",
     )
     out: dict[str, Any] = {"kind": kind}
@@ -1278,6 +1279,12 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             _check_zeta_samples(out["items"], out["terms"])
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a morph layer's opacity")
+    elif kind == "stars":
+        allowed |= {"array", "frame", "opacity"}
+        out["array"] = _text(layer.get("array"), "stars: a stars layer's array")
+        out["frame"] = _text(layer.get("frame"), "stars: a stars layer's frame")
+        if "opacity" in layer:
+            out["opacity"] = _opacity(layer["opacity"], "a stars layer's opacity")
     else:
         allowed |= {
             "source",
@@ -1985,6 +1992,37 @@ def surface(
     return _check_layer(layer)
 
 
+def stars(array: str, *, frame: Any, opacity: Any = None, visible: Any = None) -> dict[str, Any]:
+    """A stars layer drawing stars at infinite distance behind the other layers of a 3d camera.
+
+    ``array`` is the name given to :meth:`Scene.array` for an array of shape ``(n, 5)``.
+    Each row holds a direction in ``frame``, the visual magnitude V, and the color index B-V of one star.
+    Only the rotation from ``frame`` to the display frame turns the stars.
+    """
+    layer: dict[str, Any] = {"kind": "stars", "array": array, "frame": _id(frame)}
+    for key, value in (("opacity", opacity), ("visible", visible)):
+        if value is not None:
+            layer[key] = value
+    return _check_layer(layer)
+
+
+def bright_stars(axes: str = "equatorial") -> np.ndarray:
+    """The 1630 stars of the Yale Bright Star Catalog with a visual magnitude V of at most 5.0, as a float32 array of shape ``(1630, 5)``.
+
+    Each row holds the unit direction of one star, its V, and its color index B-V, in the rows that :func:`stars` takes.
+    The directions are in the mean equator and equinox of J2000 for ``axes="equatorial"``.
+    For ``axes="ecliptic"``, they are turned about x by the obliquity of J2000, 84381.448 arcseconds, into the axes of the ecliptic of
+    J2000.
+    """
+    if axes not in ("equatorial", "ecliptic"):
+        raise ValueError(f"axes is {axes!r}, not 'equatorial' or 'ecliptic'")
+    rows = np.load(_STARS).astype(np.float64)
+    if axes == "ecliptic":
+        c, s = math.cos(_OBLIQUITY_J2000), math.sin(_OBLIQUITY_J2000)
+        rows[:, 1], rows[:, 2] = c * rows[:, 1] + s * rows[:, 2], c * rows[:, 2] - s * rows[:, 1]
+    return rows.astype(np.float32)
+
+
 def _offers_camera_switch(panel: Mapping[str, Any]) -> bool:
     return panel.get("kind") != "parameters" and panel.get("camera_switch", True)
 
@@ -2497,19 +2535,30 @@ class Scene:
         self._arrays: dict[str, tuple[np.ndarray, str]] = {}
 
     def array(self, name: str, values: Any, *, dtype: str = "float32") -> str:
-        """Stores a two-dimensional height array in ``data.tyd`` for a surface grid source."""
-        name = _text(name, "surface: array name")
+        """Stores a two-dimensional array in ``data.tyd`` for a surface grid source or a stars layer, and returns its name."""
+        name = _text(name, "an array name")
         if dtype not in ("float32", "float64"):
             raise SceneError(f"array-dtype: array {name!r} dtype must be float32 or float64, not {dtype!r}")
         arr = np.asarray(values, dtype=np.float64)
-        if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2:
-            raise SceneError(f"surface: grid array {name!r} must have 2d shape with at least 2x2 samples, got {arr.shape}")
         with np.errstate(over="ignore"):
             stored = arr.astype(dtype)
         if not np.all(np.isfinite(stored)):
-            raise SceneError(f"finite-number: grid array {name!r} has non-finite values as {dtype}")
+            raise SceneError(f"finite-number: array {name!r} has non-finite values as {dtype}")
         self._arrays[name] = (stored, dtype)
         return name
+
+    def _check_stars(self, layer: Mapping[str, Any], where: str) -> list[str]:
+        out = []
+        if layer["frame"] not in self._frames:
+            out.append(f"stars: a stars layer of {where} is in frame {layer['frame']!r}, which is not declared")
+        if layer["array"] not in self._arrays:
+            return [*out, f"stars: a stars layer of {where} names array {layer['array']!r}, which was not added to the scene"]
+        rows = self._arrays[layer["array"]][0]
+        if rows.ndim != 2 or rows.shape[0] < 1 or rows.shape[1] != 5:
+            return [*out, f"stars: a stars layer of {where} names array {layer['array']!r} of shape {rows.shape}, not (n, 5)"]
+        if (zero := np.flatnonzero(np.all(rows[:, :3] == 0.0, axis=1))).size:
+            out.append(f"stars: row {zero[0]} of array {layer['array']!r} has a direction of length zero")
+        return out
 
     def _check_rational_defaults(self, src: Mapping[str, Any], where: str) -> list[str]:
 
@@ -3576,6 +3625,7 @@ class Scene:
                 ("inputs.points_2d", any(spec["kind"] == "points_2d" for spec in self._inputs.values())),
                 ("layers.morph", any(layer["kind"] == "morph" for layer in layers)),
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
+                ("layers.stars", any(layer["kind"] == "stars" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
@@ -3883,11 +3933,15 @@ class Scene:
                 for item in layer["items"]:
                     if "visible" in item:
                         out += self._check_input(item["visible"]["input"], "toggle", f"visible: a morph item of {where}")
+            elif layer["kind"] == "stars":
+                out += self._check_stars(layer, where)
             elif layer["kind"] == "surface":
                 src = layer["source"]
                 if src["kind"] == "grid":
                     if src["array"] not in self._arrays:
                         out.append(f"surface: {where} names grid array {src['array']!r}, which was not added to the scene")
+                    elif len(shape := self._arrays[src["array"]][0].shape) != 2 or min(shape) < 2:
+                        out.append(f"surface: grid array {src['array']!r} must have at least 2x2 samples, got {shape}")
                 else:
                     out += self._check_input(src["poles"]["input"], "points_2d", f"surface: poles of {where}")
                     if "zeros" in src:
@@ -4217,11 +4271,16 @@ class Scene:
                             out.append(f"control: {where}: a label names attribute {part['attr']!r}, which trajectory set {d.id!r} lacks")
                         if "channel" in part and part["channel"] not in d.channels[0]:
                             out.append(f"control: {where}: a label names channel {part['channel']!r}, which trajectory set {d.id!r} lacks")
-        if (
-            tree is not None
-            and self.light is not None
-            and ((panel.get("camera") or {}).get("kind") == "3d" or _offers_camera_switch(panel))
-        ):
+        shows_3d = (panel.get("camera") or {}).get("kind") == "3d" or _offers_camera_switch(panel)
+        if tree is not None and len(references) == 1 and shows_3d:
+            d = references[0]
+            for layer in panel["layers"]:
+                if layer["kind"] != "stars" or layer["frame"] not in self._frames:
+                    continue
+                channels, attrs = tree.turn_requirements(layer["frame"], frame)
+                if missing := sorted(channels - set(d.channels[0]) - {INDEX}) + sorted(attrs - set(d.attrs)):
+                    out.append(f"transform-channels: {where}: trajectory set {d.id!r} lacks {missing} for a stars layer in frame {frame!r}")
+        if tree is not None and self.light is not None and shows_3d:
             for layer in panel["layers"]:
                 body = layer["body"] if layer["kind"] == "body" else None
                 if body is None or not layer.get("true_size") or body == self.light or "radius" not in self._bodies[body]:

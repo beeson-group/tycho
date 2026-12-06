@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -156,9 +157,27 @@ def test_points_2d_takes_numpy_arrays():
 
 def test_an_array_of_a_surface_grid_is_finite_at_the_dtype_it_is_stored_in():
     scene = ty.Scene("grid")
-    with pytest.raises(ty.SceneError, match=r"finite-number: grid array 'big' has non-finite values as float32"):
+    with pytest.raises(ty.SceneError, match=r"finite-number: array 'big' has non-finite values as float32"):
         scene.array("big", np.full((2, 2), 1e39))
     assert scene.array("big", np.full((2, 2), 1e39), dtype="float64") == "big"
+
+
+@pytest.mark.parametrize(("shape", "ok"), [((2, 2), True), ((1, 5), False), ((5, 1), False), ((4,), False)])
+def test_an_array_of_a_surface_grid_has_at_least_2x2_samples(shape, ok):
+    scene = ty.Scene("grid")
+    f = scene.frame("s")
+    ts = scene.trajectory_set("pts", frame=f)
+    ts.add(np.zeros((2, 3)), channels={"t": np.array([0.0, 1.0])})
+    ts.describe("t")
+    scene.clock("epoch", channels=["t"], range=[0.0, 1.0], frame_count=10, seconds=2.0)
+    src = {"kind": "grid", "array": scene.array("h", np.zeros(shape)), "x": [-1.0, 1.0], "y": [-1.0, 1.0]}
+    scene.panel("main", frame=f, reference=ty.reference(ty.by_id("pts"), 0), layers=[ty.surface(src)])
+    scene.show("main")
+    if ok:
+        assert scene.to_document()
+    else:
+        with pytest.raises(ty.SceneError, match=re.escape(f"surface: grid array 'h' must have at least 2x2 samples, got {shape}")):
+            scene.to_document()
 
 
 def test_a_points_2d_input_does_not_take_a_conjugate_lock_which_belongs_to_the_control():

@@ -149,3 +149,22 @@ their copyright holder, as stated at
 https://www.nasa.gov/nasa-brand-center/images-and-media/, and JPL notes in the
 caption when an image is owned by others, as stated at
 https://www.jpl.nasa.gov/jpl-image-use-policy.
+
+## Bright stars
+
+pytycho ships the 1630 stars of the Yale Bright Star Catalog, 5th Revised
+Edition, by D. Hoffleit and W. H. Warren, Jr. (1991), with a visual magnitude
+V of at most 5.0, in `pytycho/_stars.npy`. We read them from the file
+`catalog` of catalog V/50 of the Centre de Données astronomiques de
+Strasbourg (CDS), https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50, and kept the
+J2000 position, V, and the color index B-V of each star. We saved each
+position as a unit vector in float32, and gave the 9 stars without a B-V the
+B-V of the Sun, 0.6.
+
+The catalog page of the High Energy Astrophysics Science Archive Research
+Center (HEASARC), https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html,
+provides the catalog "solely for the purposes of scientific research" and
+states that the HEASARC does not own its copyright. The same page states that
+the 4th edition is copyright by Yale University Observatory, and that Yale
+University Observatory or the authors may hold the copyright of the 5th
+edition.

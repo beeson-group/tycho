@@ -1,5 +1,5 @@
 /**
- * Types for scene.tys, generated from spec/scene.schema.json by scripts/gen-types.mjs.
+ * Types and known keys for scene.tys, generated from spec/scene.schema.json by scripts/gen-types.mjs.
  * Do not edit. Run `npm run gen:types` after changing the schema.
  */
 
@@ -3138,3 +3138,36 @@ export interface CalendarDate {
    */
   to?: 'day' | 'minute';
 }
+
+export const PART_KEYS = {
+  scene: ['format', 'version', 'requires', 'generator', 'title', 'theme', 'frames', 'bodies', 'light', 'trajectory_sets', 'inputs', 'clock', 'panels', 'controls', 'readouts', 'initial', 'steps', 'overlays'],
+  theme: ['background', 'foreground', 'grid', 'font', 'gutter'],
+  frame: ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'],
+  body: ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'],
+  rings: ['inner', 'outer', 'texture'],
+  portrait: ['longitude', 'latitude'],
+  trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'],
+  clock: ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'],
+  panel: ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'],
+  parameterPanel: ['kind', 'label', 'x', 'y', 'log', 'layers'],
+  parameterLayer: ['sets', 'input', 'color', 'line'],
+} as const;
+
+export const CAMERA_KEYS = {
+  '2d': ['kind', 'plane', 'aspect', 'keyframes'],
+  '3d': ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'],
+} as const;
+
+export const LAYER_KEYS = {
+  trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill'],
+  arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
+  inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
+  body: ['kind', 'body', 'trail', 'size', 'true_size', 'visible', 'opacity'],
+  axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
+  grid: ['kind', 'labels', 'visible', 'opacity'],
+  label: ['kind', 'text', 'at', 'offset', 'align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity', 'leader', 'clock', 'visible'],
+  points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
+  morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
+  surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
+  stars: ['kind', 'array', 'frame', 'opacity', 'visible'],
+} as const;

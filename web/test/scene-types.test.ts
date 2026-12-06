@@ -92,6 +92,14 @@ describe('validate', () => {
     validate(baseScene({ version: '0.4', requires: ['clock.keyframes', 'layers.clock', 'camera.keyframes', 'layers.label', 'layers.points'] }));
     expect(rule(() => validate(baseScene({ version: '0.4', requires: ['panels.plot'] })))).toBe('version');
   });
+  it('a layer kind that is not a string naming a layer is not implemented, even when its text names one (version)', () => {
+    for (const kind of [['grid'], 'toString', '__proto__']) {
+      const scene = baseScene();
+      scene.panels.main!.layers.push({ kind } as never);
+      expect(rule(() => validate(scene, data()))).toBe('version');
+      expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('version');
+    }
+  });
   it('a literal index past the last trajectory and a parameter input whose parameter the trajectory set lacks are rejected (members)', () => {
     const scene = second();
     scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 'u' }, members: { index: 1 } }];

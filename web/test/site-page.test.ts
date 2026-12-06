@@ -193,6 +193,47 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of SIZES) {
+    it(`shows the house icon alone, without the words Timeline view, in each panel of the hero whose view was turned on ${name}, and keeps the panels in place`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+      await chrome.evaluate(DRAWN);
+      const bodies = `[...document.querySelector('.hero tycho-viewer').shadowRoot.querySelectorAll('.pbody')]`;
+      const places = `JSON.stringify(${bodies}.map((b) => b.getBoundingClientRect()))`;
+      const before = await chrome.evaluate<string>(places);
+      const count = await chrome.evaluate<number>(`${bodies}.length`);
+      expect(count).toBe(2);
+      for (let k = 0; k < count; k++) {
+        const at = await chrome.evaluate<{ x: number; y: number; hidden: boolean }>(`(() => {
+          const r = ${bodies}[${k}].getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), hidden: ${bodies}[${k}].querySelector('.follow').hidden };
+        })()`);
+        expect(at.hidden).toBe(true);
+        const mouse = (type: string, x: number, y: number) =>
+          chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await mouse('mousePressed', at.x, at.y);
+        for (let i = 1; i <= 5; i++) await mouse('mouseMoved', at.x + 8 * i, at.y + 4 * i);
+        await mouse('mouseReleased', at.x + 40, at.y + 20);
+        const button = await chrome.evaluate<{ shown: boolean; text: string; name: string | null; box: number[]; body: number[] }>(`(async () => {
+          const body = ${bodies}[${k}], follow = body.querySelector('.follow');
+          for (let i = 0; i < 60 && follow.hidden; i++) await new Promise((r) => requestAnimationFrame(r));
+          const [r, b] = [follow.getBoundingClientRect(), body.getBoundingClientRect()];
+          return { shown: !follow.hidden, text: follow.textContent, name: follow.getAttribute('aria-label'), box: [r.left, r.top, r.right, r.bottom], body: [b.left, b.top, b.right, b.bottom] };
+        })()`);
+        expect(button).toMatchObject({ shown: true, text: '', name: 'Reset view' });
+        const [left, top, right, bottom] = button.box as [number, number, number, number];
+        expect(right - left).toBe(bottom - top);
+        expect(right - left).toBeGreaterThanOrEqual(28);
+        expect(left).toBeGreaterThanOrEqual(button.body[0]!);
+        expect(top).toBeGreaterThanOrEqual(button.body[1]!);
+        expect(right).toBeLessThanOrEqual(button.body[2]!);
+        expect(bottom).toBeLessThanOrEqual(button.body[3]!);
+      }
+      expect(await chrome.evaluate<string>(places)).toBe(before);
+      expect(await chrome.evaluate('window.__errors')).toEqual([]);
+    }, 60_000);
+  }
+
   it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
     const [desktop, phone] = SIZES;
     await emulate(desktop!.width, desktop!.height, false);
@@ -236,8 +277,9 @@ const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'ri
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.site-mark, .site-logo, .site-tools li, .site-tools a, .site-elsewhere a, .site-menu';
 const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
-const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pic, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
-const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pic, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pv, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
+const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pv, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const PREVIEWS = `.pv, .pv-pill, .tile, .tile h2, .tile h2 a, .tile p, .site-lock, ${PREVIEW}, .install`;
 const LABELS = '.site-mark, .site-menu, h1, .lead, .tile h2 a, .tile p, .preview h2 a, .preview p, .pip code, .install p, .foot p';
 const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
@@ -555,6 +597,59 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         expect(unlocked.places).toEqual(locked.places);
       }
     }, 60_000);
+
+    it(`plays one preview of a tool at a time on ${name}, only after a ${phone ? 'tap' : 'click'}, and keeps the tiles and the solar system in place while the solar system keeps playing`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await solarSystemReady();
+      const press = async (selector: string) => {
+        const { x, y } = await chrome.evaluate<{ x: number; y: number }>(`center(${JSON.stringify(selector)})`);
+        if (phone) return tap({ x, y });
+        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      };
+      const state = () =>
+        run<{ places: string[]; playing: string[]; media: string[]; solar: number; pressed: string[] }>(`
+          const t0 = Date.now();
+          while (document.querySelector('.pv.loading') !== null) {
+            if (Date.now() - t0 > 20000) throw new Error('a preview did not start');
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          await new Promise((r) => setTimeout(r, 300));
+          return {
+            places: places(${JSON.stringify(PREVIEWS)}),
+            playing: [...document.querySelectorAll('.pv.playing')].map((pv) => (pv.classList.contains('pv-stage') ? 'stage ' : '') + pv.dataset.tool),
+            media: [...document.querySelectorAll('.pv iframe.on, .pv video.on')].map((m) => m.tagName + ' ' + (m.paused ?? false)),
+            solar: solar.time,
+            pressed: [...document.querySelectorAll('.pv-pill[aria-pressed="true"]')].map((p) => p.textContent),
+          };`);
+      await run(`document.querySelector('.tools').scrollIntoView({ block: 'start' });`);
+      const still = await state();
+      expect(still.playing).toEqual([]);
+      expect(still.media).toEqual([]);
+      const first = phone ? '.tile:nth-child(1) .pv-cover' : '.tile:nth-child(1) .pv-pill';
+      const second = '.tile:nth-child(2) .pv-cover';
+      await press(first);
+      const catalog = await state();
+      await press(second);
+      const propagator = await state();
+      await press(second);
+      const stopped = await state();
+      await press(first);
+      await key('Escape', 27);
+      const escaped = await state();
+      expect([catalog.playing, propagator.playing, stopped.playing, escaped.playing]).toEqual(
+        phone ? [['stage catalog'], ['stage propagator'], [], []] : [['catalog'], ['propagator'], [], []],
+      );
+      expect([catalog.media, propagator.media]).toEqual([['IFRAME false'], ['VIDEO false']]);
+      expect([catalog.pressed, propagator.pressed, stopped.pressed]).toEqual([['Stop'], ['Stop'], []]);
+      for (const seen of [catalog, propagator, stopped, escaped]) expect(seen.places).toEqual(still.places);
+      expect(propagator.solar).toBeGreaterThan(catalog.solar);
+      expect(escaped.solar).toBeGreaterThan(propagator.solar);
+      await press(second);
+      await state();
+      await run(`scrollTo(0, document.documentElement.scrollHeight);`);
+      expect((await state()).playing).toEqual([]);
+    }, 90_000);
 
     it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, the object tool, and the solar system on ${name}`, async () => {
       await emulate(width, height, phone);

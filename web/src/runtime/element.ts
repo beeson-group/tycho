@@ -320,6 +320,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
+.root.kiosk .pbody .follow { padding: 6px; }
 .pbody .hint { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; width: fit-content; margin: 0 auto; display: flex; flex-wrap: wrap;
   justify-content: center; gap: 6px 18px; padding: 5px 9px; border-radius: 6px; background: var(--header); color: var(--dim);
   font-size: 11px; line-height: 1.3;
@@ -1797,7 +1798,7 @@ export class TychoViewerElement extends Base {
     }
     if (this.store?.playing) {
       this.meter.reset();
-      this.anchor = { index: this.playPosition(), time: performance.now() };
+      if (!this.kiosk) this.anchor = { index: this.playPosition(), time: performance.now() };
     }
     this.invalidate();
   }
@@ -3336,8 +3337,10 @@ export class TychoViewerElement extends Base {
     drop.hidden = true;
     const follow = el('button', 'btn follow');
     follow.type = 'button';
-    follow.append(icon('house'), el('span', undefined, 'Timeline view'));
-    follow.title = "Back to the timeline's camera (F returns every panel)";
+    follow.append(icon('house'));
+    if (this.kiosk) follow.setAttribute('aria-label', 'Reset view');
+    else follow.append(el('span', undefined, 'Timeline view'));
+    follow.title = this.kiosk ? 'Reset view' : "Back to the timeline's camera (F returns every panel)";
     follow.hidden = true;
     follow.addEventListener('pointerdown', stop);
     follow.addEventListener('click', () => this.fitPanel(pid));

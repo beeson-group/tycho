@@ -107,6 +107,7 @@ function nameOf(record, joint = ', ') {
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
 const phone = matchMedia(PHONE);
 const preview = document.documentElement.hasAttribute('data-preview');
+const tiled = (document.documentElement.dataset.preview ?? '') !== '';
 const pinnedTheme = document.documentElement.dataset.theme;
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 'light');
@@ -123,7 +124,7 @@ const view = {
   theme: themeNow(),
 };
 
-const first = {
+const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) || {
   system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
   family: 'halo',
   libr: 1,
@@ -1350,7 +1351,7 @@ function applyTheme() {
 }
 
 function makeViewer() {
-  const kept = preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
+  const kept = tiled ? { kiosk: '' } : preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
   const seek = made.seek.bind(made);
@@ -1398,3 +1399,22 @@ phone.addEventListener('change', () => {
 });
 
 globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring, bodyColor };
+
+if (tiled) {
+  const ready = (async () => {
+    await idle();
+    viewer.pause();
+    viewer.seek(0);
+    await idle();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return async () => viewer.play();
+  })();
+  globalThis.TychoPreview = { ready };
+  if (window.parent !== window) {
+    ready.then(async (play) => {
+      window.parent.postMessage({ tycho: 'preview', ready: true }, '*');
+      await new Promise((done) => setTimeout(done, 400));
+      await play();
+    });
+  }
+}

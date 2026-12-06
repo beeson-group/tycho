@@ -1231,6 +1231,25 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
         expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'b', index: 1, at: L / 4 }]);
         now.mockRestore();
       });
+    for (const kiosk of [false, true])
+      it(`${kiosk ? 'keeps the clock of a kiosk viewer running' : 'stops the clock'} while the viewer is out of the viewport`, async () => {
+        const { v, L } = await staged();
+        v.kiosk = kiosk;
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+        v.seek(0.1 * L);
+        v.play();
+        v.tick(1000 + 100 * L);
+        expect(v.time).toBeCloseTo(0.2 * L, 6);
+        v.intersecting = false;
+        v.syncShown();
+        now.mockReturnValue(1000 + 300 * L);
+        v.intersecting = true;
+        v.syncShown();
+        v.tick(1000 + 300 * L);
+        expect(v.playing).toBe(true);
+        expect(v.time).toBeCloseTo(kiosk ? 0.4 * L : 0.2 * L, 6);
+        now.mockRestore();
+      });
     it('seeks backward numeric action targets directly under "end": "stop"', async () => {
       const { v, L } = await staged('stop');
       v.runAction(0.75 * L, 0.25 * L);
@@ -1523,6 +1542,25 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(renderer.refitAll).toHaveBeenCalledTimes(1);
       v.draw();
       expect(dom.follow.hidden).toBe(true);
+    });
+
+    it('the button of a panel moved off its camera keys spells out Timeline view beside the house icon, and shows the house icon alone, named Reset view, in a kiosk viewer', async () => {
+      const button = async (attributes: Record<string, string>) => {
+        const follow = [...(await live(attributes)).v.panelDom.values()][0].follow;
+        return {
+          parts: follow.childNodes.map((c: FakeElement) => c.tagName.toLowerCase()),
+          text: follow.textContent,
+          name: follow.getAttribute('aria-label'),
+          title: follow.title,
+        };
+      };
+      expect(await button({})).toEqual({
+        parts: ['svg', 'span'],
+        text: 'Timeline view',
+        name: null,
+        title: "Back to the timeline's camera (F returns every panel)",
+      });
+      expect(await button({ kiosk: '' })).toEqual({ parts: ['svg'], text: '', name: 'Reset view', title: 'Reset view' });
     });
   });
 

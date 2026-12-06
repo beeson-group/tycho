@@ -23,8 +23,9 @@ The steps in `STEPS` of `build.py` are run in order.
 | `hero` | `hero/tall.tys`, `hero/wide.tys`, `hero/narrow.tys`, and `hero/data.tyd`, the three scenes of [the viewer of the landing page](#the-viewer-of-the-landing-page) and the data that they share, drawn from the members of JPL's L1 halo family in `catalog/sample/` |
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
 | `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
+| `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
+| `header` | The header of every page and the tiles of the landing page, as [the header](#the-header) describes |
 | `save` | `catalog/periodic-orbit-catalog.html`, the catalog tool [saved as HTML](#saving-as-html) |
-| `tools` | The landing page, without the entries of the tools whose folder was not built |
 
 The icons are linked from the landing page and from the page of each tool.
 The terms of their use are in [`talk/brand/NOTICE.md`](../talk/brand/NOTICE.md).
@@ -46,9 +47,8 @@ The catalog tool is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://
 It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
 On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, from which `page.js` reads the manifest, and `data-theme="dark"` keeps the tool dark, as the landing page is.
 The drawn members of a branch are fetched with `members` of the runtime only when the branch is first shown.
-The maps of the bodies are drawn only from the keys `bodies` and `maps` of a manifest that has them, and the switch of the period-triplings is disabled while a release lacks the bifurcations.
+The maps of the bodies of a system are fetched with the drawn members of its first branch that is shown.
 The builder of a tool is expected to write `<folder>/index.html` into the output.
-On the landing page, the entry of each tool is an `<li data-folder="<folder>">` of the list of tools, and it is removed by the step `tools` while `<folder>/index.html` is missing, so that a dead link is never deployed.
 
 ### Input
 
@@ -95,7 +95,7 @@ Every export is documented in a comment above its definition.
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a release of the catalog of TyCHO, made with `await Catalog.open(root)`, with `systems`, `families`, `system(id)`, `branches(system, family)`, `find(wish)`, and `branch(key)`. The drawn members of a branch, and of the branches born at its bifurcations, are fetched with `await load(key)` before the first use of the branch, and `address(key, i)` gives the address of a member in the release. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. |
-| `Branch` | The members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
+| `Branch` | The drawn members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and `pieces` and `bifurcations` are those of the manifest with their rows moved onto the drawn members by `onDrawn`. Its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
 | `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
@@ -215,8 +215,9 @@ Every marker is drawn at its place.
 A marker whose center lies under the button of another marker has no button of its own, and the tooltip of this button lists both.
 A family with two, three, or four times the period starts at such a bifurcation, and the marked family keeps its period.
 The bifurcations are computed by [`catalog/pack.py`](catalog/pack.py) from all members of every branch, with [`catalog/bifurcations.py`](catalog/bifurcations.py), by the method described under [Finding the bifurcations](#finding-the-bifurcations), and they are stored in the input.
-A release of the catalog does not hold them yet, and the markers, the dashed families, the pieces, and the ends of a family are drawn only from the keys `bifurcations`, `pieces`, and `ends` of a branch of a manifest that has them.
-The place `at` of a bifurcation in a release is then a fractional index among the drawn members.
+A release holds them over all members of each branch, as [the catalog](../docs/catalog.md#bifurcations) describes, and `onDrawn` of `catalog.js` moves them onto the drawn members.
+The place of a bifurcation among the drawn members is found by linear interpolation in the row between the drawn members of its piece before and after it, and a bifurcation in a piece without a drawn member is not marked.
+The first member of a piece is the first drawn member at or after the row at which the piece begins.
 
 I checked the computation against JPL's data and against known bifurcations of the Earth-Moon system.
 For the 3918 members of the L1 Lyapunov family, the largest computed stability index differs from the index in the input, which is JPL's or PyDyLAN's, by $1.2 \times 10^{-9}$ in the median, relative to it.
@@ -248,8 +249,9 @@ It stops at any other `import` or `export`, at a dynamic import, and at `import.
 Top-level declarations are checked for shared names at column zero, and destructuring declarations are outside this check.
 Each file that the tool fetches, i.e. each file that its function of `SAVED` names, is embedded as base64 in a `<script type="application/octet-stream">` with its path in `data-path`.
 The script `saved-page.js` replaces `fetch` with a function that answers from these files and refuses every other address, hence the Page fetches nothing.
-For the catalog tool, these files are `releases.json`, the manifest of the latest release, and the blobs of the drawn members.
-A `<base>` element sets the address of the folder of the tool on `https://tycho.observer/`, hence the link to the page of an object and the link to the landing page lead to the site.
+For the catalog tool, these files are `releases.json`, the manifest of the latest release, the blobs of the drawn members, and the maps of the bodies.
+A `<base>` element sets the address of the folder of the tool on `https://tycho.observer/`, hence the link to the Single object tool and the links of the header lead to the site.
+The header of the Page is the one of the public site, with the DyLAN-licensed tools locked and without the logo.
 The icons of the Beeson group are not written into the Page.
 
 ### Preview
@@ -436,13 +438,35 @@ Where it crosses with its other index, only planar branches are born.
 A branch that is the mirror image of another one is tested with its mirrored states, and it is not born at the bifurcations of this other branch.
 A fold where a family is born is a tangent bifurcation.
 
-## The page of an object
+## Single object
 
 On the page `o/`, the objects of the fragment of its link are drawn and described.
 A fragment `#tyo=...` holds the objects themselves, and any other fragment is an address or a name of [the catalog](../docs/catalog.md), which is read from `../catalog/`.
 A `.tyo` file is opened from the file input or by a drop, and an identifier, an address, or a link from the field.
 Whether a periodic orbit is a candidate is computed on the page, and its stability index too when the object does not give it.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
+
+## The header
+
+The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, and whether the tool is DyLAN-licensed.
+Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
+A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
+A DyLAN-licensed tool is always shown.
+While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, the DyLAN access verification page, which is not built here.
+The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
+
+```sh
+uv run python site/build.py --tools ~/path/to/dylan-tools
+```
+
+When a DyLAN-licensed tool is built, the logo of the Beeson group, `brand/logo.png`, is shown beside the mark.
+The places of the logo and of the locks are reserved in every build, hence the other parts of the header stay in place.
+On a phone, the entries are opened from the Tools button, as a menu in front of the page.
+With `?preview`, the header is hidden.
+
+On the landing page, the step writes one tile for each tool shown, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
+The line of the catalog tile counts the periodic orbits and the systems of the latest release that was built.
+The pictures of the catalog tool and of the Single object tool were taken from a built site in Chrome.
 
 ## The viewer of the landing page
 
@@ -459,7 +483,7 @@ The step `hero` writes one scene for each shape of window.
 | Scene | Window | Panels |
 |---|---|---|
 | `tall` | Unless the main pointer is a touch screen, at least 1280 px wide, 720 px high, and 1.4 times as wide as high | Side by side, with the inertial frame on the left and the text of the page in front of its lower part |
-| `narrow` | At most 760 px wide | Stacked, with the rotating frame on top |
+| `narrow` | At most 760 px wide | Stacked, with the inertial frame on top, drawn at the left in 44% of the width |
 | `wide` | Every other window | Side by side, with the rotating frame on the left and the text below the box |
 
 The ratio of the width to the height of the box of each scene is set once, as `--hero-aspect-<scene>` in `site.css`, and the cameras of the scene are framed for it in `build.py`.
@@ -481,6 +505,7 @@ In `tests/test_site.py`, the site is built, and every link of its pages is check
 The tests that need the icons are skipped while `talk/brand/` is missing.
 The bold orbit of the viewer of the landing page is propagated with pytycho, and it is checked to be closed in both frames and to stay above the Moon.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
+The same test builds a public site and a site with two made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.
 This page test is skipped while `site/_build/` is missing.
 In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same way, from `site/_build/` when it holds the tool, and otherwise from a site that the test builds with `--sample`.

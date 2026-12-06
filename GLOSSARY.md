@@ -108,6 +108,20 @@ The frame in which a panel draws.
 
 The trajectory sets over which a slider ranges, whose values of the slider's parameter are the values at which the slider stops.
 
+## Drawn member
+
+A member of a branch that the catalog tool draws. A branch of more than 1000 members has 1000 drawn members, at equal steps of arc length, and every member of a smaller branch is drawn.
+
+## DyLAN access verification page
+
+The page of tycho.observer at `access/` on which a holder of a DyLAN license is let into the DyLAN-licensed tools. Each locked entry of the header leads there with `?for=` and the folder of its tool.
+
+## DyLAN-licensed
+
+Said of a tool of the site, such as Slingshot and Orbit, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
+
+Avoid "gated".
+
 ## Evaluator
 
 The pure function of the runtime that returns what each panel draws at a frame index. It is held to the answers of the conformance corpus.
@@ -270,6 +284,10 @@ The button in the header of a panel with which the person at the page enters and
 
 Avoid "pen", which is a kind of pointer, and "draw button".
 
+## Piece
+
+A stretch of a family between two gaps, which the parameter panel of the catalog tool draws as a separate line.
+
 ## Playback
 
 The control that plays and pauses the clock and switches the clock channel.
@@ -345,6 +363,12 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 ## Selected member
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+
+## Single object
+
+The tool of the site at `o/`, on which the objects of a link, an address of the catalog, or a `.tyo` file are drawn and described. Its short name in the header is Object.
+
+Avoid "page of an object".
 
 ## Sketch
 

@@ -101,11 +101,9 @@ function lines(tips: string[]): string[] {
     });
 }
 
-const WITH_THE_DATA_OF_A_NEW_RELEASE = `
-import contextlib, hashlib, importlib.util, io, json, sys, tempfile
+const WITH_EVERY_MEMBER_DRAWN = `
+import hashlib, importlib.util, json, sys
 from pathlib import Path
-import numpy as np
-import pytycho as ty
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -116,32 +114,11 @@ def load(name, path):
 out = Path(sys.argv[1])
 site = load("site_build", Path("site/build.py"))
 folder = out / "catalog"
-with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
-    packed = Path(scratch) / "sample.tyd"
-    load("site_catalog_pack", Path("site/catalog/pack.py")).pack(Path("site/catalog/sample"), None, packed)
-    packed = ty.Container(packed.read_bytes()).meta["catalog"]["branches"]
 listed = json.loads((folder / "releases.json").read_text())
 release = listed["releases"][-1]
 manifest = json.loads((folder / release["release"] / "manifest.json").read_text())
-for branch, entry in zip(manifest["branches"], packed, strict=True):
+for branch in manifest["branches"]:
     branch["drawn"] = {"blob": branch["blob"], "count": branch["count"]}
-    branch.update({key: entry[key] for key in ("bifurcations", "pieces", "ends")})
-scene = ty.Scene()
-surface = scene.frame("surface")
-for name in ("Earth", "Moon"):
-    scene.body(name, frame=surface, position=(0, 0, 0), radius=1.0, texture=name.lower())
-unused = scene.trajectory_set("unused", frame=surface)
-unused.add(np.zeros((2, 3)))
-scene.clock("fraction", channels=["@index"], frame_count=2)
-scene.panel("unused", frame=surface, reference=ty.reference(unused, 0), layers=[])
-manifest["bodies"] = {name: {k: v for k, v in body.items() if k in ("texture", "portrait", "rings")} for name, body in scene.to_document()["bodies"].items()}
-maps = ty.Container(scene.to_container())
-writer = ty.ContainerWriter()
-for name in maps.names:
-    writer.add_array(name, maps.array(name), "uint8")
-data = writer.to_bytes()
-manifest["maps"] = hashlib.sha256(data).hexdigest()
-(folder / "blob" / f"{manifest['maps']}.tyd").write_bytes(data)
 text = json.dumps(manifest).encode()
 (folder / release["release"] / "manifest.json").write_bytes(text)
 release["manifest"] = hashlib.sha256(text).hexdigest()
@@ -162,7 +139,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
     execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
-    execFileSync('uv', ['run', 'python', '-c', WITH_THE_DATA_OF_A_NEW_RELEASE, dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', '-c', WITH_EVERY_MEMBER_DRAWN, dir], { cwd: root, stdio: 'pipe' });
     page = `file://${join(dir, 'catalog', 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
@@ -351,7 +328,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark), [title]:not([name=settings], [name=home], [name=play])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .site *), [title]:not([name=settings], [name=home], [name=play])').length,
             first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -628,11 +605,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), 'stability');
           await set(control('family'), 'lyapunov');
           await set(control('libr'), '1');
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'fold', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const fold = [...document.querySelectorAll('#chart .mark:not(.covered)')].flatMap((m) => m.dataset.tip.split('\\n')).find((tip) => tip.startsWith('Simple fold'));
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('chart-x'), 'jacobi');
           ui.chart.scrollIntoView({ block: 'center' });
           await settle();
@@ -715,8 +692,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               };
             });
           const out = { off: read(), ghosts: [] };
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
           const tripling = control('tripling');
@@ -728,11 +705,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.ghosts.push([...ui.ghosts]);
           tripling.click();
           await settle();
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
           out.matched = read().flatMap((m) => (m.tip ?? '').split('\\n')).find((tip) => tip.includes('Vertical L4'));
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('chart-x'), axes[0]);
@@ -782,8 +759,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
@@ -799,7 +776,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const shape = getComputedStyle(cross, '::before');
           out.cross = { size: cross.getBoundingClientRect().width, border: shape.borderLeftWidth, turned: shape.transform !== 'none', image: shape.backgroundImage };
           out.diamond = marks.find((m) => !m.classList.contains('collision')).getBoundingClientRect().width;
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('chart-x'), axes[0]);
@@ -835,9 +812,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-x'), 'jacobi');
           const before = document.querySelectorAll('#chart .mark').length;
-          const stored = slot.record.bifurcations;
+          const stored = slot.branch.bifurcations;
           const bifurcation = stored.find((b) => b.type === 'fold' || b.type === 'doubling' || b.type === 'tangent');
-          slot.record.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
+          slot.branch.bifurcations = [...stored, { at: bifurcation.at - 0.01, type: 'krein', into: [] }].sort((a, b) => a.at - b.at);
           await set(control('chart-x'), 'jacobi');
           const marks = [...document.querySelectorAll('#chart .mark')];
           const cross = marks.find((m) => m.classList.contains('collision'));
@@ -849,7 +826,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return [r.x + r.width / 2, r.y + r.height / 2];
           };
           const [x, y] = center(marker);
-          window.restoreMarks = () => (slot.record.bifurcations = stored);
+          window.restoreMarks = () => (slot.branch.bifurcations = stored);
           return {
             before,
             after: marks.length,
@@ -972,12 +949,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };
           await set(control('chart-x'), 'jacobi');
           const out = { ghosts: [...ui.ghosts], dashed, texts };
-          const stored = slot.record.bifurcations;
-          slot.record.bifurcations = [];
+          const stored = slot.branch.bifurcations;
+          slot.branch.bifurcations = [];
           texts = [];
           await set(control('chart-x'), 'jacobi');
           out.bare = texts;
-          slot.record.bifurcations = stored;
+          slot.branch.bifurcations = stored;
           [g.setLineDash, g.fillText] = [dash, fill];
           await set(control('chart-x'), 'jacobi');
           await set(control('family'), 'halo');
@@ -1249,7 +1226,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ui.chart.scrollIntoView({ block: 'center' });
           await settle();
           const all = slot.members;
-          const pieces = slot.record.pieces;
+          const pieces = slot.branch.pieces;
           const spot = (i) => {
             const k = ui.hits.members.indexOf(i);
             return [ui.hits.px[k], ui.hits.py[k]];
@@ -1260,7 +1237,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const far = (k) => Math.hypot(middle(all[k], all[k + 1])[0] - (p.left + p.right) / 2, middle(all[k], all[k + 1])[1] - (p.top + p.bottom) / 2);
           let k = 1;
           for (let n = 2; n < all.length - 3; n++) if (far(n) < far(k)) k = n;
-          slot.record.pieces = [all[k]];
+          slot.branch.pieces = [all[k]];
           slot.members = all.filter((i) => i !== all[k + 2]);
           await set(control('chart-x'), 'x');
           const wheel = async (x, y) => {
@@ -1289,7 +1266,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             gap: painted(...looked[1]),
             filtered: painted(...looked[2]),
           };
-          slot.record.pieces = pieces;
+          slot.branch.pieces = pieces;
           slot.members = all;
           ui.home.click();
           await set(control('chart-x'), 'x');
@@ -1647,6 +1624,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           moved: string[][];
           label: string;
           maps: string[];
+          textures: string[];
           primary: (string | number)[];
           secondary: (string | number)[];
           fixed: { parent: string; origin: number[]; rotation: { axis: string; angle: number } };
@@ -1675,7 +1653,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             out.moved.push(moved(before));
           }
           out.label = row.textContent;
-          out.maps = Object.keys(__calls.filter((c) => c.name === 'loadArrays').at(-1).arrays).filter((n) => n.startsWith('maps/')).sort();
+          out.maps = Object.keys(__calls.filter((c) => c.name === 'loadArrays').at(-1).arrays).filter((n) => /^[0-9a-f]{64}$/.test(n));
+          out.textures = ['Earth', 'Moon'].map((name) => catalogPage.catalog.meta.bodies[name].texture);
           const { primary, secondary } = v.scene.bodies;
           out.primary = [primary.frame, primary.texture, primary.portrait.longitude];
           out.secondary = [secondary.frame, secondary.texture, ...secondary.position];
@@ -1691,9 +1670,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.spheres).toEqual([2, 0, 2]);
         expect(seen.moved).toEqual([[], []]);
         expect(seen.label).toBe('Show bodies');
-        expect(seen.maps).toEqual(['maps/earth', 'maps/moon']);
-        expect(seen.primary).toEqual(['rotating', 'maps/earth', -Math.PI / 2]);
-        expect(seen.secondary).toEqual(['secondary-fixed', 'maps/moon', 0, 0, 0]);
+        expect(seen.maps).toEqual(seen.textures);
+        expect(seen.primary).toEqual(['rotating', seen.textures[0], -Math.PI / 2]);
+        expect(seen.secondary).toEqual(['secondary-fixed', seen.textures[1], 0, 0, 0]);
         const mu = seen.radii[2]!;
         expect(seen.fixed.parent).toBe('rotating');
         expect(seen.fixed.origin[0]).toBeCloseTo(1 - mu, 12);

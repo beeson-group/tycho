@@ -10,6 +10,7 @@ import {
   branchName,
   curveDistance,
   librationPoints,
+  onDrawn,
   orbitCurve,
   resample,
   splineCurve,
@@ -44,6 +45,8 @@ function catalog(): Catalog {
           whole: b.whole,
           limits: b.limits,
           mirror_of: null,
+          pieces: [],
+          bifurcations: [],
           ends: [null, { reason: 'period', detail: 'the cap of the period' }],
         },
   );
@@ -118,6 +121,38 @@ describe('an orbit repeated over the period of another', () => {
     expect(Array.from(tiled.states.subarray(6 * (n - 2)))).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
     const xs = new Set(Array.from({ length: n }, (_, k) => tiled.states[6 * k].toFixed(6)));
     expect(xs.size).toBeGreaterThan(60);
+  });
+});
+
+describe('the pieces and the bifurcations of a branch among its drawn members', () => {
+  const drawn = Uint32Array.of(0, 4, 9, 10, 15, 19);
+  const at = (record: object) => onDrawn({ pieces: [], bifurcations: [], ...record }, drawn);
+
+  it('begins each piece at the first drawn member at or after its first row, and drops a piece without a drawn member after the first', () => {
+    expect(at({ pieces: [5, 10] }).pieces).toEqual([2, 3]);
+    expect(at({ pieces: [11, 12] }).pieces).toEqual([4]);
+    expect(at({ pieces: [16, 20] }).pieces).toEqual([5]);
+  });
+
+  it('places a bifurcation between the drawn members before and after it, in proportion to its row', () => {
+    const found = at({
+      bifurcations: [
+        { at: 2, type: 'fold', into: [] },
+        { at: 9, type: 'fold', into: [] },
+        { at: 12.5, type: 'doubling', into: ['a'] },
+      ],
+    });
+    expect(found.bifurcations).toEqual([
+      { at: 0.5, type: 'fold', into: [] },
+      { at: 2, type: 'fold', into: [] },
+      { at: 3.5, type: 'doubling', into: ['a'] },
+    ]);
+  });
+
+  it('keeps a bifurcation within its piece, at the drawn member of the piece nearest to it, and drops it in a piece without a drawn member', () => {
+    const found = at({ pieces: [6, 11, 15], bifurcations: [7, 12, 13, 18].map((row) => ({ at: row, type: 'fold', into: [] })) });
+    expect(found.pieces).toEqual([2, 4]);
+    expect(found.bifurcations.map((b: { at: number }) => b.at)).toEqual([2, 4.75]);
   });
 });
 
@@ -287,7 +322,7 @@ describe('a sketch compared with the members', () => {
 
   const radii = Array.from({ length: 41 }, (_, i) => 0.3 + 0.01 * i);
   const circles = new Branch(
-    { key: 'test/circles' },
+    { key: 'test/circles', pieces: [], bifurcations: [] },
     { id: 'test', mass_ratio: 0 },
     Float64Array.from(radii.flatMap((r) => [r, 0, 0, 0, r ** -0.5 - r, 0])),
     Float64Array.from(radii.map((r) => (2 * Math.PI) / (r ** -1.5 - 1))),
@@ -376,7 +411,14 @@ describe('a sketch compared with the members', () => {
   it('gives infinite distances for a branch whose members cannot be propagated', () => {
     const mu = 0.0121;
     const system = { id: 'test', mass_ratio: mu };
-    const stuck = new Branch({ key: 'test/stuck' }, system, Float64Array.of(-mu, 0, 0, 0, 0, 0), Float64Array.of(1), Float64Array.of(1), new Uint8Array(1));
+    const stuck = new Branch(
+      { key: 'test/stuck', pieces: [], bifurcations: [] },
+      system,
+      Float64Array.of(-mu, 0, 0, 0, 0, 0),
+      Float64Array.of(1),
+      Float64Array.of(1),
+      new Uint8Array(1),
+    );
     expect(stuck.nearest(circle(1, 64))).toEqual({ index: 0, mean: Infinity, largest: Infinity });
   });
 

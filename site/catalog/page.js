@@ -142,7 +142,6 @@ function bifurcationTip(bifurcation) {
 }
 
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
-const container = catalog.container;
 const phone = matchMedia(PHONE);
 const preview = document.documentElement.hasAttribute('data-preview');
 const pinnedTheme = document.documentElement.dataset.theme;
@@ -261,14 +260,12 @@ function orbitArrays(length) {
 }
 
 function sphere(name, radius) {
-  const { rings, ...rest } = catalog.meta.bodies?.[name] ?? {};
+  const { rings, ...rest } = catalog.meta.bodies[name];
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
 }
 
 function mapArrays() {
-  const { primary, secondary } = system();
-  const names = [primary, secondary].flatMap((name) => [catalog.meta.bodies?.[name].texture, catalog.meta.bodies?.[name].rings?.texture]);
-  return Object.fromEntries(names.filter(Boolean).map((name) => [name, container.array(name).data]));
+  return Object.fromEntries(catalog.textures(slot.record.system).map((texture) => [texture, catalog.maps.get(texture)]));
 }
 
 function allArrays() {
@@ -608,7 +605,7 @@ function buildSettings() {
     type: 'checkbox',
     name: 'tripling',
     checked: view.tripling,
-    disabled: ![...catalog.records.values()].some((r) => r.bifurcations?.length > 0),
+    disabled: ![...catalog.records.values()].some((r) => r.bifurcations.length > 0),
     onchange: () => {
       view.tripling = tripling.checked;
       drawChart();
@@ -1252,7 +1249,7 @@ function drawChart() {
   g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
   g.clip();
   const at = (i) => [px(branch.value(ax.parameter, i) * ax.factor), py(branch.value(ay.parameter, i) * ay.factor)];
-  const bifurcations = (slot.record.bifurcations ?? []).filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
+  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
   const into = new Set(bifurcations.flatMap((b) => b.into));
   const same = ({ mirror_of, negated }) => into.has(mirror_of) && ![ax, ay].some((a) => negated.includes(a.parameter));
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
@@ -1262,7 +1259,7 @@ function drawChart() {
     g.setLineDash([4, 3]);
     for (const key of ui.ghosts) {
       const other = catalog.branch(key);
-      const breaks = new Set(other.record.pieces ?? []);
+      const breaks = new Set(other.pieces);
       g.beginPath();
       for (let i = 0; i < other.count; i++) {
         const [x, y] = [px(other.value(ax.parameter, i) * ax.factor), py(other.value(ay.parameter, i) * ay.factor)];
@@ -1273,7 +1270,7 @@ function drawChart() {
     }
     g.setLineDash([]);
   }
-  const breaks = new Set(slot.record.pieces ?? []);
+  const breaks = new Set(branch.pieces);
   g.lineWidth = 1.5;
   g.lineJoin = 'round';
   if (slot.members.length < branch.count) {
@@ -1623,15 +1620,13 @@ function buildAbout() {
           ? [' Some families were continued beyond the limits of the JPL database using ', el('a', { href: PYDYLAN, rel: 'noopener', text: 'pydylan' }), '.']
           : [],
       ),
-      meta.bodies
-        ? el(
-            'p',
-            {},
-            'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
-            el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
-            '.',
-          )
-        : null,
+      el(
+        'p',
+        {},
+        'The maps of the bodies are made from works of NASA, JPL, the USGS, and the PDS, credited in the ',
+        el('a', { href: MAP_CREDITS, rel: 'noopener', text: 'third-party notices of TyCHO' }),
+        '.',
+      ),
       el('p', { text: 'NASA, Caltech, and JPL do not endorse this page.' }),
     ),
   );
@@ -1661,8 +1656,8 @@ function syncAbout() {
     return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ''}`;
   };
   const end = (k) => {
-    const given = r.ends?.[k];
-    if (given === null || given === undefined) return ['–'];
+    const given = r.ends[k];
+    if (given === null) return ['–'];
     return [String(given.reason ?? '').replace(/^natural: /, '') || '–', given.detail || undefined];
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
@@ -1672,7 +1667,7 @@ function syncAbout() {
     r.jpl === undefined ? '–' : String(r.jpl),
     String(r.added ?? 0),
     mirrored ? nameOf(mirrored) : '–',
-    r.pieces === undefined ? '–' : String(r.pieces.length + 1),
+    String(r.pieces.length + 1),
     range('period'),
     range('jacobi'),
     range('stability'),

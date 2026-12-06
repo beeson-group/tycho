@@ -169,11 +169,11 @@ def corrected_columns(
 
 
 def blob_of(columns: dict[str, np.ndarray]) -> tuple[bytes, dict[str, dict[str, Any]]]:
-    references = {name: ty.array_reference(columns[name]) for name in COLUMNS}
+    references = {name: ty.array_reference(column) for name, column in columns.items()}
     writer = ty.ContainerWriter(generator=GENERATOR, meta={"columns": {name: r["sha256"] for name, r in references.items()}}, raw=True)
-    for name in COLUMNS:
+    for name, column in columns.items():
         if references[name]["sha256"] not in writer.arrays:
-            writer.add_array(references[name]["sha256"], columns[name])
+            writer.add_array(references[name]["sha256"], column)
     return writer.to_bytes(), references
 
 
@@ -186,6 +186,50 @@ def family_object(system: dict[str, Any], references: dict[str, dict[str, Any]],
         "source": names,
         "system": system["system"],
     }
+
+
+def released(entry: dict[str, Any], keep: np.ndarray) -> dict[str, Any]:
+    rows = np.flatnonzero(keep)
+    count = len(rows)
+    starts = sorted({int(np.searchsorted(rows, start)) for start in entry["pieces"]} - {0, count})
+    ends = [end if keep[row] else None for end, row in zip(entry["ends"], (0, len(keep) - 1), strict=True)]
+    bifurcations = []
+    for bifurcation in entry["bifurcations"]:
+        below, above = math.floor(bifurcation["at"]), math.ceil(bifurcation["at"])
+        if keep[below] and keep[above]:
+            at = int(np.searchsorted(rows, below)) + bifurcation["at"] - below
+            bifurcations.append({**bifurcation, "at": round(at, 3)})
+    return {"pieces": starts, "ends": ends, "bifurcations": bifurcations}
+
+
+def mirrored_facts(facts: dict[str, Any], mirror: str, mirrors: dict[tuple[str, str], str]) -> dict[str, Any]:
+    bifurcations = [{**b, "into": [mirrors.get((path, mirror), path) for path in b["into"]]} for b in facts["bifurcations"]]
+    return {**facts, "bifurcations": bifurcations}
+
+
+def bodies_and_maps(names: list[str]) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
+    scene = ty.Scene()
+    surface = scene.frame("surface")
+    for name in names:
+        scene.body(name, frame=surface, position=(0, 0, 0), radius=1.0, texture=name.lower(), rings="saturn" if name == "Saturn" else None)
+    unused = scene.trajectory_set("unused", frame=surface)
+    unused.add(np.zeros((2, 3)))
+    scene.clock("fraction", channels=["@index"], frame_count=2)
+    scene.panel("unused", frame=surface, reference=ty.reference(unused, 0), layers=[])
+    container = ty.Container(scene.to_container())
+    maps: dict[str, bytes] = {}
+
+    def named(texture: str) -> str:
+        data = container.array(texture).tobytes()
+        maps[f"map/{sha256(data)}.webp"] = data
+        return sha256(data)
+
+    bodies = {}
+    for name, body in scene.to_document()["bodies"].items():
+        bodies[name] = {"texture": named(body["texture"]), **({"portrait": body["portrait"]} if "portrait" in body else {})}
+        if "rings" in body:
+            bodies[name]["rings"] = {**body["rings"], "texture": named(body["rings"]["texture"])}
+    return bodies, maps
 
 
 def limits(columns: dict[str, np.ndarray]) -> dict[str, list[float]]:
@@ -233,6 +277,8 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
     files: dict[str, bytes] = {}
     stored: dict[str, dict[str, np.ndarray]] = {}
     choices: dict[str, dict[str, Any]] = {}
+    facts: dict[str, dict[str, Any]] = {}
+    mirrors = {(b["mirror_of"], b["mirror"]): key for key, b in entries.items() if b["mirror_of"]}
     branches, identifiers = [], []
     for number, (key, b) in enumerate(entries.items()):
         system = systems[b["system"]]
@@ -250,13 +296,18 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
                 moved += rows
             columns = {name: np.ascontiguousarray(columns[name][keep]) for name in COLUMNS}
             stored[key] = columns
+            facts[key] = released(b, keep)
             content, references = blob_of(columns)
             blob = sha256(content)
             files[f"blob/{blob}.tyd"] = content
             rows = drawn_rows(columns, drawn)
-            chosen, _ = blob_of({name: np.ascontiguousarray(columns[name][rows]) for name in COLUMNS})
-            files[f"blob/{sha256(chosen)}.tyd"] = chosen
-            choices[key] = {"blob": sha256(chosen), "count": len(rows)}
+            choices[key] = {"blob": blob, "count": len(rows)}
+            if len(rows) < len(columns["period"]):
+                chosen, _ = blob_of(
+                    {**{name: np.ascontiguousarray(columns[name][rows]) for name in COLUMNS}, "row": rows.astype(np.uint32)}
+                )
+                files[f"blob/{sha256(chosen)}.tyd"] = chosen
+                choices[key]["blob"] = sha256(chosen)
         family = family_object(system, references, columns["source"])
         ident = ty.identifier(family)
         files[f"object/{ident}.tyo"] = text({"format": FORMAT, "version": VERSION, "objects": [family]})
@@ -264,12 +315,18 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
         if b["mirror_of"]:
             entry["mirror"] = {"of": b["mirror_of"], "negate": NEGATE[b["mirror"]]}
         entry["drawn"] = choices[b["mirror_of"] or key]
+        entry.update(mirrored_facts(facts[b["mirror_of"]], b["mirror"], mirrors) if b["mirror_of"] else facts[key])
         branches.append(entry)
         state, period, jacobi, stability = (columns[name].tolist() for name in COLUMNS[:4])
         names = [SOURCES[s] for s in columns["source"].tolist()]
         identifiers.append(
             (number, [ty.identifier(_member(system, state[i], period[i], jacobi[i], stability[i], names[i])) for i in range(len(period))])
         )
+    unknown = sorted({path for b in branches for f in b["bifurcations"] for path in f["into"]} - set(entries))
+    if unknown:
+        raise SystemExit(f"{source}: a bifurcation is born into {', '.join(unknown)}, which is not a branch of the input")
+    bodies, maps = bodies_and_maps(sorted({s["system"][k] for s in systems.values() for k in ("primary", "secondary")}))
+    files.update(maps)
     for system in systems.values():
         obj = system.pop("object")
         ty.validate_object(obj)
@@ -292,6 +349,7 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
         "branches": branches,
         "excluded": left_out,
         "corrected": moved,
+        "bodies": bodies,
         "locator": sha256(b"".join(shards)),
         "objects": sha256(b"".join(files[name] for name in objects)),
     }

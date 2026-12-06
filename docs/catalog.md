@@ -20,9 +20,10 @@ Every path below is relative to this root.
 | `<release>/manifest.json` | The systems and the branches of a release, with the SHA-256 of every other file of the release |
 | `<release>/locator/<two characters>.bin` | The map from the identifier of a periodic orbit to its branch and its row, in 1,024 files |
 | `blob/<sha256>.tyd` | The members of one branch, or its [drawn members](#drawn-members), as a data container named by its own SHA-256 |
+| `map/<sha256>.webp` | The [map of a body](#maps-of-the-bodies) or of its rings, as a WebP image named by its own SHA-256 |
 | `object/<identifier>.tyo` | One object, i.e. a system or a family, in a `.tyo` file named by its identifier |
 
-Blobs and object files are kept outside the folder of a release, since their names are computed from their content, and two releases share a file where its content is equal.
+Blobs, maps, and object files are kept outside the folder of a release, since their names are computed from their content, and two releases share a file where its content is equal.
 
 Each SHA-256 is written as 64 lowercase hexadecimal digits.
 JSON files are UTF-8 text without a byte order mark, and end with one newline.
@@ -56,11 +57,12 @@ Its numbers are written as JSON numbers, which are read as binary64.
 | `branches` | The branches, as a list |
 | `excluded` | The members of the input that were left out of the release, as a list |
 | `corrected` | The members of the input that were corrected for the release, as a list |
+| `bodies` | The [maps of the bodies](#maps-of-the-bodies) of the systems, as an object with one key per body |
 | `locator` | The SHA-256 of the bytes of the 1,024 locator files of the release, concatenated in the order of their names |
 | `objects` | The SHA-256 of the bytes of the object files of the release, concatenated in the order of their identifiers |
 
 Every other file of a release is thus pinned by a SHA-256, either in the manifest or in its name, and the manifest is pinned in `releases.json`.
-A client checks the manifest against `releases.json`, each blob against its name, and each object file by the identifier of its object.
+A client checks the manifest against `releases.json`, each blob and each map against its name, and each object file by the identifier of its object.
 A single locator file cannot be checked, since only the concatenation of all 1,024 files is pinned.
 The object files of a release are those of its systems and of the families of its branches.
 
@@ -101,6 +103,9 @@ Its position in the list, counted from 0, is the number of the branch in the loc
 | `stability` | The least and the largest stability index of the members |
 | `mirror` | The definition of the members of a mirrored branch, and only on a mirrored branch |
 | `drawn` | The [drawn members](#drawn-members), as `{"blob": <sha256>, "count": <number of drawn members>}` |
+| `pieces` | The rows at which a new [piece](#pieces) begins, as a list |
+| `ends` | Why the family [ends](#ends) at its first and at its last member, as a list of two entries |
+| `bifurcations` | The [bifurcations](#bifurcations) of the family, as a list |
 
 A branch whose limits do not overlap the bounds of a query is skipped without its blob being fetched.
 
@@ -108,6 +113,7 @@ A mirrored branch is the mirror image of another branch, its partner, and its me
 Its `mirror` is `{"of": <path of the partner>, "negate": [...]}`, and its `blob` is the blob of its partner.
 Its members are those of the partner in the same order, each with the components of the state at the positions in `negate`, counted from 0, multiplied by -1.
 The period, the Jacobi constant, the stability index, and the source of a member are those of the partner.
+Its `pieces`, `ends`, and `bifurcations` are those of the partner as well, apart from the paths in `into`, which are described under [Bifurcations](#bifurcations).
 With `[2, 5]`, an orbit is reflected in the xy plane, as the southern halo orbits are from the northern ones.
 With `[1, 3, 5]`, an orbit is reflected in the xz plane with time reversed, as the orbits of L5 are from those of L4.
 
@@ -117,14 +123,51 @@ The drawn members of a branch are the members that the catalog tool of the site 
 They are at most 1000 members of the branch, among them its first and its last member, in the order of the family.
 The `blob` of `drawn` is the blob that holds them, and its `count` is their number.
 On a branch with at most 1000 members, every member is drawn, and the `blob` of `drawn` is the `blob` of the branch.
+On a branch with more members, the blob of `drawn` has a sixth column, `row`, with the row of each drawn member among all members of the branch.
 A mirrored branch has the `drawn` of its partner, and the state of each drawn member is mirrored as the state of each member is.
 How the drawn members are chosen is described in [the README of the site](https://github.com/beeson-group/tycho/blob/main/site/README.md#drawn-members).
+
+### Pieces
+
+A piece of a family is a stretch of its members between two gaps, i.e. between two neighbors much farther apart than the members around them.
+Each entry of `pieces` is the row of the first member of a piece, in increasing order, and the first piece, which begins at row 0, is not listed.
+A family without a gap thus has `"pieces": []`.
+
+### Ends
+
+`ends` is `[<first>, <last>]`, where `<first>` gives why the family ends at its first member and `<last>` why it ends at its last member.
+Each is `{"reason": <text>, "detail": <text>}`, or `null` when the reason is not known.
+A reason that opens with `natural: ` is a property of the family, e.g. `"natural: surface of the secondary"`, and other reasons are limits of the computation, e.g. `"corrector failed"`.
+`detail` is a sentence that explains the reason, e.g. with the distance from the center of the body.
+
+### Bifurcations
+
+Each entry of `bifurcations` is `{"at": <row>, "type": <type>, "into": [<path>, ...]}`, in increasing order of `at`.
+`at` is the place of the bifurcation along the family, as a fractional row with three decimals, i.e. the row of the member before it plus the fraction of the way to the member after it.
+`type` is one of the types below.
+
+| Type | Bifurcation |
+|---|---|
+| `tangent` | A tangent bifurcation, where a family with the same period branches off |
+| `fold` | A simple fold, where the family turns back |
+| `doubling` | A period-doubling bifurcation, where a family with twice the period begins |
+| `tripling` | A period-tripling bifurcation, where a family with three times the period begins |
+| `quadrupling` | A period-quadrupling bifurcation, where a family with four times the period begins |
+| `krein` | A Krein collision, where two pairs of eigenvalues on the unit circle meet and leave it |
+| `hyperbolic` | A collision of two pairs of real eigenvalues, which leave the real axis |
+
+`into` gives the paths of the branches of the release that are born at the bifurcation, and it is empty when none of them is.
+On a mirrored branch, each path in `into` whose branch is the partner of a mirrored branch with the same `negate` is replaced by the path of this mirrored branch.
+The southern halo orbits of L2 are thus born into the southern dragonfly orbits where the northern ones are born into the northern dragonfly orbits.
 
 ### Excluded members
 
 Each entry of `excluded` is `{"path": <path>, "row": <row>, "reason": <text>}`.
 In it, a member of a stored branch of the input that was left out of the release is given by its row in the input, together with the reason, e.g. that the member does not close with the mass ratio of its system.
 The rows of the release are counted after the excluded members are removed, and a mirrored branch is without the members that are removed from its partner.
+The rows of `pieces` and of `bifurcations` are rows of the release as well.
+A piece whose members are all excluded is left out, and so is a bifurcation whose member before it or after it is excluded, since it was found from a member that is not in the release.
+An end whose member is excluded becomes `null`.
 
 ### Corrected members
 
@@ -145,9 +188,10 @@ The reason opens with the mirror image in place of the member when only the mirr
 
 ## Blobs
 
-A blob is a [data container](format.md#the-data-container) with the members of one stored branch, or with its drawn members, in the order of the family.
-It is made of five arrays, each named by its SHA-256 as its [array reference](objects.md#array-references) gives it.
-The meta of the container is `{"columns": {"state": <sha256>, "period": <sha256>, "jacobi": <sha256>, "stability": <sha256>, "source": <sha256>}}`, from which the array of each column is found.
+A blob of members is a [data container](format.md#the-data-container) with the members of one stored branch, or with its drawn members, in the order of the family.
+It is made of five arrays, and of a sixth, `row`, in a blob of drawn members that is not the blob of the branch.
+Each array is named by its SHA-256 as its [array reference](objects.md#array-references) gives it.
+The meta of the container is `{"columns": {"state": <sha256>, "period": <sha256>, "jacobi": <sha256>, "stability": <sha256>, "source": <sha256>}}`, from which the array of each column is found, with `"row": <sha256>` when the blob has the column `row`.
 
 | Column | Array |
 |---|---|
@@ -156,10 +200,18 @@ The meta of the container is `{"columns": {"state": <sha256>, "period": <sha256>
 | `jacobi` | The Jacobi constant, as `float64` of shape `[n]` |
 | `stability` | The stability index, as `float64` of shape `[n]` |
 | `source` | The code of the source, i.e. an index into `sources` of the manifest, as `uint8` of shape `[n]` |
+| `row` | The row of each drawn member among all members of the branch, as `uint32` of shape `[n]` |
 
 The arrays are stored raw, i.e. without the encoding `shuffle-delta-deflate`, hence their bytes do not depend on the zlib library of the build.
 The largest blob of release 2026.12 is about 1.5 MB.
 A blob is fetched whole, and the SHA-256 of its bytes is checked against its name.
+
+## Maps of the bodies
+
+`bodies` gives, for each body of the systems by its name in the block `system`, e.g. `"Earth"`, the map that is drawn on its sphere.
+Each entry is `{"texture": <sha256>}`, with `portrait`, the longitude and the latitude that face the viewer, and `rings`, as described for the [bodies of a scene](format.md#bodies).
+The `texture` of a body and the `texture` of its rings are the SHA-256 of a map, which is stored at `map/<sha256>.webp`.
+A map is fetched only by the tools that draw the bodies, and only for the systems that they show.
 
 ## Objects
 
@@ -287,12 +339,13 @@ The runtime fetches each file at most once per page and keeps it in memory, and 
 
 `lookup` returns `object`, `release`, and `path`, i.e. the path of the branch of a periodic orbit or a family, or the name of a system.
 `members` is meant for the tools of the site that draw a whole family, since it does not build one object per member.
-It returns `path`, `release`, and `count`, the columns `state`, `period`, `jacobi`, `stability`, and `source` of the blob as typed arrays, `sources`, `massRatio`, and `system`.
+It returns `path`, `release`, and `count`, the columns `state`, `period`, `jacobi`, `stability`, `source`, and `row` of the blob as typed arrays, `sources`, `massRatio`, and `system`.
+`row` gives the row of each member among all members of the branch, and it is `0, 1, 2, ...` when the blob does not have the column `row`.
 The state is given as 6 numbers per member, one member after another, and the state of a mirrored branch is computed from the blob of its partner.
 With the option `drawn`, the columns are read from the blob of `drawn`, and `count` is the number of the drawn members.
 `manifest` is meant for the tools of the site as well, which fill their menus of systems and branches from it.
 
 The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
 The fixture is built by `site/catalog/build.py` from the sample in `site/catalog/sample/`, with at most 30 drawn members per branch in place of 1000, without excluded and without corrected members.
-In `drawn` of the cases, the rows of the drawn members of each branch are given among all its members.
+In `drawn` of the cases, the rows of the drawn members of each branch are given among all its members, and `members` with the option `drawn` must give them as `row`.
 A case of a failure with `corrupt` is run after the last byte of the named file is flipped.

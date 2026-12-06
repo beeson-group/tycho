@@ -215,8 +215,35 @@ export function branchName(id) {
   return BRANCH_NAMES[id] ?? (/^\d\d$/.test(id) ? `${id[0]}:${id[1]}` : id);
 }
 
+export function onDrawn(record, row) {
+  const n = row.length;
+  const below = (value) => {
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (row[mid] < value) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const pieces = [...new Set(record.pieces.map(below))].filter((i) => i > 0 && i < n);
+  const bounds = [0, ...record.pieces, Infinity];
+  const bifurcations = record.bifurcations.flatMap((b) => {
+    const piece = bounds.findLastIndex((start) => start <= b.at);
+    const [first, end] = [below(bounds[piece]), below(bounds[piece + 1])];
+    if (first === end) return [];
+    const k = below(b.at);
+    if (k <= first) return [{ ...b, at: first }];
+    if (k >= end) return [{ ...b, at: end - 1 }];
+    if (row[k] === b.at) return [{ ...b, at: k }];
+    return [{ ...b, at: k - 1 + (b.at - row[k - 1]) / (row[k] - row[k - 1]) }];
+  });
+  return { pieces, bifurcations };
+}
+
 export class Branch {
-  constructor(record, system, state, period, stability, source, jacobi) {
+  constructor(record, system, state, period, stability, source, jacobi, row) {
     this.record = record;
     this.key = record.key;
     this.system = system;
@@ -227,6 +254,7 @@ export class Branch {
     this.stability = stability;
     this.source = source;
     this.jacobi = jacobi ?? Float64Array.from({ length: this.count }, (_, i) => tycho.jacobi(state, this.mu, 6 * i));
+    Object.assign(this, onDrawn(record, row ?? Uint32Array.from({ length: this.count }, (_, i) => i)));
   }
 
   member(i) {
@@ -360,7 +388,6 @@ async function bytesOf(url) {
 export class Catalog {
   constructor(container, release) {
     const meta = container.header.meta.catalog;
-    this.container = container;
     this.release = release;
     this.meta = meta;
     this.systems = meta.systems;
@@ -381,6 +408,8 @@ export class Catalog {
       Object.assign(record, this.records.get(mirror_of), rest, { key, system, family, libr, branch, mirror_of, negated });
     }
     this.loaded = new Map();
+    this.maps = new Map();
+    this.fetching = new Map();
   }
 
   static async open(catalog, release) {
@@ -418,27 +447,46 @@ export class Catalog {
       limits: { period, jacobi, stability },
       mirror_of: mirror?.of ?? null,
       negated: (mirror?.negate ?? []).map((i) => STATE[i]),
-      ...(bifurcations === undefined ? {} : { bifurcations }),
-      ...(pieces === undefined ? {} : { pieces }),
-      ...(ends === undefined ? {} : { ends }),
+      bifurcations,
+      pieces,
+      ends,
     }));
     const { title, address, retrieved, credit } = manifest.source;
-    const meta = { title, address, retrieved, credit, systems, families, branches, ...(manifest.bodies === undefined ? {} : { bodies: manifest.bodies }) };
-    const maps = manifest.maps === undefined ? null : await tycho.Container.parse(await bytesOf(new URL(`blob/${manifest.maps}.tyd`, catalog)));
-    const container = { header: { meta: { catalog: meta } }, array: (name) => maps.array(name) };
-    return new Catalog(container, { name: manifest.release, catalog, sources: manifest.sources });
+    const meta = { title, address, retrieved, credit, systems, families, branches, bodies: manifest.bodies };
+    return new Catalog({ header: { meta: { catalog: meta } } }, { name: manifest.release, catalog, sources: manifest.sources });
   }
 
   drawnWith(key) {
     return [key, ...(this.records.get(key)?.bifurcations ?? []).flatMap((b) => b.into)];
   }
 
+  textures(systemId) {
+    const { primary, secondary } = this.system(systemId);
+    return [primary, secondary].flatMap((name) => {
+      const { texture, rings } = this.meta.bodies[name];
+      return rings ? [texture, rings.texture] : [texture];
+    });
+  }
+
   ready(key) {
-    return this.drawnWith(key).every((k) => this.loaded.has(k));
+    const textures = this.records.has(key) ? this.textures(this.records.get(key).system) : [];
+    return this.drawnWith(key).every((k) => this.loaded.has(k)) && textures.every((t) => this.maps.has(t));
   }
 
   async load(key) {
-    await Promise.all(this.drawnWith(key).map((k) => this.loadOne(k)));
+    const textures = this.records.has(key) ? this.textures(this.records.get(key).system) : [];
+    await Promise.all([...this.drawnWith(key).map((k) => this.loadOne(k)), ...textures.map((t) => this.loadMap(t))]);
+  }
+
+  loadMap(texture) {
+    if (!this.fetching.has(texture)) {
+      const fetched = bytesOf(new URL(`map/${texture}.webp`, this.release.catalog)).then((bytes) => void this.maps.set(texture, bytes));
+      this.fetching.set(
+        texture,
+        fetched.catch((error) => (this.fetching.delete(texture), Promise.reject(error))),
+      );
+    }
+    return this.fetching.get(texture);
   }
 
   async loadOne(key) {
@@ -450,7 +498,7 @@ export class Catalog {
     for (const code of m.source) if (m.sources[code] !== 'JPL') added++;
     record.jpl = m.count - added;
     record.added = added;
-    this.loaded.set(key, new Branch(record, this.system(record.system), m.state, m.period, m.stability, m.source, m.jacobi));
+    this.loaded.set(key, new Branch(record, this.system(record.system), m.state, m.period, m.stability, m.source, m.jacobi, m.row));
   }
 
   find(want) {

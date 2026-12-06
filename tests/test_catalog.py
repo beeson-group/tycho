@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import email.message
 import functools
 import hashlib
@@ -109,6 +110,9 @@ def test_every_file_of_the_release_is_pinned_by_the_manifest_or_by_its_name(cata
         assert hashlib.sha256(blob.read_bytes()).hexdigest() == blob.stem
     named = {b["blob"] for b in manifest["branches"]} | {b["drawn"]["blob"] for b in manifest["branches"]}
     assert named == {p.stem for p in (catalog / "blob").iterdir()}
+    for path in (catalog / "map").iterdir():
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == path.stem
+    assert {p.stem for p in (catalog / "map").iterdir()} == {b["texture"] for b in manifest["bodies"].values()}
 
 
 def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sample_input):
@@ -465,6 +469,7 @@ def test_the_drawn_blob_of_each_shared_case_holds_the_members_of_its_rows(case):
     branch = _branch(_manifest(FIXTURE), case["path"])
     every, drawn = _columns(FIXTURE, branch["blob"]), _columns(FIXTURE, branch["drawn"]["blob"])
     assert branch["drawn"]["count"] == len(case["rows"]) <= FIXTURE_DRAWN < branch["count"]
+    np.testing.assert_array_equal(drawn.pop("row"), case["rows"])
     for name, column in every.items():
         np.testing.assert_array_equal(drawn[name], column[case["rows"]])
 
@@ -474,7 +479,10 @@ def test_the_drawn_members_are_at_equal_steps_of_arc_length_with_both_ends(catal
         every = _columns(catalog, branch["blob"])
         rows = builder.thin_by_arc(pack.normalized(every["state"], every["period"]), FIXTURE_DRAWN)
         assert [rows[0], rows[-1]] == [0, branch["count"] - 1]
-        np.testing.assert_array_equal(_columns(catalog, branch["drawn"]["blob"])["state"], every["state"][rows])
+        drawn = _columns(catalog, branch["drawn"]["blob"])
+        np.testing.assert_array_equal(drawn["state"], every["state"][rows])
+        np.testing.assert_array_equal(drawn["row"], rows)
+        assert drawn["row"].dtype == np.uint32
 
 
 def test_a_branch_with_at_most_the_drawn_members_draws_every_member_from_its_own_blob(
@@ -484,6 +492,96 @@ def test_a_branch_with_at_most_the_drawn_members_draws_every_member_from_its_own
     branches = _manifest(tmp_path)["branches"]
     assert [b["drawn"] for b in branches] == [{"blob": b["blob"], "count": b["count"]} for b in branches]
     assert len(list((tmp_path / "blob").iterdir())) == len({b["blob"] for b in branches})
+
+
+def _input_with(sample_input: Path, path: Path, change) -> Path:
+    container = ty.Container(sample_input.read_bytes())
+    meta = copy.deepcopy(container.meta)
+    change({b["key"]: b for b in meta["catalog"]["branches"]})
+    writer = ty.ContainerWriter(meta=meta, raw=True)
+    for name in container.names:
+        writer.add_array(name, container.array(name))
+    path.write_bytes(writer.to_bytes())
+    return path
+
+
+def test_each_branch_has_the_pieces_the_ends_and_the_bifurcations_of_the_input_over_all_its_members(catalog, sample_input):
+    packed = {b["key"]: b for b in ty.Container(sample_input.read_bytes()).meta["catalog"]["branches"]}
+    branches = _manifest(catalog)["branches"]
+    assert sum(len(b["bifurcations"]) for b in branches) > 0
+    for branch in branches:
+        assert {key: branch[key] for key in ("pieces", "ends", "bifurcations")} == {
+            key: packed[branch["path"]][key] for key in ("pieces", "ends", "bifurcations")
+        }
+
+
+def test_a_mirrored_branch_has_the_facts_of_its_partner_with_the_mirror_images_of_the_branches_born_at_its_bifurcations(
+    tmp_path, sample_input, no_exclusions, no_corrections
+):
+    end = {"reason": "returned to the family", "detail": "The last member passes 1435.6 km from the center of the Moon."}
+
+    def change(branches):
+        partner = branches["earth-moon/halo/L1/N"]
+        partner["pieces"] = [20]
+        partner["ends"] = [None, end]
+        partner["bifurcations"].insert(0, {"at": 10.5, "type": "doubling", "into": ["earth-moon/halo/L1/N", "earth-moon/vertical/L4"]})
+        branches["earth-moon/halo/L1/S"].update(pieces=[], ends=[None, None], bifurcations=[])
+
+    source = _input_with(sample_input, tmp_path / "input.tyd", change)
+    builder.build(tmp_path / "catalog", source, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=FIXTURE_DRAWN)
+    manifest = _manifest(tmp_path / "catalog")
+    partner, mirrored = _branch(manifest, "earth-moon/halo/L1/N"), _branch(manifest, "earth-moon/halo/L1/S")
+    assert (mirrored["pieces"], mirrored["ends"]) == (partner["pieces"], partner["ends"]) == ([20], [None, end])
+    assert mirrored["bifurcations"][0] == {"at": 10.5, "type": "doubling", "into": ["earth-moon/halo/L1/S", "earth-moon/vertical/L4"]}
+    assert mirrored["bifurcations"][1:] == partner["bifurcations"][1:]
+
+
+def test_the_rows_of_the_pieces_and_the_bifurcations_are_those_of_the_release_and_a_left_out_member_drops_its_bifurcation_and_its_end(
+    tmp_path, sample_input, no_corrections
+):
+    ends = [
+        {"reason": "corrector failed", "detail": "The first member."},
+        {"reason": "returned to the family", "detail": "The last member."},
+    ]
+    found = [{"at": at, "type": "doubling", "into": []} for at in (5.25, 20.5, 25.0, 35.103)]
+
+    def change(branches):
+        branches["earth-moon/lyapunov/L1"].update(pieces=[10, 30, 32], ends=ends, bifurcations=found)
+
+    source = _input_with(sample_input, tmp_path / "input.tyd", change)
+    excluded = tmp_path / "excluded.json"
+    rows = [0, 1, 20, 30, 31]
+    entries = [{"path": "earth-moon/lyapunov/L1", "row": row, "reason": "The member does not close."} for row in rows]
+    excluded.write_text(json.dumps({"2026.12": entries}), encoding="utf-8")
+    builder.build(tmp_path / "catalog", source, excluded=excluded, corrected=no_corrections, releases=None, drawn=FIXTURE_DRAWN)
+    branch = _branch(_manifest(tmp_path / "catalog"), "earth-moon/lyapunov/L1")
+    assert branch["count"] == 41 - len(rows)
+    piece_of_two_left_out_members_merges_with_the_piece_before_it = [8, 27]
+    assert branch["pieces"] == piece_of_two_left_out_members_merges_with_the_piece_before_it
+    assert branch["ends"] == [None, ends[1]]
+    bifurcation_beside_left_out_row_20_is_dropped = [3.25, 22.0, 30.103]
+    assert [b["at"] for b in branch["bifurcations"]] == bifurcation_beside_left_out_row_20_is_dropped
+
+
+def _shipped_map(name: str) -> bytes:
+    return (ROOT / "src" / "pytycho" / "_maps" / f"{name}.webp").read_bytes()
+
+
+def test_the_maps_of_the_bodies_are_the_maps_that_pytycho_ships_each_named_by_its_sha256(catalog):
+    earth, moon = (hashlib.sha256(_shipped_map(name)).hexdigest() for name in ("earth", "moon"))
+    assert _manifest(catalog)["bodies"] == {
+        "Earth": {"texture": earth, "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
+        "Moon": {"texture": moon},
+    }
+    assert (catalog / "map" / f"{moon}.webp").read_bytes() == _shipped_map("moon")
+
+
+def test_saturn_has_the_map_of_its_rings_beside_its_own():
+    bodies, maps = builder.bodies_and_maps(["Saturn"])
+    rings = bodies["Saturn"]["rings"]
+    assert maps[f"map/{rings['texture']}.webp"] == _shipped_map("saturn-rings")
+    assert maps[f"map/{bodies['Saturn']['texture']}.webp"] == _shipped_map("saturn")
+    assert 1 < rings["inner"] < rings["outer"]
 
 
 def _release(case: dict) -> dict:
@@ -575,6 +673,18 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     thinned_branches = [b for b in stored_branches if b["count"] > builder.DRAWN]
     assert (len(stored_branches), len(thinned_branches)) == (209, 153)
     assert len(list((root / "blob").iterdir())) == len(stored_branches) + len(thinned_branches)
+    assert sorted(manifest["bodies"]) == sorted(builder.NAIF)
+    one_map_for_each_body_and_for_the_rings_of_saturn = len(builder.NAIF) + 1
+    assert len(list((root / "map").iterdir())) == one_map_for_each_body_and_for_the_rings_of_saturn
+    packed = {b["key"]: b for b in ty.Container(builder.INPUT.read_bytes()).meta["catalog"]["branches"]}
+    two_bifurcations_at_left_out_members_of_sun_earth_axial_l4_and_their_mirror_images = 4
+    assert sum(len(b["bifurcations"]) for b in manifest["branches"]) == (
+        sum(len(b["bifurcations"]) for b in packed.values())
+        - two_bifurcations_at_left_out_members_of_sun_earth_axial_l4_and_their_mirror_images
+    )
+    last_piece_of_saturn_enceladus_longp_l4_is_left_out = []
+    assert packed["saturn-enceladus/longp/L4"]["pieces"] == [240]
+    assert _branch(manifest, "saturn-enceladus/longp/L4")["pieces"] == last_piece_of_saturn_enceladus_longp_l4_is_left_out
     assert sum(b["drawn"]["count"] for b in manifest["branches"]) == 240047
     assert len(list((root / "object").iterdir())) == 7 + 270
     stored = sum(b["count"] for b in stored_branches)

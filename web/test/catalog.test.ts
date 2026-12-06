@@ -100,6 +100,21 @@ describe('the shared cases of spec/catalog', () => {
     for (const column of ['period', 'jacobi', 'stability', 'source'] as const) {
       expect(Array.from(drawn[column])).toEqual(c.rows.map((row) => all[column][row]));
     }
+    expect(Array.from(drawn.row)).toEqual(c.rows);
+    expect(Array.from(all.row)).toEqual(Array.from({ length: all.count }, (_, i) => i));
+  });
+
+  it('gives each branch of a manifest its pieces, its ends, and its bifurcations, and each body the SHA-256 of its map', async () => {
+    const found = await manifest({ catalog: rootFor() });
+    const branch = (path: string) => found.branches.find((b) => b.path === path)!;
+    const lyapunov = branch('earth-moon/lyapunov/L1');
+    expect(lyapunov.pieces).toEqual([]);
+    expect(lyapunov.ends).toEqual([null, null]);
+    expect(lyapunov.bifurcations.at(-1)).toEqual({ at: 35.103, type: 'tangent', into: ['earth-moon/halo/L1/N', 'earth-moon/halo/L1/S'] });
+    expect(branch('earth-moon/halo/L1/S').bifurcations).toEqual(branch('earth-moon/halo/L1/N').bifurcations);
+    expect(Object.keys(found.bodies)).toEqual(['Earth', 'Moon']);
+    const moon = new Uint8Array(readFileSync(new URL('../../src/pytycho/_maps/moon.webp', import.meta.url)));
+    expect(found.bodies.Moon).toEqual({ texture: createHash('sha256').update(moon).digest('hex') });
   });
 });
 

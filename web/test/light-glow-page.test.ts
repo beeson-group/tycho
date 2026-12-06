@@ -71,6 +71,7 @@ function measure() {
     radius: disc === null ? null : disc.radius,
     disc: disc === null ? null : [x0 + p.rect.w / 2 + disc.x, y0 + p.rect.h / 2 - disc.y],
     planet: screen([10, 0, 0]),
+    panel: [x0, y0, x0 + p.rect.w, y0 + p.rect.h],
     mark: p.lightMarkAt === null ? null : [x0 + p.lightMarkAt[0], y0 + p.lightMarkAt[1]],
     camera: cam.position.toArray(),
   };
@@ -91,15 +92,25 @@ function ring(d, w, h, x, y, r) {
   }
   return n === 0 ? null : sum / n;
 }
-function warmOutside(d, w, h, boxes) {
-  let n = 0;
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) {
+async function hideText() {
+  const style = document.createElement('style');
+  style.textContent = '* { color: transparent !important; }';
+  document.querySelector('tycho-viewer').shadowRoot.append(style);
+  for (let k = 0; k < 3; k++) await frame();
+}
+function warmOutside(d, w, area, boxes) {
+  let n = 0, first = null, last = null;
+  for (let j = Math.ceil(area[1]); j < Math.floor(area[3]); j++)
+    for (let i = Math.ceil(area[0]); i < Math.floor(area[2]); i++) {
       if (boxes.some(([x, y, r]) => Math.abs(i - x) <= r && Math.abs(j - y) <= r)) continue;
       const q = 4 * (j * w + i);
-      if (d[q] > 12 && d[q] > d[q + 2] + 6) n++;
+      if (d[q] > 12 && d[q] > d[q + 2] + 6) {
+        n++;
+        first ??= [i, j, d[q], d[q + 1], d[q + 2]];
+        last = [i, j, d[q], d[q + 1], d[q + 2]];
+      }
     }
-  return n;
+  return { n, first, last };
 }
 </script></body></html>`;
 
@@ -110,6 +121,7 @@ interface Measure {
   radius: number | null;
   disc: [number, number] | null;
   planet: [number, number];
+  panel: [number, number, number, number];
   mark: [number, number] | null;
   camera: [number, number, number];
 }
@@ -150,10 +162,15 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     chrome.evaluate<number | null>(
       `(async () => { const { data: d } = await pixels('${await shot()}'); return ring(d, ${W}, ${H}, ${m.sun[0]}, ${m.sun[1]}, ${pixels}); })()`,
     );
-  const warmOutside = async (boxes: [number, number, number][]): Promise<number> =>
-    chrome.evaluate<number>(
-      `(async () => { const { data: d } = await pixels('${await shot()}'); return warmOutside(d, ${W}, ${H}, ${JSON.stringify(boxes)}); })()`,
+  let warm = '';
+  const warmOutside = async (m: Measure, boxes: [number, number, number][]): Promise<number> => {
+    await chrome.evaluate('hideText()');
+    const found = await chrome.evaluate<{ n: number }>(
+      `(async () => { const { data: d } = await pixels('${await shot()}'); return warmOutside(d, ${W}, ${JSON.stringify(m.panel)}, ${JSON.stringify(boxes)}); })()`,
     );
+    warm = JSON.stringify({ found, m });
+    return found.n;
+  };
 
   const near = { center: [0, 0, 0], width: 6, azimuth: -60, elevation: 30 };
   const far = { center: [0, 0, 0], width: 600, azimuth: -60, elevation: 30 };
@@ -189,6 +206,11 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(core, JSON.stringify({ core })).toBeGreaterThan(200);
   }, 60000);
 
+  it('is found by the count of warm pixels of the panel, in which the text of the page is not drawn', async () => {
+    const m = await at(near);
+    expect(await warmOutside(m, []), warm).toBeGreaterThan(1000);
+  }, 60000);
+
   it('is not drawn while the light is behind the camera', async () => {
     let m: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {
@@ -201,7 +223,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(m).not.toBe(null);
     expect(m!.radius, JSON.stringify(m)).toBe(null);
     expect(m!.mark, JSON.stringify(m)).not.toBe(null);
-    expect(await warmOutside([[m!.mark![0], m!.mark![1], 10]]), JSON.stringify(m)).toBe(0);
+    expect(await warmOutside(m!, [[m!.mark![0], m!.mark![1], 10]]), warm).toBe(0);
   }, 90000);
 
   it('is not drawn while a nearer body covers the light', async () => {
@@ -215,7 +237,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     }
     expect(m).not.toBe(null);
     expect(m!.radius, JSON.stringify(m)).toBeGreaterThan(0);
-    expect(await warmOutside([]), JSON.stringify(m)).toBe(0);
+    expect(await warmOutside(m!, []), warm).toBe(0);
   }, 90000);
 
   it('is not drawn on a light background', async () => {

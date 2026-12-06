@@ -69,6 +69,7 @@ failures.push(...figureProblems(options.deck));
 failures.push(...pdfFigureProblems(options.deck));
 const browser = await (options.browser === 'chrome' ? launch() : launchWebDriver(options.browser));
 const server = options.browser === 'safari' ? await serve(dirname(options.deck)) : null;
+let drawer;
 
 function deckAt(query, hash) {
   const url = new URL(deckUrl(options.deck, query, hash));
@@ -243,6 +244,10 @@ try {
     }
     console.log(`${theme}: ${slides.length} slides saved to ${options.out}/${theme}-*.png`);
     for (const problem of headingProblems(seen)) report(problem.slide.name, problem.slide.allow, problem);
+    if (options.browser === 'safari' && theme !== themes[0]) {
+      console.log(`${theme}: steps not run, since Safari runs them in the first mode only`);
+      continue;
+    }
 
     const animated = await browser.newPage({ motion: true });
     await animated.goto(deckAt(`theme=${theme}`));
@@ -291,7 +296,8 @@ try {
     if (shown) ended(shown);
     await new Promise((done) => setTimeout(done, 1000));
     console.log(`${theme}: ${steps} steps run with animations`);
-    const sheets = await browser.newPage();
+    drawer ??= options.browser === 'safari' ? await launch().catch(() => browser) : browser;
+    const sheets = await drawer.newPage();
     for (const [n, slideFrames] of frames.entries()) {
       if (!slideFrames.length) continue;
       writeFileSync(join(options.out, `steps-${theme}-${String(n + 1).padStart(2, '0')}.png`), Buffer.from(await sheets.evaluate(stepsSheet(slideFrames)), 'base64'));
@@ -309,8 +315,12 @@ try {
   await checkHeads();
   await checkEditor();
 } finally {
-  await browser.close();
-  server?.close();
+  try {
+    await browser.close();
+  } finally {
+    if (drawer !== browser) await drawer?.close();
+    server?.close();
+  }
 }
 
 for (const problem of allowed) console.log(`allowed with data-allow: ${problem}`);

@@ -104,7 +104,7 @@ async function safariCheck(t, options) {
 
 const safariMissing = (run) => /did not start|session not created|remote automation|the page is hidden/i.test(run.stderr) && !run.stdout.includes('slides saved');
 
-test('in Safari, the check runs the steps in the first mode only and draws their sheets in Chrome, since each copy of a WebGL drawing into a canvas can wait 15 s in Safari on a slow macOS runner', safari, async (t) => {
+test('in Safari, the check runs the steps in the first mode only and draws their sheets in Chrome, since each copy of a WebGL canvas into another canvas can wait 15 s in Safari on a slow macOS runner', safari, async (t) => {
   const run = await safariCheck(t);
   if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
   assert.equal(run.status, 1, run.stdout + run.stderr);

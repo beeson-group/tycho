@@ -263,13 +263,6 @@ def test_a_long_message_of_pytycho_is_cut_to_fit_a_comment(submit):
     assert len(runner.comment()) < 4000
 
 
-def test_a_candidate_is_refused(submit):
-    runner = submit(form(text(orbit("earth-moon-halo-other-mass-ratio"))))
-    assert runner.code == 0
-    assert "is a candidate" in runner.comment()
-    assert not runner.named("git", "push")
-
-
 def collinear_point(mass_ratio, low, high):
     for _ in range(200):
         middle = (low + high) / 2

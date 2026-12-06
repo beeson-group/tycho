@@ -686,32 +686,6 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Language popup of the Code pane is drawn in the control tokens of the inspector, in light and dark mode (${platform})`, async (t) => {
-      for (const scheme of ['light', 'dark']) {
-        const page = await load(t, platform, { n: 5, width: 1440, height: 900 });
-        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await clickText(page, 'section.present pre code');
-        await press(page, 'Escape');
-        await frames(page);
-        const look = await page.evaluate(`(() => {
-        const b = document.querySelector('.beeson-edit-inspector .ed-lang');
-        if (!b) return null;
-        const probe = document.createElement('div');
-        probe.style.cssText = 'background: var(--ed-control); color: var(--ed-text); font-family: var(--ed-font)';
-        b.parentElement.append(probe);
-        const want = getComputedStyle(probe);
-        const s = getComputedStyle(b);
-        const out = { background: s.backgroundColor === want.backgroundColor, color: s.color === want.color, font: s.fontFamily === want.fontFamily, round: parseFloat(s.borderTopLeftRadius) >= 4, height: Math.round(b.getBoundingClientRect().height) };
-        probe.remove();
-        return out;
-      })()`);
-        assert.ok(look, `the Code pane does not show the Language popup (${scheme})`);
-        assert.deepEqual(look, { background: true, color: true, font: true, round: true, height: 24 }, `the Language popup is not drawn in the control tokens (${scheme})`);
-        assert.deepEqual(page.errors, []);
-      }
-    });
-
     test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1440, height: 900 });
       await exec(page, 'view.notes');

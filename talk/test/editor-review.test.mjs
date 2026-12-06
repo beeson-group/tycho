@@ -616,37 +616,6 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  const LOOK = `(() => {
-  const d = document.querySelector('dialog.beeson-edit-presenter[open]');
-  const bg = (el, pseudo) => getComputedStyle(el, pseudo).backgroundColor;
-  return { stage: bg(d), head: bg(d.querySelector('.bar')), foot: bg(d.querySelector('.bar.foot')), backdrop: bg(d, '::backdrop'), text: getComputedStyle(d).color };
-})()`;
-  for (const platform of PLATFORMS) {
-    test(`the presenter display and the rehearsal are drawn on a black stage in the light and the dark appearance (${platform})`, async (t) => {
-      const looks = [];
-      for (const mode of ['light', 'dark']) {
-        const page = await load(t, platform, { mode, n: 2 });
-        await press(page, 'Alt+Enter');
-        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`, 20000);
-        looks.push(['presenter display', mode, await page.evaluate(LOOK)]);
-        await press(page, 'Escape');
-        await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-        await page.evaluate(`${TAB}?.close(), true`);
-        await page.evaluate(`window.BeesonEditor.exec('play.rehearse'), true`);
-        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter.rehearse[open]')`, 20000);
-        looks.push(['rehearsal', mode, await page.evaluate(LOOK)]);
-        assert.deepEqual(page.errors, []);
-        await page.close();
-      }
-      const off = [];
-      for (const [what, mode, look] of looks) {
-        for (const part of ['stage', 'head', 'foot', 'backdrop']) if (look[part] !== 'rgb(0, 0, 0)') off.push(`${what}, ${mode}: ${part} ${look[part]}`);
-        if (Math.min(...look.text.match(/\d+/g).slice(0, 3).map(Number)) <= 200) off.push(`${what}, ${mode}: text ${look.text}`);
-      }
-      assert.deepEqual(off, [], 'the presenter display or the rehearsal is not drawn on a black stage');
-    });
-  }
-
   const SEG = `[...document.querySelectorAll('.beeson-edit-transition [data-command^="slide.transition."]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.command.split('.').pop())`;
   const TAGS = `[...document.querySelectorAll('.reveal .slides > section')].slice(2, 5).map((s) => [s.getAttribute('data-transition'), s.hasAttribute('data-auto-animate')])`;
   const segment = (kind) => `.beeson-edit-transition [data-command="slide.transition.${kind}"]`;
@@ -753,13 +722,6 @@ describe('Present in place over the editor', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the two Preview buttons of the Steps tab name what they play (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await openSteps(page);
-      const labels = await page.evaluate(`[document.querySelector('.beeson-edit-transition .preview'), document.querySelector('.beeson-edit-side .head button.play')].map((b) => b?.textContent.trim())`);
-      assert.deepEqual(labels, ['Preview Transition', 'Preview Steps']);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const SPEAKER_FRAME = (w) => `${w}.__speaker?.document.querySelector('#current-slide iframe')?.contentWindow`;

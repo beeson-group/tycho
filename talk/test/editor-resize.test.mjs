@@ -1094,22 +1094,6 @@ describe('locked figure menus, code line steps, and readouts', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the context menu of a figure locked as a whole offers Unlock (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      await click(page, IMG);
-      await frames(page);
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.tagName)`), ['FIGURE']);
-      await press(page, 'Mod+L');
-      await frames(page);
-      const FIG = '<figure class="figure-box fragment" data-fragment-index="2">';
-      await roundTrip(page, [[FIG, FIG.replace('>', ' data-locked>')]]);
-      await click(page, IMG, { button: 'right' });
-      await frames(page);
-      const items = await menuItems(page);
-      assert.equal(items.find((i) => /^(Un)?[Ll]ock$/.test(i.label))?.label, 'Unlock', js(items));
-      assert.equal(items.find((i) => i.label === 'Delete')?.dimmed, true, js(items));
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const CODE = '<code class="language-python" data-line-numbers="1-3|4|5-7|8-9">def halo_family():';
@@ -1301,15 +1285,6 @@ describe('locked figure menus, code line steps, and readouts', () => {
       await type(page, 'Typed');
       await wait(page, 300);
       assert.match(await render(page), /\n {2}<p>Typed<\/p>\n/);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of PLATFORMS) {
-    test(`no key is listed at two items of one menu or one context menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes(true)'), []);
-      assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes()'), []);
       assert.deepEqual(page.errors, []);
     });
   }

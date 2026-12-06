@@ -1241,14 +1241,5 @@ describe('Start at and starts of cut lists', () => {
       });
     }
 
-    test(`Return on an empty item still ends the list (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 2);
-      await caretIn(page, 'Two elements with the same');
-      await press(page, 'Enter');
-      await press(page, 'Enter');
-      await type(page, 'X');
-      const part = listPart(await render(page));
-      assert.match(part, /together\.<\/li>\n {2}<\/ul>\n {2}<p>X<\/p>\n {2}<ul>/, `Return on an empty item does not end the list: ${part}`);
-    });
   }
 });

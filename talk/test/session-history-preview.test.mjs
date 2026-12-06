@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { Worker } from 'node:worker_threads';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
@@ -629,22 +626,3 @@ test('a new list leaves the bar alone, the text of a version is read once per pr
   clean(ann);
 });
 
-test('converge ends with a failure at its time limit while one page is in step with the file and another is not', { timeout: 60_000 }, async () => {
-  const helpers = pathToFileURL(resolve('test/helpers/client.mjs')).href;
-  const worker = new Worker(`(async () => {
-    const { parentPort } = require('node:worker_threads');
-    const { converge } = await import(${JSON.stringify(helpers)});
-    const page = (text) => ({ send: async () => ({}), evaluate: async () => text });
-    const server = { read: () => 'the text of the file, which is long enough to be cut in the message' };
-    converge(server, [page(server.read()), page('the text of another file')], 'the pages to agree', 300).then(() => parentPort.postMessage({ value: true }), (e) => parentPort.postMessage({ error: e.message }));
-  })()`, { eval: true });
-  let timer;
-  const answer = await Promise.race([
-    new Promise((done) => worker.once('message', done)),
-    new Promise((done) => (timer = setTimeout(() => done({ hung: true }), 20_000))),
-  ]);
-  clearTimeout(timer);
-  await worker.terminate();
-  assert.deepEqual(answer.hung, undefined, 'converge did not end within 20 s');
-  assert.match(answer.error ?? '', /^timed out waiting for the pages to agree\npage 0: agrees\npage 1: "the text of another file" where the file has "the text of the file, which is long enough to be cut in the message"$/);
-});

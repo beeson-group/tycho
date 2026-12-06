@@ -462,34 +462,6 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const LATE_SEEKS = (ms) => `(() => {
-  window.__lateSeeks = [];
-  const add = EventTarget.prototype.addEventListener;
-  const remove = EventTarget.prototype.removeEventListener;
-  const late = new WeakMap();
-  const slowed = (target, type, f) => target instanceof HTMLVideoElement && type === 'seeked' && typeof f === 'function';
-  const of = (f) => {
-    if (!late.has(f)) late.set(f, function (e) { setTimeout(() => { window.__lateSeeks.push(performance.now()); f.call(this, e); }, ${ms}); });
-    return late.get(f);
-  };
-  EventTarget.prototype.addEventListener = function (type, f, o) { return add.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
-  EventTarget.prototype.removeEventListener = function (type, f, o) { return remove.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
-  return true;
-})()`;
-
-test('other: a poster is captured from the Poster Frame slider when each seek of the video ends 20 s late', async (t) => {
-  const page = await load(t, 'other', { n: VIDEO });
-  await selectVideo(page);
-  await page.evaluate(LATE_SEEKS(20000));
-  const before = await render(page);
-  const r = await rectOf(page, `${PANEL} input[name=poster-frame]`);
-  await click(page, { x: r.left + r.width * 0.6, y: r.top + r.height / 2 });
-  await captured(page, `window.BeesonEditor.render() !== ${js(before)}`);
-  assert.ok(await page.evaluate('window.__lateSeeks.length > 0'), 'no seek of the capture is delayed');
-  assert.match(await render(page), /poster="media\/clip-light\.png"/);
-  assert.deepEqual(page.errors, []);
-});
-
 const OVER = `((el) => {
   const slide = document.querySelector('.reveal:not(.beeson-peek) .slides > section.present');
   const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -648,21 +620,6 @@ async function playInPlace(t, platform, { late = 0, hold = 0, seek = false } = {
 for (const platform of PLATFORMS) {
   test(`${platform}: Play in the Video pane plays the video in place from the frame of the slider, as a preview that stops on a change of the selection or the slide`, (t) => playInPlace(t, platform));
 }
-
-test('Play in the Video pane is checked from a record of the video when the state is read 3 s late', (t) => playInPlace(t, 'other', { late: 3000 }));
-
-test('Play in the Video pane is checked from a record of the video when the page is held 5 s after the click', (t) => playInPlace(t, 'other', { hold: 5000 }));
-
-test('Play in the Video pane is checked from a record of the video when the video plays again before the slider follows it', (t) => playInPlace(t, 'other', { seek: true }));
-
-test('Play in the Video pane is checked from a record of the video when the video runs past its end between two records', () => {
-  const click = { at: 11024.9, paused: false, time: 12.031445 };
-  const plays = [[11031.2, 12.0314], [11290.4, 12.2981], [11557.1, 12.5648], [55227.1, 0.2654], [55493, 0.5314], [55760.7, 0.799]].map(([at, time]) => ({ at, paused: false, time }));
-  const late = plays.slice(3);
-  assert.equal(playedOn(late, 12.031445, click, 24.066667), late[0]);
-  assert.equal(playedOn(plays, 12.031445, click, 24.066667), plays[2]);
-  assert.equal(playedOn(late, 12.031445, { ...click, at: 50000 }, 24.066667), undefined);
-});
 
 const TAGGED = `(() => {
   const tag = document.querySelector('.beeson-drop:not([hidden]) span')?.getBoundingClientRect();

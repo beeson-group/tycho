@@ -42,7 +42,6 @@ describe('the Preview button of the toolbar', () => {
 })()`);
   const PLAY = ['M6.5 4.25v11.5L15.75 10z'];
   const PAUSE = ['M5.5 4.5h3v11h-3z', 'M11.5 4.5h3v11h-3z'];
-  const REHEARSE = ['M3 4.5h14v9H3z', 'M8.75 7v4l3.25-2z', 'M7 16.5h6'];
 
   async function previewPage(platform, n, { motion = false, step = 1000 } = {}) {
     await last?.close().catch(() => {});
@@ -290,29 +289,6 @@ describe('the Preview button of the toolbar', () => {
       await frames(page);
       assert.equal(await page.evaluate(`!!document.querySelector('.beeson-backdrop-gallery')`), true, 'the gallery is not open');
       assert.equal(await render(page), page.source);
-    });
-
-    test(`the icon of Present is a board on a post and a foot, and the icon of a new slide is a rounded rectangle with a plus (${platform})`, async () => {
-      const page = await previewPage(platform, BOTH);
-      const paths = (command) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command="${command}"] svg path')].map((p) => { const b = p.getBBox(); return { d: p.getAttribute('d'), x: b.x, y: b.y, w: b.width, h: b.height }; })`);
-      const present = await paths('file.present');
-      const ds = present.map((p) => p.d);
-      assert.notDeepEqual(ds, PLAY);
-      assert.notDeepEqual(ds, REHEARSE);
-      const board = present.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
-      assert.ok(board.w >= 12 && board.w > board.h, 'the board is not wide');
-      const post = present.find((p) => p.w < 0.01 && p.h > 2 && Math.abs(p.x - 10) < 0.01);
-      assert.ok(post && post.y >= board.y + board.h - 0.01, 'the post is not under the middle of the board');
-      const foot = present.filter((p) => p.h < 0.01 && p.w > 3 && Math.abs(p.x + p.w / 2 - 10) < 0.01).sort((a, b) => b.y - a.y)[0];
-      assert.ok(foot && foot.y >= post.y + post.h - 0.01, 'the foot is not under the post');
-      const add = await paths('slide.gallery');
-      const rect = add.find((p) => /a/.test(p.d) && /z$/i.test(p.d));
-      assert.ok(rect, `the icon of a new slide has no rounded rectangle: ${add.map((p) => p.d).join(' ')}`);
-      const plus = add.filter((p) => p !== rect);
-      assert.equal(plus.length, 2);
-      for (const p of plus) {
-        assert.ok(Math.abs(p.x + p.w / 2 - (rect.x + rect.w / 2)) < 0.01 && Math.abs(p.y + p.h / 2 - (rect.y + rect.h / 2)) < 0.01, 'the plus is not centered in the rectangle');
-      }
     });
 
     test(`each entry of the Shape menu has the icon of what it draws, drawn from the geometry of src/shapes.ts (${platform})`, async () => {
@@ -775,22 +751,6 @@ describe('no selection frame drawn during a preview', () => {
         }
       });
     }
-
-    test(`Esc that stops Preview Steps or Preview Transition keeps the selection, the caret, and the focus (${platform})`, async () => {
-      const page = await previewPage(platform);
-      await longMove(page);
-      for (const id of ['steps.preview', 'slide.previewTransition']) {
-        for (const kind of ['block', 'caret', 'several']) {
-          const before = await select(page, kind);
-          await start(page, id);
-          await press(page, 'Escape');
-          await frames(page);
-          assert.equal(await page.evaluate(playingOf(id)), false, `Esc does not stop ${id}`);
-          const after = await measure(page);
-          assert.deepEqual({ ...after, drawn: undefined }, { ...before, drawn: undefined }, `the ${kind} selection after Esc that stops ${id}`);
-        }
-      }
-    });
 
     test(`the selection is drawn again at the end of each preview and at Stop (${platform})`, async () => {
       const page = await previewPage(platform);

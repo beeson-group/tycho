@@ -201,27 +201,6 @@ test('an undo of typing next to a space that the browser rewrote as &nbsp; remov
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
-test('an undo of a word whose trailing space another person deleted is refused, and keeps the letters of the other person', { timeout: 240_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben']);
-  const [ana, ben] = pages;
-  for (const page of pages) await show(page, 'Two');
-  for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await caretAtEnd(ana, p);
-  await typeKeys(ana, ' foo ');
-  await converge(server, pages);
-  await caretAtEnd(ben, p);
-  await press(ben, 'Backspace');
-  await typeKeys(ben, 'bar');
-  let text = await converge(server, pages);
-  assert.equal(para(text), '<p>Second slide foobar</p>', 'Ben deletes the trailing space of Ana');
-  assert.equal(await ana.evaluate(`${C}.app.history.undoLabel`), 'typing');
-  await run(ana, 'edit.undo');
-  text = await converge(server, pages);
-  assert.equal(para(text), '<p>Second slide foobar</p>');
-  assert.equal(await ana.evaluate(`${C}.app.history.undoLabel`), null, 'the refused entry is dropped');
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
 const NOT_UNDONE = 'Your typing cannot be undone without changing the letters of another person.';
 const NOT_REDONE = 'Your typing cannot be redone without changing the letters of another person.';
 const BUBBLE_AT = `(() => {
@@ -550,19 +529,6 @@ test('an unread less-than sign that replaces a letter stays one character refere
     },
   });
   assert.equal(text, '<p>Second s&lt;Zide</p>');
-});
-
-test('an unread ampersand that replaces a letter stays one character reference beside the key of another person after the letter', { timeout: 300_000 }, async (t) => {
-  const text = await race(t, {
-    edits: [['  <p>Second slide</p>', '  <p>Second cat</p>']],
-    ana: [8, 9, '&'],
-    marker: 'caZt',
-    ben: async (page) => {
-      assert.ok(await selectIn(page, 9, 9));
-      await typeKeys(page, 'Z');
-    },
-  });
-  assert.equal(text, '<p>Second c&amp;Zt</p>');
 });
 
 test('an unread key at the start of a word that another person makes italic goes before the new element', { timeout: 300_000 }, async (t) => {

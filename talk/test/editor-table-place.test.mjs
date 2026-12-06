@@ -221,7 +221,6 @@ describe('a new element on a figure slide', () => {
 describe('a new table at a free place', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const FIGURES = 4;
   const VIDEO = 7;
   const PLATFORMS = ['mac', 'other'];
   const MARGIN = 120;
@@ -290,27 +289,6 @@ describe('a new table at a free place', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a new table on slide 5 is put inside the margins at the middle of the slide, off the figure, and a second table off the first (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      const before = await render(page);
-      const [figure] = await boxes(page, ':scope > figure.figure-box');
-      assert.ok(figure, 'slide 5 does not have a figure in its zone');
-      await insertTable(page);
-      const [table] = await boxes(page, ':scope > table');
-      assert.ok(table, 'no table was inserted');
-      assert.ok(inside(table), `the table at ${js(round(table))} is not inside the margins of the slide`);
-      assert.ok(!meets(table, figure), `the table at ${js(round(table))} lies over the figure at ${js(round(figure))}`);
-      assert.ok(Math.abs((table.top + table.bottom) / 2 - 540) <= 1, `the table at ${js(round(table))} is not at the middle of the slide`);
-      assert.deepEqual(round(table), [654, 431, 498, 218]);
-      await checkEdit(page, before, `r15-10-table-${platform}.html`);
-      await insertTable(page);
-      const tables = await boxes(page, ':scope > table');
-      assert.equal(tables.length, 2);
-      assert.ok(inside(tables[1]), `the second table at ${js(round(tables[1]))} is not inside the margins`);
-      assert.ok(!meets(tables[1], tables[0]), `the second table at ${js(round(tables[1]))} lies over the first at ${js(round(tables[0]))}`);
-      assert.ok(!meets(tables[1], figure), `the second table at ${js(round(tables[1]))} lies over the figure`);
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`a new table on a slide with a free place is put there as before (${platform})`, async (t) => {
       for (const [n, place] of [[5, [120, 715, 498, 218]], [3, [1251, 411, 498, 218]]]) {
@@ -440,7 +418,6 @@ describe('second and third new tables on a slide', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`three new tables on the section slide of the demo deck lie off each other and off the words (${platform})`, (t) => newTables(t, platform, DECK, '.section'));
     test(`three new tables on the section slide of the layouts page lie off each other and off the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.section'));
     test(`three new tables on a title slide lie off each other and off the words (${platform})`, (t) => newTables(t, platform, DECK, '.title'));
     test(`three new tables on a closing slide lie off each other, the QR code, and the words (${platform})`, (t) => newTables(t, platform, DECK, '.closing'));

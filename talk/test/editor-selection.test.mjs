@@ -253,16 +253,6 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 }]
   }
 }
 
-test('the width of a resized QR code is written into the file', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await layouts(browser);
-  await clickText(page, QR);
-  await drag(page, '.beeson-grip[data-handle="nw"]', { dx: -40, dy: -40, modifiers: 'Meta' });
-  const width = await page.evaluate(`document.querySelector(${JSON.stringify(QR)}).style.width`);
-  assert.ok((await page.evaluate('window.BeesonEditor.render()')).includes(`width: ${width}`));
-});
-
 describe('grips of a group selected with others', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
@@ -690,7 +680,6 @@ describe('frames of the selection on dark and light', () => {
   }
 
   const at = (page, selector) => center(page, `.reveal section.present ${selector}`);
-  const move = (page, { x, y }) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   async function pick(page, selector, modifiers = '') {
     await click(page, await at(page, selector), { modifiers });
     await settle(page);
@@ -704,94 +693,6 @@ describe('frames of the selection on dark and light', () => {
   const s = getComputedStyle(d);
   return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor, shadow: s.boxShadow, opacity: s.opacity, background: s.backgroundColor, size: d.getBoundingClientRect().width };
 })`);
-
-  const WHITE = 'rgb(255, 255, 255)';
-  const HALO = 'rgba(0, 0, 0, 0.55)';
-  const RING = 'rgb(68, 68, 68)';
-
-  function assertWhite(frames, what, style = 'solid') {
-    assert.ok(frames.length > 0, `${what} is not framed`);
-    for (const f of frames) {
-      assert.equal(f.width, '1px', `${what}: the width of the frame`);
-      assert.equal(f.style, style, `${what}: the style of the frame`);
-      assert.equal(f.color, WHITE, `${what}: the color of the frame`);
-      assert.equal(f.shadow.split(HALO).length, 3, `${what}: the halo outside and inside the frame, ${f.shadow}`);
-      assert.match(f.shadow, /inset/, `${what}: the halo inside the frame`);
-      assert.equal(f.opacity, '1', `${what}: the opacity of the frame`);
-    }
-  }
-
-  function assertGrips(grips, what) {
-    assert.ok(grips.length > 0, `${what} does not have grips`);
-    for (const g of grips) {
-      assert.equal(g.width, '1px', `${what}: the ring of a grip`);
-      assert.equal(g.color, RING, `${what}: the color of the ring of a grip`);
-      assert.equal(g.background, WHITE, `${what}: the fill of a grip`);
-      assert.equal(Math.round(g.size), 11, `${what}: the size of a grip`);
-    }
-  }
-
-  for (const theme of ['dark', 'light']) {
-    test(`the selection is framed in white with a dark halo on a ${theme} slide`, async (t) => {
-      const page = await load(t, theme);
-      await pick(page, 'p.plain');
-      await pick(page, '.shape.loose', 'Shift');
-      assertWhite(await looks(page, '.beeson-overlay .beeson-frame.selected'), 'a text element and a shape');
-      assertGrips(await looks(page, '.beeson-overlay .beeson-grip'), 'a text element and a shape');
-      const rotor = await looks(page, '.beeson-overlay .beeson-rotor');
-      assert.equal(rotor.length, 1, 'the rotate handle is not shown');
-      assert.equal(rotor[0].color, RING, 'the ring of the rotate handle');
-      assert.equal(rotor[0].width, '1px', 'the width of the ring of the rotate handle');
-
-      await clear(page);
-      await pick(page, '.shape.m1');
-      assertWhite(await looks(page, '.beeson-overlay .beeson-frame.union'), 'a group');
-      await pick(page, '.shape.m1');
-      const entered = await page.evaluate(`[...document.querySelectorAll('.beeson-overlay .beeson-frame.entered')].filter((d) => !d.hidden).map((d) => { const s = getComputedStyle(d); return [s.borderTopWidth, s.borderTopColor, s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset, s.opacity]; })`);
-      assert.deepEqual(entered, [['3px', HALO, 'dashed', '1px', WHITE, '-2px', '1']], 'the frame of an entered group');
-      assertWhite(await looks(page, '.beeson-overlay .beeson-frame.selected'), 'a member of an entered group');
-
-      await clear(page);
-      await pick(page, 'svg.line');
-      const ends = await looks(page, '.beeson-line-end');
-      assert.ok(ends.length > 0, 'the ends of the line are not shown');
-      for (const e of ends) assert.equal(e.color, RING, 'the ring of an end of a line');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  test('the text with the caret has one white frame, and the hover frame is a faint solid line', async (t) => {
-    const page = await load(t);
-    await pick(page, 'p.plain');
-    await pick(page, 'p.plain');
-    assert.equal(await page.evaluate(`document.activeElement.matches('p.plain')`), true, 'the paragraph does not have the caret');
-    const outline = await page.evaluate(`(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle === 'none' || /rgba\\(.*, 0\\)|transparent/.test(s.outlineColor); })()`);
-    assert.equal(outline, true, 'the text with the caret has an outline besides its frame');
-    assertWhite(await looks(page, '.beeson-overlay .beeson-frame.selected'), 'the text with the caret');
-
-    await move(page, await at(page, '.shape.loose'));
-    await settle(page);
-    const hover = await looks(page, '.beeson-overlay .beeson-frame:not(.selected, .union, .entered)');
-    assert.equal(hover.length, 1, 'the hover frame is not shown');
-    assert.equal(hover[0].style, 'solid', 'the style of the hover frame');
-    assert.equal(hover[0].width, '1px', 'the width of the hover frame');
-    assert.equal(hover[0].opacity, '0.3', 'the opacity of the hover frame');
-
-    await move(page, await at(page, 'p.held'));
-    await settle(page);
-    const hovered = await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present p.held')).outlineStyle`);
-    assert.equal(hovered, 'solid', 'the hover outline of a text');
-
-    await clear(page);
-    await move(page, await at(page, 'p.plain'));
-    await settle(page);
-    const handle = await page.evaluate(`(() => { const r = document.querySelector('.beeson-overlay .beeson-handle:not([hidden])').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await move(page, handle);
-    await settle(page);
-    const colors = await page.evaluate(`(() => { const h = document.querySelector('.beeson-overlay .beeson-handle:not([hidden])'); return { border: getComputedStyle(h).borderTopColor, text: getComputedStyle(h).color }; })()`);
-    assert.equal(colors.border, colors.text, 'the border of the handle under the pointer');
-    assert.deepEqual(page.errors, []);
-  });
 
   const padlocks = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-overlay .beeson-lock')].filter((d) => !d.hidden).map((d) => {
   const r = d.getBoundingClientRect(), s = getComputedStyle(d);

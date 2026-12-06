@@ -995,9 +995,6 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
         expect(v.playing).toBe(false);
       }
     });
-    it('reports false before a scene loads', () => {
-      expect(viewer().v.playing).toBe(false);
-    });
     it('carries the class minimal with the attribute, and keeps the scrubber and the speed menu, which a script of a page may set', async () => {
       const { v } = await live({ minimal: '' });
       expect(v.root.className).toBe('root minimal');

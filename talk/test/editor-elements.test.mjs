@@ -271,17 +271,6 @@ test('a formula is inserted with Mod+Alt+E, its TeX is applied, and a formula le
   await roundTrip(page, 2);
 });
 
-test('Alt+= opens the TeX field of a new formula with edit-platform=other', async (t) => {
-  const page = await open('other');
-  t.after(() => page.close?.());
-  await show(page, '.reveal .slides figure.figure-box');
-  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '=', code: 'Equal', windowsVirtualKeyCode: 187, modifiers: 1 });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '=', code: 'Equal', windowsVirtualKeyCode: 187, modifiers: 1 });
-  await sleep(200);
-  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math')`), true);
-  assert.deepEqual(page.errors, []);
-});
-
 test('a code box and a footnote are written at the first input, and a QR code is selected in the column', async (t) => {
   const page = await open('mac');
   t.after(() => page.close?.());

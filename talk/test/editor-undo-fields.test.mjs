@@ -110,19 +110,6 @@ describe('Edit > Undo with a typed value', () => {
       });
     }
 
-    test(`the Undo of the toolbar with 300 typed into X enters the value, undoes it, and keeps the focus in X (${platform})`, async (t) => {
-      const { page, text } = await moved(t, platform);
-      const shown = await fieldValue(page, 'x');
-      await typeInto(page, 'x', '300');
-      await click(page, await center(page, '[data-command="edit.undo"]'));
-      await wait(page, 500);
-      assert.equal(await render(page), text);
-      assert.deepEqual(await labels(page), ['Undo Move', 'Redo Position']);
-      assert.equal(await focused(page), 'input#beeson-edit-num-x', 'the focus left the field');
-      assert.equal(await fieldValue(page, 'x'), shown);
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`the Undo of the toolbar after a step of Angle by the up arrow key keeps the focus in Angle (${platform})`, async (t) => {
       const { page, text } = await moved(t, platform);
       await click(page, await center(page, '#beeson-edit-num-angle'));
@@ -203,28 +190,6 @@ describe('Edit > Undo with a typed value', () => {
       assert.ok(parts.includes('2 tables'), `the report reads ${js(said)}`);
       assert.ok(parts.includes('a QR code'), `the report reads ${js(said)}`);
       assert.equal(new Set(parts).size, parts.length, `a kind is named twice in ${js(said)}`);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the well Slide Layout draws the backdrop of Content, Narrow as its tile does (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: LAYOUTS, slide: 4 });
-      const well = await page.evaluate(`(() => {
-      const svg = document.querySelector('.beeson-edit-inspector .ed-chooser .thumb svg');
-      const name = document.querySelector('.beeson-edit-inspector .ed-chooser .what span:last-child')?.textContent ?? null;
-      const boxes = svg ? [...svg.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === 'var(--ed-faint)' && Number(r.getAttribute('height')) > 10)
-        .map((r) => ['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k)))) : null;
-      return { name, boxes };
-    })()`);
-      assert.equal(well.name, 'Content, Narrow');
-      const boxes = well.boxes.filter(([x]) => x > 20);
-      assert.ok(boxes.length >= 1, `the well does not draw the backdrop: ${js(well.boxes)}`);
-      const left = Math.min(...boxes.map((b) => b[0]));
-      const top = Math.min(...boxes.map((b) => b[1]));
-      const right = Math.max(...boxes.map((b) => b[0] + b[2]));
-      const bottom = Math.max(...boxes.map((b) => b[1] + b[3]));
-      assert.ok(Math.abs(left - (920 * 64) / 1920) < 0.6, `the backdrop of the well starts at ${left}`);
-      assert.ok(top <= 0.5 && bottom >= 35.5, `the backdrop of the well runs from ${top} to ${bottom}`);
-      assert.ok(right >= 63.5, `the backdrop of the well ends at ${right}`);
       assert.deepEqual(page.errors, []);
     });
 

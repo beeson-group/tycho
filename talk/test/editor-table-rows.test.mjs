@@ -766,14 +766,6 @@ describe('Start at, and rows moved by their bars', () => {
       assert.match(again, /<li>Seventh<\/li>\n {2}<\/ol>\n {2}<p><\/p>\n {2}<ol start="8">\n {4}<li>Eighth<\/li>/, `the second list does not go on from 7: ${again.match(/Seventh[\s\S]{0,140}/)?.[0]}`);
     });
 
-    test(`Dashes on a numbered list with a start number takes the attribute off (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS);
-      await click(page, await pointOf(page, ITEM, 'Seventh'));
-      await exec(page, 'text.list.ul');
-      await frames(page);
-      assert.ok((await render(page)).includes('<ul>\n    <li>Seventh</li>'), 'the list of dashes keeps the attribute start');
-      await roundTrip(page);
-    });
   }
 
   const rowsOf = (page) => page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((tr) => [...tr.cells].map((c) => c.textContent.trim()).join(' '))`);

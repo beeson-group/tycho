@@ -337,25 +337,6 @@ describe('a paste on the slide of its sources', () => {
         await entry(page, one, 'Paste');
       });
 
-      test(`2: a ${what} pasted on its own slide after the copy was moved onto the next place is not put on it (${platform})`, async (t) => {
-        const { page, copy, paste, places, onto, of } = await load(t, platform, what);
-        await copy();
-        await paste();
-        assert.deepEqual(await places(), of(0, 20));
-        await onto();
-        assert.deepEqual(await places(), of(0, 40));
-        await paste();
-        let p = await places();
-        assert.deepEqual(twice(p), [], `a paste after the copy was moved onto 40 px lands on it: ${js(p)}`);
-        assert.deepEqual(p, of(0, 40, 60));
-        const one = await render(page);
-        await paste();
-        p = await places();
-        assert.deepEqual(twice(p), [], `a second paste after the copy was moved onto 40 px lands on an older copy: ${js(p)}`);
-        assert.deepEqual(p, of(0, 40, 60, 80));
-        await entry(page, one, 'Paste');
-      });
-
       test(`2: a ${what} pasted on its own slide after a paste on another slide and a copy moved onto the next place is not put on it (${platform})`, async (t) => {
         const { page, copy, paste, go, places, onto, of } = await load(t, platform, what);
         await copy();

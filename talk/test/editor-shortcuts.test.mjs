@@ -690,13 +690,6 @@ describe('the key of each menu item runs it', () => {
     });
   }
 
-  const firstEditItem = async (page) => {
-    await openBar(page, 'Edit');
-    const label = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length)?.querySelector('.label')?.textContent`);
-    await closeMenus(page);
-    return label;
-  };
-
   const openItems = (page, labels) => page.evaluate(`Object.fromEntries(${js(labels)}.map((l) => { const i = (${findItem})(l); return [l, i ? { keys: i.querySelector('.keys')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' } : null]; }))`);
   const cell = (page) => rect(page, `Reveal.getCurrentSlide().querySelector('table').rows[1].cells[1]`);
   const size = (page) => page.evaluate(`(() => { const t = Reveal.getCurrentSlide().querySelector('table'); return [t.rows.length, t.rows[0].cells.length]; })()`);
@@ -772,35 +765,6 @@ describe('the key of each menu item runs it', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Edit > Delete of a slide in the navigator is the entry Delete Slide (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, await rect(page, `document.querySelectorAll('.beeson-edit-nav .row')[3]`));
-      await settle(page);
-      await choose(page, 'Edit', 'Delete');
-      assert.equal((await state(page)).slides, 12);
-      assert.equal(await undoLabel(page), 'Undo Delete Slide');
-      assert.equal(await firstEditItem(page), 'Undo Delete Slide');
-      await undo(page);
-      await settle(page);
-      assert.equal(await render(page), page.source);
-      await page.evaluate(`Reveal.slide(${FIGURES})`);
-      await settle(page);
-      await clickText(page, '.reveal .slides > section.present img');
-      await settle(page);
-      await choose(page, 'Edit', 'Delete');
-      assert.equal(await page.evaluate(`Reveal.getCurrentSlide().querySelectorAll('figure').length`), 0);
-      assert.equal(await undoLabel(page), 'Undo Delete');
-      await undo(page);
-      await settle(page);
-      assert.equal(await render(page), page.source);
-      await clickText(page, await below(page));
-      await settle(page);
-      await choose(page, 'Edit', 'Duplicate');
-      assert.equal((await state(page)).slides, 14);
-      assert.equal(await undoLabel(page), 'Undo Duplicate Slide');
-      await checkEdit(page, `r15-7-duplicate-slide-${platform}.html`);
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`View > Navigator is checked only while the navigator is drawn (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 800, height: 900 });

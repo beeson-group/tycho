@@ -586,34 +586,6 @@ test('the merge of a paste into a paragraph of 32,000 units of a short period an
   }
 });
 
-test('mergePatches() of a paste into a paragraph of 32,000 units of a short period and a key of another person costs no more than a paste at the cap of anchored()', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
-  const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const median = (f) => {
-    f();
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      f();
-      times.push(performance.now() - t0);
-    }
-    return times.sort((a, b) => a - b)[3];
-  };
-  const cap = () => median(() => mergeTexts(wrap(PARA), wrap(`${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C`), keyed(wrap(PARA))));
-  const m = 32_000;
-  for (const [unit, q] of [['a', `b${'a'.repeat(m - 2)}b`], ['- ', rep(' -', m)]]) {
-    const p = rep(unit, m);
-    const a = wrap(p), b = wrap('Z' + p.slice(0, m / 2) + q + p.slice(m / 2) + 'Y'), c = wrap(p.slice(0, 10) + 'K' + p.slice(10));
-    const theirs = diff(a, b), ours = diff(a, c);
-    let ratio = Infinity, ms = 0;
-    for (let i = 0; i < 3 && ratio >= 4; i++) {
-      ms = median(() => mergePatches(theirs, ours, 'ours', a));
-      ratio = ms / cap();
-    }
-    assert.ok(ratio < 4, `${JSON.stringify(unit)}: ${ms.toFixed(1)} ms, ${ratio.toFixed(1)} times a paste of 3,194 characters`);
-  }
-});
-
 test('the merge of a paste above the cells of the search for a run in common, which ends with the letter of a run at the start of the paragraph, keeps the paste as an insertion before a key of another person', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
   const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);

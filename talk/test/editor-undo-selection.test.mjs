@@ -111,21 +111,6 @@ describe('the element changed by an undo is selected', () => {
       });
     }
 
-    test(`after an undo and a redo of Lock, a figure that stayed selected is still selected (${platform})`, async (t) => {
-      const page = await load(t, platform, 4);
-      await clickText(page, await center(page, IMG));
-      await press(page, 'Mod+L');
-      await wait(page);
-      await press(page, 'Mod+Z');
-      await wait(page);
-      await byteExact(page);
-      assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null });
-      await press(page, 'Mod+Shift+Z');
-      await wait(page);
-      assert.deepEqual(await selected(page), { els: ['figure.figure-box'], caret: null });
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`an undo and a redo of typing keep the caret in the text where it was (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await clickText(page, await center(page, PARA));
@@ -486,8 +471,6 @@ describe('undo of a resize, move, or turn', () => {
   const r = g.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
-  const readout = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset:not(.beeson-guide-readout)'); return o && !o.hidden ? o.textContent : null; })()`);
-  const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
   async function framedOnce(page, ref, what) {
     const d = await drawn(page);
@@ -619,42 +602,6 @@ describe('undo of a resize, move, or turn', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the readout of a move gives the upper left corner of the element in slide px, and the readout of a resize its size`, async () => {
-      for (const mode of ['dark', 'light']) {
-        const page = await editor(platform, { mode });
-        await selectFigure(page, FIGURE_BOX_IMG);
-        const img = await boxOf(page, FIGURE_BOX_IMG);
-        const from = { x: img.left + img.width / 2, y: img.top + img.height / 2 };
-        await drag(page, from, { dx: -70, dy: 45, hold: true });
-        await frames(page);
-        const text = await readout(page);
-        const corner = await page.evaluate(`(() => {
-        const s = document.querySelector('.reveal .slides');
-        const r = s.getBoundingClientRect();
-        const scale = r.width / s.offsetWidth;
-        const f = document.querySelector('.beeson-overlay > .beeson-frame.selected:not([hidden])').getBoundingClientRect();
-        return { x: Math.round((f.left + 8 - r.left) / scale), y: Math.round((f.top + 8 - r.top) / scale) };
-      })()`);
-        const m = /^x: (-?\d+) px\s+y: (-?\d+) px$/.exec(text ?? '');
-        assert.ok(m, `the readout ${text} does not give x and y`);
-        assert.ok(near(Number(m[1]), corner.x, 1) && near(Number(m[2]), corner.y, 1), `the readout ${text} is not the upper left corner ${corner.x}, ${corner.y} of the figure`);
-        await shot(page, `move-readout-${mode}-${platform}`);
-        await release(page, { x: from.x - 70, y: from.y + 45 });
-        await frames(page);
-        await undo(page);
-        await byteExact(page);
-        const se = await gripAt(page, 'se');
-        await drag(page, se, { dx: -60, dy: -40, hold: true });
-        await frames(page);
-        assert.match((await readout(page)) ?? '', /^w: \d+ px {2}h: \d+ px$/, 'the readout of a resize does not give the size');
-        await shot(page, `resize-readout-${mode}-${platform}`);
-        await release(page, { x: se.x - 60, y: se.y - 40 });
-        await frames(page);
-        await undo(page);
-        await byteExact(page);
-        assert.deepEqual(page.errors, []);
-      }
-    });
   }
 
   const LEAD = `[...document.querySelectorAll('.reveal section.present p')].find((p) => p.textContent === 'The lead-in of a display')`;

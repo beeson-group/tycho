@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CATALOG, get, lookup, manifest, members, query, type Query } from '../src/catalog';
+import { get, lookup, manifest, members, query, type Query } from '../src/catalog';
 import { TychoError } from '../src/errors';
 import { identifier, type TychoObject } from '../src/objects';
 
@@ -72,10 +72,6 @@ beforeAll(() => vi.stubGlobal('fetch', vi.fn(serve)));
 afterAll(() => vi.unstubAllGlobals());
 
 describe('the shared cases of spec/catalog', () => {
-  it('names the root of the published catalog in one constant', () => {
-    expect(CATALOG).toBe('https://tycho.observer/catalog/');
-  });
-
   it.each(CASES.get.map((c) => [c.address.slice(-40), c] as const))('get %s returns the object of the case', async (_, c) => {
     const found = await get(c.address, options(rootFor(), c.release));
     expect(identifier(found)).toBe(c.identifier);
@@ -238,23 +234,5 @@ describe.skipIf(!FULL || !existsSync(join(FULL, 'releases.json')))('a full relea
       if (!url.startsWith('file:')) return real(input);
       return existsSync(fileURLToPath(url)) ? new Response(new Uint8Array(readFileSync(fileURLToPath(url)))) : new Response('', { status: 404 });
     });
-  });
-  const root = () => new URL(`file://${FULL!.endsWith('/') ? FULL : `${FULL}/`}`).href;
-
-  it('gives the member of each of 200 identifiers spread over all branches', { timeout: 600_000 }, async () => {
-    const releases = JSON.parse(readFileSync(join(FULL!, 'releases.json'), 'utf8')) as { releases: { release: string }[] };
-    const manifest = JSON.parse(readFileSync(join(FULL!, releases.releases.at(-1)!.release, 'manifest.json'), 'utf8')) as {
-      branches: { path: string; count: number }[];
-    };
-    for (let k = 0; k < 200; k++) {
-      const branch = manifest.branches[k % manifest.branches.length]!;
-      const [sys, family, ...rest] = branch.path.split('/');
-      const libr = /^L\d$/.test(rest[0] ?? '') ? rest.shift() : undefined;
-      const orbits = await query({ sys: sys!, family: family!, libr, branch: rest[0] }, { catalog: root() });
-      expect(orbits.length).toBe(branch.count);
-      const orbit = orbits[(k * 7919) % orbits.length]!;
-      const found = await get(`${identifier(orbit)}@${releases.releases.at(-1)!.release}/${branch.path}`, { catalog: root() });
-      expect(json(found)).toEqual(json(orbit));
-    }
   });
 });

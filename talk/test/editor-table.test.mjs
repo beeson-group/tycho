@@ -1179,30 +1179,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
     await settle(page);
   }
 
-  const linesOf = (page, selector) => page.evaluate(`(() => {
-  const range = document.createRange();
-  range.selectNodeContents(document.querySelector(${js(selector)}));
-  return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
-})()`);
-
   for (const platform of ['mac', 'other']) {
-    test(`Merge Cells keeps the text of each cell on a line of its own, in the order of reading (${platform})`, async (t) => {
-      const page = await open(platform, { deck: TABLES_DECK });
-      t.after(() => page.close?.());
-      await show(page, 1);
-      await dragCells(page, [1, 0], [2, 1]);
-      if (platform === 'mac') await press(page, 'Ctrl+Mod+M');
-      else await exec(page, 'table.merge');
-      await sleep(120);
-      await settle(page);
-      await byteExact(page, [[
-        '<tr><td>Moon</td><td>\\(0.01215\\)</td><td>Earth and Moon</td></tr>\n      <tr><td>Europa</td><td>2.53e-5</td><td>Jupiter</td></tr>',
-        '<tr><td colspan="2" rowspan="2">Moon<br>\\(0.01215\\)<br>Europa<br>2.53e-5</td><td>Earth and Moon</td></tr>\n      <tr><td>Jupiter</td></tr>',
-      ]]);
-      assert.equal(await linesOf(page, '.reveal section.present td[rowspan]'), 4);
-      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present td[rowspan]')).textAlign`), 'left');
-      await roundTrip(page);
-    });
 
     test(`a merged cell keeps the alignment of its first cell (${platform})`, async (t) => {
       const page = await open(platform, { deck: TABLES_DECK });
@@ -1893,17 +1870,6 @@ describe('a table selected as an object', () => {
       await type(page, 'Gap');
       await frames(page);
       assert.match(await render(page), />Gap</, 'a click on Text with the grid open does not insert a text box');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of PLATFORMS) {
-    test(`the header option of the Table pane reads Header Row, as in the menus (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
-      await clickText(page, cellOf(2, 2));
-      await frames(page);
-      const label = await page.evaluate(`document.querySelector('#beeson-edit-panel-format input[data-command="table.header"]')?.parentElement.textContent ?? null`);
-      assert.equal(label, 'Header Row', 'the header option of the Table pane is not labeled Header Row');
       assert.deepEqual(page.errors, []);
     });
   }

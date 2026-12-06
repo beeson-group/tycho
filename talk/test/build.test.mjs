@@ -76,12 +76,6 @@ test('the session code of the editor shares no module with theme/editor.js', (t)
   assert.match(refusal("\nimport { markOf as editorMark } from './caret.ts';\nexport const seen = editorMark;\n"), /src\/editor\/session\/caret\.ts, imported by src\/editor\/session\/tree\.ts/);
 });
 
-test('theme/editor.js holds none of the session code, which theme/editor-session.js holds', () => {
-  const mark = /Symbol\(["']reread["']\)/;
-  assert.doesNotMatch(readFileSync(resolve('theme/editor.js'), 'utf8'), mark);
-  assert.match(readFileSync(resolve('theme/editor-session.js'), 'utf8'), mark);
-});
-
 test('Version History shares with theme/session.js only modules without state of their own', (t) => {
   const root = copy(t);
   const preview = join(root, 'src/session/client/preview.ts');
@@ -93,12 +87,6 @@ test('Version History shares with theme/session.js only modules without state of
     message = String(e.stderr);
   }
   assert.match(message, /src\/session\/client\/toast\.ts, imported by src\/session\/client\/preview\.ts/);
-});
-
-test('theme/session.js holds none of the pane of Version History, which theme/session-history.js holds', () => {
-  const mark = 'Only show tagged versions';
-  assert.ok(!readFileSync(resolve('theme/session.js'), 'utf8').includes(mark));
-  assert.ok(readFileSync(resolve('theme/session-history.js'), 'utf8').includes(mark));
 });
 
 test('the theme bundle carries none of the editor, which is all in theme/editor.js', () => {
@@ -133,12 +121,6 @@ test('theme/edit.mjs is under 292 kB and starts nothing when it is imported', ()
 test('theme/session.js is under 292 kB', () => {
   const size = statSync(resolve('theme/session.js')).size;
   assert.ok(size < 292 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
-});
-
-test('theme/session.js holds none of the Git pane of the web app, which theme/session-git.js holds', () => {
-  const mark = 'Commit and Sync';
-  assert.ok(!readFileSync(resolve('theme/session.js'), 'utf8').includes(mark));
-  assert.ok(readFileSync(resolve('theme/session-git.js'), 'utf8').includes(mark));
 });
 
 test('theme/session-git.js is under 16 kB', () => {

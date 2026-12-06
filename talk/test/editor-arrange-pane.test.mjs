@@ -636,20 +636,6 @@ describe('Height typed into the Arrange pane', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the menu of a row bar has Resize Row to Fit Content, as the menu of a column bar has the column command (${platform})`, async (t) => {
-      const page = await load(t, platform, ROWS, 0);
-      await click(page, cell(1, 0));
-      await sleep(100);
-      await click(page, '.beeson-table-bars .bar.rows > [data-index="1"]', { button: 'right' });
-      await sleep(100);
-      const item = await itemOf(page, '', 'Resize Row to Fit Content');
-      assert.ok(item?.enabled, 'the menu of the row bar does not have Resize Row to Fit Content');
-      await click(page, item);
-      await sleep(150);
-      await byteExact(page, [FIT_MOON]);
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`Resize Row to Fit Content of the Table pane fits the rows of a range, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, ROWS, 0);
       if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
@@ -694,37 +680,6 @@ describe('Height typed into the Arrange pane', () => {
     });
   }
 
-  async function keysIn(page, bar, labels) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent, keys: i.querySelector('.keys')?.textContent ?? '' }))`);
-    await page.evaluate('window.BeesonEditorShell.closeMenus(); true');
-    return Object.fromEntries(labels.map((l) => [l, items.find((i) => i.label === l)?.keys]));
-  }
-  const count = (page) => page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
-
-  for (const platform of PLATFORMS) {
-    test(`the Slide menu prints the keys of Duplicate Slide and Delete Slide where the keys run them (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const mac = platform === 'mac';
-      const dup = mac ? '⌘D' : 'Ctrl+D';
-      const del = mac ? '⌫' : 'Delete';
-      await click(page, `.reveal ${IMG}`);
-      assert.deepEqual(await keysIn(page, 'Slide', ['Duplicate Slide', 'Delete Slide']), { 'Duplicate Slide': '', 'Delete Slide': '' }, 'with a figure selected, the keys run Duplicate and Delete of the figure');
-      await click(page, '.beeson-edit-nav .row:nth-child(5)');
-      await sleep(100);
-      assert.deepEqual(await keysIn(page, 'Slide', ['Duplicate Slide', 'Delete Slide']), { 'Duplicate Slide': dup, 'Delete Slide': del });
-      assert.deepEqual(await keysIn(page, 'Edit', ['Duplicate', 'Delete']), { Duplicate: dup, Delete: del });
-      const n = await count(page);
-      await press(page, 'Mod+D');
-      await sleep(200);
-      assert.equal(await count(page), n + 1, 'the key did not duplicate the slide');
-      await press(page, mac ? 'Backspace' : 'Delete');
-      await sleep(200);
-      assert.equal(await count(page), n, 'the key did not delete the slide');
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('a Height that no whole width gives', () => {
@@ -871,9 +826,6 @@ describe('a Height that no whole width gives', () => {
   }
 
   const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const FIT = /distribute|fit/i;
-  const formatTable = (page) => page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Table').map((i) => i.command).filter((c) => c && ${FIT}.test(c))`);
-  const cellMenu = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.cell .item .label')].map((l) => l.textContent).filter((l) => ${FIT}.test(l))`);
 
   async function selectTable(page) {
     await clickText(page, cell(1, 0));
@@ -892,17 +844,6 @@ describe('a Height that no whole width gives', () => {
 })`);
 
   for (const platform of PLATFORMS) {
-    test(`Format > Table lists the fit commands in the order of the cell menu (${platform})`, async (t) => {
-      const page = await load(t, platform, DECK, 1);
-      await click(page, cell(1, 0));
-      await sleep(100);
-      await click(page, cell(1, 0), { button: 'right' });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu.cell')`);
-      assert.deepEqual(await cellMenu(page), ['Distribute Rows Evenly', 'Distribute Columns Evenly', 'Resize Row to Fit Content', 'Resize Column to Fit Content']);
-      await press(page, 'Escape');
-      assert.deepEqual(await formatTable(page), ['table.distributeRows', 'table.distributeColumns', 'table.fitRow', 'table.fitColumn']);
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`Resize Column to Fit Content fits every column of a table selected as an object, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 1);

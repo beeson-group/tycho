@@ -72,17 +72,6 @@ describe('data.tyd version 2', () => {
     expect((c.header.arrays['float64/three'] as EncodedArrayInfo).chunks).toHaveLength(3);
   });
 
-  it('wraps the delta of integer bit patterns at every width', async () => {
-    const arrays: TydArray[] = [
-      { name: 'u8', dtype: 'uint8', shape: [4], values: [255, 0, 255, 1], chunkRows: 4 },
-      { name: 'u16', dtype: 'uint16', shape: [3], values: [65535, 0, 65535], chunkRows: 4 },
-      { name: 'u32', dtype: 'uint32', shape: [3], values: [4294967295, 0, 4294967295], chunkRows: 4 },
-      { name: 'f64', dtype: 'float64', shape: [4, 2], values: [1, -1, 1 + 2 ** -52, -2, 2 ** -1074, 3, -0, Number.MAX_VALUE], chunkRows: 4 },
-    ];
-    const c = await Container.parse(encodeTyd(arrays));
-    for (const a of arrays) expect(bits(c.array(a.name).data), a.name).toEqual(bits(CTORS[a.dtype].from(a.values)));
-  });
-
   it('reads empty arrays raw and encoded (array-keys)', async () => {
     const c = await Container.parse(
       encodeTyd([

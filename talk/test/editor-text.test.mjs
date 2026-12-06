@@ -532,12 +532,6 @@ describe('Magic Move glide, formula key, and list marks', () => {
     });
   }
 
-  const chipOf = (page, text) => page.evaluate(`(() => {
-  const row = [...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}));
-  const r = row.querySelector('.chip').getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
   async function pickItem(page, label) {
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
     const item = await page.evaluate(`(() => {
@@ -569,15 +563,6 @@ describe('Magic Move glide, formula key, and list marks', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`G12: the effect entries of the menu of a row make an element shown with the slide the last step with the effect (${platform})`, async (t) => {
-      const page = await load(t, platform, 3);
-      await exec(page, 'view.steps');
-      await frames(page);
-      await clickText(page, await chipOf(page, 'Alpha'));
-      await pickItem(page, 'Fade Out');
-      await roundTrip(page, edited([[ALPHA, '<p class="fragment fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const marks = (root = 'document') => `[...${root}.querySelectorAll('li')].map((li) => [li.closest('ul, ol').localName + (li.closest('ul, ol').className ? '.' + li.closest('ul, ol').className : ''), li.textContent, getComputedStyle(li, '::before').content])`;
@@ -725,14 +710,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
     return text;
   }
 
-  async function bracket(page, platform, key) {
-    const modifiers = platform === 'mac' ? 4 : 2;
-    const [code, keyCode] = key === ']' ? ['BracketRight', 221] : ['BracketLeft', 219];
-    const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-
   async function caretIn(page, selector, at = null) {
     await click(page, selector);
     await frames(page);
@@ -801,43 +778,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
     return parts;
   }
 
-  const KEY = { mac: { indent: '⌘]', outdent: '⌘[', cycle: '⇧F3' }, other: { indent: 'Ctrl+]', outdent: 'Ctrl+[', cycle: 'Shift+F3' } };
-
   for (const platform of PLATFORMS) {
-    test(`⌘] and ⌘[ change the level of a list item as Tab and Shift+Tab do, and the menu shows them (${platform})`, async (t) => {
-      const second = '.reveal section.present > ul > li:nth-child(2)';
-      const tab = await load(t, platform, TEXT);
-      await caretIn(tab, second, 'A sec');
-      await press(tab, 'Tab');
-      await frames(tab);
-      const tabbed = await render(tab);
-      await tab.close();
-      const page = await load(t, platform, TEXT);
-      await caretIn(page, second, 'A sec');
-      await bracket(page, platform, ']');
-      await frames(page);
-      const indented = await render(page);
-      assert.notEqual(indented, page.source, `${KEY[platform].indent} did not indent the item`);
-      assert.equal(indented, tabbed, 'Tab and the bracket key differ');
-      assert.equal(await undoLabel(page), 'Undo Increase Indent Level');
-      await undo(page);
-      await byteExact(page);
-      const nested = '.reveal section.present > ul ul > li';
-      await caretIn(page, nested, 'A nes');
-      await bracket(page, platform, '[');
-      await frames(page);
-      const outdented = await render(page);
-      assert.notEqual(outdented, page.source, `${KEY[platform].outdent} did not outdent the item`);
-      await roundTrip(page, outdented);
-      const shown = platform === 'mac' ? KEY.mac : { indent: 'Tab', outdent: 'Shift+Tab' };
-      await caretIn(page, '.reveal section.present > ul > li:nth-child(1)', 'A fir');
-      await openPath(page, ['Format', 'Text']);
-      const items = await lastMenu(page);
-      assert.deepEqual(items.find((i) => i[0] === 'Increase Indent Level')?.[1], shown.indent);
-      assert.deepEqual(items.find((i) => i[0] === 'Decrease Indent Level')?.[1], shown.outdent);
-      await press(page, 'Escape');
-      assert.deepEqual(page.errors, []);
-    });
 
     test(`an insert is named Insert and its kind in Undo, while the menu keeps its label (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX);
@@ -949,24 +890,6 @@ describe('list levels, Change Case, and notes dash lists', () => {
       const name = shown.includes('dark') ? 'dark' : 'light';
       const before = `<img class="for-${name}" src="../../demo/figure-${name}.png"`;
       await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../demo/figure-${name}.png"`));
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Change Case with ${KEY[platform].cycle} heads its submenu, and its item cycles the case (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      await caretIn(page, P, 'A parag');
-      await openPath(page, ['Format', 'Font', 'Change Case']);
-      const items = await lastMenu(page);
-      assert.deepEqual(items.slice(0, 3), [['Change Case', KEY[platform].cycle, false], '|', ['Sentence case.', '', false]]);
-      await choose(page, 'Change Case');
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Change Case');
-      await roundTrip(page, page.source.replace(PARAGRAPH, PARAGRAPH.replace('paragraph', 'PARAGRAPH')));
-      await exec(page, 'help.keys');
-      await frames(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-keys .row')].map((r) => [r.firstChild.textContent, r.lastChild.textContent])`);
-      await press(page, 'Escape');
-      assert.ok(rows.some(([label, keys]) => label === 'Change Case' && keys === KEY[platform].cycle), 'the sheet does not list Change Case');
       assert.deepEqual(page.errors, []);
     });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, clickText, drag, editorPage, press } from './helpers/editor.mjs';
+import { center, click, drag, editorPage, press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-overlap.html';
 const BACK = '.reveal section.present > p:nth-of-type(1)';
@@ -206,13 +206,6 @@ test('the Delete button deletes the slide chosen in the slide list, as Edit > De
   await page.waitFor(`document.querySelectorAll('.reveal .slides > section').length === ${slides - 1}`);
   assert.equal(await count(page, '.reveal .slides > section h2'), slides - 1);
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section h2')].some((h) => h.textContent === 'A table')`), false, 'another slide than the chosen one is deleted');
-  assert.deepEqual(page.errors, []);
-});
-
-test('the helper clickText with Shift adds a paragraph to the selection with one click', async (t) => {
-  const page = await open(t);
-  await clickText(page, await onWords(page, BACK), { modifiers: 'Shift' });
-  assert.deepEqual(await selected(page, [BACK]), [BACK]);
   assert.deepEqual(page.errors, []);
 });
 

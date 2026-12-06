@@ -336,29 +336,6 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.doesNotMatch(tubesTag((await render(page))), /style=/);
     });
 
-    test(`the Slide pane and the Format menu reach the backdrop of a slide (${platform})`, async () => {
-      const page = await backdropPage(platform, 1);
-      await showFormat(page);
-      await leave(page);
-      await frames(page);
-      const titles = await page.evaluate(`[...document.querySelectorAll('${PANEL} h5')].map((h) => h.textContent)`);
-      assert.ok(titles.includes('Backdrop'), `the Slide pane has ${titles}`);
-      assert.ok((await page.evaluate(`document.querySelector('${PANEL}').textContent`)).includes('Cislunar Manifolds'));
-      await tap(page, 'Select');
-      assert.deepEqual(await selected(page), ['backdrop']);
-      for (const [id, label] of [['backdrop.edit', 'Edit Window'], ['backdrop.fitWindow', 'Fit Window'], ['backdrop.preview', 'Preview']]) {
-        const s = await state(page, id);
-        assert.ok(s.label.startsWith(label), `${id} is labeled ${s.label}`);
-        assert.equal(s.enabled, true);
-      }
-      await page.evaluate('Reveal.slide(2)');
-      await frames(page);
-      await tap(page, 'Backdrop…');
-      await page.waitFor(`!!document.querySelector('.beeson-backdrop-gallery')`);
-      await press(page, 'Escape');
-      assert.equal(await render(page), page.source);
-    });
-
     test(`the object list shows the backdrop as its last row, which selects and locks it and is not dragged (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');

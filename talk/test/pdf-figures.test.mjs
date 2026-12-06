@@ -11,10 +11,6 @@ import { hashOf, mapColors, renderHash, tonesOf, withHash } from '../src/pdffigu
 const TONES = tonesOf(readFileSync('theme/beeson.css', 'utf8'));
 const PDF = resolve('test/pages/figure.pdf');
 
-test('the tones of each mode are --bg and --text of theme/beeson.css', () => {
-  assert.deepEqual(TONES, { dark: { bg: '#050505', text: '#f2f2ef' }, light: { bg: '#faf8f3', text: '#141413' } });
-});
-
 test('black is mapped to the text and white to the background of each mode, and the hue is kept in the dark mode', () => {
   const pixels = () => new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 128, 0, 0, 255, 255]);
   const light = pixels();

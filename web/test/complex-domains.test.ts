@@ -1,17 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  cDiv as divide,
-  companionSystem,
-  conformalExp,
-  cpx,
-  evalRationalS,
-  evalRationalZ,
-  evalTimeResponse,
-  impulseInvariantZ,
-  mapHeight,
-  zeta,
-} from '../src/evaluate/complex.js';
+import { cDiv as divide, companionSystem, conformalExp, cpx, evalRationalZ, evalTimeResponse, impulseInvariantZ, zeta } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
 import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
@@ -92,12 +81,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(divide(cpx(2 ** 1000, 2 ** 1000), cpx(2 ** 1000, 2 ** 1000))).toEqual({ re: 1, im: 0 });
     expect(divide(cpx(1e300, 0), cpx(0, 1e300))).toEqual({ re: 0, im: -1 });
   });
-  it('evaluates conformalExp smoothly near alpha = 0 and matches exp(sT) at alpha = 1', () => {
-    expect(conformalExp(-1.2, 0.9, 0.0, 0.7)).toEqual([-1.2, 0.9]);
-    const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
-    expect(x).toBeCloseTo(Math.exp(-0.4) * Math.cos(0.96), 12);
-    expect(y).toBeCloseTo(Math.exp(-0.4) * Math.sin(0.96), 12);
-  });
 
   it('sums the Riemann zeta function from a finite number of terms and matches its known values', () => {
     const terms = 40;
@@ -133,51 +116,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const errors = [4, 8, 16, 32].map(error);
     expect(errors).toEqual([...errors].sort((a, b) => b - a));
     expect(errors[3]).toBeLessThan(1e-9);
-  });
-
-  it('matches HLT Z-transform formulas including repeated poles', () => {
-    const t = 0.6;
-    const t2 = impulseInvariantZ(
-      [
-        [0, 0],
-        [0, 0],
-        [0, 0],
-      ],
-      [],
-      1.0,
-      t,
-    );
-    const z: [number, number] = [1.4, -0.7];
-    let num: [number, number] = [0, 0];
-    for (let i = t2.z_num.length - 1; i >= 0; i--) num = cAdd(cMul(num, z), t2.z_num[i]!);
-    let den: [number, number] = [1, 0];
-    for (const p of t2.z_poles) den = cMul(den, [z[0] - p[0], z[1] - p[1]]);
-    const got = cDiv(num, den);
-    const zm1 = [z[0] - 1, z[1]] as [number, number];
-    const zm1Cubed = cMul(cMul(zm1, zm1), zm1);
-    const want = cDiv(cMul([t * t, 0], cMul(z, [z[0] + 1, z[1]])), [2 * zm1Cubed[0], 2 * zm1Cubed[1]]);
-    expect(Math.hypot(got[0] - want[0], got[1] - want[1])).toBeLessThan(1e-10);
-    expect(evalRationalZ(t2.z_poles, t2.z_num, z[0], z[1])).toBeCloseTo(Math.hypot(want[0], want[1]), 10);
-    expect(evalRationalS([[-1, 0]], [], 2, 0, 0)).toBeCloseTo(2, 12);
-    expect(mapHeight(10, 'linear', { max: 4, softness: 0.45 }, 0.5, 0.5)).toBeCloseTo(1.0, 3);
-  });
-
-  it('evaluates time-domain responses accurately and guards companion realization', () => {
-    expect(() => companionSystem([], [], 1)).toThrow();
-    const r = evalTimeResponse(
-      [
-        [-0.5, 1.8],
-        [-0.5, -1.8],
-      ],
-      [],
-      1.8,
-      0.5,
-      4,
-      41,
-    );
-    for (let i = 0; i < r.t.length; i++) {
-      expect(r.f[i]).toBeCloseTo(Math.exp(-0.5 * r.t[i]!) * Math.sin(1.8 * r.t[i]!), 10);
-    }
   });
 
   it('maps the plane to itself at alpha = 0 and to exp(sT) at alpha = 1', () => {

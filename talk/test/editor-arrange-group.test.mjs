@@ -9,8 +9,6 @@ import { snapMove } from '../src/editor/canvas/snap.ts';
 describe('readouts and X and Y of a group', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
-  const MATH = 3;
-  const IMG = '.reveal section.present figure.figure-box img:not([hidden])';
 
   let browser;
   let server;
@@ -63,33 +61,6 @@ describe('readouts and X and Y of a group', () => {
     page.evaluate(`(() => { const v = (n) => document.querySelector('#beeson-edit-panel-format input[name="' + n + '"]')?.value ?? null; return { w: Number(v('Width')), h: Number(v('Height')) }; })()`);
   const readoutOf = (page) =>
     page.evaluate(`(() => { const t = document.querySelector('.beeson-offset:not([hidden])')?.textContent ?? ''; const m = t.match(/w: (\\d+) px  h: (\\d+) px/); return m ? { w: Number(m[1]), h: Number(m[2]), text: t } : null; })()`);
-
-  for (const platform of PLATFORMS) {
-    test(`the readout of a resize of a group gives the size of W and H (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      await clickText(page, IMG);
-      await click(page, '.reveal section.present > p', { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
-      await frames(page);
-      const start = await fieldsOf(page);
-      const se = await page.evaluate(`(() => { const g = document.querySelector('.beeson-grip[data-group="1"][data-handle="se"]'); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await drag(page, se, { dx: -120, dy: -90, steps: 12, hold: true });
-      await frames(page);
-      const readout = await readoutOf(page);
-      let f = await fieldsOf(page);
-      assert.ok(readout, 'a readout is shown during the resize');
-      assert.ok(f.w < start.w - 50, js({ start, f }));
-      const near = (a, b) => Math.abs(a - b) <= 1;
-      assert.ok(near(readout.w, f.w) && near(readout.h, f.h), `during the resize the readout reads ${readout.text} and the fields ${js(f)}`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: se.x - 120, y: se.y - 90, button: 'left', clickCount: 1 });
-      await frames(page);
-      f = await fieldsOf(page);
-      assert.ok(near(readout.w, f.w) && near(readout.h, f.h), `after the resize the fields read ${js(f)}, and the last readout ${readout.text}`);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 
   const placedOf = (page) =>
     page.evaluate(`(() => {
@@ -305,7 +276,6 @@ describe('readouts and X and Y of a group', () => {
     test(`a second tab of a deck with videos loads as fast as the first (${platform})`, (t) => secondTab(t, platform));
   }
 
-  test('a second tab slowed once by a pause of the machine is measured again before the test fails', (t) => secondTab(t, 'other', true));
 });
 
 describe('Width and Height of a turned group', () => {

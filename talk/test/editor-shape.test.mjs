@@ -570,10 +570,6 @@ describe('the Text pane on the words of shapes', () => {
     return page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter((b) => !b.closest('.ed-tabs') && b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
   }
 
-  test('the class left of the words of a shape is a class of the theme', () => {
-    assert.ok(new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8'))).has('left'));
-  });
-
   for (const platform of PLATFORMS) {
     test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);

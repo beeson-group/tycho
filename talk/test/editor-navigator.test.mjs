@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, press, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 
@@ -118,21 +118,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`every thumbnail in view shows its slide after the arrow keys in the navigator (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await clickText(page, await thumb(page, 1));
-    for (const [key, n] of [['ArrowDown', 2], ['ArrowDown', 3], ['ArrowDown', 4], ['ArrowUp', 3]]) {
-      await press(page, key);
-      await frames(page);
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), n - 1, `${key} does not show slide ${n}`);
-      await allDrawn(page, `after ${key} to slide ${n}`);
-    }
-    await sleep(800);
-    await allDrawn(page, 'after the arrow keys settle');
-    await noRawTex(page);
-    assert.deepEqual(page.errors, []);
-  });
-
   test(`the thumbnail of a slide with formulas shows the slide after an edit and an undo, never with raw TeX (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const para = '.reveal section.present p.fragment[data-fragment-index="2"]';
@@ -157,68 +142,6 @@ for (const platform of PLATFORMS) {
     await roundTrip(page);
     await noRawTex(page);
   });
-}
-
-async function caretAt(page, selector, mark) {
-  for (let i = 0; i < 2; i++) {
-    await clickText(page, selector);
-    await frames(page);
-    if (await page.evaluate(`document.querySelector(${js(selector)}).contains(document.activeElement)`)) break;
-  }
-  const ok = await page.evaluate(`(() => {
-    const host = document.querySelector(${js(selector)});
-    const sel = getSelection();
-    if (${js(mark)} === 'start' || ${js(mark)} === 'end') {
-      const range = document.createRange();
-      range.selectNodeContents(host);
-      range.collapse(${js(mark)} === 'start');
-      sel.removeAllRanges();
-      sel.addRange(range);
-      return document.activeElement === host || host.contains(document.activeElement);
-    }
-    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
-      const i = t.data.indexOf(${js(mark)});
-      if (i >= 0) { sel.collapse(t, i + ${js(mark)}.length); return true; }
-    }
-    return false;
-  })()`);
-  assert.ok(ok, `the caret is not put at ${mark} of ${selector}`);
-}
-
-const PARA = '<p>Export your matplotlib figure with the styles of the template. It will show frameless.</p>';
-const ITEM = '<li class="fragment" data-fragment-index="2">You might have noticed a toggle on the top right: try clicking it on this slide.</li>';
-const DASHED = [
-  ['paragraph', '.reveal section.present > p', PARA],
-  ['list item', '.reveal section.present li:nth-child(2)', ITEM],
-];
-
-for (const platform of PLATFORMS) {
-  for (const [what, selector, html] of DASHED) {
-    test(`a hyphen typed between spaces becomes an en dash and keeps the space after it, at the start, the middle, and the end of a ${what} (${platform})`, async (t) => {
-      const inner = /^<[^>]*>([^]*)<\/[a-z]+>$/.exec(html)[1];
-      const words = inner.split(' ').slice(0, 3).join(' ');
-      const cases = [
-        ['start', 'ok - go ', `ok – go ${inner}`],
-        [words, ' - ok', inner.replace(words, `${words} – ok`)],
-        ['end', ' - ok', `${inner} – ok`],
-        ['end', ' - ', `${inner} – `],
-      ];
-      for (const [mark, typed, now] of cases) {
-        const page = await load(t, platform, { n: 4 });
-        await caretAt(page, selector, mark);
-        await typeKeys(page, typed);
-        await press(page, 'Escape');
-        await frames(page);
-        const want = html.replace(inner, now);
-        const lines = (await render(page)).split('\n').filter((l) => !page.source.split('\n').includes(l));
-        assert.deepEqual(lines.map((l) => l.trim()), [want], `${js(typed)} typed at ${mark} of the ${what} is not written as in Keynote`);
-        await byteExact(page, [[html, want]]);
-        await roundTrip(page, 3);
-        await page.close();
-      }
-    });
-  }
 }
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);

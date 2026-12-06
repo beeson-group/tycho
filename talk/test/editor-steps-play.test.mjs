@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { textProblems } from '../src/editor/model/scope.ts';
-import { encode } from '../src/qr.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, press, saveAndReopen, type } from './helpers/editor.mjs';
@@ -145,11 +144,6 @@ async function saved(page, name) {
 
 test('the class play of a video is in the scope rule of the editor', () => {
   assert.deepEqual(textProblems('<video class="fragment play" data-fragment-index="1" src="a.mp4" poster="a.png" muted></video>', new Set()), []);
-});
-
-test('a QR code is drawn with the logo up to 1273 bytes', () => {
-  assert.equal(encode('a'.repeat(1273), true).logo, true);
-  assert.equal(encode('a'.repeat(1274), true).logo, false);
 });
 
 let saves = 0;

@@ -72,7 +72,7 @@ export interface CatalogSystem {
 
 /**
  * A branch of a release, as its manifest lists it. `period`, `jacobi`, and `stability` are the least and the largest values of its members, and `mirror` is
- * given only on a mirrored branch.
+ * given only on a mirrored branch. `drawn` names the blob of the members that the catalog tool draws.
  */
 export interface CatalogBranch {
   path: string;
@@ -83,6 +83,7 @@ export interface CatalogBranch {
   jacobi: [number, number];
   stability: [number, number];
   mirror?: { of: string; negate: number[] };
+  drawn: { blob: string; count: number };
 }
 
 /**
@@ -408,15 +409,17 @@ export async function manifest(options?: CatalogOptions): Promise<Manifest> {
 
 /**
  * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that draw a whole family without one
- * object being built per member. The state of a mirrored branch is computed from the blob of its partner.
+ * object being built per member. The state of a mirrored branch is computed from the blob of its partner. With the option `drawn`, only the members that
+ * the catalog tool draws, which the release chooses, are given.
  */
-export async function members(path: string, options?: CatalogOptions): Promise<Members> {
+export async function members(path: string, options?: CatalogOptions & { drawn?: boolean }): Promise<Members> {
   const root = rootOf(options);
   const [release] = await releasesToTry(root, options?.release);
   const found = await manifestOf(root, release!);
   const branch = found.branches.find((b) => b.path === path);
   if (!branch) fail('catalog-name', `release ${release!.release} of the catalog does not have a branch ${JSON.stringify(path)}`);
-  const stored = await columns(root, branch.blob);
+  const chosen = options?.drawn ? branch.drawn : branch;
+  const stored = await columns(root, chosen.blob);
   let state = stored.state;
   if (branch.mirror) {
     state = state.slice();
@@ -426,7 +429,7 @@ export async function members(path: string, options?: CatalogOptions): Promise<M
   return {
     path,
     release: release!.release,
-    count: branch.count,
+    count: chosen.count,
     state,
     period: stored.period,
     jacobi: stored.jacobi,

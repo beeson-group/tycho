@@ -19,7 +19,7 @@ Every path below is relative to this root.
 | `releases.json` | The releases, each with the SHA-256 of its manifest |
 | `<release>/manifest.json` | The systems and the branches of a release, with the SHA-256 of every other file of the release |
 | `<release>/locator/<two characters>.bin` | The map from the identifier of a periodic orbit to its branch and its row, in 1,024 files |
-| `blob/<sha256>.tyd` | The members of one branch, as a data container named by its own SHA-256 |
+| `blob/<sha256>.tyd` | The members of one branch, or its [drawn members](#drawn-members), as a data container named by its own SHA-256 |
 | `object/<identifier>.tyo` | One object, i.e. a system or a family, in a `.tyo` file named by its identifier |
 
 Blobs and object files are kept outside the folder of a release, since their names are computed from their content, and two releases share a file where its content is equal.
@@ -100,6 +100,7 @@ Its position in the list, counted from 0, is the number of the branch in the loc
 | `jacobi` | The least and the largest Jacobi constant of the members |
 | `stability` | The least and the largest stability index of the members |
 | `mirror` | The definition of the members of a mirrored branch, and only on a mirrored branch |
+| `drawn` | The [drawn members](#drawn-members), as `{"blob": <sha256>, "count": <number of drawn members>}` |
 
 A branch whose limits do not overlap the bounds of a query is skipped without its blob being fetched.
 
@@ -109,6 +110,15 @@ Its members are those of the partner in the same order, each with the components
 The period, the Jacobi constant, the stability index, and the source of a member are those of the partner.
 With `[2, 5]`, an orbit is reflected in the xy plane, as the southern halo orbits are from the northern ones.
 With `[1, 3, 5]`, an orbit is reflected in the xz plane with time reversed, as the orbits of L5 are from those of L4.
+
+### Drawn members
+
+The drawn members of a branch are the members that the catalog tool of the site draws.
+They are at most 1000 members of the branch, among them its first and its last member, in the order of the family.
+The `blob` of `drawn` is the blob that holds them, and its `count` is their number.
+On a branch with at most 1000 members, every member is drawn, and the `blob` of `drawn` is the `blob` of the branch.
+A mirrored branch has the `drawn` of its partner, and the state of each drawn member is mirrored as the state of each member is.
+How the drawn members are chosen is described in [the README of the site](https://github.com/beeson-group/tycho/blob/main/site/README.md#drawn-members).
 
 ### Excluded members
 
@@ -135,7 +145,7 @@ The reason opens with the mirror image in place of the member when only the mirr
 
 ## Blobs
 
-A blob is a [data container](format.md#the-data-container) with the members of one stored branch, in the order of the family.
+A blob is a [data container](format.md#the-data-container) with the members of one stored branch, or with its drawn members, in the order of the family.
 It is made of five arrays, each named by its SHA-256 as its [array reference](objects.md#array-references) gives it.
 The meta of the container is `{"columns": {"state": <sha256>, "period": <sha256>, "jacobi": <sha256>, "stability": <sha256>, "source": <sha256>}}`, from which the array of each column is found.
 
@@ -267,7 +277,7 @@ In pytycho, `catalog` may also be a local folder, e.g. a downloaded release, and
 |---|---|---|
 | `get(address)` | `get(address)` | The object of an identifier, an address, a name, or a link |
 | `query(sys, family, libr, branch, **bounds)` | `query({sys, family, libr, branch, ...bounds})` | The periodic orbits of a query, in order |
-| | `members(path)` | The members of one branch as columns, i.e. typed arrays |
+| | `members(path)` | The members of one branch as columns, i.e. typed arrays, or its drawn members with the option `drawn` |
 | | `lookup(address)` | The object of `get`, the release in which it was found, and its path |
 | | `manifest()` | The manifest of a release, checked against its SHA-256 in `releases.json` |
 
@@ -279,8 +289,10 @@ The runtime fetches each file at most once per page and keeps it in memory, and 
 `members` is meant for the tools of the site that draw a whole family, since it does not build one object per member.
 It returns `path`, `release`, and `count`, the columns `state`, `period`, `jacobi`, `stability`, and `source` of the blob as typed arrays, `sources`, `massRatio`, and `system`.
 The state is given as 6 numbers per member, one member after another, and the state of a mirrored branch is computed from the blob of its partner.
+With the option `drawn`, the columns are read from the blob of `drawn`, and `count` is the number of the drawn members.
 `manifest` is meant for the tools of the site as well, which fill their menus of systems and branches from it.
 
 The answers that both clients must give are kept in `spec/catalog/cases.json`, for the catalog in `spec/catalog/fixture/`.
-The fixture is built by `site/catalog/build.py` from the sample in `examples/periodic-orbit-catalog/sample/`, without excluded and without corrected members.
+The fixture is built by `site/catalog/build.py` from the sample in `site/catalog/sample/`, with at most 30 drawn members per branch in place of 1000, without excluded and without corrected members.
+In `drawn` of the cases, the rows of the drawn members of each branch are given among all its members.
 A case of a failure with `corrupt` is run after the last byte of the named file is flipped.

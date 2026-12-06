@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import sys
@@ -17,12 +18,13 @@ from pytycho.objects import FORMAT, MODEL, VERSION
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
+INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 RELEASES = HERE / "releases.json"
 EXCLUDED = HERE / "excluded.json"
 CORRECTED = HERE / "corrected.json"
 CORRECTION = ("state", "period", "jacobi", "stability")
 RELEASE = "2026.12"
+DRAWN = 1000
 SOURCES = ["JPL", "PyDyLAN"]
 CREDIT = "Data: NASA/JPL Solar System Dynamics"
 GENERATOR = "site/catalog/build.py"
@@ -40,6 +42,36 @@ NAIF = {
 }
 NEGATE = {"z": [2, 5], "y": [1, 3, 5]}
 ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
+
+
+def load_pack():
+    spec = importlib.util.spec_from_file_location("site_catalog_pack", HERE / "pack.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def thin_by_arc(points: np.ndarray, members: int) -> np.ndarray:
+    n = len(points)
+    if n <= members:
+        return np.arange(n)
+    steps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    totals = np.cumsum(np.sort(steps))[n - members :]
+    interval = np.min(totals / np.arange(1, members))
+    arc = np.r_[0.0, np.cumsum(np.minimum(steps, interval) if interval > 0 else steps)]
+    targets = np.linspace(0.0, arc[-1], members)
+    after = np.clip(np.searchsorted(arc, targets), 1, n - 1)
+    nearer = np.where(targets - arc[after - 1] < arc[after] - targets, after - 1, after)
+    nearer[[0, -1]] = [0, n - 1]
+    return np.unique(nearer)
+
+
+def drawn_rows(columns: dict[str, np.ndarray], members: int) -> np.ndarray:
+    if len(columns["period"]) <= members:
+        return np.arange(len(columns["period"]))
+    return thin_by_arc(load_pack().normalized(columns["state"], columns["period"]), members)
 
 
 def text(value: Any) -> bytes:
@@ -188,7 +220,7 @@ def locator(identifiers: list[tuple[int, list[str]]]) -> list[bytes]:
     return [entries[bounds[p] : bounds[p + 1]].tobytes() for p in range(1024)]
 
 
-def release_files(source: Path, release: str, excluded: Path, corrected: Path) -> dict[str, bytes]:
+def release_files(source: Path, release: str, excluded: Path, corrected: Path, drawn: int) -> dict[str, bytes]:
     data = source.read_bytes()
     container = ty.Container(data)
     meta = container.meta["catalog"]
@@ -200,6 +232,7 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path) -
     moved: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
     stored: dict[str, dict[str, np.ndarray]] = {}
+    choices: dict[str, dict[str, Any]] = {}
     branches, identifiers = [], []
     for number, (key, b) in enumerate(entries.items()):
         system = systems[b["system"]]
@@ -220,12 +253,17 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path) -
             content, references = blob_of(columns)
             blob = sha256(content)
             files[f"blob/{blob}.tyd"] = content
+            rows = drawn_rows(columns, drawn)
+            chosen, _ = blob_of({name: np.ascontiguousarray(columns[name][rows]) for name in COLUMNS})
+            files[f"blob/{sha256(chosen)}.tyd"] = chosen
+            choices[key] = {"blob": sha256(chosen), "count": len(rows)}
         family = family_object(system, references, columns["source"])
         ident = ty.identifier(family)
         files[f"object/{ident}.tyo"] = text({"format": FORMAT, "version": VERSION, "objects": [family]})
         entry = {"path": key, "identifier": ident, "blob": blob, "count": len(columns["period"]), **limits(columns)}
         if b["mirror_of"]:
             entry["mirror"] = {"of": b["mirror_of"], "negate": NEGATE[b["mirror"]]}
+        entry["drawn"] = choices[b["mirror_of"] or key]
         branches.append(entry)
         state, period, jacobi, stability = (columns[name].tolist() for name in COLUMNS[:4])
         names = [SOURCES[s] for s in columns["source"].tolist()]
@@ -276,10 +314,11 @@ def build(
     excluded: Path = EXCLUDED,
     corrected: Path = CORRECTED,
     releases: Path | None = RELEASES,
+    drawn: int = DRAWN,
 ) -> dict[str, Any]:
     if not source.is_file():
-        raise FileNotFoundError(f"{source} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
-    files = release_files(source, release, excluded, corrected)
+        raise FileNotFoundError(f"{source} does not exist. Download it as site/README.md describes")
+    files = release_files(source, release, excluded, corrected, drawn)
     manifest = sha256(files[f"{release}/manifest.json"])
     if releases is None:
         files["releases.json"] = releases_text(release, manifest, None)
@@ -308,7 +347,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     started = time.perf_counter()
     if args.pin:
-        files = release_files(args.input, args.release, EXCLUDED, CORRECTED)
+        files = release_files(args.input, args.release, EXCLUDED, CORRECTED, DRAWN)
         pinned = json.loads(RELEASES.read_text(encoding="utf-8")) if RELEASES.is_file() else None
         RELEASES.write_bytes(releases_text(args.release, sha256(files[f"{args.release}/manifest.json"]), pinned))
     summary = build(args.out, args.input, release=args.release)

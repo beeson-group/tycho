@@ -20,10 +20,11 @@ from pytycho import cr3bp
 from pytycho.catalog import _mirrored
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
+CATALOG = ROOT / "site" / "catalog"
 SHARED = ROOT / "spec" / "catalog"
 CASES = json.loads((SHARED / "cases.json").read_text(encoding="utf-8"))
 FIXTURE = SHARED / CASES["catalog"]
+FIXTURE_DRAWN = 30
 
 
 def _load(name: str, path: Path):
@@ -37,7 +38,7 @@ def _load(name: str, path: Path):
 
 builder = _load("site_catalog_build", ROOT / "site" / "catalog" / "build.py")
 corrector = _load("site_catalog_correct", ROOT / "site" / "catalog" / "correct.py")
-pack = _load("periodic_orbit_catalog_pack_for_the_catalog", EXAMPLE / "pack.py")
+pack = _load("site_catalog_pack_for_the_catalog", CATALOG / "pack.py")
 
 
 def _files(root: Path) -> dict[str, bytes]:
@@ -48,7 +49,7 @@ def _files(root: Path) -> dict[str, bytes]:
 def sample_input(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("input") / "sample-input.tyd"
     with contextlib.redirect_stdout(io.StringIO()):
-        pack.pack(EXAMPLE / "sample", None, path)
+        pack.pack(CATALOG / "sample", None, path)
     return path
 
 
@@ -69,7 +70,7 @@ def no_corrections(tmp_path_factory) -> Path:
 @pytest.fixture(scope="module")
 def catalog(tmp_path_factory, sample_input, no_exclusions, no_corrections) -> Path:
     root = tmp_path_factory.mktemp("catalog") / "catalog"
-    builder.build(root, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None)
+    builder.build(root, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=FIXTURE_DRAWN)
     return root
 
 
@@ -83,7 +84,7 @@ def _branch(manifest: dict, path: str) -> dict:
 
 def test_two_builds_give_the_same_bytes(tmp_path, catalog, sample_input, no_exclusions, no_corrections):
     again = tmp_path / "catalog"
-    builder.build(again, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None)
+    builder.build(again, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=FIXTURE_DRAWN)
     assert _files(again) == _files(catalog)
 
 
@@ -106,7 +107,8 @@ def test_every_file_of_the_release_is_pinned_by_the_manifest_or_by_its_name(cata
     assert {p.stem for p in objects} == expected
     for blob in (catalog / "blob").iterdir():
         assert hashlib.sha256(blob.read_bytes()).hexdigest() == blob.stem
-    assert {b["blob"] for b in manifest["branches"]} == {p.stem for p in (catalog / "blob").iterdir()}
+    named = {b["blob"] for b in manifest["branches"]} | {b["drawn"]["blob"] for b in manifest["branches"]}
+    assert named == {p.stem for p in (catalog / "blob").iterdir()}
 
 
 def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sample_input):
@@ -453,6 +455,37 @@ def test_the_shared_fixture_is_the_build_of_the_committed_sample(catalog):
     assert _files(FIXTURE) == _files(catalog)
 
 
+def _columns(root: Path, blob: str) -> dict[str, np.ndarray]:
+    container = ty.Container((root / "blob" / f"{blob}.tyd").read_bytes())
+    return {name: container.array(array) for name, array in container.meta["columns"].items()}
+
+
+@pytest.mark.parametrize("case", CASES["drawn"], ids=lambda c: c["path"])
+def test_the_drawn_blob_of_each_shared_case_holds_the_members_of_its_rows(case):
+    branch = _branch(_manifest(FIXTURE), case["path"])
+    every, drawn = _columns(FIXTURE, branch["blob"]), _columns(FIXTURE, branch["drawn"]["blob"])
+    assert branch["drawn"]["count"] == len(case["rows"]) <= FIXTURE_DRAWN < branch["count"]
+    for name, column in every.items():
+        np.testing.assert_array_equal(drawn[name], column[case["rows"]])
+
+
+def test_the_drawn_members_are_at_equal_steps_of_arc_length_with_both_ends(catalog):
+    for branch in _manifest(catalog)["branches"]:
+        every = _columns(catalog, branch["blob"])
+        rows = builder.thin_by_arc(pack.normalized(every["state"], every["period"]), FIXTURE_DRAWN)
+        assert [rows[0], rows[-1]] == [0, branch["count"] - 1]
+        np.testing.assert_array_equal(_columns(catalog, branch["drawn"]["blob"])["state"], every["state"][rows])
+
+
+def test_a_branch_with_at_most_the_drawn_members_draws_every_member_from_its_own_blob(
+    tmp_path, sample_input, no_exclusions, no_corrections
+):
+    builder.build(tmp_path, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=41)
+    branches = _manifest(tmp_path)["branches"]
+    assert [b["drawn"] for b in branches] == [{"blob": b["blob"], "count": b["count"]} for b in branches]
+    assert len(list((tmp_path / "blob").iterdir())) == len({b["blob"] for b in branches})
+
+
 def _release(case: dict) -> dict:
     return {"release": case["release"]} if "release" in case else {}
 
@@ -527,9 +560,7 @@ def test_each_shared_failure_is_raised_under_its_rule(tmp_path, case):
         run()
 
 
-@pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
-)
+@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
 def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     started = time.perf_counter()
     root = tmp_path / "catalog"
@@ -540,9 +571,13 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert len(manifest["systems"]) == 7
     assert len(manifest["branches"]) == 270
     assert sum("mirror" in b for b in manifest["branches"]) == 61
-    assert len(list((root / "blob").iterdir())) == 209
+    stored_branches = [b for b in manifest["branches"] if "mirror" not in b]
+    thinned_branches = [b for b in stored_branches if b["count"] > builder.DRAWN]
+    assert (len(stored_branches), len(thinned_branches)) == (209, 153)
+    assert len(list((root / "blob").iterdir())) == len(stored_branches) + len(thinned_branches)
+    assert sum(b["drawn"]["count"] for b in manifest["branches"]) == 240047
     assert len(list((root / "object").iterdir())) == 7 + 270
-    stored = sum(b["count"] for b in manifest["branches"] if "mirror" not in b)
+    stored = sum(b["count"] for b in stored_branches)
     assert stored == 685922 - excluded
     corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
@@ -561,9 +596,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     print(f"built release 2026.12 in {elapsed:.1f} s, {summary['bytes']:,} bytes in {summary['files']} files")
 
 
-@pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
-)
+@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
 def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corrector_does_not_close_both():
     container = ty.Container(builder.INPUT.read_bytes())
     mass_ratio = next(s["mass_ratio"] for s in container.meta["catalog"]["systems"] if s["id"] == "mars-phobos")
@@ -584,9 +617,7 @@ def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corr
     )
 
 
-@pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
-)
+@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
 def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
     meta = ty.Container(builder.INPUT.read_bytes()).meta["catalog"]
     mass_ratio = {s["id"]: s["mass_ratio"] for s in meta["systems"]}

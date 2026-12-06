@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { decodePng } from './helpers/png.mjs';
 
-function check(t, page, { reduced = false } = {}) {
+function check(t, page, { reduced = false, browser = 'chrome' } = {}) {
   const out = mkdtempSync(join(tmpdir(), 'beeson-check-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   return new Promise((done) => {
     const preload = reduced ? ['--import', './test/helpers/reduced-motion.mjs'] : [];
-    const child = spawn(process.execPath, [...preload, 'scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
+    const child = spawn(process.execPath, [...preload, 'scripts/check.mjs', '--browser', browser, '--deck', page.includes('/') ? page : `test/pages/${page}`, '--out', out]);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -81,6 +81,26 @@ test('the check writes a sheet of the steps of each slide, with a frame halfway 
     assert.match(run.stdout, new RegExp(`^${theme}: 3 sheets of steps saved to .*steps-${theme}-\\*\\.png$`, 'm'));
     assert.equal(frames(`steps-${theme}-02.png`), '9', `the sheet of slide 2 holds ${frames(`steps-${theme}-02.png`)} frames, not its 5 steps and the 4 fades between them`);
   }
+});
+
+test('in Safari, the check runs the steps in the first mode only and draws their sheets in Chrome, since each copy of a WebGL drawing into a canvas can wait 15 s in Safari on a slow macOS runner', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 300000 }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'beeson-safari-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  writeFileSync(join(folder, 'index.html'), readFileSync('test/pages/check-moves.html', 'utf8').replaceAll('../../theme/', 'theme/'));
+  symlinkSync(resolve('theme'), join(folder, 'theme'));
+  const run = await check(t, join(folder, 'index.html'), { browser: 'safari' });
+  if (/did not start|session|the page is hidden/.test(run.stderr) && !run.stdout.includes('slides saved')) {
+    t.skip(`Safari did not run: ${run.stderr.split('\n').find((line) => line.trim())}`);
+    return;
+  }
+  for (const n of ['01', '02', '03']) {
+    assert.ok(existsSync(join(run.out, `dark-${n}.png`)) && existsSync(join(run.out, `light-${n}.png`)), `the screenshots of slide ${n} in both modes`);
+    assert.ok(existsSync(join(run.out, `steps-dark-${n}.png`)), `steps-dark-${n}.png`);
+    assert.ok(!existsSync(join(run.out, `steps-light-${n}.png`)), `steps-light-${n}.png`);
+  }
+  assert.equal(decodePng(readFileSync(join(run.out, 'steps-dark-02.png'))).width % 968, 8);
+  assert.match(run.stdout, /^dark: 3 sheets of steps saved to .*steps-dark-\*\.png$/m);
+  assert.match(run.stdout, /^light: steps not run, since Safari runs them in the first mode only$/m);
 });
 
 test('the check fails on text off the slide at the last step of its slide, unless the slide allows outside', { timeout: 300000 }, async (t) => {

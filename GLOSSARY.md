@@ -394,6 +394,12 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
 
+## Selection box
+
+The box around the selected control points of a sketch, with which the person at the page moves, rotates, and scales them together. A press inside the box moves the points, a press on a corner scales them, and a press in the rotation zone, i.e. outside the box and near a corner, rotates them.
+
+Avoid "frame", which is a reference frame, and "bounding box".
+
 ## Send
 
 The button of the catalog tool whose menu opens the current member in a DyLAN-licensed tool, as `#tyo=` in the link of the tool.

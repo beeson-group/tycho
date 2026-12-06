@@ -26,7 +26,7 @@ export function widen(corners: [Vec2, Vec2, Vec2, Vec2], min: number): [Vec2, Ve
   ];
 }
 
-function clipLiangBarsky(p: Vec2, q: Vec2, x0: number, x1: number, y0: number, y1: number): [number, number] | null {
+export function clipLiangBarsky(p: Vec2, q: Vec2, x0: number, x1: number, y0: number, y1: number): [number, number] | null {
   let t0 = 0;
   let t1 = 1;
   const dx = q[0] - p[0];

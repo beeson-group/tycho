@@ -13,6 +13,7 @@ export type LabelLayer = Extract<Layer, { kind: 'label' }>;
 export type PointsLayer = Extract<Layer, { kind: 'points' }>;
 export type MorphLayer = Extract<Layer, { kind: 'morph' }>;
 export type SurfaceLayer = Extract<Layer, { kind: 'surface' }>;
+export type StarsLayer = Extract<Layer, { kind: 'stars' }>;
 export type ParameterInput = Extract<Input, { kind: 'parameter' }>;
 export type Choice = Extract<Input, { kind: 'choice' }>;
 export type Toggle = Extract<Input, { kind: 'toggle' }>;
@@ -64,9 +65,16 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'inputs.points_2d',
   'layers.morph',
   'layers.surface',
+  'layers.stars',
   'controls.action',
+  'controls.views',
+  'controls.inner_views',
+  'controls.view_toggles',
   'panels.parameters',
   'bodies.radius',
+  'bodies.trajectory',
+  'bodies.light',
+  'parts.date',
 ]);
 
 export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
@@ -78,6 +86,7 @@ export const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   'theme',
   'frames',
   'bodies',
+  'light',
   'trajectory_sets',
   'inputs',
   'clock',

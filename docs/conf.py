@@ -67,7 +67,7 @@ STAGED.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(ROOT / "spec" / "scene.schema.json", STAGED / "scene.schema.json")
 
 EXAMPLES = EXTRA / "examples"
-EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "periodic-orbit-catalog")
+EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "periodic-orbit-catalog", "solar-system")
 RELEASE_ASSETS = "https://github.com/beeson-group/tycho/releases/latest/download/"
 
 

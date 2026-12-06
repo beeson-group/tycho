@@ -1,0 +1,123 @@
+[
+ {
+  "name": "views-control: the off of a view names a toggle that no view of the control names",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon",
+         "off": [
+          "show_sun"
+         ]
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2"
+        }
+       ],
+       "off": [
+        "show_grid"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: the off of an inner view names a toggle twice",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun",
+       "toggle": "show_sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "toggle": "show_planet",
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon",
+         "toggle": "show_moon",
+         "off": [
+          "show_sun",
+          "show_sun"
+         ]
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2",
+         "toggle": "show_moon2"
+        }
+       ],
+       "off": [
+        "show_sun",
+        "show_moon2"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a view of a control without toggles names off",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "planet",
+       "body": "planet",
+       "off": [
+        "show_sun"
+       ],
+       "views": [
+        {
+         "panel": "moon",
+         "body": "moon"
+        },
+        {
+         "panel": "moon2",
+         "body": "moon2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

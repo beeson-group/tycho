@@ -16,7 +16,7 @@
  * OF THIS SOFTWARE.
  */
 
-const NS = 'http://www.w3.org/2000/svg';
+export const SVG = 'http://www.w3.org/2000/svg';
 
 interface Glyph {
   grid: 16 | 24;
@@ -85,6 +85,21 @@ export const GLYPHS = {
       'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
     ],
   },
+  sun: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+      'M12 2v2',
+      'M12 20v2',
+      'm4.93 4.93 1.41 1.41',
+      'm17.66 17.66 1.41 1.41',
+      'M2 12h2',
+      'M20 12h2',
+      'm6.34 17.66-1.41 1.41',
+      'm19.07 4.93-1.41 1.41',
+    ],
+  },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
@@ -95,8 +110,9 @@ export const GLYPHS = {
  * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
  * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
  * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
- * The icon `image`, a framed picture, is shown on the Copy image button of the footer. Every icon but `play` and `pause` is taken from
- * [Lucide](https://lucide.dev).
+ * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
+ * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
+ * but `play` and `pause` is taken from [Lucide](https://lucide.dev).
  *
  * @useDeclaredType
  */
@@ -104,7 +120,7 @@ export type IconName = keyof typeof GLYPHS;
 
 export function icon(name: IconName, cls?: string): SVGSVGElement {
   const g: Glyph = GLYPHS[name];
-  const svg = document.createElementNS(NS, 'svg');
+  const svg = document.createElementNS(SVG, 'svg');
   const attrs: Record<string, string> = {
     viewBox: `0 0 ${g.grid} ${g.grid}`,
     'aria-hidden': 'true',
@@ -116,7 +132,7 @@ export function icon(name: IconName, cls?: string): SVGSVGElement {
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
   svg.setAttribute('class', cls === undefined ? `i i-${name}` : `i i-${name} ${cls}`);
   for (const d of g.d) {
-    const p = document.createElementNS(NS, 'path');
+    const p = document.createElementNS(SVG, 'path');
     p.setAttribute('d', d);
     svg.appendChild(p);
   }

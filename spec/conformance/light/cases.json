@@ -1,0 +1,1316 @@
+[
+ {
+  "name": "light, panel full, frame 0: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "full"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -1.0,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -1.0,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        0.0,
+        2.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel full, frame 4: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "full"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.7071067811865476,
+        0.7071067811865475,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.7071067811865476,
+        0.7071067811865475,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.03535533905932738,
+         0.035355339059327376,
+         0.0
+        ],
+        [
+         -0.035355339059327376,
+         -0.03535533905932738,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        0.0,
+        2.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel full, frame 12: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "full"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 12,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        -0.7071067811865475,
+        0.7071067811865476,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        -0.7071067811865475,
+        0.7071067811865476,
+        0.0
+       ],
+       "axes": [
+        [
+         0.03535533905932733,
+         0.035355339059327424,
+         0.0
+        ],
+        [
+         -0.035355339059327424,
+         0.03535533905932733,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        0.0,
+        2.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel planet, frame 0: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -1.0,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -1.0,
+        -0.0,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        -1.0,
+        2.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel planet, frame 4: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.03535533905932738,
+         0.035355339059327376,
+         0.0
+        ],
+        [
+         -0.035355339059327376,
+         -0.03535533905932738,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        -0.7071067811865476,
+        1.2928932188134525,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel planet, frame 12: the spheres are lit from the sun, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "planet"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 12,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.03535533905932733,
+         0.035355339059327424,
+         0.0
+        ],
+        [
+         -0.035355339059327424,
+         0.03535533905932733,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        -0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        0.7071067811865475,
+        1.2928932188134525,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": [
+        -0.0,
+        -1.0,
+        -0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel flat, frame 0: the spheres are lit from the sun, except under a 2d camera, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        -1.0,
+        2.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel flat, frame 4: the spheres are lit from the sun, except under a 2d camera, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 4,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        -0.7071067811865476,
+        -0.7071067811865475,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         -0.03535533905932738,
+         0.035355339059327376,
+         0.0
+        ],
+        [
+         -0.035355339059327376,
+         -0.03535533905932738,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        -0.7071067811865476,
+        1.2928932188134525,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": null
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "light, panel flat, frame 12: the spheres are lit from the sun, except under a 2d camera, and the globe turning under it is lit from the same direction",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "flat"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 12,
+  "tolerance": 1e-09,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "planet_c",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "position": [
+        0.7071067811865475,
+        -0.7071067811865476,
+        0.0
+       ],
+       "axes": [
+        [
+         0.1,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.1,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.1
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "planet",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.05,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.05,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "globe",
+       "position": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "axes": [
+        [
+         0.03535533905932733,
+         0.035355339059327424,
+         0.0
+        ],
+        [
+         -0.035355339059327424,
+         0.03535533905932733,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.05
+        ]
+       ],
+       "light": null
+      },
+      {
+       "kind": "body",
+       "body": "rock",
+       "position": [
+        0.7071067811865475,
+        1.2928932188134525,
+        0.0
+       ],
+       "axes": [
+        [
+         0.02,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.02,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.02
+        ]
+       ],
+       "light": null
+      }
+     ]
+    }
+   }
+  }
+ }
+]

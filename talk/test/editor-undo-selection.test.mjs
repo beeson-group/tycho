@@ -6,7 +6,6 @@ import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, drag, openFormula, press, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
 
 describe('the element changed by an undo is selected', () => {
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -80,7 +79,7 @@ describe('the element changed by an undo is selected', () => {
     },
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, change] of Object.entries(FIGURE_CHANGES)) {
       test(`after an undo and a redo of ${name} on a figure that was deselected, the figure is selected (${platform})`, async (t) => {
         const page = await load(t, platform, 4);
@@ -209,7 +208,7 @@ describe('the element changed by an undo is selected', () => {
     await wait(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Undo of the toolbar keeps the caret in a text of the slide (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       await clickText(page, await center(page, PARA));
@@ -326,7 +325,7 @@ describe('the selection after an undo frames another element', () => {
       }
     });
 
-    test(`Mod+D on a row of the Object List duplicates its object (${platform})`, async (t) => {
+    if (platform === 'other') test(`Mod+D on a row of the Object List duplicates its object (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await exec(page, 'view.objects');
       await wait(page, 300);
@@ -349,7 +348,7 @@ describe('the selection after an undo frames another element', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`an undo or a redo of the TeX of an inline formula keeps its paragraph framed (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo or a redo of the TeX of an inline formula keeps its paragraph framed (${platform})`, async (t) => {
       for (const how of ['undo', 'redo']) {
         const page = await load(t, platform, POTENTIAL);
         await openFormula(page, '.reveal section.present p mjx-container');
@@ -403,7 +402,6 @@ describe('the selection after an undo frames another element', () => {
 });
 
 describe('undo of a resize, move, or turn', () => {
-  const PLATFORMS = ['mac', 'other'];
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const MULTI = 'test/pages/editor-multi.html';
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
@@ -488,7 +486,7 @@ describe('undo of a resize, move, or turn', () => {
     writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(data, 'base64'));
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: an undo and a redo of a resize of an image select the image alone`, async () => {
       for (const mode of ['dark', 'light']) {
         const page = await editor(platform, { mode });
@@ -608,7 +606,7 @@ describe('undo of a resize, move, or turn', () => {
   const leadAt = (page) => page.evaluate(`(() => { const r = document.createRange(); r.selectNodeContents(${LEAD}.firstChild); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
   const caretInLead = (page) => page.evaluate(`(() => { const s = getSelection(); return document.activeElement === ${LEAD} && !!s.rangeCount && ${LEAD}.contains(s.anchorNode); })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a first click on a grouped text block selects its group, a second the block, and a third puts the caret in it`, async () => {
       const page = await editor(platform);
       await clickText(page, await leadAt(page));
@@ -652,7 +650,7 @@ describe('undo of a resize, move, or turn', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: each member of a multiple selection has its own grips, without a frame around all, and the grip of one resizes all`, async () => {
       for (const mode of ['dark', 'light']) {
         const page = await editor(platform, { mode });

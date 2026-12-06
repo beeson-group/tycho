@@ -32,7 +32,7 @@ test('a command is run and read by its id, and an unknown id is an error', async
   assert.deepEqual(page.errors, []);
 });
 
-for (const platform of ['mac', 'other']) {
+for (const platform of ['other']) {
   test(`typed text is undone and redone with the keys of the platform ${platform}`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());

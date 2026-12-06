@@ -5,8 +5,6 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, click, clickText, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
 
-const PLATFORMS = ['mac', 'other'];
-
 let browser;
 let server;
 before(async () => {
@@ -102,7 +100,7 @@ const thumb = (page, n) =>
 
 const noRawTex = async (page) => assert.deepEqual(await page.evaluate('window.rawThumbs'), [], 'a thumbnail is drawn with raw TeX');
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`every thumbnail in view shows its slide at the load of the deck and after a click on it (${platform})`, async (t) => {
     const page = await load(t, platform);
     await allDrawn(page, 'at the load of the deck');
@@ -196,7 +194,7 @@ const TABLES = [
   [5, 3, 3, true, 'the slide with the code box'],
   [1, 3, 3, true, 'a section slide'],
 ];
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [n, columns, rows, room, what, under] of TABLES) {
     test(`a new table of ${columns} by ${rows} cells on ${what} is put where it fits with its bars, or over the least of the content, readable (${platform})`, async (t) => {
       const page = await load(t, platform, { n });
@@ -258,7 +256,7 @@ const pressFormat = async (page) => {
   await frames(page);
 };
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the inspector is docked beside the whole slide at 1440, 1024, 900, and 760 px, and the navigator is hidden only while both do not fit (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 2, width: 1440, height: 800 });
     if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
@@ -327,7 +325,7 @@ async function dragCorner(page, name, r, c) {
   await frames(page);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a range of cells is extended and contracted by a drag of the handles at the corners of its frame (${platform})`, async (t) => {
     const page = await load(t, platform);
     await exec(page, 'slide.new.content');

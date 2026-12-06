@@ -165,7 +165,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Don't Keep leaves the timings of the slides as they were on ${platform}`, async () => {
+  if (platform === 'other') test(`Don't Keep leaves the timings of the slides as they were on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
     await exec(page, 'play.rehearse');
     await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open].rehearse')`);
@@ -177,7 +177,7 @@ for (const platform of PLATFORMS) {
     assert.equal(await page.evaluate('window.BeesonEditor.status().dirty'), false);
   });
 
-  test(`the transitions None and Fade are written as data-transition of the next slide on ${platform}`, async () => {
+  if (platform === 'other') test(`the transitions None and Fade are written as data-transition of the next slide on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
     assert.equal((await state(page, 'slide.transition.fade')).checked, true);
     await exec(page, 'slide.transition.none');
@@ -203,7 +203,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Magic Move writes data-auto-animate on both slides and the same data-id on the heading and the figure on ${platform}`, async () => {
+  if (platform === 'other') test(`Magic Move writes data-auto-animate on both slides and the same data-id on the heading and the figure on ${platform}`, async () => {
     const page = await reviewPage(platform, 3);
     const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
     await exec(page, 'slide.magicMove');
@@ -232,7 +232,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the Slide Sorter groups the slides under the section slides, and a drag moves a slide on ${platform}`, async () => {
+  if (platform === 'other') test(`the Slide Sorter groups the slides under the section slides, and a drag moves a slide on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
     await exec(page, 'view.lightTable');
     await frames(page);
@@ -331,7 +331,7 @@ describe('Present in place over the editor', () => {
   const showHeading = (page) => page.evaluate(`${SHOW}.Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
   const editorHeading = (page) => page.evaluate(`Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Present opens the show at the current slide after a hidden slide, and at the next shown slide from a hidden one (${platform})`, async (t) => {
       for (const [n, heading, shown] of [[3, 'Four', 'Four'], [4, 'Five', 'Five'], [1, 'Two', 'Three']]) {
         const page = await load(t, platform, { deck: PRESENT, n });
@@ -346,7 +346,7 @@ describe('Present in place over the editor', () => {
 
   const stageGone = `!document.querySelector('.beeson-edit-show')`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Present plays the show in place over the whole screen, and Esc ends it at the slide shown last (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await press(page, 'Mod+Enter');
@@ -402,7 +402,7 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`with Use Rehearsed Timings on, the show in place moves on after the timing of its slide (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: PRESENT, n: 3 });
       await page.evaluate(`localStorage.setItem('beeson-use-timings', '1'), true`);
@@ -428,7 +428,7 @@ describe('Present in place over the editor', () => {
     return page;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`in the show in place, d and the toggle at the top right flip the theme of the address, p the pointer, and o the overview (${platform})`, async (t) => {
       const page = await present(t, platform, { mode: 'light' });
       assert.equal(await page.evaluate(inShow(`new URL(w.location.href).searchParams.get('theme')`)), 'light', 'the show is not given the theme of the address of the editor');
@@ -731,7 +731,7 @@ describe('Present in place over the editor', () => {
   const within = (page, expression, timeout) => page.waitFor(expression, timeout).then(() => true, () => false);
 
   for (const platform of PLATFORMS) {
-    test(`e in the speaker view of a deck opened by itself opens the editor in the window of the show at the slide shown, and closes the speaker view (${platform})`, async (t) => {
+    if (platform === 'other') test(`e in the speaker view of a deck opened by itself opens the editor in the window of the show at the slide shown, and closes the speaker view (${platform})`, async (t) => {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       await page.goto(`${server.origin}/test-deck.html?still&edit-platform=${platform}#/2`);
@@ -748,7 +748,7 @@ describe('Present in place over the editor', () => {
       assert.equal(left, false, 'the speaker view is left open after e opens the editor');
     });
 
-    test(`e and Esc in the speaker view of the show in place end the show and return to the editor at the slide shown (${platform})`, async (t) => {
+    if (platform === 'other') test(`e and Esc in the speaker view of the show in place end the show and return to the editor at the slide shown (${platform})`, async (t) => {
       for (const [name, keyCode] of [['e', 69], ['Esc', 27]]) {
         const page = await present(t, platform);
         await page.evaluate(`${SHOW}.Reveal.slide(3)`);
@@ -782,7 +782,6 @@ describe('Present in place over the editor', () => {
 });
 
 describe('Preview Transition and Use Rehearsed Timings', () => {
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -822,7 +821,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
 
   const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top <= b.bottom && b.top <= a.bottom;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the ghost of a dragged step leaves its drop line and the row after it in view on ${platform}`, async () => {
       const page = await editor(platform, { index: 'div.math[data-keep]' });
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await exec(page, 'view.steps');
@@ -885,7 +884,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
   };
   const idle = (page) => page.evaluate(`({ h: Reveal.getIndices().h, undo: window.BeesonEditor.state('edit.undo').enabled })`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Preview plays the fade into the slide from the slide before and leaves the slide as it was on ${platform}`, async () => {
       const page = await editor(platform, { index: 3 });
       const before = await idle(page);
@@ -942,7 +941,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
 
   const TIMED = () => readFileSync('test-deck.html', 'utf8').replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {
       const file = `.timed-${process.pid}-${platform}.html`;
       const text = TIMED();

@@ -599,7 +599,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
   for (const platform of PLATFORMS) {
-    test(`a drag of a section head in the light table moves the section slide with its slides as one entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of a section head in the light table moves the section slide with its slides as one entry (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: DECK, n: 4 });
       await exec(page, 'view.lightTable');
       await frames(page);

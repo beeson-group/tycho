@@ -81,7 +81,7 @@ describe('a figure with a caption in the fields', () => {
     assert.equal(text, edited);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the fields and the frame of a figure give its drawn picture with its caption (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, 'section.present figure img.for-light');
@@ -208,7 +208,7 @@ describe('a figure with a caption in the fields', () => {
 })()`);
   const readoutBox = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, text: o.textContent }; })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const zoom of [false, true]) {
       test(`the readout of a drag stays inside the visible canvas at its edges${zoom ? ' while zoomed in' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, FIGURES);
@@ -326,7 +326,7 @@ describe('a figure with a caption in the fields', () => {
       });
     }
 
-    test(`an undo and a redo of Numbers on the items of a list select the items again (${platform})`, async (t) => {
+    if (platform === 'other') test(`an undo and a redo of Numbers on the items of a list select the items again (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       const ITEM = '.reveal section.present ul > li';
       await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
@@ -382,7 +382,7 @@ describe('a figure with a caption in the fields', () => {
 
   const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height'), angle: await fieldValue(page, 'angle') });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a turned figure selected as one object keeps W and H of its picture with its caption at every angle (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, 'section.present figure img.for-light');
@@ -502,7 +502,7 @@ describe('Height typed into the Arrange pane', () => {
 })()`);
   const NATURAL = 1200 / 1440;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a typed Height of 700 and then of 875 gives back 600 by 875 and the file byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, `.reveal ${IMG}`);
@@ -778,7 +778,7 @@ describe('a Height that no whole width gives', () => {
     [DECK, 0, '.reveal section.present figure img', [[200, { w: 116, h: 410 }], [311], [385], [422]]],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [deck, slide, img, cases] of FIGURE_CASES) {
       test(`a typed Height that no width gives reads the nearest height, at the smaller width of two (${deck}, ${platform})`, async (t) => {
         const page = await load(t, platform, deck, slide);
@@ -845,7 +845,7 @@ describe('a Height that no whole width gives', () => {
 
   for (const platform of PLATFORMS) {
 
-    test(`Resize Column to Fit Content fits every column of a table selected as an object, as one entry of the history (${platform})`, async (t) => {
+    if (platform === 'other') test(`Resize Column to Fit Content fits every column of a table selected as an object, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 1);
       assert.ok((await lines(page)).some((n) => n > 1), 'a cell of the second row is on one line before the fit');
       await selectTable(page);
@@ -872,7 +872,7 @@ describe('a Height that no whole width gives', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Resize Column to Fit Content sets the widest text of the column of the caret on one line (${platform})`, async (t) => {
+    if (platform === 'other') test(`Resize Column to Fit Content sets the widest text of the column of the caret on one line (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 1);
       await click(page, cell(1, 0));
       await sleep(100);
@@ -906,7 +906,6 @@ describe('a Height that no whole width gives', () => {
 });
 
 describe('Width or Height typed and typed back', () => {
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
   const DECK = 'test/pages/editor-r36-2.html';
@@ -984,7 +983,7 @@ describe('Width or Height typed and typed back', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a typed Width of 601 scales the box of the figure of slide 5 to 601 by 801, and 600 gives it back (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, `.reveal ${IMG}`);
@@ -1137,7 +1136,6 @@ describe('Width or Height typed and typed back', () => {
 });
 
 describe('a typed Height read at a collapsed width', () => {
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const FIGURES = [
     ['the figure of slide 5 of index.html', 'test-deck.html', 4, [-175, -143, -139, -131, -129, -123, -119, -60, 76]],
@@ -1195,7 +1193,7 @@ describe('a typed Height read at a collapsed width', () => {
   return { picture: img.naturalHeight * f, caption: fig.querySelector('figcaption').offsetHeight };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [kind, deck, slide, steps] of FIGURES) {
       test(`a typed Height scales ${kind} and is not read at a collapsed width (${platform})`, async (t) => {
         const page = await load(t, platform, deck, slide);

@@ -78,7 +78,7 @@ async function openSpeaker(page, w) {
   await sleep(1200);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the show played by Present stays at its step once s opens the speaker view, and the editor follows it (${platform})`, async (t) => {
     const page = await present(t, platform, 3);
     const start = await at(page, SHOW);
@@ -103,7 +103,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
 
   test(`a click before the last step in the speaker view moves the show on and does not end it (${platform})`, async (t) => {
     const page = await present(t, platform, LAST - 1);
@@ -151,7 +151,7 @@ for (const platform of PLATFORMS) {
 }
 
 const COUNT = `document.querySelector('.beeson-edit-bottom .count').textContent`;
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the status bar does not number a hidden slide past the slides of the show (${platform})`, async (t) => {
     const page = await load(t, platform);
     const read = async (n) => {

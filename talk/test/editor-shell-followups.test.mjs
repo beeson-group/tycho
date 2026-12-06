@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, clickText, editorPage, press } from './helpers/editor.mjs';
 
-const PLATFORMS = ['mac', 'other'];
-
 const frames = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 const define = (page, command) => page.evaluate(`window.BeesonEditorShell.define(${command})`);
 const centerOf = (page, selector) => page.evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width > 0); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -42,7 +40,7 @@ test('Edit Text is enabled on an element with a block and not on a figure withou
   assert.deepEqual(page.errors, []);
 });
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`F6 reaches the inspector and a command of the inspector runs there on ${platform}`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());

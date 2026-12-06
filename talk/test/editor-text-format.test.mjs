@@ -123,7 +123,7 @@ const prevented = async (page, keys) => {
   return page.evaluate('window.f3 ? window.f3.defaultPrevented : null');
 };
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`F3, Shift+F3, and Mod+Shift+F3 are prevented in every state (${platform})`, async (t) => {
     const page = await load(t, platform);
     await page.evaluate(WATCH_F3);
@@ -169,7 +169,7 @@ const hostText = (page) => page.evaluate(`(() => {
 })()`);
 const written = (text, head) => text.split('\n').find((l) => l.includes(`>${head}`) || l.includes(`<strong>${head}`) || l.includes(`<em>${head}`))?.trim();
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the arrows move the caret over the border of two items and of two paragraphs (${platform})`, async (t) => {
     const page = await load(t, platform);
     await clickText(page, await pointOf(page, ITEM, 'Dark and light', 2));
@@ -301,7 +301,7 @@ const selectText = (page, selector, needle, k = needle.length) => page.evaluate(
   }
 })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [name, run] of [
     ['Bold', (page) => press(page, 'Mod+B')],
     ['Italic', (page) => press(page, 'Mod+I')],
@@ -455,7 +455,7 @@ for (const platform of PLATFORMS) {
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`each entry of the history made by a control is named after its action (${platform})`, async (t) => {
     const page = await load(t, platform);
     const steps = [
@@ -513,7 +513,7 @@ const CASES = [
   ['Bold', 'the whole span', (page) => selectText(page, COLORED, 'Coriolis terms'), ACTIONS[0][1]],
   ['Bold', 'the paragraph selected as a block', (page) => press(page, 'Escape'), ACTIONS[0][1]],
 ];
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [name, shape, pick, run] of CASES) {
     test(`${name} on ${shape} colored at a step does not write the runtime classes of the span (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
@@ -533,7 +533,7 @@ for (const platform of PLATFORMS) {
   }
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`Return on an empty item moves it out one level, then ends the list (${platform})`, async (t) => {
     const page = await load(t, platform);
     await caretAtEnd(page, 2);

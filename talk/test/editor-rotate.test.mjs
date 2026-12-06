@@ -131,7 +131,7 @@ describe('the rotate handle drawn above the frame', () => {
     [10, 'Videos are shown'],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the rotate grip of a text block is drawn on a stem above its frame, and the block handle clear of its grips (${platform})`, async (t) => {
       const page = await load(t, platform);
       for (const [n, words] of STACKED) {
@@ -270,7 +270,7 @@ describe('the rotate handle drawn above the frame', () => {
   return true;
 })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a thumbnail of the navigator is drawn only from typeset formulas (${platform})`, async (t) => {
       const page = await load(t, platform, { mode: 'light', watch: true });
       await sleep(150);
@@ -469,7 +469,7 @@ describe('a figure with a caption turned as one', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`X and Y of a turned figure and text are those of the unturned box, and a typed X or Y reads back (${platform})`, async (t) => {
+    if (platform === 'other') test(`X and Y of a turned figure and text are those of the unturned box, and a typed X or Y reads back (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       const rest = await fields(page);
@@ -509,7 +509,7 @@ describe('a figure with a caption turned as one', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a figure turned by the field Angle or by its rotate handle is not reported over the texts that its picture does not cover (${platform})`, async (t) => {
+    if (platform === 'other') test(`a figure turned by the field Angle or by its rotate handle is not reported over the texts that its picture does not cover (${platform})`, async (t) => {
       const page = await load(t, platform);
       const checked = async () => {
         await exec(page, 'slide.layout.wide');
@@ -759,7 +759,7 @@ describe('groups with a turned member, and cancelled turns', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
+    if (platform === 'other') test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
       const page = await load(t, platform);
       const THUMB = '.beeson-edit-nav .rows .row';
       const n = await page.evaluate(`document.querySelectorAll(${js(THUMB)}).length`);

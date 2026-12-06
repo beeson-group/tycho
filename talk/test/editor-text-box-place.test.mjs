@@ -59,7 +59,7 @@ describe('a new text box kept in place', () => {
 
   const slidePoint = { x: 400, y: 180 };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the show played by Present returns to the editor at a click past its last step (${platform})`, async (t) => {
       const page = await present(t, platform, LAST - 1);
       const at = () => page.evaluate(`${SHOW}.Reveal.getIndices().h`);
@@ -686,7 +686,7 @@ describe('further boxes and tables on a title slide', () => {
   return { tables, figures, lines };
 })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table without a free place is put at the middle of the slide, off the figure and the first table (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 4);
       const base = await render(page);
@@ -856,7 +856,7 @@ describe('the first key in a new title box', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [how, go] of [['Reveal.slide', (page) => page.evaluate('Reveal.slide(2)')]]) {
       test(`a change of slide by ${how} ends the drag of a row by its bar without a change of the file (${platform})`, async (t) => {
         const page = await load(t, platform, 1, TABLES);

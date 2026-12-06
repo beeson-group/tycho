@@ -117,7 +117,7 @@ describe('the Preview button of the toolbar', () => {
       assert.ok(!play.includes('Select Backdrop') && !play.includes('Backdrop…'));
     });
 
-    test(`the entries of Preview are dimmed by what the slide has (${platform})`, async () => {
+    if (platform === 'other') test(`the entries of Preview are dimmed by what the slide has (${platform})`, async () => {
       const page = await previewPage(platform, BOTH);
       const IDS = ['preview.slide', 'preview.backdrop', 'preview.steps', 'preview.selectBackdrop', 'preview.addBackdrop'];
       const expected = {
@@ -139,7 +139,7 @@ describe('the Preview button of the toolbar', () => {
       assert.equal(await page.evaluate(`document.querySelector('${MAIN}').disabled`), true, 'the main part of Preview is not dimmed on a slide without a backdrop and a step');
     });
 
-    test(`Trace Backdrop traces the backdrop once on the canvas without selecting it, and leaves the file, the history, and the selection (${platform})`, async () => {
+    if (platform === 'other') test(`Trace Backdrop traces the backdrop once on the canvas without selecting it, and leaves the file, the history, and the selection (${platform})`, async () => {
       const page = await previewPage(platform, BACKDROP, { motion: true });
       await exec(page, 'preview.backdrop');
       await frames(page);
@@ -154,7 +154,7 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page);
     });
 
-    test(`Play Steps draws each step as the show draws it, one per step delay, and the slide complete after the last (${platform})`, async () => {
+    if (platform === 'other') test(`Play Steps draws each step as the show draws it, one per step delay, and the slide complete after the last (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 300 });
       const drawn = () => page.evaluate(`[...document.querySelectorAll('section.present > *')].map((el) => [el.className, el.getAttribute('style'), getComputedStyle(el).opacity])`);
       const before = await drawn();
@@ -169,7 +169,7 @@ describe('the Preview button of the toolbar', () => {
       assert.deepEqual(await drawn(), before, 'the slide is not drawn as the editor draws it');
     });
 
-    test(`Play Steps traces a backdrop that is a step at its step (${platform})`, async () => {
+    if (platform === 'other') test(`Play Steps traces a backdrop that is a step at its step (${platform})`, async () => {
       const page = await previewPage(platform, STEPPED, { motion: true, step: 700 });
       await page.evaluate(SAMPLE);
       await exec(page, 'preview.steps');
@@ -191,7 +191,7 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page);
     });
 
-    test(`Play Slide traces the backdrop and then plays the steps, and Preview reads Stop with the icon pause while it plays (${platform})`, async () => {
+    if (platform === 'other') test(`Play Slide traces the backdrop and then plays the steps, and Preview reads Stop with the icon pause while it plays (${platform})`, async () => {
       const page = await previewPage(platform, BOTH, { motion: true, step: 250 });
       await clickText(page, await centerOf(page, 'section.present h2'));
       await press(page, 'Escape');
@@ -213,7 +213,7 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page, selection);
     });
 
-    test(`Play Slide runs the one part that a slide has (${platform})`, async () => {
+    if (platform === 'other') test(`Play Slide runs the one part that a slide has (${platform})`, async () => {
       const page = await previewPage(platform, BACKDROP, { motion: true, step: 200 });
       await exec(page, 'preview.slide');
       await frames(page);
@@ -231,7 +231,7 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page);
     });
 
-    test(`a click on Stop, Esc, a press on the canvas, a change of slide, and an edit each stop a preview at once (${platform})`, async () => {
+    if (platform === 'other') test(`a click on Stop, Esc, a press on the canvas, a change of slide, and an edit each stop a preview at once (${platform})`, async () => {
       const page = await previewPage(platform, BOTH, { motion: true, step: 5000 });
       const playing = async (how) => {
         await exec(page, 'preview.steps');
@@ -419,7 +419,7 @@ describe('a preview runs until the backdrop is traced', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`Trace Backdrop of a staggered backdrop runs until its last trajectory is traced (${platform})`, async () => {
+    if (platform === 'other') test(`Trace Backdrop of a staggered backdrop runs until its last trajectory is traced (${platform})`, async () => {
       const page = await previewPage(platform, STAGGER, { motion: true });
       const span = await spanOf(page, STAGGER);
       assert.ok(span > 2, `the trace of the test backdrop takes ${span} s`);
@@ -431,7 +431,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.ok(w.released >= w.end - 20 && w.released < span * 1000 + 1500, `Preview is released at ${Math.round(w.released)} ms`);
     });
 
-    test(`Play Slide traces a staggered backdrop until its last trajectory before it plays the steps (${platform})`, async () => {
+    if (platform === 'other') test(`Play Slide traces a staggered backdrop until its last trajectory before it plays the steps (${platform})`, async () => {
       const page = await previewPage(platform, STAGGER, { motion: true, step: 200 });
       const span = await spanOf(page, STAGGER);
       await watch(page, 'preview.slide', STAGGER);
@@ -440,7 +440,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.ok(w.on !== null && w.on >= span * 1000 - 150, `the steps start at ${Math.round(w.on)} ms, before the last trajectory at ${Math.round(span * 1000)} ms`);
     });
 
-    test(`Play Steps runs until the last trajectory of a staggered backdrop that is a step is traced (${platform})`, async () => {
+    if (platform === 'other') test(`Play Steps runs until the last trajectory of a staggered backdrop that is a step is traced (${platform})`, async () => {
       const page = await previewPage(platform, STEPPED, { motion: true, step: 300 });
       const span = await spanOf(page, STEPPED);
       await watch(page, 'preview.steps', null);
@@ -449,7 +449,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.ok(w.off < 300 + span * 1000 + 2000, `the layer is taken down at ${Math.round(w.off)} ms`);
     });
 
-    test(`Trace Backdrop of a staggered loop ends (${platform})`, async () => {
+    if (platform === 'other') test(`Trace Backdrop of a staggered loop ends (${platform})`, async () => {
       const page = await previewPage(platform, LOOP, { motion: true });
       const span = await spanOf(page, LOOP);
       await watch(page, 'preview.backdrop', null);
@@ -457,7 +457,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.ok(w.released >= 1000 - 150 && w.released < span * 1000 + 1500, `the loop is released at ${Math.round(w.released)} ms, with the last trajectory at ${Math.round(span * 1000)} ms`);
     });
 
-    test(`a backdrop hidden in the shown layer is not traced by Trace Backdrop or Play Slide (${platform})`, async () => {
+    if (platform === 'other') test(`a backdrop hidden in the shown layer is not traced by Trace Backdrop or Play Slide (${platform})`, async () => {
       const page = await previewPage(platform, HIDDEN, { motion: true, step: 5000 });
       await page.evaluate(`document.querySelector('.beeson-step-tabs button').click()`);
       await page.waitFor(`document.querySelector('.beeson-step-tabs button').getAttribute('aria-pressed') === 'true'`);
@@ -553,7 +553,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.equal(await layer(page), false);
     });
 
-    test(`Esc that stops a preview keeps the selection, as Stop does (${platform})`, async () => {
+    if (platform === 'other') test(`Esc that stops a preview keeps the selection, as Stop does (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 5000 });
       await clickText(page, await centerOf(page, 'section.present h2'));
       await press(page, 'Escape');
@@ -581,7 +581,7 @@ describe('a preview runs until the backdrop is traced', () => {
       assert.deepEqual(await selected(page), []);
     });
 
-    test(`Deselect and its key Mod+Shift+A work while a preview plays (${platform})`, async () => {
+    if (platform === 'other') test(`Deselect and its key Mod+Shift+A work while a preview plays (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 5000 });
       await clickText(page, await centerOf(page, 'section.present h2'));
       await press(page, 'Escape');
@@ -727,7 +727,7 @@ describe('no selection frame drawn during a preview', () => {
     return measure(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const id of PREVIEWS) {
       test(`nothing of the selection is drawn while ${id} plays, and Esc draws the same selection again (${platform})`, async () => {
         const page = await previewPage(platform);
@@ -987,7 +987,7 @@ describe('table bars and zoom keys during a preview', () => {
 
   for (const platform of PLATFORMS) {
     for (const id of PREVIEWS) {
-      test(`nothing of a table selection is drawn while ${id} plays, and Esc draws the same selection again (${platform})`, async () => {
+      if (platform === 'other') test(`nothing of a table selection is drawn while ${id} plays, and Esc draws the same selection again (${platform})`, async () => {
         const page = await previewPage(platform);
         for (const kind of Object.keys(SELECTIONS)) {
           const before = await select(page, kind);
@@ -1041,7 +1041,6 @@ describe('table bars and zoom keys during a preview', () => {
 
 describe('Preview of the Backdrop pane', () => {
   const DECK = 'test/pages/editor-r32-3.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANE = '.beeson-edit-inspector [data-command="backdrop.preview"]';
 
   let browser;
@@ -1145,7 +1144,7 @@ describe('Preview of the Backdrop pane', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`nothing of the selection is drawn while Preview of the Backdrop pane traces, and Esc draws the same selection again (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);

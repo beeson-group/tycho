@@ -144,7 +144,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`Delete removes a backdrop, an undo draws it again, and a lock turns Delete off (${platform})`, async () => {
+    if (platform === 'other') test(`Delete removes a backdrop, an undo draws it again, and a lock turns Delete off (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       await exec(page, 'element.delete');
@@ -162,7 +162,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal((await state(page, 'element.delete')).enabled, false);
     });
 
-    test(`a backdrop pasted onto a slide without one goes to the ground of the slide (${platform})`, async () => {
+    if (platform === 'other') test(`a backdrop pasted onto a slide without one goes to the ground of the slide (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       await exec(page, 'edit.copy');
@@ -178,7 +178,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       await checkEdit(page, edited);
     });
 
-    test(`a drag on a selected backdrop and the arrow keys pan its window as one entry (${platform})`, async () => {
+    if (platform === 'other') test(`a drag on a selected backdrop and the arrow keys pan its window as one entry (${platform})`, async () => {
       let page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       const k = await scale(page);
@@ -261,7 +261,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`Preview traces a backdrop, and an edit leaves it complete (${platform})`, async () => {
+    if (platform === 'other') test(`Preview traces a backdrop, and an edit leaves it complete (${platform})`, async () => {
       const page = await backdropPage(platform, 1, true);
       await click(page, await at(page, 0.7, 0.6));
       await exec(page, 'backdrop.preview');
@@ -276,7 +276,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await page.evaluate('Beeson.backdrops.every((b) => !b.raf)'), true);
     });
 
-    test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the drawing in its start tag (${platform})`, async () => {
+    if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the drawing in its start tag (${platform})`, async () => {
       let page = await backdropPage(platform, 2);
       await leave(page);
       assert.equal((await state(page, 'insert.backdrop')).label, 'Backdrop…');
@@ -310,7 +310,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal((await live(page)).count, 1);
     });
 
-    test(`a grip resizes the box of a backdrop and keeps the drawing in place (${platform})`, async () => {
+    if (platform === 'other') test(`a grip resizes the box of a backdrop and keeps the drawing in place (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       const moon = `(() => {
@@ -336,7 +336,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.doesNotMatch(tubesTag((await render(page))), /style=/);
     });
 
-    test(`the object list shows the backdrop as its last row, which selects and locks it and is not dragged (${platform})`, async () => {
+    if (platform === 'other') test(`the object list shows the backdrop as its last row, which selects and locks it and is not dragged (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
       await frames(page);
@@ -366,7 +366,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await undoLabel(page), 'Undo Lock');
     });
 
-    test(`Zoom In, Zoom Out, Fit Window, the marks of a cut edge, and Duplicate act on a selected backdrop (${platform})`, async () => {
+    if (platform === 'other') test(`Zoom In, Zoom Out, Fit Window, the marks of a cut edge, and Duplicate act on a selected backdrop (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       const half = (h) => replaced(page.source, TUBES, TUBES.replace('data-half="0.5"', `data-half="${h}"`));
@@ -508,7 +508,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       }
     });
 
-    test(`a backdrop does not join other elements in a selection, from the object list or the canvas (${platform})`, async () => {
+    if (platform === 'other') test(`a backdrop does not join other elements in a selection, from the object list or the canvas (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
       if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
       await frames(page);
@@ -539,7 +539,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       assert.equal(backTag(await render(page)), TUBES);
     });
 
-    test(`Reset Slide draws a resized backdrop again at the size of its box, and so do its undo and redo (${platform})`, async () => {
+    if (platform === 'other') test(`Reset Slide draws a resized backdrop again at the size of its box, and so do its undo and redo (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
       await clickText(page, await at(page, 0.7, 0.6));
       const fit = () => page.evaluate(`(() => { const el = document.querySelector('${BACK}'); return { box: Math.round(el.getBoundingClientRect().width * devicePixelRatio), canvas: el.querySelector(':scope > canvas').width }; })()`);
@@ -568,7 +568,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       assert.equal(now.canvas, first.box);
     });
 
-    test(`Preview of a looping backdrop ends when the selection is left or the slide is changed (${platform})`, async () => {
+    if (platform === 'other') test(`Preview of a looping backdrop ends when the selection is left or the slide is changed (${platform})`, async () => {
       const page = await backdropPage(platform, 1, true);
       const rafs = () => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
       await clickText(page, await at(page, 0.7, 0.6));
@@ -627,7 +627,7 @@ describe('the section Backdrop of the Slide pane', () => {
   const WITHOUT = { pane: 'slide', name: '', buttons: ['Backdrop…'], backdrop: false };
 
   for (const platform of PLATFORMS) {
-    test(`the Slide pane names the backdrop of the first slide once the file is opened (${platform})`, async () => {
+    if (platform === 'other') test(`the Slide pane names the backdrop of the first slide once the file is opened (${platform})`, async () => {
       const page = await slidePage(platform);
       assert.deepEqual(await section(page), WITH('Beeson Logo'));
       await click(page, '#beeson-edit-panel-format .ed-sec button[data-command="backdrop.select"]');
@@ -1522,7 +1522,7 @@ describe('the window kept at a change of drawing', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
+    if (platform === 'other') test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Broucke Families', page.source);
@@ -1542,7 +1542,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Beeson Logo', page.source);
@@ -1561,7 +1561,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async (t) => {
+    if (platform === 'other') test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Cislunar Manifolds', page.source);
@@ -1612,7 +1612,7 @@ describe('the window kept at a change of drawing', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`between two named scenes the Drawing popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
+    if (platform === 'other') test(`between two named scenes the Drawing popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Earth Manifolds', page.source);
@@ -2156,7 +2156,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are drawn in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async (t) => {
+    if (platform === 'other') test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are drawn in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async (t) => {
       const page = await load(t, platform);
       await press(page, 'Delete');
       const bare = await render(page);

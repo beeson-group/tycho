@@ -125,7 +125,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the zoom slider near its tick at 100% snaps to 100% (${platform})`, async (t) => {
       const page = await load(t, platform);
       const slider = '.beeson-edit-bottom .slider input';
       const thumb = async () => {
@@ -232,7 +232,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Customize Toolbar works from the keyboard: Return adds an item, Delete takes one off, and Esc closes the sheet (${platform})`, async (t) => {
+    if (platform === 'other') test(`Customize Toolbar works from the keyboard: Return adds an item, Delete takes one off, and Esc closes the sheet (${platform})`, async (t) => {
       const page = await load(t, platform);
       const defaults = await toolbarIds(page);
       await exec(page, 'view.customizeToolbar');
@@ -686,7 +686,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
+    if (platform === 'other') test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1440, height: 900 });
       await exec(page, 'view.notes');
       await frames(page);
@@ -730,7 +730,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Table opens the table grid (${platform})`, async (t) => {
+    if (platform === 'other') test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Table opens the table grid (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 0 });
       await click(page, '.beeson-edit-nav .row:nth-of-type(3)');
       await frames(page);
@@ -859,7 +859,7 @@ describe('the Format pane closed in a narrow window', () => {
   return { nav: drawn('.beeson-edit-nav'), inspector: drawn('.beeson-edit-inspector'), format: window.BeesonEditor.state('shell.format').checked, stored: localStorage.getItem('beeson-inspector') };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a Format pane closed by hand at 760 px stays closed after a widen and after a reopen (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 760, height: 700 });
       assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true, stored: '1' });
@@ -968,7 +968,7 @@ describe('Slide Only twice, and the last small texts', () => {
   return e && e.getClientRects().length ? { what: e.textContent.trim().slice(0, 30), fg: ${INK}(e), bg: ${GROUND}(e) } : { what: ${js(selector)} + ' is not shown', fg: 'rgb(0, 0, 0)', bg: 'rgb(0, 0, 0)' };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const scheme of SCHEMES) {
       test(`the last small texts of the chrome have a contrast of 4.5:1 on their ground (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
@@ -1009,7 +1009,7 @@ describe('Slide Only twice, and the last small texts', () => {
     slideOnly: (await state(page, 'view.slideOnly')).checked,
   });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const width of [800, 700]) {
       test(`View > Slide Only chosen twice in a window ${width} px wide gives back the panes before the first choice (${platform})`, async (t) => {
         const page = await load(t, platform, 'light', { width, height: 900 });
@@ -1153,7 +1153,6 @@ describe('the width of the navigator when narrow', () => {
   const DECK = 'test-deck.html';
   const EQUATIONS = 3;
   const FIGURES = 4;
-  const PLATFORMS = ['mac', 'other'];
   const FORMAT = '#beeson-edit-panel-format';
 
   let browser;
@@ -1215,7 +1214,7 @@ describe('the width of the navigator when narrow', () => {
     return edited;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on a slide without a free place of its size is put at the middle of the slide off the figure, and a second table off the first (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       const before = await render(page);

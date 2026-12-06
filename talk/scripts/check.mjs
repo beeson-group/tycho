@@ -296,7 +296,7 @@ try {
     if (shown) ended(shown);
     await new Promise((done) => setTimeout(done, 1000));
     console.log(`${theme}: ${steps} steps run with animations`);
-    drawer ??= options.browser === 'safari' ? await launch() : browser;
+    drawer ??= options.browser === 'safari' ? await launch().catch(() => browser) : browser;
     const sheets = await drawer.newPage();
     for (const [n, slideFrames] of frames.entries()) {
       if (!slideFrames.length) continue;
@@ -315,9 +315,12 @@ try {
   await checkHeads();
   await checkEditor();
 } finally {
-  await browser.close();
-  if (drawer && drawer !== browser) await drawer.close();
-  server?.close();
+  try {
+    await browser.close();
+  } finally {
+    if (drawer !== browser) await drawer?.close();
+    server?.close();
+  }
 }
 
 for (const problem of allowed) console.log(`allowed with data-allow: ${problem}`);

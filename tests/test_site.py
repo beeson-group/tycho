@@ -19,7 +19,7 @@ import pytycho as ty
 import pytycho.html
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG_INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
+CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data")
 HERO_SCENES = ("tall", "wide", "narrow")
 PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
@@ -137,7 +137,7 @@ def test_the_panels_of_each_scene_of_the_landing_page_are_laid_out_for_its_shape
 
 
 def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):
-    source, _example = site.hero_source()
+    source = site.hero_source()
     system = site.hero_system(source)
     mu = system["mass_ratio"]
     run = ty.propagate(site.HERO_STATE, mu, site.HERO_PERIOD, rtol=1e-13, atol=1e-13, min_samples=4000, max_samples=4000)
@@ -194,7 +194,7 @@ def test_each_page_of_the_site_has_the_icons_of_the_beeson_group_copied_from_the
         assert ((out / page).parent / link).read_bytes() == (BRAND / Path(link).name).read_bytes()
 
 
-def test_the_single_file_page_of_the_catalog_is_written_without_the_icons_of_the_beeson_group(sampled):
+def test_the_catalog_is_saved_as_html_without_the_icons_of_the_beeson_group(sampled):
     out, _skipped = sampled
     single = (out / "catalog" / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
     assert ANY_ICON.search(single) is None
@@ -216,7 +216,7 @@ def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypa
         (out / "catalog").mkdir(exist_ok=True)
         (out / "catalog" / "index.html").write_text("<!doctype html>", encoding="utf-8")
 
-    without_hero(site, monkeypatch, catalog=catalog)
+    without_hero(site, monkeypatch, catalog=catalog, save=lambda _out: None)
     out = tmp_path / "out"
     assert site.build(out) == []
     page = (out / "index.html").read_text(encoding="utf-8")
@@ -240,14 +240,30 @@ def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(
     folder = out / "catalog"
     fixture = ROOT / "spec" / "catalog" / "fixture"
     assert (folder / "releases.json").read_bytes() == (fixture / "releases.json").read_bytes()
-    for name in ("page.js", "catalog.js", "page.css"):
-        assert (folder / name).read_bytes() == (ROOT / "examples" / "periodic-orbit-catalog" / name).read_bytes()
+    for name in ("tool.css", "page.js", "catalog.js", "page.css"):
+        assert (folder / name).read_bytes() == (ROOT / "site" / "catalog" / name).read_bytes()
     single = (folder / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
-    assert 'id="catalog-data"' in single
+    manifest = json.loads((fixture / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    drawn = sorted({f"blob/{b['drawn']['blob']}.tyd" for b in manifest["branches"]})
+    assert sorted(re.findall(r'data-path="(blob/[^"]+)"', single)) == drawn
+    assert re.findall(r'data-path="([^"]+\.json)"', single) == ["releases.json", "2026.12/manifest.json"]
+    assert '<base href="https://tycho.observer/catalog/">' in single
     assert "var tycho = {};" in single
+    assert re.search(r"<script[^>]*\ssrc=|<link[^>]*stylesheet", single) is None
     page = (folder / "index.html").read_text(encoding="utf-8")
     assert f"<span data-bytes>, {len(single.encode()) / 1e6:.1f} MB</span>" in page
     assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_object_tool_is_saved_as_html_by_the_step_that_saves_the_catalog(sampled):
+    out, _skipped = sampled
+    saved = load_site().save_as_html(out, "o", "object.html", [])
+    page = saved.read_text(encoding="utf-8")
+    saved.unlink()
+    assert '<base href="https://tycho.observer/o/">' in page
+    assert re.search(r"<script[^>]*\ssrc=|<link[^>]*stylesheet", page) is None
+    for name in ("site.css", "o/object.css"):
+        assert (ROOT / "site" / name).read_text(encoding="utf-8") in page
 
 
 def test_the_sample_is_never_written_without_its_flag(built):
@@ -255,9 +271,7 @@ def test_the_sample_is_never_written_without_its_flag(built):
     assert not (out / "catalog" / "index.html").exists()
 
 
-@pytest.mark.skipif(
-    not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as examples/periodic-orbit-catalog/README.md describes"
-)
+@pytest.mark.skipif(not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as site/README.md describes")
 def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch):
     monkeypatch.setattr(site, "CATALOG_INPUT", CATALOG_INPUT)
     without_hero(site, monkeypatch)

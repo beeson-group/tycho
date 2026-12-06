@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import importlib.util
 import io
@@ -16,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 import pytycho as ty
+from pytycho.html import MAX_STRING
 
 SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
@@ -23,14 +25,25 @@ OUT = SITE / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
 BRAND = ROOT / "talk" / "brand"
 ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
-CATALOG_EXAMPLE = ROOT / "examples" / "periodic-orbit-catalog"
-CATALOG_INPUT = CATALOG_EXAMPLE / "periodic-orbit-catalog-input.tyd"
+CATALOG = SITE / "catalog"
+CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
-CATALOG_MODULES = ("page.js", "catalog.js", "page.css")
-CATALOG_TOOL = ("index.html", "tool.css")
-SINGLE = "periodic-orbit-catalog.html"
+CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "page.css")
 BYTES = "<span data-bytes></span>"
-NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog")
+SITE_ADDRESS = "https://tycho.observer/"
+SAVED_PAGE_SCRIPT = SITE / "saved-page.js"
+NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog", SAVED_PAGE_SCRIPT.name)
+ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
+STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
+SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
+EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
+IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\./[\w.-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
+RUNTIME_IMPORT = re.compile(r"\bimport\s*([(.])")
+MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
+DECLARED_NAME = re.compile(
+    r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
+    re.MULTILINE,
+)
 OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
 TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
 
@@ -92,15 +105,58 @@ def hero_aspects() -> dict[str, float]:
     return aspects
 
 
-def hero_source():
-    sample = CATALOG_EXAMPLE / "sample"
+def literal(name: str):
+    match = re.search(rf"^const {name} = (.*?);$", (CATALOG / "page.js").read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
+    if match is None:
+        raise SystemExit(f"catalog/page.js does not declare the constant {name} at column zero")
+    if re.search(r'\\|//|/\*|["`]', match[1]):
+        raise SystemExit(
+            f"the constant {name} of catalog/page.js holds a comment, an escape, or a quote other than ', which cannot be read"
+        )
+    quoted = re.sub(r"([{,]\s*)([A-Za-z_$][\w$]*)\s*:", r'\1"\2":', match[1]).replace("'", '"')
+    try:
+        return json.loads(re.sub(r",(\s*[\]}])", r"\1", quoted))
+    except json.JSONDecodeError as error:
+        raise SystemExit(
+            f"the constant {name} of catalog/page.js is not a literal of arrays, objects, strings, and numbers: {error}"
+        ) from error
+
+
+def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple[np.ndarray, np.ndarray]:
+    tolerance = options.get("rtol", ty.INTEGRATOR_TOLERANCE)
+    run = ty.propagate(
+        state,
+        mu,
+        period,
+        rtol=tolerance,
+        atol=options.get("atol", tolerance),
+        min_samples=options["minSamples"],
+        max_samples=options["maxSamples"],
+    )
+    return run.states[:, :3], run.time
+
+
+def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float) -> dict:
+    a, e = np.radians(azimuth), np.radians(elevation)
+    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+    right = np.cross([0.0, 0.0, 1.0], normal)
+    right /= np.linalg.norm(right)
+    up = np.cross(normal, right)
+    across, upward = (points * right).sum(1), (points * up).sum(1)
+    middle = points.mean(0)
+    center = middle + right * ((across.min() + across.max()) / 2 - middle @ right) + up * ((upward.min() + upward.max()) / 2 - middle @ up)
+    width = 1.12 * max(np.ptp(across), np.ptp(upward) * aspect)
+    return {"at": 0, "center": center.tolist(), "width": float(width), "azimuth": azimuth, "elevation": elevation}
+
+
+def hero_source() -> ty.Container:
+    sample = CATALOG / "sample"
     if not sample.is_dir():
         raise Skipped(f"{sample} does not exist")
-    example = load("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
     with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
         packed = Path(scratch) / "sample.tyd"
-        example.load_pack().pack(sample, None, packed)
-        return ty.Container(packed.read_bytes()), example
+        load("site_catalog_pack", CATALOG / "pack.py").pack(sample, None, packed)
+        return ty.Container(packed.read_bytes())
 
 
 def hero_system(source: ty.Container) -> dict:
@@ -117,14 +173,14 @@ def hero_raised(keyframe: dict, aspect: float, share: float) -> dict:
     return {**keyframe, "center": (np.array(keyframe["center"]) - up * share * keyframe["width"] / aspect).tolist()}
 
 
-def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty.Scene:
+def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     system = hero_system(source)
     mu = system["mass_ratio"]
     state, period, jacobi = (source.array(f"{HERO_BRANCH}/{name}") for name in ("state", "period", "jacobi"))
-    faint = {**example.literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
+    faint = {**literal("FAINT"), "maxSamples": HERO_FAINT_SAMPLES}
     bold = {"minSamples": HERO_BOLD_SAMPLES, "maxSamples": HERO_BOLD_SAMPLES}
-    colormap, palette = example.literal("COLORMAP"), example.literal("PALETTE")["dark"]
-    body_color = example.literal("BODY_COLOR")
+    colormap, palette = literal("COLORMAP"), literal("PALETTE")["dark"]
+    body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
     scene = ty.Scene(
@@ -155,12 +211,12 @@ def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty
     family = scene.trajectory_set("family", frame=rotating)
     drawn = []
     for i in range(len(jacobi)):
-        positions, time = example.sampled(state[i], float(period[i]), mu, faint)
+        positions, time = sampled(state[i], float(period[i]), mu, faint)
         for mirror in (1.0, -1.0):
             family.add(positions * [1.0, 1.0, mirror], channels={"time": time}, parameters={"jacobi": float(jacobi[i])})
         drawn.append(positions)
     orbit = scene.trajectory_set("orbit", frame=rotating, periodic=True)
-    positions, time = example.sampled(np.array(HERO_STATE), HERO_PERIOD, mu, bold)
+    positions, time = sampled(np.array(HERO_STATE), HERO_PERIOD, mu, bold)
     spin = -2 * math.pi * HERO_EARTH_TURNS / (HERO_REVOLUTIONS * HERO_PERIOD) * time
     orbit.add(positions, channels={"time": time, "spin": spin}, parameters={"jacobi": float(ty.jacobi(np.array(HERO_STATE), mu))})
     for trajectory_set in (family, orbit):
@@ -200,15 +256,13 @@ def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty
     )
     of_the_moon = np.column_stack([np.cos(turn), np.sin(turn), 0 * turn])
     keyframes = {
-        "rotating": example.framing(
-            np.concatenate([*drawn, *(p * [1.0, 1.0, -1.0] for p in drawn)]), **HERO_VIEW, aspect=aspects["rotating"]
-        ),
-        "inertial": example.framing(np.concatenate([closed, of_the_moon]), **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
+        "rotating": framing(np.concatenate([*drawn, *(p * [1.0, 1.0, -1.0] for p in drawn)]), **HERO_VIEW, aspect=aspects["rotating"]),
+        "inertial": framing(np.concatenate([closed, of_the_moon]), **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
     }
     keyframes["inertial"]["width"] *= layout["inertial_margin"]
     keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout["inertial_raised"])
 
-    clock = example.literal("CLOCK")
+    clock = literal("CLOCK")
     looped = {"frame_count": clock["frame_count"] * HERO_REVOLUTIONS, "seconds": clock["seconds"] * HERO_REVOLUTIONS}
     scene.clock(**{**clock, **looped, "revolutions": HERO_REVOLUTIONS})
     reference = ty.reference(orbit, 0)
@@ -219,9 +273,9 @@ def hero_scene(source: ty.Container, example, layout: dict, aspect: float) -> ty
 
 
 def hero(out: Path) -> None:
-    source, example = hero_source()
+    source = hero_source()
     (out / "hero").mkdir(exist_ok=True)
-    scenes = {name: hero_scene(source, example, HERO_LAYOUTS[name], aspect) for name, aspect in hero_aspects().items()}
+    scenes = {name: hero_scene(source, HERO_LAYOUTS[name], aspect) for name, aspect in hero_aspects().items()}
     containers = {scene.to_container() for scene in scenes.values()}
     if len(containers) != 1:
         raise SystemExit("the scenes of the viewer of the landing page do not share one data container")
@@ -232,27 +286,99 @@ def hero(out: Path) -> None:
 
 def catalog(out: Path, *, sample: bool = False) -> None:
     if not sample and not CATALOG_INPUT.is_file():
-        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
-    if not (out / "tycho.js").is_file():
-        raise Skipped("the runtime was not built, and the single-file page holds it")
+        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as site/README.md describes")
     folder = out / "catalog"
-    example = load("periodic_orbit_catalog_build", CATALOG_EXAMPLE / "build.py")
-    runtime_text = (out / "tycho.js").read_text(encoding="utf-8")
-    with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stdout(io.StringIO()):
-        if sample:
-            shutil.copytree(CATALOG_FIXTURE, folder)
-            single = example.build_sample(Path(scratch), runtime=runtime_text)
-        else:
-            load("catalog_release_build", SITE / "catalog" / "build.py").build(folder, CATALOG_INPUT)
-            single = example.build(CATALOG_INPUT, Path(scratch), runtime=runtime_text)
-        shutil.copyfile(single, folder / SINGLE)
-    for name in CATALOG_MODULES:
-        shutil.copyfile(CATALOG_EXAMPLE / name, folder / name)
+    if sample:
+        shutil.copytree(CATALOG_FIXTURE, folder)
+    else:
+        with contextlib.redirect_stdout(io.StringIO()):
+            load("catalog_release_build", CATALOG / "build.py").build(folder, CATALOG_INPUT)
     for name in CATALOG_TOOL:
-        shutil.copyfile(SITE / "catalog" / name, folder / name)
-    page = folder / "index.html"
-    size = f"<span data-bytes>, {(folder / SINGLE).stat().st_size / 1e6:.1f} MB</span>"
-    page.write_text(page.read_text(encoding="utf-8").replace(BYTES, size), encoding="utf-8")
+        shutil.copyfile(CATALOG / name, folder / name)
+
+
+def catalog_data(folder: Path) -> list[str]:
+    latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
+    manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
+    blobs = [branch["drawn"]["blob"] for branch in manifest["branches"]]
+    if "maps" in manifest:
+        blobs.append(manifest["maps"])
+    return ["releases.json", f"{latest}/manifest.json", *(f"blob/{blob}.tyd" for blob in dict.fromkeys(blobs))]
+
+
+def module(entry: Path, seen: tuple[Path, ...] = ()) -> str:
+    if not entry.is_file():
+        raise SystemExit(f"{entry.name}, which {seen[-1].name} imports, does not exist")
+    script = entry.read_text(encoding="utf-8")
+    if match := RUNTIME_IMPORT.search(script):
+        syntax = "dynamic import" if match[1] == "(" else "import.meta"
+        raise SystemExit(f"{entry.name}:{script.count(chr(10), 0, match.start()) + 1} uses {syntax}")
+    if entry in seen:
+        raise SystemExit(f"{entry.name} imports itself through {', '.join(p.name for p in seen)}")
+    imports = IMPORT.findall(script)
+    if any(re.search(r"\bas\b", names) for names, _, _ in imports):
+        raise SystemExit(f"{entry.name} imports a name with renaming")
+    joined = [module(entry.parent / path, (*seen, entry)) for path in dict.fromkeys(path for _, _, path in imports)]
+    own = IMPORT.sub(lambda m: "\n" * m[0].count("\n"), EXPORT.sub("", script) if seen else script)
+    for part in (*joined, own):
+        if match := MODULE_SYNTAX.search(part):
+            raise SystemExit(f"{entry.name} or a module that it imports has an unsupported {match[0].strip()}")
+    declared = [set(DECLARED_NAME.findall(part)) for part in (*joined, own)]
+    shared = {name for k, names in enumerate(declared) for name in names if any(name in other for other in declared[k + 1 :])}
+    if shared:
+        raise SystemExit(f"{entry.name} and the modules that it imports declare {', '.join(sorted(shared))} more than once")
+    return "\n;\n".join((*joined, own))
+
+
+def inlined(name: str, text: str, tag: str) -> str:
+    if tag in text.lower():
+        raise SystemExit(f"{name} holds {tag}, which would end its element of the saved page")
+    return text
+
+
+def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
+    tool = out / folder
+    page = (tool / "index.html").read_text(encoding="utf-8")
+
+    def style(match: re.Match) -> str:
+        return f"<style>\n{inlined(match[1], (tool / match[1]).read_text(encoding='utf-8'), '</style')}\n</style>"
+
+    def script(match: re.Match) -> str:
+        source, attributes = tool / match[1], match[2].replace(f' src="{match[1]}"', "").replace(" defer", "")
+        text = module(source) if 'type="module"' in attributes else source.read_text(encoding="utf-8")
+        return f"<script{attributes}>\n{inlined(match[1], text, '</script')}\n</script>"
+
+    embedded = []
+    for path in data:
+        encoded = base64.b64encode((tool / path).read_bytes()).decode("ascii")
+        if len(encoded) > MAX_STRING:
+            raise SystemExit(
+                f"the base64 of {folder}/{path} has {len(encoded):,} characters, over the {MAX_STRING:,} of a string in Chrome"
+            )
+        embedded.append(f'<script type="application/octet-stream" data-path="{path}">{encoded}</script>\n')
+    shim = inlined(SAVED_PAGE_SCRIPT.name, SAVED_PAGE_SCRIPT.read_text(encoding="utf-8"), "</script")
+    page = ICON_LINK.sub("", page)
+    page = page.replace('<meta charset="utf-8">\n', f'<meta charset="utf-8">\n<base href="{SITE_ADDRESS}{folder}/">\n', 1)
+    page = SCRIPT.sub(script, STYLESHEET.sub(style, page))
+    page = page.replace("</body>", f"{''.join(embedded)}<script>\n{shim}\n</script>\n</body>", 1)
+    saved = tool / name
+    saved.write_text(page, encoding="utf-8")
+    return saved
+
+
+SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (("catalog", "periodic-orbit-catalog.html", catalog_data),)
+
+
+def save(out: Path) -> None:
+    if not (out / "tycho.js").is_file():
+        raise Skipped("the runtime was not built, and a saved page holds it")
+    for folder, name, data in SAVED:
+        if not (out / folder / "index.html").is_file():
+            continue
+        saved = save_as_html(out, folder, name, data(out / folder))
+        tool = out / folder / "index.html"
+        size = f"<span data-bytes>, {saved.stat().st_size / 1e6:.1f} MB</span>"
+        tool.write_text(tool.read_text(encoding="utf-8").replace(BYTES, size), encoding="utf-8")
 
 
 def object_page(out: Path) -> None:
@@ -279,6 +405,7 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("hero", hero),
     ("catalog", catalog),
     ("o", object_page),
+    ("save", save),
     ("tools", tools),
 )
 
